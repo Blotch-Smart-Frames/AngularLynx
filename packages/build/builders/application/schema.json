@@ -458,6 +458,11 @@
       "default": false,
       "description": "Whether the iOS Files app lists the app's Documents folder under On My iPhone (UIFileSharingEnabled and LSSupportsOpeningDocumentsInPlace), where LynxFilePicker can save a file and pick it again. iOS only."
     },
+    "webSocketCookies": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the iOS app's WebSocket handshakes carry the cookies the app has for the socket's host, from HTTPCookieStorage (which iOS's fetch() fills), as a browser's do. Off by default: a socket sends no cookies on either platform, and the app sends its credentials itself. iOS only: Android's fetch() and sockets keep no cookies."
+    },
     "storeReview": {
       "type": "boolean",
       "default": false,

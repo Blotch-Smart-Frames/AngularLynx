@@ -1699,6 +1699,7 @@ describe('unit-test builder', () => {
       'permissions',
       'filePicker',
       'fileSharing',
+      'webSocketCookies',
       'storeReview',
       'calendar',
       'notifications',

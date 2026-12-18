@@ -42,7 +42,7 @@ Lynx has `fetch` only on the background thread, and Angular runs on the main thr
 - **Failures:** a request that never reaches the server is an `HttpErrorResponse` with status 0. (Lynx's HTTP service reports it as status 499 with no headers; the runtime turns that into a network error.)
 - **Offline:** Lynx has no `navigator.onLine`; read `LynxNetwork.online()` to say the phone is offline and to load again once it's back (see [lynx-gotchas.md](lynx-gotchas.md)).
 - **`statusText` is `OK` for every status on iOS.** Check `status`.
-- **`withCredentials` does nothing**: the host app's HTTP stack owns cookies.
+- **`withCredentials` does nothing**: the host app's HTTP stack owns cookies. Lynx's iOS `fetch()` (URLSession) stores a `Set-Cookie` and sends it back to the host; its Android one (OkHttp) keeps none.
 - **Tests:** `provideHttpClient()` + `provideHttpClientTesting()` in `render()`'s providers, as in any Angular app.
 - **Host app** needs Lynx's HTTP service (Lynx Explorer and `ng build --platform` apps have it).
 - **Lynx's own `fetch` in a `backgroundFn()`:** up to Lynx 4.2, its `Headers` matches names by exact spelling. Write `Content-Type` that way: Lynx misses `content-type` and adds a second, `text/plain;charset=UTF-8` one, which iOS may send instead of yours and Android sends as well. Read response headers in both cases, since iOS capitalizes their names and Android lowercases them. The main thread's `fetch`, XHR and `HttpClient` do both for you.
@@ -107,7 +107,8 @@ It has the standard's ready states, `binaryType` (`'blob'` by default, or `'arra
 - **`extensions` is empty on iOS** (Network's WebSocket negotiates none).
 - **The `close` event has the server's code and reason** on both platforms, as in a browser: a `close()` ends the socket once the server has answered it, or after 60 seconds with an `error` and a `close` of 1006.
 - **A handshake the server never answers fails after 240 seconds** on both platforms, with an `error` and a `close` of 1006, as in Chrome. An open socket can stay quiet for as long as it likes.
-- **iOS sockets aren't URLSession's** (Network's `NWConnection`), unlike iOS's `fetch()`: they send the app's cookies but don't store a `Set-Cookie` from the handshake, don't go through the system's HTTP proxy, and App Transport Security doesn't cover them, so a `ws:` URL connects without an Info.plist exception. Use `wss:` beyond the development machine.
+- **A socket sends no cookies, on both platforms**: send credentials yourself (a bearer token in the URL or the first message). `"webSocketCookies": true` in angular.json has the iOS app's handshakes carry the cookies `fetch()` stored for the host (`HTTPCookieStorage`), as a browser's do; Android keeps no cookies (Lynx's `fetch()` and the socket's OkHttp have no cookie jar), so it changes nothing there. Breaking: the iOS app sent them by default before; a server that signs sockets in by cookie needs the option, or a token.
+- **iOS sockets aren't URLSession's** (Network's `NWConnection`), unlike iOS's `fetch()`: they don't store a `Set-Cookie` from the handshake, don't go through the system's HTTP proxy, and App Transport Security doesn't cover them, so a `ws:` URL connects without an Info.plist exception. Use `wss:` beyond the development machine.
 
 ## Sign in through a web page
 

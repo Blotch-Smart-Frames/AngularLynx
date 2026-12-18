@@ -57,6 +57,16 @@ export type NativeAppOptions = {
    */
   readonly fileSharing?: boolean;
   /**
+   * Whether the iOS app's `WebSocket` handshakes carry the cookies the app
+   * has for the socket's host, from the system's cookie store
+   * (`HTTPCookieStorage`, which iOS's `fetch()` fills), as a browser's do.
+   * Off by default: a native app sends its credentials itself, such as a
+   * bearer token in the URL or the first message, and a socket on either
+   * platform sends no cookie it wasn't given. iOS only: Android's `fetch()`
+   * and sockets have no cookie store, so there are none to send.
+   */
+  readonly webSocketCookies?: boolean;
+  /**
    * Whether the app asks for a rating in the app with the runtime's
    * `LynxStoreReview`: StoreKit's review prompt on iOS, and Google Play's
    * In-App Review API on Android. Off by default, which leaves the native
@@ -844,6 +854,7 @@ export type ResolvedApp = {
   readonly preciseLocation: Readonly<Record<string, string>> | undefined;
   readonly filePicker: boolean;
   readonly fileSharing: boolean;
+  readonly webSocketCookies: boolean;
   readonly storeReview: boolean;
   readonly calendar: boolean;
   /**
@@ -1107,6 +1118,11 @@ export const resolveAppOptions = (
     'fileSharing',
     rawOptions.fileSharing,
     "to list the app's Documents folder in the iOS Files app",
+  );
+  const webSocketCookies = resolveSwitch(
+    'webSocketCookies',
+    rawOptions.webSocketCookies,
+    "to send the app's cookies with the iOS app's WebSocket handshakes",
   );
 
   // Checked here because the generators keep the module for any truthy
@@ -1393,6 +1409,7 @@ export const resolveAppOptions = (
     preciseLocation,
     filePicker,
     fileSharing,
+    webSocketCookies,
     storeReview,
     calendar,
     notifications,

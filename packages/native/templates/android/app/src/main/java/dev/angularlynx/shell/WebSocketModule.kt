@@ -43,6 +43,12 @@ import java.util.concurrent.TimeUnit
  * connected and finished its opening handshake 240 seconds after
  * `connect` fails the same way, as on iOS and in Chromium.
  *
+ * A handshake sends no cookies: the client has no `CookieJar`, as Lynx's
+ * own `fetch()` (LynxHttpService's OkHttp) has none, so the app has no
+ * cookie store to send them from. That's the iOS module's default too;
+ * angular.json's `webSocketCookies` only changes it on iOS, whose `fetch()`
+ * fills one.
+ *
  * Only an app whose code names `WebSocket` has it: the generator deletes
  * this file, and the lines between MainActivity's `// angular-lynx:websocket`
  * markers, from the others (`webSocket` in @blotch/angular-lynx-native's

@@ -1605,6 +1605,13 @@ export const infoPlistEntries = (
     );
   }
 
+  // Read by WebSocketModule, which adds the app's cookies for the host to a
+  // handshake only with it: without the key, a socket sends none, as on
+  // Android.
+  if (app.webSocketCookies) {
+    lines.push('<key>AngularLynxWebSocketCookies</key>', '<true/>');
+  }
+
   // LynxAudioPlayer playing on in the background and with the phone locked
   // (AudioPlayerModule reads it, and pauses the track when the app leaves
   // the screen without it). Only with `backgroundAudio`: App Review rejects

@@ -27,6 +27,7 @@ describe('resolveAppOptions', () => {
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
+      webSocketCookies: false,
       storeReview: false,
       calendar: false,
       notifications: undefined,
@@ -1118,16 +1119,18 @@ describe('resolveAppOptions', () => {
     },
   );
 
-  it.each(['filePicker', 'fileSharing', 'signInWithApple'] as const)(
-    'turns %s on only when it is true',
-    (name) => {
-      const resolve = (value: unknown) =>
-        resolveAppOptions({ [name]: value } as never, defaults)[name];
-      expect(resolve(undefined)).toBe(false);
-      expect(resolve(false)).toBe(false);
-      expect(resolve(true)).toBe(true);
-    },
-  );
+  it.each([
+    'filePicker',
+    'fileSharing',
+    'webSocketCookies',
+    'signInWithApple',
+  ] as const)('turns %s on only when it is true', (name) => {
+    const resolve = (value: unknown) =>
+      resolveAppOptions({ [name]: value } as never, defaults)[name];
+    expect(resolve(undefined)).toBe(false);
+    expect(resolve(false)).toBe(false);
+    expect(resolve(true)).toBe(true);
+  });
 
   // The generators keep the module, or the Info.plist keys, for anything
   // truthy, so "false" would ship them.
@@ -1138,6 +1141,7 @@ describe('resolveAppOptions', () => {
     ['signInWithApple', 'false'],
     ['signInWithApple', {}],
     ['fileSharing', {}],
+    ['webSocketCookies', 'true'],
   ])('rejects %s %j', (name, value) => {
     expect(() =>
       resolveAppOptions({ [name]: value } as never, defaults),

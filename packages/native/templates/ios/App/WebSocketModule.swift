@@ -39,12 +39,16 @@ import Network
 /// handshake, has the socket end without it, with an `error` and a `close`
 /// of 1006.
 ///
-/// URLSession sent the app's cookies for the socket's host and Network
-/// doesn't, so the handshake carries them from `HTTPCookieStorage`, as a
-/// browser's does. A `Set-Cookie` the handshake answers with isn't stored,
-/// as URLSession stored it. Nor does a socket go through the system's HTTP
-/// proxy, or come under App Transport Security, which cover URLSession: a
-/// `ws:` socket to a remote host connects without an Info.plist exception.
+/// A handshake sends no cookies, as Android's (OkHttp's) doesn't, and as a
+/// native app expects: it sends its credentials itself. With angular.json's
+/// `webSocketCookies`, which the generator writes into Info.plist, it
+/// carries the app's cookies for the socket's host from
+/// `HTTPCookieStorage`, which `fetch()`'s URLSession fills, as a browser's
+/// does. Either way, a `Set-Cookie` the handshake answers with isn't
+/// stored, as URLSession stored it. Nor does a socket go through the
+/// system's HTTP proxy, or come under App Transport Security, which cover
+/// URLSession: a `ws:` socket to a remote host connects without an
+/// Info.plist exception.
 ///
 /// Only an app whose code names `WebSocket` has it: the generator deletes
 /// this file from the others (`webSocket` in @blotch/angular-lynx-native's
@@ -85,6 +89,11 @@ final class WebSocketModule: NSObject, LynxContextModule {
   /// How long a page's sockets have to write their close frames once the
   /// page has gone (see destroy).
   private static let goneWait: TimeInterval = 1
+  /// Whether a handshake carries the app's cookies for its host:
+  /// angular.json's `webSocketCookies`, off by default. A project generated
+  /// before the option existed has no key, and sends none.
+  private static let sendsCookies =
+    Bundle.main.object(forInfoDictionaryKey: "AngularLynxWebSocketCookies") as? Bool ?? false
 
   /// A socket: its connection, whether it has opened, the bytes it has sent
   /// that the connection hasn't written yet, whether a close() has started
@@ -183,7 +192,7 @@ final class WebSocketModule: NSObject, LynxContextModule {
     if !names.isEmpty {
       options.setSubprotocols(names)
     }
-    let cookies = Self.cookieHeaders(for: target)
+    let cookies = Self.sendsCookies ? Self.cookieHeaders(for: target) : []
     if !cookies.isEmpty {
       options.setAdditionalHeaders(cookies)
     }

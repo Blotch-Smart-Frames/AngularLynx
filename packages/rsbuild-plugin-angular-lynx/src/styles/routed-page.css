@@ -1,0 +1,15 @@
+/*
+ * Makes each routed page fill its frame. A stack or tab outlet puts the
+ * routed component's host, with this class (see routed-page.ts in
+ * @blotch/angular-lynx), in a frame that fills the outlet as a flex column.
+ * Without a `flex` of its own, the host was as tall as its content, so a
+ * screen's `h-full` or `height: 100%` had nothing to resolve against: on
+ * Android a screen drew blank, or its floating button sat mid-screen.
+ *
+ * A class rule, which the build adds before the app's own stylesheets: any
+ * `flex` the app gives the host, with a class, a `:host` rule or inline,
+ * comes later or is more specific, and wins. Both bundles get it.
+ */
+.angular-lynx-page {
+  flex: 1;
+}

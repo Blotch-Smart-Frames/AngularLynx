@@ -52,12 +52,19 @@ export type LoweredRule = {
  * the transform properties collapse into one declaration. `channelVariables`
  * are the colors the stylesheet gives a `-rgb` channel variable (see
  * colors.ts). Each declaration it drops, as Lynx would, goes to `onDrop`,
- * with the rule it was in.
+ * with the rule it was in, and each color variable whose opacity modifier
+ * stays a `color-mix()` for want of its channel variable to
+ * `onMissingChannels`, with the declaration and the rule.
  */
 export const lowerDeclarations = (
   rule: Rule,
   channelVariables: ReadonlySet<string> = new Set(),
   onDrop: (declaration: Declaration, rule: Rule) => void = () => {},
+  onMissingChannels: (
+    variable: string,
+    declaration: Declaration,
+    rule: Rule,
+  ) => void = () => {},
 ): LoweredRule => {
   const composed: Declaration[] = [];
   // A copy: the loop inserts and removes declarations as it goes.
@@ -65,7 +72,11 @@ export const lowerDeclarations = (
     if (declaration.type !== 'decl') {
       continue;
     }
-    declaration.value = lowerColors(declaration.value, channelVariables);
+    declaration.value = lowerColors(
+      declaration.value,
+      channelVariables,
+      (variable) => onMissingChannels(variable, declaration, rule),
+    );
     if (lowerTransformProperty(declaration)) {
       composed.push(declaration);
       continue;

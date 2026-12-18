@@ -1,5 +1,13 @@
-import type { Declaration, PluginCreator, Result, Root, Rule } from 'postcss';
+import type {
+  AtRule,
+  Declaration,
+  PluginCreator,
+  Result,
+  Root,
+  Rule,
+} from 'postcss';
 
+import { isTranslucent } from './colors.js';
 import {
   lowerDeclarations,
   lowerTransformVariables,
@@ -67,6 +75,15 @@ export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
         };
         result.messages.push(message);
       },
+      (variable, _declaration, parent) => {
+        const message: MissingColorChannelsMessage = {
+          type: MISSING_COLOR_CHANNELS,
+          plugin: 'angular-lynx-tailwind',
+          variable,
+          selector: parent.selector,
+        };
+        result.messages.push(message);
+      },
     );
   },
 });
@@ -102,14 +119,42 @@ export type DroppedDeclarationMessage = {
 };
 
 /**
+ * The type of the message {@link tailwindForLynx} leaves in a stylesheet's
+ * result for each opacity modifier of a color variable (`bg-brand/50` of
+ * `--color-brand: var(--brand)`) that stays a `color-mix()`, which Lynx
+ * drops, because the stylesheet sets no `-rgb` channel variable for the
+ * color (see colors.ts). `cssChecks` reports the color, with the line that
+ * would lower it (css-checks.ts).
+ */
+export const MISSING_COLOR_CHANNELS = 'angular-lynx-missing-color-channels';
+
+/** The message {@link tailwindForLynx} leaves for such a modifier. */
+export type MissingColorChannelsMessage = {
+  readonly type: typeof MISSING_COLOR_CHANNELS;
+  readonly plugin: 'angular-lynx-tailwind';
+  /** The color variable, whose `-rgb` twin would lower the modifier. */
+  readonly variable: string;
+  /** The selector of the rule the modifier is in, as it was then. */
+  readonly selector: string;
+};
+
+/**
  * Lowers a stylesheet Tailwind 4 compiled. `createRule` makes the rule that
- * holds the variables' starting values, and `onDrop` hears of each
- * declaration dropped because Lynx doesn't take it, with the rule it was in.
+ * holds the variables' starting values, `onDrop` hears of each declaration
+ * dropped because Lynx doesn't take it, with the rule it was in, and
+ * `onMissingChannels` of each color variable whose opacity modifier stays a
+ * `color-mix()` for want of its channel variable, with the declaration and
+ * the rule.
  */
 export const lowerForLynx = (
   root: Root,
   createRule: (selector: string) => Rule,
   onDrop: (declaration: Declaration, rule: Rule) => void,
+  onMissingChannels: (
+    variable: string,
+    declaration: Declaration,
+    rule: Rule,
+  ) => void,
 ): void => {
   flattenNesting(root);
   unwrapLayers(root);
@@ -123,7 +168,17 @@ export const lowerForLynx = (
       rule.remove();
       return;
     }
-    if (lowerDeclarations(rule, channelVariables, onDrop).composesTransform) {
+    const lowered = lowerDeclarations(
+      rule,
+      channelVariables,
+      onDrop,
+      (variable, declaration) => {
+        if (!fallbackHasOpacity(declaration, rule)) {
+          onMissingChannels(variable, declaration, rule);
+        }
+      },
+    );
+    if (lowered.composesTransform) {
       for (const [name, value] of TRANSFORM_DEFAULTS) {
         if (!defaults.has(name)) {
           defaults.set(name, value);
@@ -170,6 +225,35 @@ const colorChannelVariables = (root: Root): Set<string> => {
     names.add(prop.slice(0, -'-rgb'.length));
   });
   return names;
+};
+
+/**
+ * Whether Lynx draws a modifier's opacity anyway, from the fallback before
+ * the `@supports (color: color-mix(…))` block Tailwind puts its mix in. For
+ * a theme color whose value Tailwind knows (`--color-black: #000`), the
+ * fallback is the mix of that value, which colors.ts lowers to `rgba()`; for
+ * a color that is a variable, it's the variable, without the opacity.
+ *
+ * @param declaration - The declaration with the mix, already lowered.
+ * @param rule - Its rule.
+ * @returns Whether the fallback sets the property to a translucent color.
+ */
+const fallbackHasOpacity = (declaration: Declaration, rule: Rule): boolean => {
+  const block = rule.parent;
+  if (block?.type !== 'atrule' || !/^supports$/i.test((block as AtRule).name)) {
+    return false;
+  }
+  const fallback = block.prev();
+  if (fallback?.type !== 'rule' || fallback.selector !== rule.selector) {
+    return false;
+  }
+  let translucent = false;
+  fallback.each((node) => {
+    if (node.type === 'decl' && node.prop === declaration.prop) {
+      translucent = isTranslucent(node.value);
+    }
+  });
+  return translucent;
 };
 
 /**

@@ -78,6 +78,16 @@ export const HTML_TEXT_TAGS_STYLESHEET = path.resolve(
 );
 
 /**
+ * The rule that makes a routed page fill its stack or tab outlet's frame (see
+ * the file). Both bundles get it, ahead of the app's own stylesheets, so any
+ * `flex` the app gives the page wins.
+ */
+export const ROUTED_PAGE_STYLESHEET = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  './styles/routed-page.css',
+);
+
+/**
  * The hot update clients (see client/). The background one stands in for
  * `@rspack/core/hot/dev-server`; the main-thread one gives the main thread its
  * own hot updates. Together they apply each update on both threads, or reload.
@@ -185,6 +195,7 @@ export const applyEntry = (
       // its parent's, unless the app turns that off: then it takes the
       // page's (see styles/text-default-size.css). Scroll views and list
       // items are stacking contexts there, for sticky elements (see sticky.ts).
+      // In both, a routed page fills its outlet's frame (routed-page.css).
       const mainThreadImports = [
         ...(isLynx
           ? [
@@ -197,6 +208,7 @@ export const applyEntry = (
             ]
           : [WEB_SYSTEM_FONT_STYLESHEET]),
         HTML_TEXT_TAGS_STYLESHEET,
+        ROUTED_PAGE_STYLESHEET,
         ...entryImports,
       ];
       const backgroundImports = [

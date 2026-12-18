@@ -20,6 +20,7 @@ import {
   type PublishablePackage,
 } from '../../release/src/packages.ts';
 import { check, CheckError, run, runAllowFailure, step } from './process.ts';
+import { compiledTestFiles } from './package-files.ts';
 
 /** A packed tarball of one publishable package. */
 export type PackedPackage = {
@@ -163,7 +164,12 @@ export const checkPackages = async (
 
   for (const packedPackage of packed) {
     step(`Layer 1: ${packedPackage.pkg.name}@${packedPackage.version}`);
-    for (const contractCheck of [checkRequiredFiles, runPublint, runAttw]) {
+    for (const contractCheck of [
+      checkRequiredFiles,
+      checkNoCompiledTests,
+      runPublint,
+      runAttw,
+    ]) {
       await attempt(packedPackage.pkg.name, () =>
         contractCheck(packedPackage, context),
       );
@@ -221,6 +227,15 @@ const checkRequiredFiles = async ({ pkg, files }: PackedPackage) => {
     `the tarball is missing ${missing.join(', ')}. Check the package's "files" field, .npmignore files, and (for the runtime) the ng-package.json assets.`,
   );
   console.log(`✓ all ${required.length} required files are in the tarball`);
+};
+
+const checkNoCompiledTests = async ({ files }: PackedPackage) => {
+  const tests = compiledTestFiles(files);
+  check(
+    tests.length === 0,
+    `the tarball has ${tests.length} compiled test file(s), such as ${tests.slice(0, 3).join(', ')}. Leave them out with "!dist/**/*.test.js"-style entries in the package's "files" field.`,
+  );
+  console.log('✓ no compiled tests in the tarball');
 };
 
 /**

@@ -6,7 +6,12 @@ import postcss, { type AcceptedPlugin, type Rule } from 'postcss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { styleIndexOf } from '../style-index';
-import { lowerForLynx, tailwindForLynx } from './index';
+import {
+  lowerForLynx,
+  MISSING_COLOR_CHANNELS,
+  type MissingColorChannelsMessage,
+  tailwindForLynx,
+} from './index';
 
 describe('tailwindForLynx', () => {
   let sourceDir: string;
@@ -208,6 +213,64 @@ describe('tailwindForLynx', () => {
     expect(supports.map(String).join()).toContain('color-mix(');
   });
 
+  it('leaves a message for each opacity modifier of a color whose channel variable the stylesheet lacks', async () => {
+    fs.writeFileSync(
+      path.join(sourceDir, 'brand.html'),
+      `<view class="bg-brand/50 ring-brand/50 from-brand/50 text-brand/30
+        shadow-brand/20 bg-tint/50 bg-ruby/50"></view>`,
+    );
+    const { root, messages } = await postcss([
+      tailwindcss({ base: sourceDir }),
+      tailwindForLynx(),
+    ]).process(
+      `${STYLESHEET}
+@theme inline {
+  --color-brand: var(--ds-color-brand);
+  --color-tint: var(--ds-color-tint);
+  --color-ruby: #e11d48;
+}
+:root {
+  --ds-color-brand: #e11d48;
+  --ds-color-tint: #2563eb;
+  --ds-color-tint-rgb: 37, 99, 235;
+}
+@source "${sourceDir}";`,
+      { from: path.join(process.cwd(), 'styles.css') },
+    );
+
+    // Each modifier of --ds-color-brand but the shadow's, whose outer mix
+    // with its alpha variable would stay with the channels too.
+    expect(
+      messages
+        .filter(({ type }) => type === MISSING_COLOR_CHANNELS)
+        .map((message) => {
+          const { plugin, variable, selector } =
+            message as MissingColorChannelsMessage;
+          return { plugin, variable, selector };
+        }),
+    ).toEqual(
+      [
+        '.bg-brand\\/50',
+        '.from-brand\\/50',
+        '.text-brand\\/30',
+        '.ring-brand\\/50',
+      ].map((selector) => ({
+        plugin: 'angular-lynx-tailwind',
+        variable: '--ds-color-brand',
+        selector,
+      })),
+    );
+    // With its channel variable, the modifier is lowered; a literal color's
+    // modifier is lowered with none.
+    expect(declarationsOf(root, '.bg-tint\\/50')).toEqual([
+      'background-color: var(--ds-color-tint)',
+      'background-color: rgba(var(--ds-color-tint-rgb), 0.5)',
+    ]);
+    expect(declarationsOf(root, '.bg-ruby\\/50')).toEqual([
+      'background-color: rgba(225, 29, 72, 0.5)',
+    ]);
+  });
+
   it("gives the Lynx preset's utilities and variants through @blotch/angular-lynx/tailwind.css", async () => {
     fs.writeFileSync(
       path.join(sourceDir, 'lynx.html'),
@@ -299,9 +362,50 @@ describe('lowerForLynx', () => {
       root,
       (selector) => postcss.rule({ selector }),
       () => {},
+      () => {},
     );
     expect(root.toString()).toBe(
       '@supports (color: color-mix(in lab, red, red));',
     );
+  });
+
+  it("reports a modifier's missing channels unless the fallback before its @supports has the opacity", () => {
+    const mix = 'color-mix(in oklab, var(--x) 50%, transparent)';
+    const root = postcss.parse(`
+      .lowered { color: color-mix(in srgb, #000 50%, transparent); }
+      @supports (color: color-mix(in lab, red, red)) { .lowered { color: ${mix}; } }
+      .variable { color: var(--x); }
+      @supports (color: color-mix(in lab, red, red)) { .variable { color: ${mix}; } }
+      .opaque { color: #000; }
+      @supports (color: color-mix(in lab, red, red)) { .opaque { color: ${mix}; } }
+      .shorthand { border: 1px solid rgba(0, 0, 0, 0.5); }
+      @supports (color: color-mix(in lab, red, red)) { .shorthand { border: 1px solid ${mix}; } }
+      .opaque-shorthand { border: 1px solid #000; }
+      @supports (color: color-mix(in lab, red, red)) { .opaque-shorthand { border: 1px solid ${mix}; } }
+      .other { color: red; }
+      @supports (color: color-mix(in lab, red, red)) { .another { color: ${mix}; } }
+      @media (min-width: 2px) { @supports (color: color-mix(in lab, red, red)) { .first { color: ${mix}; } } }
+      @media (min-width: 1px) { .media { color: ${mix}; } }
+      .unmixed { background-color: red; }
+      @supports (color: color-mix(in lab, red, red)) { .unmixed { color: ${mix}; } }
+    `);
+    const missing: string[] = [];
+    lowerForLynx(
+      root,
+      (selector) => postcss.rule({ selector }),
+      () => {},
+      (variable, declaration, rule) => {
+        missing.push(`${variable} ${declaration.prop} ${rule.selector}`);
+      },
+    );
+    expect(missing).toEqual([
+      '--x color .variable',
+      '--x color .opaque',
+      '--x border .opaque-shorthand',
+      '--x color .another',
+      '--x color .first',
+      '--x color .media',
+      '--x color .unmixed',
+    ]);
   });
 });

@@ -75,6 +75,7 @@ const { container, getByText, queryByRole } = await render(MyComponent);
 | `queries`   | `Queries`                              | Custom queries to bind to `container`, next to the library's.                                                                            |
 | `inputs`    | `RenderInputs<C>`                      | Values for the component's inputs, keyed by the name a template binds (an aliased input's alias). Set before the first change detection. |
 | `bindings`  | `Binding[]`                            | Angular's `outputBinding()`, `twoWayBinding()` and `inputBinding()`, as `TestBed.createComponent()` takes them.                          |
+| `platform`  | `FakePlatform`                         | The platform the phone reports, such as `'Android'`, until the test ends. Left out, what the test last set (or `'iOS'`).                 |
 
 ```ts
 const { getByText, rerender } = await render(Greeting, {
@@ -123,7 +124,7 @@ const view = container.firstElementChild!;
 await rerender({ inputs: { color: 'blue' } });
 ```
 
-`tagName` is the element it goes on. Left out, it's the one the selector names (`text[appBold]` goes on a `<text>`); a selector that names none or several throws Angular's error. The element is the only child of the `<page>`, `container`. `inputs`, `bindings`, `providers`, `queries`, `initialURL`, `rerender({ inputs })` and the queries work as with `render()`, and the result has `directiveInstance` and the element's `injector` instead of `componentRef`.
+`tagName` is the element it goes on. Left out, it's the one the selector names (`text[appBold]` goes on a `<text>`); a selector that names none or several throws Angular's error. The element is the only child of the `<page>`, `container`. `inputs`, `bindings`, `providers`, `queries`, `initialURL`, `platform`, `rerender({ inputs })` and the queries work as with `render()`, and the result has `directiveInstance` and the element's `injector` instead of `componentRef`.
 
 ### `cleanup()`
 

@@ -1,4 +1,3 @@
-import { merge, type Subscription } from 'rxjs';
 import { globalDataUpdates } from '../data-flow/host-updates';
 import { type LynxElement, scheduleSettleFlush } from '../lynx-element';
 import {
@@ -7,13 +6,14 @@ import {
   colorSchemePreference,
   watchBrowserColorScheme,
 } from '../theme/color-scheme';
+import type { ListenerSubscription } from '../listeners';
 import { tellShellColorScheme } from '../theme/shell-color-scheme';
 
 /** The class the page has while the app is drawn dark. */
 export const DARK_CLASS = 'dark';
 
-/** The current page's subscription, ended when another page takes over. */
-let following: Subscription | undefined;
+/** The current page's subscriptions, ended when another page takes over. */
+let following: readonly ListenerSubscription[] = [];
 
 /**
  * The window a page is drawn in, on Lynx for Web: the main thread runs in an
@@ -60,7 +60,7 @@ const windowOf = (page: LynxElement): Window | undefined => {
  * one page follows at a time.
  */
 export const followColorScheme = (page: LynxElement): void => {
-  following?.unsubscribe();
+  for (const subscription of following) subscription.unsubscribe();
   watchBrowserColorScheme(windowOf(page));
   const dark = () =>
     appearanceOf(
@@ -68,10 +68,14 @@ export const followColorScheme = (page: LynxElement): void => {
     ) === 'dark';
   page.setRuntimeClass(DARK_CLASS, dark());
   tellShellColorScheme(colorSchemePreference());
-  following = merge(globalDataUpdates, colorSchemeChanges).subscribe(() => {
+  const update = () => {
     tellShellColorScheme(colorSchemePreference());
     // Most global props updates leave the theme as it was, such as new
     // safe-area insets: only a change is worth a flush.
     if (page.setRuntimeClass(DARK_CLASS, dark())) scheduleSettleFlush();
-  });
+  };
+  following = [
+    globalDataUpdates.subscribe(update),
+    colorSchemeChanges.subscribe(update),
+  ];
 };

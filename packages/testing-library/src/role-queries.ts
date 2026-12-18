@@ -42,6 +42,7 @@ import {
   prettyDOM,
   queries as domQueries,
 } from '@testing-library/dom';
+import { ɵtextFieldNameOf } from '@blotch/angular-lynx';
 
 /**
  * The ARIA role of each Lynx trait that names a kind of element, as
@@ -206,14 +207,31 @@ const withStatus = (element: Element, name: string): string =>
     .join(', ');
 
 /**
+ * The element's `accessibility-label`, as a name. On iOS a text field's
+ * label also holds its states' words ("Email, Invalid", so VoiceOver still
+ * reads the text as its value), which aren't part of a name on the web: a
+ * spec's `{ name: 'Email' }` matches such a field by the name before them,
+ * as a browser's query would, or null when it has none.
+ * `*ByAccessibilityLabel` matches the whole label, which is what VoiceOver
+ * reads.
+ */
+const labelOf = (element: Element): string | null => {
+  const fieldName = ɵtextFieldNameOf(element);
+  return fieldName === undefined
+    ? element.getAttribute('accessibility-label')
+    : fieldName || null;
+};
+
+/**
  * What a screen reader reads as the element's name: its
- * `accessibility-label`, or for a `<text>`, the text it shows (iOS and
- * Android read that when the label is missing or empty), after its status.
+ * `accessibility-label` (see labelOf), or for a `<text>`, the text it shows
+ * (iOS and Android read that when the label is missing or empty), after its
+ * status.
  */
 const lynxNameOf = (element: Element): string =>
   withStatus(
     element,
-    element.getAttribute('accessibility-label') ||
+    labelOf(element) ||
       (element.localName === 'text'
         ? element.textContent!.replace(/\s+/g, ' ').trim()
         : ''),
@@ -302,10 +320,7 @@ const queryAllByAriaRole = (
           ? undefined
           : (accessibleName, element) =>
               matchesText(
-                withStatus(
-                  element,
-                  element.getAttribute('accessibility-label') || accessibleName,
-                ),
+                withStatus(element, labelOf(element) || accessibleName),
                 element,
                 name,
               ),

@@ -281,9 +281,14 @@ export {
   ɵenableList,
   ɵenableVideo,
 } from './lib/lynx-document/enable-elements';
-// Called by the testing library when it resets the Lynx environment after
-// each test: the new element tree numbers its elements from the start again.
-export { ɵforgetElements } from './lib/lynx-element/lynx-element';
+// Called by the testing library: ɵforgetElements when it resets the Lynx
+// environment after each test (the new element tree numbers its elements
+// from the start again), and ɵtextFieldNameOf when a role query matches a
+// text field's name without the states iOS puts in its label.
+export {
+  ɵforgetElements,
+  ɵtextFieldNameOf,
+} from './lib/lynx-element/lynx-element';
 // Called by the build plugin in each main-thread module that names
 // @angular/platform-browser's DOM renderer, its EventManager or an event
 // plugin, which bootstrapApplication() no longer provides on Lynx. The

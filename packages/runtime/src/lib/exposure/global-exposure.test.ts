@@ -47,7 +47,7 @@ describe('LynxGlobalExposure', () => {
       const { service } = create();
       const events = [{ 'exposure-id': 'a', 'exposure-scene': 's1' }];
 
-      globalExposureBatches.next({ type: 'exposure', events } as any);
+      globalExposureBatches.emit({ type: 'exposure', events } as any);
 
       expect(service.exposures()).toEqual(events);
       expect(service.disexposures()).toEqual([]);
@@ -57,7 +57,7 @@ describe('LynxGlobalExposure', () => {
       const { service } = create();
       const events = [{ 'exposure-id': 'b', 'exposure-scene': 's2' }];
 
-      globalExposureBatches.next({ type: 'disexposure', events } as any);
+      globalExposureBatches.emit({ type: 'disexposure', events } as any);
 
       expect(service.disexposures()).toEqual(events);
       expect(service.exposures()).toEqual([]);
@@ -66,11 +66,11 @@ describe('LynxGlobalExposure', () => {
     it('replaces exposures with each new batch', () => {
       const { service } = create();
 
-      globalExposureBatches.next({
+      globalExposureBatches.emit({
         type: 'exposure',
         events: [{ 'exposure-id': 'a' }],
       } as any);
-      globalExposureBatches.next({
+      globalExposureBatches.emit({
         type: 'exposure',
         events: [{ 'exposure-id': 'b' }],
       } as any);
@@ -82,7 +82,7 @@ describe('LynxGlobalExposure', () => {
       const { service, injector } = create();
 
       (injector as unknown as { destroy(): void }).destroy();
-      globalExposureBatches.next({
+      globalExposureBatches.emit({
         type: 'exposure',
         events: [{ 'exposure-id': 'a' }],
       } as any);

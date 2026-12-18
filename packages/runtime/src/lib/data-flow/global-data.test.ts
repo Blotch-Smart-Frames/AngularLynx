@@ -42,7 +42,7 @@ describe('LynxGlobalData', () => {
     it('takes each update published by the engine callbacks', () => {
       const { service } = create();
 
-      globalDataUpdates.next({ theme: 'Light', appLocale: 'fr-FR' });
+      globalDataUpdates.emit({ theme: 'Light', appLocale: 'fr-FR' });
 
       expect(service.globalData()).toEqual({
         theme: 'Light',
@@ -55,7 +55,7 @@ describe('LynxGlobalData', () => {
       const { service, injector } = create();
 
       (injector as unknown as { destroy(): void }).destroy();
-      globalDataUpdates.next({ theme: 'Light' });
+      globalDataUpdates.emit({ theme: 'Light' });
 
       expect(service.globalData()).toEqual({ theme: 'Dark' });
     });

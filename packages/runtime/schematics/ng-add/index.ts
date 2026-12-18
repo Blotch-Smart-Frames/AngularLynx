@@ -22,7 +22,12 @@ import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
 import { addTsconfigTypes } from '../utility/tsconfig-types';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
-import { DEFAULT_TEST_FILE_SUFFIX, listTestFiles } from '../utility/test-files';
+import {
+  DEFAULT_TEST_FILE_SUFFIX,
+  listTestFiles,
+  specTsconfigPath,
+} from '../utility/test-files';
+import { useLynxTestBuilder } from '../utility/test-target';
 import type { Schema } from './schema';
 import { VERSIONS, ownVersion } from './versions';
 
@@ -74,7 +79,7 @@ export default (options: Schema): Rule =>
       typeof buildTsConfig === 'string'
         ? buildTsConfig
         : `${projectRoot ? projectRoot + '/' : ''}tsconfig.app.json`;
-    const specTsconfig = `${projectRoot ? projectRoot + '/' : ''}tsconfig.spec.json`;
+    const specTsconfig = specTsconfigPath(project);
 
     const rules: Rule[] = [
       // The types of what the bundler handles in app code: asset and CSS
@@ -92,6 +97,12 @@ export default (options: Schema): Rule =>
       // `*.test.ts` unless add-testing is told otherwise.
       listTestFiles(project, DEFAULT_TEST_FILE_SUFFIX),
       useLynxBuilders(projectName),
+      // Angular's unit-test builder's options carry over as they are, and
+      // what an older test builder (Karma) shares with it; the rest are named.
+      // A Karma runner on the unit-test builder stays: TestBed specs run
+      // under it on Lynx too (the app spec replaceAppSpec writes avoids
+      // Vitest's `assert` for it). add-testing moves it to Vitest.
+      useLynxTestBuilder(projectName, 'keep'),
       useLynxSchematics(),
       updatePackageScripts(),
       ignoreDevLogs(),
@@ -400,11 +411,11 @@ const withLynxBudgets = (
 };
 
 /**
- * Points `ng build`, `ng serve`, `ng test` and `ng extract-i18n` at the
- * AngularLynx builders. The first two run rspeedy with
- * @blotch/rsbuild-plugin-angular-lynx added, and
- * `ng build --platform ios|android` also produces the native app; the other
- * two run Angular's unit-test and extract-i18n builders set up for Lynx. The
+ * Points `ng build`, `ng serve` and `ng extract-i18n` at the AngularLynx
+ * builders (`ng test` is `useLynxTestBuilder`'s). The first two run rspeedy
+ * with @blotch/rsbuild-plugin-angular-lynx added, and
+ * `ng build --platform ios|android` also produces the native app; the third
+ * runs Angular's extract-i18n builder set up for Lynx. The
  * build target keeps `ng new`'s Angular compiler options, which the build
  * plugin, `ng test` and `ng extract-i18n` read, and gains the app's identity
  * for native builds.
@@ -480,27 +491,6 @@ const useLynxBuilders = (projectName: string): Rule =>
       project.targets.delete('serve');
     }
     project.targets.add({ name: 'serve', ...serveDefinition });
-
-    // The Lynx unit-test builder is Angular's, set up for Lynx, so it takes
-    // the same options and `ng new`'s carry over (as do its own, when `ng add`
-    // runs again). Any other test builder (Karma, from older `ng new`
-    // versions) can't run Lynx code; its options don't apply.
-    const test = project.targets.get('test');
-    const keepTest =
-      test?.builder === '@angular/build:unit-test' ||
-      test?.builder === '@blotch/angular-lynx-build:unit-test';
-    if (test) {
-      project.targets.delete('test');
-    }
-    project.targets.add({
-      name: 'test',
-      builder: '@blotch/angular-lynx-build:unit-test',
-      ...(keepTest && {
-        options: test.options,
-        configurations: test.configurations,
-        defaultConfiguration: test.defaultConfiguration,
-      }),
-    });
 
     useLynxExtractI18n(project);
   });

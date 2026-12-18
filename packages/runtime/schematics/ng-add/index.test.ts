@@ -313,6 +313,114 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
     ]);
   });
 
+  describe('the test target', () => {
+    const angularJson = () =>
+      tree.readJson('angular.json') as {
+        projects: {
+          'my-app': { architect: Record<string, Record<string, unknown>> };
+        };
+      };
+
+    const setTestTarget = (test: Record<string, unknown>) => {
+      const json = angularJson();
+      json.projects['my-app'].architect['test'] = test;
+      tree.overwrite('angular.json', JSON.stringify(json));
+    };
+
+    it("keeps ng new's unit-test target's options on the Lynx builder", async () => {
+      await ngNew('npm@11.6.0');
+      const { builder, ...ngNewTarget } =
+        angularJson().projects['my-app'].architect['test']!;
+      expect(builder).toBe('@angular/build:unit-test');
+
+      await ngAdd();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        ...ngNewTarget,
+      });
+    });
+
+    // `ng new --test-runner karma` writes the unit-test builder with Karma's
+    // runner. TestBed specs run under it on Lynx, so `ng add` keeps it (the
+    // spec it writes avoids Vitest's \`assert\` for that); add-testing, whose
+    // library runs only under Vitest, moves it.
+    it("keeps the Karma runner of ng new's unit-test target", async () => {
+      await ngNew('npm@11.6.0');
+      const karma = {
+        builder: '@angular/build:unit-test',
+        options: { runner: 'karma', browsers: ['ChromeHeadless'] },
+      };
+      setTestTarget(karma);
+
+      await ngAdd();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        ...karma,
+        builder: '@blotch/angular-lynx-build:unit-test',
+      });
+    });
+
+    // An app from an older `ng new` tests with Karma, maybe with its own
+    // tsconfig: the specs keep compiling with it.
+    it('keeps the options a Karma target shares with the Lynx builder, and gives its tsconfig the client types', async () => {
+      await ngNew('npm@11.6.0');
+      tree.create(
+        'tsconfig.test.json',
+        JSON.stringify({ compilerOptions: { types: ['jasmine'] } }),
+      );
+      // A Karma app has neither.
+      const pkg = tree.readJson('package.json') as {
+        devDependencies: Record<string, string>;
+      };
+      delete pkg.devDependencies['vitest'];
+      delete pkg.devDependencies['jsdom'];
+      tree.overwrite('package.json', JSON.stringify(pkg));
+      setTestTarget({
+        builder: '@angular-devkit/build-angular:karma',
+        options: {
+          polyfills: ['zone.js', 'zone.js/testing'],
+          tsConfig: 'tsconfig.test.json',
+          karmaConfig: 'karma.conf.js',
+        },
+        configurations: { ci: { watch: false, browsers: 'ChromeHeadless' } },
+      });
+      const warnings: string[] = [];
+      const logging = runner.logger.subscribe((entry) => {
+        if (entry.level === 'warn') {
+          warnings.push(entry.message);
+        }
+      });
+
+      await ngAdd();
+      logging.unsubscribe();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { tsConfig: 'tsconfig.test.json' },
+        configurations: { ci: { watch: false } },
+      });
+      // The specs now run with Vitest, as Angular's Karma-to-Vitest
+      // migration leaves them, and Vitest's runner needs its packages.
+      expect(types('tsconfig.test.json')).toEqual([
+        'vitest/globals',
+        '@blotch/angular-lynx-build/client',
+      ]);
+      expect(
+        (tree.readJson('package.json') as { devDependencies: object })
+          .devDependencies,
+      ).toMatchObject({
+        vitest: expect.any(String),
+        jsdom: expect.any(String),
+      });
+      expect(warnings).toContainEqual(
+        expect.stringMatching(
+          /^The test target's polyfills, karmaConfig, browsers \(options of @angular-devkit\/build-angular:karma\) don't apply/,
+        ),
+      );
+    });
+  });
+
   it('writes no spec for an app made without tests', async () => {
     await ngNew('npm@11.6.0', { skipTests: true });
 

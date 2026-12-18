@@ -1,4 +1,11 @@
-export { render, renderDirective, cleanup, waitForUpdate } from './render.js';
+export {
+  render,
+  renderDirective,
+  cleanup,
+  setPlatform,
+  waitForUpdate,
+} from './render.js';
+export type { FakePlatform } from './platform.js';
 export type {
   RenderDirectiveOptions,
   RenderDirectiveResult,
@@ -71,7 +78,12 @@ export type {
   FakePhotoLibraryPermission,
   SavedPhoto,
 } from './photo-library.js';
-export { openedAppSettings, openedURLs, openLink } from './linking.js';
+export {
+  openedAppSettings,
+  openedMailApp,
+  openedURLs,
+  openLink,
+} from './linking.js';
 export { setOnline } from './network.js';
 export {
   emitMotion,

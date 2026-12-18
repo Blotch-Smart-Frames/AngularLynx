@@ -1,0 +1,20 @@
+# Layer 6, the app's own iOS build only: LynxLinking.openMailApp(). The
+# linking page's "Mail" line opens the phone's mail app at its inbox, through
+# Mail's message:// scheme. The iOS Simulator has no Mail app, so iOS opens
+# nothing and the shell's AngularLynxLinking module answers failed, which the
+# line shows as "Mail: failed". That proves the module has the method and
+# answers when there's no mail app; a module without it would leave the
+# runtime rejecting with unavailable. Mail opening needs a phone.
+#
+# Android isn't run: whether its emulator has a mail app depends on the
+# system image, and one that does comes to the front over the app.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Open canvas
+- tapOn: Open linking
+- tapOn: 'Mail: tap'
+- extendedWaitUntil:
+    visible: 'Mail: failed'
+    timeout: 15000

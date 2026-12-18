@@ -446,6 +446,13 @@ test('a tap opens a link in a new tab', async ({ page, context }) => {
   await expect(page.getByText('Settings: unavailable')).toBeVisible();
   expect(context.pages()).toHaveLength(tabs);
 
+  // Nor can it open the mail app's inbox: openMailApp() rejects with
+  // unavailable rather than opening a mailto: tab, which would start a new
+  // message.
+  await page.getByText('Mail: tap', { exact: true }).click();
+  await expect(page.getByText('Mail: unavailable')).toBeVisible();
+  expect(context.pages()).toHaveLength(tabs);
+
   expect(errors, 'the app logged errors while running').toEqual([]);
 });
 

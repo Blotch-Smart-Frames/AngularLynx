@@ -75,18 +75,21 @@ describe('intlApiPackages', () => {
         package: '@formatjs/intl-pluralrules',
         perLanguage: true,
         ownData: false,
+        settableDefault: true,
       },
       {
         api: 'NumberFormat',
         package: '@formatjs/intl-numberformat',
         perLanguage: false,
         ownData: false,
+        settableDefault: true,
       },
       {
         api: 'ListFormat',
         package: '@formatjs/intl-listformat',
         perLanguage: false,
         ownData: false,
+        settableDefault: false,
       },
     ]);
   });
@@ -98,6 +101,7 @@ describe('intlApiPackages', () => {
         package: '@formatjs/intl-segmenter',
         perLanguage: false,
         ownData: true,
+        settableDefault: false,
       },
     ]);
   });

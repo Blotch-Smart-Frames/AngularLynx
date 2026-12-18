@@ -46,42 +46,112 @@ export const resolveScriptChecks = (
 };
 
 /**
- * The modules named in `scriptChecksAllow`, whose call-time patterns the app
- * accepts (see {@link allowCallTimePatterns}): the plugin's own option wins,
- * as with `scriptChecks`, then angular.json's `scriptChecksAllow` build
- * option, and none without either.
+ * A `scriptChecksAllow` entry as an app writes it: the path of a file or its
+ * end, or an object with that path as `module`. `optional: true` sets the
+ * entry ahead of its module, such as a package the app will take on: it
+ * warns that it accepted nothing only once its module is in the build (see
+ * {@link staleAllowEntries}).
+ */
+export type ScriptChecksAllowEntry =
+  | string
+  | { readonly module: string; readonly optional?: boolean };
+
+/**
+ * A `scriptChecksAllow` entry as the check reads it, whichever way it was
+ * written.
+ */
+export type AllowEntry = {
+  readonly module: string;
+  readonly optional: boolean;
+};
+
+/** The keys an entry object takes. */
+const ENTRY_KEYS: readonly string[] = ['module', 'optional'];
+
+/** An entry object, as the error messages show one. */
+const ENTRY_EXAMPLE = "{ module: 'zod/v4/core/regexes.js', optional: true }";
+
+/**
+ * One entry, checked: a path with text, or an object with only `module`, a
+ * path with text, and `optional`, true or false.
+ *
+ * @returns The entry, or undefined when it's neither a string nor an object,
+ *   which the caller reports for the whole list, as it did before entries
+ *   could be objects.
+ * @throws When the entry is an object the check can't take, naming what's
+ *   wrong with it.
+ */
+const allowEntry = (entry: unknown, index: number): AllowEntry | undefined => {
+  if (typeof entry === 'string') {
+    return entry.trim() === '' ? undefined : { module: entry, optional: false };
+  }
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    return undefined;
+  }
+  const where = `pluginAngularLynx(): scriptChecksAllow[${index}]`;
+  // A mistyped `optional` would otherwise leave the entry required, and
+  // warn on every build without saying why.
+  const unknown = Object.keys(entry).find((key) => !ENTRY_KEYS.includes(key));
+  if (unknown !== undefined) {
+    throw new Error(
+      `${where} has ${JSON.stringify(unknown)}, which an entry doesn't take: an entry is a module's path, or an object with "module" and, optionally, "optional", such as ${ENTRY_EXAMPLE}.`,
+    );
+  }
+  const { module, optional = false } = entry as {
+    readonly module?: unknown;
+    readonly optional?: unknown;
+  };
+  if (typeof module !== 'string' || module.trim() === '') {
+    throw new Error(
+      `${where} needs "module", the path of a file or its end, such as ${ENTRY_EXAMPLE}, not ${JSON.stringify(entry)}.`,
+    );
+  }
+  if (typeof optional !== 'boolean') {
+    throw new Error(
+      `${where} has "optional": ${JSON.stringify(optional)}, which must be true or false.`,
+    );
+  }
+  return { module, optional };
+};
+
+/**
+ * The entries of `scriptChecksAllow`, whose modules' call-time patterns the
+ * app accepts (see {@link allowCallTimePatterns}): the plugin's own option
+ * wins, as with `scriptChecks`, then angular.json's `scriptChecksAllow`
+ * build option, and none without either.
  *
  * @param option - The plugin's `scriptChecksAllow` option.
  * @param buildOptions - The Angular CLI's build options, under `ng build` or
  *   `ng serve`.
- * @returns A copy of the entries.
- * @throws When the value isn't an array of non-empty strings.
+ * @returns The entries, each as the check reads it.
+ * @throws When the value isn't an array of non-empty strings and entry
+ *   objects, or an entry object has a key it doesn't take, no `module`, or
+ *   an `optional` that isn't true or false.
  */
 export const resolveScriptChecksAllow = (
-  option: readonly string[] | undefined,
+  option: readonly ScriptChecksAllowEntry[] | undefined,
   buildOptions: Readonly<Record<string, unknown>> | undefined,
-): readonly string[] => {
+): readonly AllowEntry[] => {
   // Only an unset option falls through: an explicit null is checked below.
   const fromBuild = buildOptions?.['scriptChecksAllow'];
   const value: unknown =
     option !== undefined ? option : fromBuild !== undefined ? fromBuild : [];
   // Each index, as the matcher reads them: not the array's own iterator,
   // which a JavaScript config could replace, and a hole as undefined, which
-  // every() would skip.
+  // map() would skip.
   const entries = Array.isArray(value)
-    ? Array.from({ length: value.length }, (_, index): unknown => value[index])
+    ? Array.from({ length: value.length }, (_, index): AllowEntry | undefined =>
+        allowEntry(value[index], index),
+      )
     : undefined;
-  if (
-    !entries?.every((entry) => typeof entry === 'string' && entry.trim() !== '')
-  ) {
+  if (!entries?.every((entry) => entry !== undefined)) {
     // angular.json's schema checks the type, but not that an entry has
     // text, and a plain rspeedy app's lynx.config.ts may be JavaScript.
     throw new Error(
       `pluginAngularLynx(): scriptChecksAllow must be an array of module paths, such as ['zod/v4/core/regexes.js'], not ${JSON.stringify(value)}.`,
     );
   }
-  // A plain copy of what was checked.
-  return entries as readonly string[];
+  return entries as readonly AllowEntry[];
 };
 
 /**
@@ -164,19 +234,112 @@ export const allowCallTimePatterns = (
 };
 
 /**
+ * An entry that accepted nothing in a build, and whether what it's for is
+ * in that build: its package, or for the app's own paths its file or folder.
+ */
+export type StaleAllowEntry = {
+  readonly module: string;
+  readonly inBuild: boolean;
+};
+
+/**
+ * The npm package an entry's path starts with (`zod`, `@scope/name`), read
+ * after its last `node_modules/` if it has one, or undefined for a path
+ * that can't name one (a scope alone, or an absolute path).
+ */
+const entryPackage = (name: string): string | undefined => {
+  const marker = 'node_modules/';
+  const at = name.lastIndexOf(marker);
+  const [first, second] = name
+    .slice(at === -1 ? 0 : at + marker.length)
+    .split('/');
+  if (!first) return undefined;
+  if (!first.startsWith('@')) return first;
+  return second ? `${first}/${second}` : undefined;
+};
+
+/**
+ * Whether the build holds what an entry is for, as {@link staleAllowEntries}
+ * decides it. A package's path counts once any of the package's files is
+ * bundled, so a folder, a glob, a misspelled file or one the package has
+ * moved warns once the package is there. The app's own paths, such as
+ * `src/app/slug.ts`, count when the file is bundled, or a file in the folder
+ * the entry names. A glob, which never names a file, always counts.
+ */
+const isInBuild = (
+  entry: string,
+  files: readonly string[],
+  sep: string,
+): boolean => {
+  const name = slashed(entry).replace(/^\.\//, '');
+  if (name.includes('*')) return true;
+  const folder = `${name.replace(/\/+$/, '')}/`;
+  const packageFolder = entryPackage(name);
+  return files.some((file) => {
+    const filePath = sep === '\\' ? slashed(file) : file;
+    return (
+      namesFile(entry, file, sep) ||
+      filePath.includes(`/${folder}`) ||
+      (folder.startsWith('/') && filePath.startsWith(folder)) ||
+      (packageFolder !== undefined &&
+        filePath.includes(`/node_modules/${packageFolder}/`))
+    );
+  });
+};
+
+/**
+ * The entries that accepted nothing (AllowedProblems.unused) to warn about:
+ * every one written as a path, and an optional one only when what it's for
+ * is in the build (see {@link isInBuild}), so a template can set an entry
+ * ahead of the package it's for. While the package is absent an optional
+ * entry is quiet, a mistyped one too: the trade for being quiet until the
+ * package arrives. Once it's there, a wrong path warns as a plain one does.
+ * A module listed both ways warns as a path does.
+ *
+ * @param unused - The entries' modules that accepted nothing.
+ * @param allow - The entries, to tell which are optional.
+ * @param files - The bundle's modules' files.
+ * @param sep - The separator between folders in the bundler's paths.
+ * @returns The entries to warn about, in `unused`'s order.
+ */
+export const staleAllowEntries = (
+  unused: readonly string[],
+  allow: readonly AllowEntry[],
+  files: readonly string[],
+  sep: string = path.sep,
+): StaleAllowEntry[] =>
+  unused.flatMap((module) => {
+    const inBuild = isInBuild(module, files, sep);
+    const optional = allow
+      .filter((entry) => entry.module === module)
+      .every((entry) => entry.optional);
+    return optional && !inBuild ? [] : [{ module, inBuild }];
+  });
+
+/**
  * The warning about `scriptChecksAllow` entries that accepted nothing in
  * this build: a mistyped path, a folder or a glob, a module the app no
- * longer bundles, or one that no longer builds such a pattern (a package
- * that fixed it), or builds it only as it loads or with flags the check
- * can't read, which an entry never accepts. So it says what an entry
- * accepts, not that the path is wrong.
+ * longer bundles, or doesn't yet, or one that no longer builds such a
+ * pattern (a package that fixed it), or builds it only as it loads or with
+ * flags the check can't read, which an entry never accepts. So it says what
+ * an entry accepts, not that the path is wrong, and, for an entry whose
+ * module isn't in the build, how to set it ahead of that module.
  *
- * @param unused - The entries (AllowedProblems.unused), at least one.
+ * @param unused - The entries (see {@link staleAllowEntries}), at least one.
  * @returns The message.
  */
-export const unusedAllowMessage = (unused: readonly string[]): string => {
+export const unusedAllowMessage = (
+  unused: readonly StaleAllowEntry[],
+): string => {
   const one = unused.length === 1;
-  return `"scriptChecksAllow" lists ${unused.map((entry) => JSON.stringify(entry)).join(', ')}, which accepted no pattern in this build of the Lynx bundle. An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported. An entry is a file's path or its end, such as "zod/v4/core/regexes.js" or "src/app/slug.ts", not a folder or a glob. ${one ? 'Remove it, or correct the path if it names' : 'Remove them, or correct the path of any that names'} the wrong file.`;
+  const quoted = (entries: readonly StaleAllowEntry[], and: string) =>
+    entries.map(({ module }) => JSON.stringify(module)).join(and);
+  const absent = unused.filter(({ inBuild }) => !inBuild);
+  const ahead =
+    absent[0] === undefined
+      ? ''
+      : ` If ${one ? 'the path' : `the path of ${quoted(absent, ' or ')}`} is right but the app doesn't bundle that module yet, write ${one ? 'the' : 'its'} entry as { "module": ${JSON.stringify(absent[0].module)}, "optional": true }, which warns only once its module is in the build and accepts nothing.`;
+  return `"scriptChecksAllow" lists ${quoted(unused, ', ')}, which accepted no pattern in this build of the Lynx bundle. An entry accepts only a pattern with a Unicode property escape that its module builds in a function, with flags the check can read; a pattern built as the module loads is always reported. An entry is a file's path or its end, such as "zod/v4/core/regexes.js" or "src/app/slug.ts", not a folder or a glob. ${one ? 'Remove it, or correct the path if it names' : 'Remove them, or correct the path of any that names'} the wrong file.${ahead}`;
 };
 
 /**
@@ -1565,7 +1728,7 @@ export type ScriptChecksOptions = {
   readonly level: Exclude<ScriptChecks, 'off'>;
   readonly rootPath: string;
   /** The `scriptChecksAllow` entries (see {@link allowCallTimePatterns}). */
-  readonly allow: readonly string[];
+  readonly allow: readonly AllowEntry[];
 };
 
 /**
@@ -1580,7 +1743,8 @@ export type ScriptChecksOptions = {
  * come and go.
  *
  * The patterns built when called in the modules `allow` names are left out,
- * and the entries that left nothing out are one warning, at every level.
+ * and the entries that left nothing out are one warning, at every level,
+ * but for an optional entry whose module isn't in the build.
  */
 export class ScriptChecksPlugin {
   readonly #options: ScriptChecksOptions;
@@ -1614,7 +1778,7 @@ export class ScriptChecksPlugin {
         }
         const { problems, unused } = allowCallTimePatterns(
           collector.problemsIn(files),
-          allow,
+          allow.map(({ module }) => module),
         );
         const report = (message: string, fails: boolean): void => {
           const reports = fails ? compilation.errors : compilation.warnings;
@@ -1632,7 +1796,12 @@ export class ScriptChecksPlugin {
         }
         // A stale entry hides nothing, so it never fails the build; it's
         // said so the list doesn't outlive what it was for.
-        if (unused.length > 0) report(unusedAllowMessage(unused), false);
+        const stale = staleAllowEntries(
+          unused,
+          allow,
+          files.map(({ file }) => file),
+        );
+        if (stale.length > 0) report(unusedAllowMessage(stale), false);
       });
     });
   }
@@ -1652,7 +1821,7 @@ export const applyScriptChecks = (
   }: {
     readonly level: ScriptChecks;
     readonly collector: ScriptProblemCollector;
-    readonly allow: readonly string[];
+    readonly allow: readonly AllowEntry[];
   },
 ): void => {
   if (level === 'off') return;

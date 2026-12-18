@@ -2085,6 +2085,24 @@ The shells' `InputUI` fills the gap in app builds (`ng build --platform`). It su
 
 ---
 
+## An iOS `email` or `password` `<input>` capitalizes its first letter
+
+### What you'd expect (web)
+
+Safari never capitalizes or autocorrects an `email` or `password` input, whatever `autocapitalize` and `autocorrect` say ([MDN](https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Global_attributes/autocapitalize)). For any other field, `autocapitalize` (`none`/`off`, `sentences`, `words`, `characters`) chooses.
+
+### What Lynx does
+
+On iOS, XElement's `<input>` (Lynx 4.1.0) keeps UIKit's text defaults: its `type` setter sets only the keyboard type, the key listener and secure entry, and nothing sets `autocapitalizationType`. So an `email` or `password` field's keyboard opens shifted, and `grace@example.com` is typed `Grace@example.com`, with autocorrect on unless `ios-auto-correct="false"`. Lynx has no capitalization attribute, so an app can't turn it off. Lynx Explorer and apps that embed Lynx themselves still capitalize.
+
+Android already matches the web: XElement's input types carry no `TYPE_TEXT_FLAG_CAP_*` flag (email `0x280021`, password `0x280081`, text `0x200001`, with Google's keyboard), so every field's keyboard opens in lowercase. That includes plain text fields, which can't ask for a capital either.
+
+### The fix in AngularLynx
+
+The iOS shell's `InputUI.swift` gives a field with the email keyboard or secure entry `autocapitalizationType = .none` and `autocorrectionType = .no` in app builds (`ng build --platform ios`), in `propsDidUpdate`, so the attributes' order doesn't matter. It takes over `ios-auto-correct`, so an app's choice of autocorrect still wins; capitalization stays off. Other fields keep UIKit's defaults, so a `username` field, or a password a Show button turns into text, still opens shifted until a web-style `autocapitalize` attribute lands.
+
+---
+
 ## `object-fit` and `object-position` are not supported — use the `mode` attribute
 
 ### What you'd expect (web)

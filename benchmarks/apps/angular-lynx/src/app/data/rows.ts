@@ -20,29 +20,24 @@ const TINTS = ['#1c1c1e', '#232326', '#2a2a33'];
 
 export const styles = {
   // React Native lays a view out as a flex column by default; Lynx doesn't.
+  // Padding is one shorthand, as the original's paddingVertical and
+  // paddingHorizontal are two keys: a [style] binding sets each key with a
+  // call of its own, so longhands would cost each row three more.
   page: {
     display: 'flex',
     'flex-direction': 'column',
     flex: '1',
-    'padding-top': '60px',
-    'padding-left': '12px',
-    'padding-right': '12px',
+    padding: '60px 12px 0',
     'background-color': '#000000',
   },
   head: { color: '#ffffff', 'font-size': '11px', 'margin-bottom': '8px' },
   row: {
-    'padding-top': '6px',
-    'padding-bottom': '6px',
-    'padding-left': '10px',
-    'padding-right': '10px',
+    padding: '6px 10px',
     'border-radius': '8px',
     'margin-bottom': '4px',
   },
   selected: {
-    'padding-top': '6px',
-    'padding-bottom': '6px',
-    'padding-left': '10px',
-    'padding-right': '10px',
+    padding: '6px 10px',
     'border-radius': '8px',
     'margin-bottom': '4px',
     'background-color': '#0a84ff',

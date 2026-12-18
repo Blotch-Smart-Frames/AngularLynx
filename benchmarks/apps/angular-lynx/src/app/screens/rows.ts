@@ -51,12 +51,11 @@ const markEvent = (name: string): void => {
       }
     </view>
   `,
-  styles: `
-    :host {
-      display: flex;
-      flex: 1;
-    }
-  `,
+  // A host style, as the Angular Native page has, rather than a styles
+  // block: a component with styles keeps Emulated encapsulation, which gives
+  // every element the template makes a scope class, a __SetClasses call each
+  // that the original's screen, with no styles, doesn't make.
+  host: { style: 'display: flex; flex: 1' },
 })
 export class Rows {
   protected readonly styles = styles;

@@ -329,15 +329,20 @@ export const colorChannels = (value: string): string | undefined => {
 };
 
 /**
- * Whether a value is one color that isn't opaque, such as the `rgba()` an
- * opacity modifier on a color Tailwind knows is lowered to.
+ * Whether a value holds one color, alone or in a shorthand
+ * (`1px solid rgba(0, 0, 0, 0.5)`), and it isn't opaque, such as the
+ * `rgba()` an opacity modifier on a color Tailwind knows is lowered to.
  *
  * @param value - A declaration's value.
- * @returns Whether it's one color this can evaluate, with an alpha below 1.
+ * @returns Whether exactly one of its parts is a color this can evaluate,
+ *   with an alpha below 1.
  */
 export const isTranslucent = (value: string): boolean => {
-  const color = oneColor(value);
-  return color !== undefined && clamp01(color.alpha) < 1;
+  const colors = valueParser(value).nodes.flatMap((node) => {
+    const color = parseColor(node);
+    return color ? [color] : [];
+  });
+  return colors.length === 1 && clamp01(colors[0]!.alpha) < 1;
 };
 
 /**

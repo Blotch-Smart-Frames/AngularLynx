@@ -366,7 +366,7 @@ describe('colorChannels', () => {
 });
 
 describe('isTranslucent', () => {
-  it('says whether a value is one color with an alpha below 1', () => {
+  it('says whether a value holds one color, with an alpha below 1', () => {
     expect(
       [
         'rgba(0, 0, 0, 0.5)',
@@ -376,7 +376,22 @@ describe('isTranslucent', () => {
         'rgb(0, 0, 0)',
         'var(--x)',
         'rgba(0, 0, 0, 0.5) rgba(0, 0, 0, 0.5)',
+        // A shorthand's color.
+        '1px solid rgba(0, 0, 0, 0.5)',
+        '1px solid #000',
+        '1px solid var(--x)',
       ].map((value) => isTranslucent(value)),
-    ).toEqual([true, true, true, false, false, false, false]);
+    ).toEqual([
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
   });
 });

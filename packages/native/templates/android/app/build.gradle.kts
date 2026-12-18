@@ -47,7 +47,7 @@ android {
 
     defaultConfig {
         applicationId = appConfig("applicationId")
-        // Lynx 4.1's AARs declare minSdk 16, but Lynx Explorer and Lynx's
+        // Lynx 4.3's AARs declare minSdk 16, but Lynx Explorer and Lynx's
         // integration guide use 24, the oldest version Lynx tests on.
         minSdk = 24
         // Google Play requires new apps and updates to target a recent API

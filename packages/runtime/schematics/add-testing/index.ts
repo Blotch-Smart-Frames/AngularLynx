@@ -2,8 +2,10 @@ import {
   type Rule,
   type Tree,
   chain,
+  noop,
   SchematicsException,
 } from '@angular-devkit/schematics';
+import type { JsonObject } from '@angular-devkit/core';
 import {
   addDependency,
   DependencyType,
@@ -18,6 +20,12 @@ import {
 
 import type { Schema } from './schema';
 import { VERSIONS, ownVersion } from '../ng-add/versions';
+import {
+  COMPONENT_SCHEMATIC,
+  DEFAULT_TEST_FILE_SUFFIX,
+  type TestFileSuffix,
+  listTestFiles,
+} from '../utility/test-files';
 
 export default (options: Schema): Rule =>
   async (tree: Tree) => {
@@ -40,12 +48,70 @@ export default (options: Schema): Rule =>
       );
     }
 
+    // Given, the suffix is recorded as the component schematic's default;
+    // not given, the one recorded there already (by an earlier run, or by
+    // hand) decides which test files the tsconfigs list.
+    const suffix =
+      options.testFileSuffix ??
+      componentTestFileSuffix(project.extensions['schematics']) ??
+      componentTestFileSuffix(workspace.extensions['schematics']) ??
+      DEFAULT_TEST_FILE_SUFFIX;
+
     return chain([
       useLynxTestBuilder(projectName),
+      listTestFiles(project, suffix),
+      options.testFileSuffix
+        ? recordTestFileSuffix(projectName, options.testFileSuffix)
+        : noop(),
       updatePackageScripts(),
       addTestingDependencies(),
     ]);
   };
+
+/**
+ * The `testFileSuffix` default angular.json's `schematics` (a project's, or
+ * the workspace's) sets for the component schematic.
+ */
+const componentTestFileSuffix = (
+  schematics: unknown,
+): TestFileSuffix | undefined => {
+  if (!isJsonObject(schematics)) {
+    return undefined;
+  }
+  const defaults = schematics[COMPONENT_SCHEMATIC];
+  const suffix = isJsonObject(defaults)
+    ? defaults['testFileSuffix']
+    : undefined;
+  return suffix === 'test' || suffix === 'spec' ? suffix : undefined;
+};
+
+const isJsonObject = (value: unknown): value is JsonObject =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * Records the suffix as the project's default for the component schematic,
+ * where Angular CLI reads it for `ng generate component`. One setting then
+ * decides both how components' tests are named and which files the tsconfigs
+ * list, so the two can't disagree.
+ */
+const recordTestFileSuffix = (
+  projectName: string,
+  suffix: TestFileSuffix,
+): Rule =>
+  updateWorkspace((workspace) => {
+    const project = workspace.projects.get(projectName)!;
+    const schematics = isJsonObject(project.extensions['schematics'])
+      ? project.extensions['schematics']
+      : {};
+    const defaults = schematics[COMPONENT_SCHEMATIC];
+    project.extensions['schematics'] = {
+      ...schematics,
+      [COMPONENT_SCHEMATIC]: {
+        ...(isJsonObject(defaults) ? defaults : {}),
+        testFileSuffix: suffix,
+      },
+    };
+  });
 
 /**
  * Tests run with `ng test`, through the AngularLynx unit-test builder (which

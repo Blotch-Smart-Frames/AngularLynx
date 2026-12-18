@@ -12,6 +12,25 @@ ng generate @blotch/angular-lynx:add-testing
 - **No config files.** `ng test` loads the library's setup by itself whenever the project has the library. You don't write a Vitest config or a setup file.
 - **New components come with a test.** From then on, `ng generate component` adds a `*.test.ts` that renders the component with `render()`.
 
+### Name tests `*.spec.ts`
+
+Does your repo run another test runner over `*.test.*` files, such as `bun test` at a monorepo's root? Keep the app's tests out of its way:
+
+```bash
+ng generate @blotch/angular-lynx:add-testing --test-file-suffix spec
+```
+
+- **Generated tests are `*.spec.ts`.** It records the suffix in `angular.json`, where `ng generate component` reads it:
+
+  ```json title="angular.json"
+  "schematics": {
+    "@blotch/angular-lynx:component": { "testFileSuffix": "spec" }
+  }
+  ```
+
+- **The tsconfigs follow.** `tsconfig.app.json` excludes `src/**/*.spec.ts`, and `tsconfig.spec.json` includes it.
+- **`ng test` needs nothing.** It runs `*.spec.ts` and `*.test.ts` files either way.
+
 To install the library by hand instead:
 
 ```bash

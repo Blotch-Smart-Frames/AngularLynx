@@ -31,6 +31,7 @@ import {
   testFileGlob,
 } from '../utility/test-files';
 import { addTsconfigTypes } from '../utility/tsconfig-types';
+import { lynxTestTarget, useLynxTestBuilder } from '../utility/test-target';
 
 export default (options: Schema): Rule =>
   async (tree: Tree) => {
@@ -68,7 +69,13 @@ export default (options: Schema): Rule =>
     return chain([
       warnWithoutSpecTsconfig(specTsconfig, suffix),
       warnIfTestTargetLeavesOut(project, suffix),
-      useLynxTestBuilder(projectName),
+      // Tests run with `ng test`, through the AngularLynx unit-test builder
+      // (which `ng add` already sets up; this covers projects set up before
+      // it). It sets up the testing library's Lynx environment itself when
+      // the package is installed, so the project needs no Vitest config or
+      // setup file of its own. The library runs only under Vitest, so a
+      // Karma runner moves to it.
+      useLynxTestBuilder(projectName, 'vitest'),
       listTestFiles(project, suffix),
       options.testFileSuffix
         ? recordTestFileSuffix(projectName, options.testFileSuffix)
@@ -84,8 +91,6 @@ export default (options: Schema): Rule =>
   };
 
 const TESTING_LIBRARY_SETUP = '@blotch/angular-lynx-testing-library/setup';
-
-const LYNX_UNIT_TEST_BUILDER = '@blotch/angular-lynx-build:unit-test';
 
 /**
  * Names what an app without tsconfig.spec.json (one made with
@@ -107,20 +112,21 @@ const warnWithoutSpecTsconfig =
   };
 
 /**
- * Names a Lynx test target's `include` that finds no test with this suffix.
- * The builder's default finds `*.spec.ts` and `*.test.ts`, but a target's own
- * list replaces it, and add-testing keeps a Lynx target as it is. An entry
- * finds the tests when it names the suffix, or names neither suffix (a folder,
- * or a glob of every TypeScript file), which the builder reads as every test
- * file it matches.
+ * Names a test target's `include` that finds no test with this suffix, as
+ * the target is once it runs on the Lynx builder (an older builder's
+ * `include` carries over). The builder's default finds `*.spec.ts` and
+ * `*.test.ts`, but a target's own list replaces it. An entry finds the tests
+ * when it names the suffix, or names neither suffix (a folder, or a glob of
+ * every TypeScript file), which the builder reads as every test file it
+ * matches.
  */
 const warnIfTestTargetLeavesOut =
   (project: workspaces.ProjectDefinition, suffix: TestFileSuffix): Rule =>
   (_tree: Tree, context: SchematicContext) => {
-    const test = project.targets.get('test');
-    if (test?.builder !== LYNX_UNIT_TEST_BUILDER) {
-      return;
-    }
+    const { target: test } = lynxTestTarget(
+      project.targets.get('test'),
+      'vitest',
+    );
     const finds = (entry: unknown) =>
       typeof entry === 'string' &&
       (entry.includes(`.${suffix}.`) || !/\.(test|spec)\./.test(entry));
@@ -213,28 +219,6 @@ const recordTestFileSuffix = (
           }
         : {}),
     };
-  });
-
-/**
- * Tests run with `ng test`, through the AngularLynx unit-test builder (which
- * `ng add` already sets up; this covers projects set up before it). It sets
- * up the testing library's Lynx environment itself when the package is
- * installed, so the project needs no Vitest config or setup file of its own.
- */
-const useLynxTestBuilder = (projectName: string): Rule =>
-  updateWorkspace((workspace) => {
-    const project = workspace.projects.get(projectName)!;
-    const test = project.targets.get('test');
-    if (test?.builder === LYNX_UNIT_TEST_BUILDER) {
-      return;
-    }
-    if (test) {
-      project.targets.delete('test');
-    }
-    project.targets.add({
-      name: 'test',
-      builder: LYNX_UNIT_TEST_BUILDER,
-    });
   });
 
 const updatePackageScripts = (): Rule => {

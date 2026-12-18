@@ -1,0 +1,21 @@
+timestamp,device,os_build,app,bundle_id,run,previous_app,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,peak_memory_mb,thermal_state,battery_percent,charging,host_load
+2026-12-18T12:34:15+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,1,angular-lynx,85.4,123.7,28.8,,,Nominal,97,true,6.1
+2026-12-18T12:34:18+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,2,angular-lynx,82.5,130.6,29.0,,,Nominal,97,true,6.1
+2026-12-18T12:34:22+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,3,angular-lynx,87.8,125.0,31.1,,,Nominal,97,true,6.0
+2026-12-18T12:34:25+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,4,angular-lynx,85.5,120.9,29.0,,,Nominal,97,true,5.6
+2026-12-18T12:34:29+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,angular-lynx,90.5,129.2,31.2,,,Nominal,97,true,5.7
+2026-12-18T12:48:20+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,1,nativescript-angular,333.1,336.6,215.8,,,Fair,99,false,9.5
+2026-12-18T12:48:23+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,2,nativescript-angular,331.8,358.6,224.4,,,Fair,99,false,9.5
+2026-12-18T12:48:27+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,3,nativescript-angular,336.9,332.3,195.7,,,Fair,99,false,9.0
+2026-12-18T12:48:30+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,4,nativescript-angular,333.4,328.6,194.7,,,Fair,99,false,8.8
+2026-12-18T12:48:34+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,5,nativescript-angular,331.8,327.3,193.7,,,Fair,99,false,8.2
+2026-12-18T13:03:53+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,6,angular-lynx,86.2,122.0,28.9,,,Nominal,99,false,21.5
+2026-12-18T13:03:57+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,7,angular-lynx,90.5,126.8,30.8,,,Nominal,99,false,20.7
+2026-12-18T13:04:01+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,8,angular-lynx,87.1,120.6,28.4,,,Nominal,99,false,21.0
+2026-12-18T13:04:06+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,9,angular-lynx,82.5,121.2,29.6,,,Nominal,99,false,20.1
+2026-12-18T13:04:10+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,10,angular-lynx,91.2,123.6,29.1,,,Nominal,99,false,20.2
+2026-12-18T13:13:49+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,6,nativescript-angular,331.7,327.0,195.8,,,Fair,99,false,38.6
+2026-12-18T13:13:55+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,7,nativescript-angular,330.7,325.7,192.0,,,Fair,99,false,38.1
+2026-12-18T13:13:59+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,8,nativescript-angular,334.0,353.9,217.7,,,Fair,99,false,36.3
+2026-12-18T13:14:04+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,9,nativescript-angular,331.4,338.4,202.8,,,Fair,99,false,36.2
+2026-12-18T13:14:10+00:00,"iPhone15,2",27.2.1 (24B156),nativescript-angular,com.angularlynx.bench.rival,10,nativescript-angular,336.6,332.1,196.0,,,Fair,99,false,36.2

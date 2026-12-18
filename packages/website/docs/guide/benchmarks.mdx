@@ -50,27 +50,28 @@ The full results: every run, the other measures, and what they show. Open a sect
 
 <Accordion heading="launch" title="Every launch, its first frame and memory">
 
-- **The first screen is complete sooner than in React Native, Angular Native, NativeScript Angular and Ionic Angular.** AngularLynx's list is drawn 165 to 190 ms after launch in most sessions. The others, against AngularLynx in their session:
+- **The first screen is complete sooner than in React Native, Angular Native, NativeScript Angular and Ionic Angular.** The others, against AngularLynx in their session:
   - React Native 0.81: about 205 ms, against 190 ms
   - React Native 0.88: about 200 ms, against 180 ms
-  - Angular Native: about 375 ms, against 165 ms
-  - NativeScript Angular: about 225 ms, against 165 ms
-  - Ionic Angular: about 340 ms, against 230 ms
-- **Angular Native starts slower than it did on 17 November,** when it took about 230 ms. It has moved from `@ng-native` 0.22 to 0.33 since.
+  - Angular Native: about 225 ms, against 150 ms
+  - NativeScript Angular: about 225 ms, against 150 ms
+  - Ionic Angular: about 305 ms, against 150 ms
 - **ReactLynx is a little sooner still,** about 170 ms against AngularLynx's 190 ms in their session on 15 December. Both run on the same Lynx engine in the same native app, so that gap is Angular's own cost.
-- **Flutter is sooner too,** about 155 ms against AngularLynx's 170 ms in their session. Flutter compiles its Dart ahead of time and draws the screen itself.
-- **The first frame is level, except in NativeScript Angular and Ionic Angular.** Every other app shows its launch screen in about 90 ms, Flutter in about 100 ms. Ionic Angular's takes about 120 ms and NativeScript Angular's about 210 ms.
+- **Flutter is sooner too,** about 140 ms against AngularLynx's 150 ms. Flutter compiles its Dart ahead of time and draws the screen itself.
+- **18 December's numbers are the apps' own timing,** in one session of five apps (see [Method](#whats-measured)). The earlier sessions recorded each launch with Instruments, which samples the CPU as it records.
+  - AngularLynx's list was drawn in 150 ms there, against 165 to 190 ms with Instruments.
+  - Angular Native's took about 375 ms with Instruments on 16 December, launched again as here. So compare apps within a session, not across them.
+- **The first frame is level, except in NativeScript Angular and Ionic Angular.** Every other app shows its launch screen in about 90 ms, Flutter in about 100 ms. Ionic Angular's takes about 165 ms and NativeScript Angular's about 200 ms.
 
 **Memory at launch:**
 
-- **Flutter uses the most memory,** about 103 MB against AngularLynx's 56 MB in their session.
+- **Flutter uses the most memory,** about 107 MB against AngularLynx's 55 MB.
 - **Of the rest, React Native 0.88 uses the most:** about 61 MB. AngularLynx took 55 MB in every December session. The others take:
+  - NativeScript Angular: 59 MB
   - React Native 0.81: 53 MB
-  - NativeScript Angular: 51 MB
   - Angular Native: 50 MB
   - ReactLynx: 46 MB
-- **AngularLynx took 55 MB in the NativeScript session too,** and 58 MB in Ionic Angular's.
-- **Ionic Angular's app takes 12 MB,** but that leaves out WebKit's own processes, which run and draw its page.
+- **Ionic Angular's app takes 15 MB,** but that leaves out WebKit's own processes, which run and draw its page.
 
 <LaunchCharts />
 
@@ -83,33 +84,30 @@ The full results: every run, the other measures, and what they show. Open a sect
 Each app was built to open on a screen of 1,500 or 5,000 plain views, texts or images. They aren't in a list that renders only what's on screen.
 
 - **The time** runs from the process starting to the app reporting all of them drawn.
-- **Each number** is the median of about five launches each way: launched again, and after the other app.
-- **Each row** is one session, AngularLynx and the other app launched in turn.
+- **Each number** is the median of about five launches each way: launched again, and after the other app. 18 December's session made ten launches of each screen, all launched again.
+- **Each row** is one session, AngularLynx and the other app launched in turn. On 18 December five apps took turns, so AngularLynx's numbers are the same in those apps' rows.
 
 <MountTable />
 
 - **AngularLynx now builds a big screen about as fast as ReactLynx.** On 15 December, 5,000 plain views took it about 190 ms from launch, against ReactLynx's 175 ms. It was sooner at 5,000 texts (415 ms against 460 ms), and a little later at 5,000 images (220 ms against 190 ms).
 - **That's about three times as fast as on 17 November.** Then 5,000 views took AngularLynx about 625 ms, and 5,000 texts about 1,030 ms.
-- **On 16 December AngularLynx built every big screen sooner than React Native 0.81, React Native 0.88 and Angular Native.** The one exception is 5,000 views, level with React Native 0.88. At 5,000 of each:
-  - **Views:** AngularLynx about 195 ms. React Native 0.81 235 ms, React Native 0.88 190 ms, Angular Native 390 ms.
-  - **Texts:** AngularLynx about 415 ms. React Native 0.81 655 ms, React Native 0.88 605 ms, Angular Native 1,000 ms.
-  - **Images:** AngularLynx about 220 ms. React Native 0.81 440 ms, React Native 0.88 340 ms, Angular Native 665 ms.
-- **The phone was warm through Angular Native's session.** AngularLynx took 525 ms for 5,000 texts there.
-
-The November sessions ran AngularLynx's older builds, so it's slower in them than it is now:
-
-- **On 28 November AngularLynx built every screen sooner than NativeScript Angular,** 5,000 views in about 320 ms against 630 ms. AngularLynx's own time for them halved since 17 November, on a newer master and iOS.
-- **Flutter builds every big screen sooner than AngularLynx.** In their session on 29 November, 5,000 views took Flutter about 110 ms against AngularLynx's 270 ms. 5,000 texts took 185 ms against 595 ms.
-- **Ionic Angular builds text sooner than AngularLynx, and 5,000 views.** AngularLynx is sooner at 1,500 views and at images:
+- **AngularLynx builds every big screen sooner than React Native 0.81, React Native 0.88, Angular Native and NativeScript Angular.** The one exception is 5,000 views, level with React Native 0.88. At 5,000 of each:
+  - **Views:** AngularLynx about 190 ms. React Native 0.81 235 ms, React Native 0.88 190 ms, Angular Native 500 ms, NativeScript Angular 625 ms.
+  - **Texts:** AngularLynx about 415 ms. React Native 0.81 655 ms, React Native 0.88 605 ms, Angular Native 970 ms, NativeScript Angular 715 ms.
+  - **Images:** AngularLynx about 220 ms. React Native 0.81 440 ms, React Native 0.88 340 ms, Angular Native 750 ms, NativeScript Angular 700 ms.
+- **Flutter builds every big screen sooner than AngularLynx, except 1,500 images.** On 18 December, 5,000 views took Flutter about 105 ms against AngularLynx's 185 ms, and 5,000 texts 185 ms against 420 ms. 1,500 images took it 145 ms against 130 ms.
+- **Ionic Angular builds only 5,000 texts sooner than AngularLynx.** AngularLynx is sooner at every other screen:
 
 | Screen       | Ionic Angular | AngularLynx |
 | ------------ | ------------: | ----------: |
-| 1,500 texts  |  about 250 ms |      335 ms |
-| 5,000 texts  |        275 ms |      635 ms |
-| 5,000 views  |        260 ms |      350 ms |
-| 1,500 views  |        245 ms |      225 ms |
-| 1,500 images |        265 ms |      235 ms |
-| 5,000 images |        350 ms |      315 ms |
+| 5,000 texts  |  about 300 ms |      420 ms |
+| 1,500 texts  |        260 ms |      200 ms |
+| 5,000 views  |        280 ms |      185 ms |
+| 1,500 views  |        260 ms |      125 ms |
+| 5,000 images |        355 ms |      220 ms |
+| 1,500 images |        270 ms |      130 ms |
+
+- **The phone was warmer for some apps on 18 December.** iOS said "fair", a little warm, through NativeScript Angular's and Ionic Angular's screens, and half of Angular Native's. AngularLynx's and Flutter's ran at "nominal".
 
 Ionic Angular's mark comes from its web page. So it may come before WebKit has drawn every element (see [Limits](#limits)).
 
@@ -119,15 +117,17 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
 
 <Accordion heading="scrolling" title="Frame rate, hitches, CPU and memory of every run">
 
-- **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). Angular Native had the most on 29 November: 2 ms of them a second of scrolling, which Apple still counts as good.
+- **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). NativeScript Angular had the most: about 4.5 ms of them a second of scrolling, which Apple still counts as good.
 - **Every app scrolls at about 85 frames a second except React Native 0.88.** It draws about 110 on the phone's 120 Hz screen. Why it draws more often isn't known yet.
-- **Scrolling takes a little more CPU than in ReactLynx, and much less than in React Native and Angular Native.** AngularLynx spent about 410 to 470 ms of CPU on a swipe through new rows in December. The others:
+- **Scrolling takes a little more CPU than in ReactLynx, and much less than in React Native, Angular Native and NativeScript Angular.** AngularLynx spent about 410 to 470 ms of CPU on a swipe through new rows in December. The others:
   - ReactLynx: about 375 ms
+  - Angular Native: about 880 ms
   - React Native 0.88: about 1,030 ms
   - React Native 0.81: about 1,045 ms
-  - Angular Native: about 930 ms, on 29 November
+  - NativeScript Angular: about 2,135 ms
+- **Ionic Angular's app spends about 205 ms,** but WebKit's own processes build and draw its page, and their CPU isn't counted.
 - **AngularLynx's CPU per swipe has dropped by more than a third since November,** when its older build spent about 745 ms. The React Native apps' stayed about the same.
-- **After scrolling, AngularLynx takes about 70 MB.** ReactLynx takes 60 MB, React Native 0.81 82 MB and React Native 0.88 98 MB. Angular Native took about 97 MB on 29 November.
+- **After scrolling, AngularLynx takes about 70 MB.** ReactLynx takes 60 MB, React Native 0.81 82 MB, Angular Native 89 MB, React Native 0.88 98 MB and NativeScript Angular 182 MB. Ionic Angular's app takes 18 MB, without WebKit's processes.
 
 Each app launched, then its Pokédex was swiped up fast, always further down the list.
 
@@ -137,10 +137,12 @@ Each app launched, then its Pokédex was swiped up fast, always further down the
 
 All of them ran on iOS 27.2.1:
 
-- **29 November 2026:** Angular Native, against AngularLynx `a81a7cf4`.
-- **15 December:** ReactLynx, against AngularLynx `5a9772dc`.
+- **15 December 2026:** ReactLynx, against AngularLynx `5a9772dc`.
 - **16 December:** React Native 0.81 and React Native 0.88, against AngularLynx `5900e3ee`.
   - The phone was charging through React Native 0.81's session, from 89% to 98%. Both apps took turns, so it fell on them alike.
+- **18 December:** Angular Native, NativeScript Angular and Ionic Angular, in one session with AngularLynx `5900e3ee`.
+  - The phone was plugged in throughout, at 96% to 100%.
+  - Flutter isn't measured. Its list isn't a UIKit scroll view, so the test's metric never sees it scroll ([#1526](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1526)).
 
 The versions:
 
@@ -148,12 +150,12 @@ The versions:
 - **ReactLynx:** `@lynx-js/react` 0.129.6.
 - **React Native 0.81:** on Expo 54.0.38.
 - **React Native 0.88:** 0.88.1 on Expo 58.0.26.
-- **Angular Native:** `@ng-native` 0.29.0 on the same Expo, with Angular 22.3.0.
+- **Angular Native:** `@ng-native` 0.33.0 on the same Expo, with Angular 22.3.3.
 - **Everything else:** as in the [version table](#the-app).
 
 In the November runs, AngularLynx's app fetched each row's types as its list built the row, while the list scrolled. React Native and ReactLynx fetch every row's types when the row's page arrives. Since 28 November, AngularLynx's app does too.
 
-On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. The December sessions have it. Angular Native's 29 November session still ran AngularLynx's app from before it.
+On the iOS Simulator, that change cut the instructions AngularLynx runs per swipe by about a fifth. Every session here has it.
 
 <ScrollCharts />
 
@@ -299,8 +301,8 @@ The sessions behind the summary, newest for each app. Every one ran on an iPhone
 
 <SessionTable />
 
-- **The November sessions ran an older AngularLynx.** It got much faster at building screens and scrolling from late November, and they ran its master of their day.
-- **A plugged-in phone** slows launches a little, and **a warm one** slows everything. Both apps of a session took turns, so it fell on them alike.
+- **A plugged-in phone** slows launches a little, and **a warm one** slows everything. The apps of a session took turns, so it fell on them alike.
+- **18 December's session ran plugged in,** at 96% to 100%. The phone was at 12% when it was lent, too low to run unplugged. It was a little warm for some apps' turns (see [Rendering many elements](#rendering-many-elements)).
 
 </Accordion>
 
@@ -344,6 +346,13 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 
 **Memory:** the physical footprint is what iOS counts against the app's memory limit.
 
+**Timed in the app:** a session of every app, as on 18 December, times each launch in the app itself, not with Instruments.
+
+- A probe compiled into every app reads the process's start time from the kernel. It notes when the first frame commits and when the app marks fully drawn.
+- Memory is the same physical footprint, read 7 seconds after the start.
+- Nothing samples the CPU, so these launches come out sooner than with the App Launch template.
+- Each session is checked against Instruments first, on the same launches. On 18 December the app's fully drawn came out 2.3 to 2.8 ms later than the trace's in every app, as the kernel starts the process just before dyld. The screens' times matched to 0.1 ms ([`cross-check-2026-12-18.csv`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/results/ios/cross-check-2026-12-18.csv)).
+
 **Rendering many elements:**
 
 - It uses a build of each app that opens on that screen.
@@ -364,13 +373,14 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 - **A real phone** for every number here. A [Simulator](/guide/glossary#simulator)'s numbers aren't a phone's, so none are charted. The harness also runs:
   - on the iOS Simulator, to compare two builds of one app before a change reaches the phone.
   - in a workflow run on a Mac, which tracks AngularLynx against ReactLynx. It opens an issue when the gap between them changes on several days in a row.
-- **Apps alternate run by run** (A B, B A, A B…), so heat, battery and background work fall on every app alike.
+- **Apps alternate run by run** (A B, B A, A B…), so heat, battery and background work fall on every app alike. In a session of every app, each round gives every app a turn, in an order that reverses and rotates.
 - **Battery, charging, thermal state and the iOS build** are recorded with every run, in the CSVs.
-- **Each launch is a new process,** started by Instruments, with the phone's file caches warm. iOS calls that a warm launch. A cold launch, the first after a reboot, can't be repeated without rebooting the phone each time.
+- **Each launch is a new process,** started by Instruments (or, in a session of every app, by Xcode's `devicectl`), with the phone's file caches warm. iOS calls that a warm launch. A cold launch, the first after a reboot, can't be repeated without rebooting the phone each time.
 - **Medians and p90,** with every run drawn as a dot.
 - **Two kinds of launch, charted apart.** Each chart has a row for each:
   - **Launched again:** because the apps alternate, half of each app's launches come right after its own last launch. iOS keeps a closed app's files in memory for a while. So launching it again is about 80 ms faster, at every metric and for every app.
   - **After the other app:** the other half. Then it depends on how much the other app pushed out.
+  - **A session of every app measures only launched again.** Each app's turn starts with an unmeasured launch, so every measured launch follows the app's own.
 
 ### Limits
 
@@ -379,7 +389,7 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 - **AngularLynx isn't the same build in every session.** Each session measured AngularLynx's master of that day. So its numbers move between sessions (the versions are in the table above).
 - **Instruments' App Launch template samples the CPU** while it records, which slows every app a little. It's the same for every app, and it's how Apple measures a launch.
 - **Smooth scrolling on an idle phone shows little.** In every app, the list scrolls on the phone's [UI thread](/guide/glossary#ui-thread). So a framework shows in a scroll only when building the rows coming into view takes too long. A scroll while the app's JavaScript is busy isn't measured yet.
-- **The free Apple team used to sign the apps allows three apps on a phone at once.** So each other framework ran in its own session against AngularLynx, two apps at a time. AngularLynx's dots come from every session.
+- **The free Apple team used to sign the apps allows three apps on a phone at once.** So until 16 December each other framework ran in its own session against AngularLynx, two apps at a time. On 18 December, five apps took turns in one session, each installed for its turn. AngularLynx's dots come from every session.
 - **"Drawn" is each framework's own signal.** Each app marks it the way its framework tells a component its output is committed. See below.
 
 Each framework's "drawn" mark:

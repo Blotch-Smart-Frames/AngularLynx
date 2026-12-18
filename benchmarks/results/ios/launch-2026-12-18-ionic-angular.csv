@@ -1,0 +1,26 @@
+timestamp,device,os_build,app,bundle_id,run,previous_app,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,peak_memory_mb,thermal_state,battery_percent,charging,host_load
+2026-12-18T12:33:19+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,1,angular-lynx,89.2,149.3,,55.1,58.8,Nominal,97,true,4.6
+2026-12-18T12:33:30+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,2,angular-lynx,85.0,145.8,,54.7,58.3,Nominal,97,true,4.6
+2026-12-18T12:33:40+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,3,angular-lynx,86.1,150.6,,54.4,57.4,Nominal,97,true,4.3
+2026-12-18T12:33:50+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,4,angular-lynx,84.4,146.1,,55.3,58.6,Nominal,97,true,5.7
+2026-12-18T12:34:01+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,angular-lynx,90.3,148.8,,54.5,58.2,Nominal,97,true,5.9
+2026-12-18T12:53:57+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,1,ionic-angular,160.1,306.6,,14.6,15.8,Fair,99,false,10.4
+2026-12-18T12:54:07+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,2,ionic-angular,171.8,307.5,,14.5,15.6,Fair,99,false,9.4
+2026-12-18T12:54:18+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,3,ionic-angular,165.2,384.7,,14.4,15.7,Fair,99,false,11.7
+2026-12-18T12:54:29+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,4,ionic-angular,170.7,299.1,,14.4,16.0,Fair,99,false,10.4
+2026-12-18T12:54:38+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,5,ionic-angular,160.4,293.9,,14.6,16.3,Fair,99,false,16.1
+2026-12-18T13:02:51+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,6,angular-lynx,87.9,159.2,,53.7,58.2,Fair,99,false,18.7
+2026-12-18T13:03:03+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,7,angular-lynx,90.1,182.4,,53.3,58.4,Fair,99,false,19.5
+2026-12-18T13:03:14+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,8,angular-lynx,86.0,187.2,,54.3,58.2,Fair,99,false,20.2
+2026-12-18T13:03:26+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,9,angular-lynx,89.2,154.6,,53.3,57.4,Nominal,99,false,19.5
+2026-12-18T13:03:36+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,10,angular-lynx,83.7,211.9,,55.1,57.9,Nominal,99,false,20.5
+2026-12-18T13:17:32+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,6,ionic-angular,171.8,322.9,,14.5,16.2,Fair,99,false,32.6
+2026-12-18T13:17:43+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,7,ionic-angular,157.8,318.1,,14.6,16.4,Fair,99,false,36.4
+2026-12-18T13:17:54+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,8,ionic-angular,168.4,298.6,,14.5,16.1,Fair,99,false,35.9
+2026-12-18T13:18:05+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,9,ionic-angular,167.2,299.1,,14.6,16.2,Fair,99,false,36.5
+2026-12-18T13:18:15+00:00,"iPhone15,2",27.2.1 (24B156),ionic-angular,com.angularlynx.bench.rival,10,ionic-angular,164.4,291.7,,13.9,16.6,Fair,99,false,36.4
+2026-12-18T13:36:11+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,11,angular-lynx,87.3,156.8,,53.5,57.8,Nominal,100,true,4.6
+2026-12-18T13:36:21+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,12,angular-lynx,84.0,141.8,,54.9,58.2,Nominal,100,true,4.5
+2026-12-18T13:36:32+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,13,angular-lynx,85.2,143.5,,54.9,58.0,Nominal,100,true,5.1
+2026-12-18T13:36:42+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,14,angular-lynx,82.9,145.5,,54.8,56.8,Nominal,100,true,5.1
+2026-12-18T13:36:53+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,15,angular-lynx,88.0,150.9,,53.7,57.4,Nominal,100,true,5.4

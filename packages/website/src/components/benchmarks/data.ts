@@ -379,7 +379,11 @@ export type ScrollRun = {
    * is bad.
    */
   readonly hitchRatio?: number;
-  /** Frames drawn per second while the list moved, over every swipe. */
+  /**
+   * Frames the screen showed per second while the list moved, over every
+   * swipe, as Apple's scroll metric counts them: a frame shown twice counts
+   * twice (React Native 0.88's, benchmarks/results/ios/frame-check).
+   */
   readonly fps?: number;
   /** The app's CPU time per swipe, every thread. */
   readonly cpuMsPerSwipe?: number;
@@ -450,8 +454,8 @@ const readScrollRuns = (text: string, session: string): ScrollRun[] => {
         run: Number(first.run),
         swipes: measured.length,
         hitchRatio: perSecond('hitch_ms', (s) => Number(s.hitch_ms)),
-        // Each swipe's rate, weighted by how long it moved: the frames drawn
-        // over the seconds scrolled.
+        // Each swipe's rate, weighted by how long it moved: the frames the
+        // screen showed over the seconds scrolled.
         fps: perSecond(
           'fps',
           (s) => (Number(s.fps) * Number(s.scroll_ms)) / 1000,

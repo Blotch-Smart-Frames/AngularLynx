@@ -62,6 +62,8 @@ The first session, run while the Mac was building the other apps, is in `results
 
 The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
 
+The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. It isn't charted either.
+
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
 [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
@@ -305,6 +307,29 @@ python3 harness/ios_tap.py --device <UDID> --bench tap --runs 1 \
   --app react-lynx=com.angularlynx.bench.rival="$rival" \
   --out results/ios/probe-check/tap-<date>-react-lynx.csv
 python3 harness/ios_probe_check.py <folder>/*.trace
+
+# 9. The scroll metric's frame rate split into the app's frames and the
+#    screen's swaps (#996): one app at a time, its Pokédex installed beside
+#    the scroll test's runner, built as ios_scroll.py builds it, and launched
+#    once by testWarmUp for the local network prompt. testSwipe swipes as
+#    testScroll does, with no metrics, while Instruments records. It closes
+#    the app if it's open, so xctrace launches the app only once testSwipe
+#    prints BENCH_SWIPE_READY. With Time Profiler, xctrace (Xcode 27.2) says
+#    the recording failed, but saves it
+xcodebuild build-for-testing -project harness/ios-scroll/ScrollBench.xcodeproj \
+  -scheme ScrollBench -destination id=<UDID> -derivedDataPath <folder>/runner \
+  DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates
+TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
+  -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
+  -only-testing:ScrollBench/ScrollBench/testWarmUp
+TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
+  -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
+  -only-testing:ScrollBench/ScrollBench/testSwipe > <folder>/swipe.log &
+until grep -q BENCH_SWIPE_READY <folder>/swipe.log; do sleep 0.2; done
+xcrun xctrace record --device <UDID> --instrument Display --instrument Hitches \
+  --instrument 'Time Profiler' --no-prompt --time-limit 22s \
+  --output <folder>/<app>.trace --launch -- <bundle id>
+python3 harness/ios_frame_check.py <folder>/*.trace
 ```
 
 The tap benchmarks need [XcodeGen](https://github.com/yonaskolb/XcodeGen)

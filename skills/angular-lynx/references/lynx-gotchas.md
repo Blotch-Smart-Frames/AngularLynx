@@ -42,7 +42,7 @@ Only `<scroll-view>` and `<list>` can scroll. `overflow` only supports `visible`
 
 ### `position: fixed` = absolute relative to root
 
-Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch").
+Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch, unless `events-pass-through` is on").
 
 ### `position: sticky` only works in `<scroll-view>`
 
@@ -618,9 +618,9 @@ If both are registered, `longpress` takes priority — `tap` won't fire on long 
 
 `width` and `height` agree everywhere, but `top` and `left` are measured from the page on iOS and from the parent on Android. Read only the size from `(bindlayoutchange)`, and measure a position with `boundingClientRect` (see `SelectorQuery` below).
 
-### `<overlay>` takes every touch
+### `<overlay>` takes every touch, unless `events-pass-through` is on
 
-While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
+While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. With `events-pass-through` on, only its content takes touches, and a touch anywhere else reaches what's under it (see [lynx-elements.md](lynx-elements.md)). Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
 
 ### Android dims the whole page after a key press (ejected projects)
 

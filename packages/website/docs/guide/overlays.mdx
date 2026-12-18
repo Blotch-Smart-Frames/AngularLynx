@@ -226,7 +226,7 @@ export class Upload {
 
 ## Limitations
 
-- **An overlay blocks the whole app while it's visible.** It takes every touch, even when its content is small. For a toast or banner, use the [Toast](/dolan/toast) component, which floats a `position: fixed` view instead.
+- **An overlay blocks the whole app while it's visible**, unless its `events-pass-through` is on. It takes every touch, even when its content is small. With [`events-pass-through`](/api/elements/overlay#children), only its content takes touches, and the rest reach what's under it. For a toast or banner, use the [Toast](/dolan/toast) component, which floats a `position: fixed` view instead.
 - **The host app must include Lynx's [XElement](/guide/glossary#xelement) library**, which provides `<overlay>`. Lynx Explorer and the apps that `ng build --platform` makes include it. If you [embed your bundle](/guide/embedding/) in your own app, register it there.
 
 ## Related

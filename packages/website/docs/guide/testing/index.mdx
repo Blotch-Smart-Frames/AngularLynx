@@ -160,6 +160,62 @@ The tests run your app in jsdom, not on a phone. Some things only exist on a dev
 
 Check these by running the app in Lynx Explorer, or on a simulator with [Run on iOS and Android](/guide/native-apps).
 
+## UI tests on a device
+
+UI test tools such as [Maestro](https://maestro.mobile.dev) and Appium find elements through the phone's accessibility tree.
+
+```html
+<text flatten="false">Count: {{ count() }}</text>
+<view
+  class="fab"
+  flatten="false"
+  accessibility-element="true"
+  accessibility-label="New item"
+  (click)="add()"
+></view>
+```
+
+- **On Android, give every element a flow reads or taps `flatten="false"`.** Android draws most Lynx elements into their parent, without a native view of their own. While no screen reader is on, such an element isn't in the accessibility tree, so the tool can't find it.
+- **That goes for labeled elements too.** A flattened `<view>` with an `accessibility-label` is missing from the tree with its label.
+- **[`flatten="false"`](/api/elements/view#attributes)** gives the element its own native view, which carries its text or label.
+- **iOS doesn't need it,** and works the same with it.
+
+## Other test runners
+
+`ng test` is the runner AngularLynx supports. Tools that start Vitest themselves, such as [Stryker](https://stryker-mutator.io)'s Vitest runner for mutation testing, need a Vitest config of their own:
+
+```typescript title="vitest.config.ts"
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  define: {
+    __DEV__: JSON.stringify(true),
+    __MAIN_THREAD__: JSON.stringify(true),
+    __WEB__: JSON.stringify(false),
+    __PROFILE__: JSON.stringify(false),
+    __ENABLE_SSR__: JSON.stringify(false),
+  },
+  // Angular's JIT compiler reads the metadata of legacy decorators.
+  oxc: { decorator: { legacy: true } },
+  test: {
+    environment: 'jsdom',
+    globals: true,
+    setupFiles: ['@blotch/angular-lynx-testing-library/setup'],
+  },
+});
+```
+
+Plain Vitest compiles your components as the tests run, not ahead of time as `ng test` does. So it covers less:
+
+- **Components with `templateUrl` or `styleUrl` don't render.** Nothing loads their files, and `render()` fails with "Component 'Profile' is not resolved". Inline templates and styles work.
+- **`render()` can't set signal inputs.** An `input()` has no `set()`, so a spec that changes one needs `ng test`. A `signal()` or `model()` on the component can be set on the instance (see [Reach into the component](./patterns#reach-into-the-component)).
+- **Templates aren't type-checked.**
+- **No `providersFile`.** A setup file that calls `getTestBed().initTestEnvironment()` with your providers does the same.
+- **Background functions run alongside the specs,** not in a realm of their own.
+- **On Node 24, set `NODE_DISABLE_COMPILE_CACHE=1`.** `ng test` does this for you (see [the test builder](/api/build/#unit-test)).
+
+To mutation-test specs that need `ng test`, have the tool run it as a command. Stryker's `command` test runner does: it runs the command, such as `ng test --watch=false`, once per mutant, which takes longer.
+
 ## Related
 
 - [Testing patterns](./patterns): signals, events, snapshots and fakes.

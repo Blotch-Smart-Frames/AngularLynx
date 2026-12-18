@@ -51,6 +51,8 @@ export default defineConfig({
 });
 ```
 
+Plain Vitest compiles components just in time, so it covers less than `ng test`: a component with `templateUrl` or `styleUrl` fails `render()` with "Component 'X' is not resolved" (nothing loads its files; inline templates and styles work), `render()` can't set signal inputs, templates aren't type-checked, `providersFile` isn't read, and background functions (`backgroundFn()`) run alongside the specs rather than in a realm of their own, so a spec can pass on module state the device's background thread doesn't share (see [Single-thread model](#single-thread-model)). On Node 24, a plain `vitest` run also needs `NODE_DISABLE_COMPILE_CACHE=1`: a warm compile cache makes `render()` fail at random or crashes a worker. `ng test` sets it for you.
+
 ## API
 
 ### `render(component, options?)`

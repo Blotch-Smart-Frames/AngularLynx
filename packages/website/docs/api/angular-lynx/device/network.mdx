@@ -72,6 +72,12 @@ The generated Android app declares `ACCESS_NETWORK_STATE`, which Android grants 
 
 In a spec, the testing library's [`setOnline()`](/api/testing-library/fakes/device#setonline) takes the phone offline and brings it back.
 
+### Losing your server on an Android emulator
+
+Airplane mode on an emulator doesn't cut the app off from a server on your computer that it reaches through `adb reverse` (`http://localhost:3000`). That connection runs over adb, not the emulator's network, so requests keep working and an open `WebSocket` stays open.
+
+To test losing the server, stop it. Removing the forwarding (`adb reverse --remove tcp:3000`) only refuses new connections: an open `WebSocket` stays connected.
+
 ## Related
 
 - [App state](/api/angular-lynx/device/app-state)

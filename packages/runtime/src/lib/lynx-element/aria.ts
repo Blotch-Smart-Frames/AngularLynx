@@ -310,6 +310,64 @@ const statesOf = (
 };
 
 /**
+ * The key, among a text field's ARIA sources, of the app's own
+ * `accessibility-label`. On iOS a field's states follow its label, and the
+ * app's own is its name ahead of ARIA's (see accessibilityFromAria). The
+ * attribute's own name, as no ARIA attribute has it.
+ */
+export const OWN_LABEL = 'accessibility-label';
+
+/** The parts of an element's label and value (see labelParts). */
+type LabelParts = {
+  /** Its name: the app's own label on a text field, or ARIA's. */
+  readonly name: string | undefined;
+  /** Its states' words, unless an `aria-valuetext` replaces them. */
+  readonly states: readonly string[];
+  /** Whether the states follow the name in the label (an iOS text field). */
+  readonly statesInLabel: boolean;
+};
+
+const labelParts = (
+  aria: ReadonlyMap<string, string>,
+  role: Role | undefined,
+  context: AriaContext,
+): LabelParts => {
+  const labeledBy = aria.get(LABELED_BY_TEXT) || undefined;
+  const name =
+    aria.get(OWN_LABEL) ??
+    labeledBy ??
+    aria.get('aria-label') ??
+    aria.get('alt');
+  const states =
+    aria.get('aria-valuetext') === undefined
+      ? statesOf(aria, role, context)
+      : [];
+  return {
+    name,
+    states,
+    statesInLabel: context.textField && !context.android && states.length > 0,
+  };
+};
+
+/**
+ * The name an iOS text field's states follow in its label ("Email" of
+ * "Email, Invalid"), or undefined when its label holds no states. The
+ * testing library's role queries match it, as a browser's would the field's
+ * name: a state isn't part of a name on the web.
+ */
+export const textFieldNameOf = (
+  aria: ReadonlyMap<string, string>,
+  context: AriaContext,
+): string | undefined => {
+  const { name, statesInLabel } = labelParts(
+    aria,
+    roleOf(aria.get('role')),
+    context,
+  );
+  return statesInLabel ? name || aria.get('placeholder') || '' : undefined;
+};
+
+/**
  * The Lynx attributes the element's ARIA attributes give, by name: only
  * those they set. The label is the text the `aria-labelledby` names
  * (LABELED_BY_TEXT, unless it's empty), or else the `aria-label`, or else an
@@ -324,6 +382,12 @@ const statesOf = (
  * placeholder, which VoiceOver reads for a field with no label. Android's
  * state description is read beside an `EditText`'s text, so a field there
  * keeps them in its value.
+ *
+ * A text field's label can be the app's own `accessibility-label` (OWN_LABEL),
+ * as `@blotch/ui`'s input labels its field, which wins over ARIA's as the
+ * app's own attributes do. Its states follow it too, or a field labeled that
+ * way would never say them; LynxElement writes this label over the app's
+ * while there are states, and the app's own again once they go.
  */
 export const accessibilityFromAria = (
   aria: ReadonlyMap<string, string>,
@@ -331,12 +395,7 @@ export const accessibilityFromAria = (
 ): Map<AriaTarget, unknown> => {
   const lynx = new Map<AriaTarget, unknown>();
   const role = roleOf(aria.get('role'));
-  const labeledBy = aria.get(LABELED_BY_TEXT) || undefined;
-  const name = labeledBy ?? aria.get('aria-label') ?? aria.get('alt');
-  const valueText = aria.get('aria-valuetext');
-  const states = valueText === undefined ? statesOf(aria, role, context) : [];
-  const statesInLabel =
-    context.textField && !context.android && states.length > 0;
+  const { name, states, statesInLabel } = labelParts(aria, role, context);
   const label = statesInLabel
     ? [name || aria.get('placeholder'), ...states]
         .filter((text) => text !== undefined && text !== '')
@@ -344,7 +403,7 @@ export const accessibilityFromAria = (
     : name;
   if (label !== undefined) lynx.set('accessibility-label', label);
   const value =
-    valueText ??
+    aria.get('aria-valuetext') ??
     (states.length > 0 && !statesInLabel ? states.join(', ') : undefined);
   if (value !== undefined) lynx.set('accessibility-value', value);
   if (isTrue(aria.get('aria-hidden'))) {

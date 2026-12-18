@@ -135,10 +135,13 @@ import {
   accessibilityFromAria,
   ARIA_ATTRIBUTES,
   ARIA_TARGETS,
+  type AriaContext,
   type AriaTarget,
   LABELED_BY_TEXT,
+  OWN_LABEL,
   roleTraitsOf,
   staticBlockText,
+  textFieldNameOf,
   traitsFromAriaStates,
 } from './aria';
 import { accessibilityWords } from './aria-words';
@@ -1480,6 +1483,21 @@ export class LynxElement implements BaseLynxElement {
    * away (see #applyAria).
    */
   #ownAccessibility: Set<AriaTarget> | null = null;
+
+  /**
+   * An iOS text field's name, when its label also holds its states' words
+   * (see textFieldNameOf): what the testing library's role queries match.
+   */
+  #textFieldName: string | undefined = undefined;
+
+  /**
+   * @internal The name of the text field whose element is `ref`, when its
+   * label also holds its states' words (see ɵtextFieldNameOf).
+   */
+  static textFieldNameOf(ref: ElementRef): string | undefined {
+    const element = LynxElement.#registered(__GetElementUniqueID(ref));
+    return element === undefined ? undefined : element.#textFieldName;
+  }
   /** The traits the element's role gives when it has none of its own. */
   #roleTraits: string | null = null;
   /**
@@ -3056,13 +3074,15 @@ export class LynxElement implements BaseLynxElement {
     // to native below, where getAttribute() reads them. Lynx for Web's
     // elements are DOM elements, whose ARIA the browser reads already.
     //
-    // A text field's `placeholder` is one of their sources too, natively:
-    // on iOS, its states' words follow it when it has no label (see
-    // accessibilityFromAria). It still goes to native, which shows it.
+    // A text field's `placeholder` and the app's own `accessibility-label`
+    // (OWN_LABEL) are sources too, natively: on iOS, its states' words
+    // follow its label, or its placeholder when it has none (see
+    // accessibilityFromAria). Both still go to native.
     const isAria =
       !__WEB__ &&
       (ARIA_ATTRIBUTES.has(name) ||
-        (name === 'placeholder' && TEXT_FIELDS.has(this.tagName)));
+        ((name === 'placeholder' || name === OWN_LABEL) &&
+          TEXT_FIELDS.has(this.tagName)));
     if (isAria) this.#noteAria(name, value);
     // HTML's `lang`, whose language a <q> in it draws the marks of (see
     // #setQuoteDepth). It still goes to native below.
@@ -3672,13 +3692,22 @@ export class LynxElement implements BaseLynxElement {
   #applyAria(): void {
     // Called once an ARIA source is noted, which makes the map.
     const aria = this.#aria!;
-    const next = accessibilityFromAria(aria, {
+    const context: AriaContext = {
       android: isAndroid(),
       textField: TEXT_FIELDS.has(this.tagName),
       words: accessibilityWords(),
-    });
+    };
+    const next = accessibilityFromAria(aria, context);
+    this.#textFieldName = textFieldNameOf(aria, context);
     for (const name of ARIA_TARGETS) {
-      if (this.#ownAccessibility?.has(name)) continue;
+      // A text field's own label is one of ARIA's sources (OWN_LABEL), and
+      // the label ARIA gives it is the app's own, with any states after it.
+      if (
+        this.#ownAccessibility?.has(name) &&
+        !(name === 'accessibility-label' && aria.has(OWN_LABEL))
+      ) {
+        continue;
+      }
       const now = next.get(name);
       const current = this.#attrs?.get(name);
       if (now === undefined) {
@@ -8983,6 +9012,19 @@ export const markLabelTargetsMoved = (): void => {
 export const ɵforgetElements = (): void => {
   LynxElement.forgetElements();
 };
+
+/**
+ * @internal For the testing library's role queries: the name of the text
+ * field whose element is `ref`, without the states' words that follow it in
+ * its `accessibility-label` on iOS ("Email" of "Email, Invalid"), or
+ * undefined when its label holds none. A spec's `getByRole('textbox', {
+ * name: 'Email' })` finds the field as it would on the web, where a state
+ * isn't part of the name.
+ */
+export const ɵtextFieldNameOf = (ref: object): string | undefined =>
+  // The testing environment's elements are DOM elements, which the
+  // testing library holds without Lynx's ElementRef type.
+  LynxElement.textFieldNameOf(ref as ElementRef);
 
 /**
  * Labels the elements with an `aria-labelledby` with the text it names

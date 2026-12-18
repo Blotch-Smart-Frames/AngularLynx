@@ -4,6 +4,7 @@ import {
   accessibilityFromAria,
   type AriaContext,
   LABELED_BY_TEXT,
+  textFieldNameOf,
   traitsFromAriaStates,
   roleTraitsOf,
 } from './aria';
@@ -37,6 +38,54 @@ const valueOf = (
   attributes: Record<string, string>,
   context: AriaContext = IOS,
 ): unknown => lynxOf(attributes, context)['accessibility-value'];
+
+describe('textFieldNameOf', () => {
+  it("is the name an iOS field's states follow in its label", () => {
+    const aria = (attributes: Record<string, string>) =>
+      new Map(Object.entries(attributes));
+    expect(
+      textFieldNameOf(
+        aria({ 'aria-label': 'Email', 'aria-invalid': 'true' }),
+        IOS_FIELD,
+      ),
+    ).toBe('Email');
+    expect(
+      textFieldNameOf(
+        aria({ 'accessibility-label': 'Email', 'aria-invalid': 'true' }),
+        IOS_FIELD,
+      ),
+    ).toBe('Email');
+    expect(
+      textFieldNameOf(
+        aria({ placeholder: 'Email', 'aria-invalid': 'true' }),
+        IOS_FIELD,
+      ),
+    ).toBe('Email');
+    expect(textFieldNameOf(aria({ 'aria-invalid': 'true' }), IOS_FIELD)).toBe(
+      '',
+    );
+  });
+
+  it('is undefined where the label has no states', () => {
+    const aria = (attributes: Record<string, string>) =>
+      new Map(Object.entries(attributes));
+    expect(textFieldNameOf(aria({ 'aria-label': 'Email' }), IOS_FIELD)).toBe(
+      undefined,
+    );
+    expect(
+      textFieldNameOf(
+        aria({ 'aria-label': 'Email', 'aria-invalid': 'true' }),
+        ANDROID_FIELD,
+      ),
+    ).toBe(undefined);
+    expect(
+      textFieldNameOf(
+        aria({ 'aria-label': 'Email', 'aria-invalid': 'true' }),
+        IOS,
+      ),
+    ).toBe(undefined);
+  });
+});
 
 describe('accessibilityFromAria', () => {
   describe('aria-checked', () => {
@@ -259,6 +308,35 @@ describe('accessibilityFromAria', () => {
       ).toEqual({});
     });
 
+    it("follow the app's own accessibility-label, which names the field ahead of ARIA", () => {
+      expect(
+        lynxOf(
+          { 'accessibility-label': 'Email', 'aria-invalid': 'true' },
+          IOS_FIELD,
+        ),
+      ).toEqual({ 'accessibility-label': 'Email, Invalid' });
+      expect(
+        lynxOf(
+          {
+            'accessibility-label': 'Email',
+            'aria-label': 'Address',
+            placeholder: 'you@example.com',
+            'aria-invalid': 'true',
+          },
+          IOS_FIELD,
+        ),
+      ).toEqual({ 'accessibility-label': 'Email, Invalid' });
+    });
+
+    it("give back the app's own accessibility-label once it has none", () => {
+      expect(
+        lynxOf(
+          { 'accessibility-label': 'Email', 'aria-label': 'Address' },
+          IOS_FIELD,
+        ),
+      ).toEqual({ 'accessibility-label': 'Email' });
+    });
+
     it("leave an aria-valuetext as the field's value", () => {
       expect(
         lynxOf(
@@ -272,6 +350,18 @@ describe('accessibilityFromAria', () => {
       ).toEqual({
         'accessibility-label': 'Email',
         'accessibility-value': 'Too long',
+      });
+    });
+
+    it("leave the app's own accessibility-label alone on Android", () => {
+      expect(
+        lynxOf(
+          { 'accessibility-label': 'Email', 'aria-invalid': 'true' },
+          ANDROID_FIELD,
+        ),
+      ).toEqual({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Invalid',
       });
     });
 

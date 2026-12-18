@@ -22,7 +22,9 @@ launch's memory_mb its app's footprint (the probe's reading) plus its WebKit
 processes', which app_memory_mb, webkit_memory_mb and webkit_processes break
 down. The Benchmarks page charts it in place of the rival's launch session's
 memory. With --trace, it reads a recording again instead of making a session
-(with --session-dir, the session's folder).
+(with --session-dir, the session's folder). It won't write over a memory CSV
+that's already there, such as an earlier session's that day, unless given
+--replace, and it checks that before it starts recording.
 """
 
 import argparse
@@ -38,7 +40,7 @@ import threading
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from xctrace_tables import tables  # noqa: E402
+from xctrace_tables import start_date, tables  # noqa: E402
 
 # WebKit's processes, as iOS names them: com.apple.WebKit.WebContent and its
 # GPU and Networking siblings.
@@ -51,6 +53,16 @@ EXECUTABLES = {
     "angular-lynx": "LaunchPerfAL",
     "ionic-angular": "App",
 }
+
+# The session's timestamps are in whole seconds, rounded down, so a launch
+# can show up in the trace up to a second before its row's timestamp.
+TIMESTAMP_SLACK_S = 1
+
+# The most a launch's first sample may follow its row's timestamp: the
+# session takes the timestamp just before it launches the app, and Activity
+# Monitor samples each process about once a second. Anything later is
+# another launch.
+LAUNCH_WITHIN_S = 60
 
 
 def pid_of(cell):
@@ -99,9 +111,10 @@ def mb(value):
 
 
 def launches(rows, apps, memory_at):
-    """One row per launch of each app: the app's footprint and its WebKit
-    processes', at the sample nearest memory_at seconds after the app's
-    first.
+    """One (app, pid, first sample's time in ns, app's bytes, WebKit
+    processes' bytes) per launch of each app: the app's footprint and its
+    WebKit processes', at the sample nearest memory_at seconds after the
+    app's first.
 
     Activity Monitor names launchd as every one of these processes'
     responsible process (on iOS 27), so an app's WebKit processes are the
@@ -139,7 +152,7 @@ def launches(rows, apps, memory_at):
                 if not start <= theirs[0][0] <= end:
                     continue
                 webkit[name[len(WEBKIT):]] = min(theirs, key=lambda s: abs(s[0] - moment))[1]
-            found.append((app, pid, app_bytes, webkit))
+            found.append((app, pid, start, app_bytes, webkit))
     return found
 
 
@@ -153,10 +166,21 @@ def main():
     parser.add_argument("--out-dir", default=os.path.join(HERE, "..", "results", "ios"), help="where memory-<date>-<rival>.csv goes")
     parser.add_argument("--session-dir", help="ios_session.py's --out-dir (default: a new folder)")
     parser.add_argument("--trace", help="an existing recording to read again, instead of a session")
+    parser.add_argument("--replace", action="store_true", help="write over memory CSVs that are already there")
     parser.add_argument("session", nargs=argparse.REMAINDER, help="-- then ios_session.py run's options")
     args = parser.parse_args()
     apps = args.apps.split(",")
     session_dir = args.session_dir or tempfile.mkdtemp(prefix="ios-webkit-session-")
+    # Checked before the phone is used, so a session isn't spent on a CSV
+    # that can't be written: --out-dir may be a new folder (the session
+    # creates only its own), and a memory CSV already there may be the only
+    # copy of another session's rows (a second session on the same day writes
+    # the same names).
+    os.makedirs(args.out_dir, exist_ok=True)
+    outs = {rival: memory_csv(args.out_dir, args.date, rival) for rival in apps if rival != OURS}
+    taken = [out for out in outs.values() if os.path.exists(out)]
+    if taken and not args.replace:
+        raise SystemExit("already there (move it, or pass --replace to write over it):\n  " + "\n  ".join(taken))
 
     trace = args.trace
     if not trace:
@@ -182,30 +206,56 @@ def main():
 
     rows = tables(trace, "activity-monitor-process-live")["activity-monitor-process-live"]
     found = launches(rows, apps, args.memory_at)
-    for app, pid, app_bytes, webkit in found:
+    started = start_date(trace)
+    for app, pid, _, app_bytes, webkit in found:
         processes = " ".join(f"{name}={mb(b)}" for name, b in sorted(webkit.items()))
         print(f"{app} {pid}: app {mb(app_bytes)} MB, WebKit {mb(sum(webkit.values()))} MB ({processes or 'none'})")
-    for rival in apps:
-        if rival != OURS:
-            write(found, os.path.join(session_dir, f"launch-{args.date}-{rival}.csv"), args.out_dir, args.date, rival)
+    for rival, out in outs.items():
+        write(found, started, os.path.join(session_dir, f"launch-{args.date}-{rival}.csv"), out)
 
 
-def write(found, session_csv, out_dir, date, rival):
+def memory_csv(out_dir, date, rival):
+    return os.path.join(out_dir, f"memory-{date}-{rival}.csv")
+
+
+def match(rows, traced, started):
+    """Pairs each of an app's session rows with its launch in the trace: the
+    first of the app's traced launches (launches()' tuples) to start at or
+    after the row's timestamp, which the session takes just before it
+    launches the app. started is when the trace began (start_date()).
+
+    It goes by time rather than by position because the trace also has
+    launches the session didn't measure: the warm-up after each install,
+    which comes again in every turn when the session alternates apps (each
+    turn installs the app afresh), and a launch that didn't report, which
+    the session tries again under a new row."""
+    remaining = sorted(traced, key=lambda launch: launch[2])
+    pairs = []
+    for row in sorted(rows, key=lambda row: row["timestamp"]):
+        at = (datetime.datetime.fromisoformat(row["timestamp"]) - started).total_seconds()
+        later = [launch for launch in remaining if launch[2] / 1e9 >= at - TIMESTAMP_SLACK_S]
+        if not later or later[0][2] / 1e9 > at + LAUNCH_WITHIN_S:
+            raise SystemExit(f"{row['app']}: no launch in the trace for the session's run at {row['timestamp']}")
+        launch = later[0]
+        # Launches before it are ones the session didn't measure.
+        remaining = remaining[remaining.index(launch) + 1:]
+        pairs.append((row, launch))
+    return pairs
+
+
+def write(found, started, session_csv, out):
     """The session's launch CSV for the rival, as memory-<date>-<rival>.csv,
     each launch's memory_mb its app's (the probe's reading, as every launch
-    CSV has it) plus its WebKit processes'. A session's launches are matched
-    to the trace's processes in order, per app, from the last: the trace also
-    has the unmeasured launch after each install, which comes first."""
+    CSV has it) plus its WebKit processes'. Each row gets its launch in the
+    trace by time (match())."""
     with open(session_csv, newline="") as file:
         reader = csv.DictReader(file)
         rows = list(reader)
         fields = reader.fieldnames + ["app_memory_mb", "webkit_memory_mb", "webkit_processes"]
     for app in {row["app"] for row in rows}:
-        mine = sorted((row for row in rows if row["app"] == app), key=lambda row: row["timestamp"])
-        traced = [launch for launch in found if launch[0] == app][-len(mine):]
-        if len(traced) != len(mine):
-            raise SystemExit(f"{app}: {len(mine)} launches in the session, {len(traced)} in the trace")
-        for row, (_, pid, app_bytes, webkit) in zip(mine, traced):
+        mine = [row for row in rows if row["app"] == app]
+        traced = [launch for launch in found if launch[0] == app]
+        for row, (_, pid, _, app_bytes, webkit) in match(mine, traced, started):
             own = float(row["memory_mb"]) if row["memory_mb"] else app_bytes / 1048576
             # The probe and Activity Monitor read the same footprint a moment
             # apart: far apart means the launches were matched wrongly.
@@ -218,7 +268,6 @@ def write(found, session_csv, out_dir, date, rival):
             row["memory_mb"] = f"{own + total:.1f}"
             # The probe's peak is its process's alone.
             row["peak_memory_mb"] = ""
-    out = os.path.join(out_dir, f"memory-{date}-{rival}.csv")
     with open(out, "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()

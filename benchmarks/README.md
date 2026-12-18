@@ -215,7 +215,11 @@ It writes `results/ios/memory-<date>-<rival>.csv`, the session's launch CSV
 with `memory_mb` the sum and `app_memory_mb`, `webkit_memory_mb` and
 `webkit_processes` the parts. The Benchmarks page's memory chart takes it in
 place of the rival's launch session. AngularLynx starts no WebKit process,
-so its rows are its app's alone.
+so its rows are its app's alone. It matches each of the session's runs to
+its launch in the recording by time, so the warm-up after each install and
+a launch that didn't report aren't counted, and it won't write over a
+memory CSV that's already there (an earlier session's that day) unless
+given `--replace`.
 
 ### A session per rival (November's method)
 

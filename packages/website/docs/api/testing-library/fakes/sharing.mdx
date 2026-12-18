@@ -1,6 +1,6 @@
 # Sharing and link fakes
 
-Check the links the app opens, open the app with a link, run a shortcut or share to the app in a unit test. `import { openedURLs, openedAppSettings, openLink, runShortcut, receiveShare } from '@blotch/angular-lynx-testing-library';`
+Check the links the app opens, open the app with a link, run a shortcut or share to the app in a unit test. `import { openedURLs, openedAppSettings, openedMailApp, openLink, runShortcut, receiveShare } from '@blotch/angular-lynx-testing-library';`
 
 ## Linking
 
@@ -46,6 +46,24 @@ expect(openedAppSettings()).toBe(1);
 
 - **Nothing opens.** Under the testing library, `openAppSettings()` resolves without opening anything.
 - **`openedURLs()` doesn't list it:** Settings isn't a link.
+
+### `openedMailApp()`
+
+```typescript
+function openedMailApp(): number;
+```
+
+How many times the app opened the phone's mail app with [`LynxLinking.openMailApp()`](/api/angular-lynx/sharing/linking#lynxlinkingopenmailapp) in this test, so a spec can check that a "check your email" screen's button leads there. Each test starts at 0.
+
+```typescript
+fireEvent.tap(screen.getByText('Open Mail'));
+await waitForUpdate();
+
+expect(openedMailApp()).toBe(1);
+```
+
+- **Nothing opens.** Under the testing library, `openMailApp()` resolves without opening anything.
+- **`openedURLs()` doesn't list it:** the inbox isn't a link.
 
 ### `openLink()`
 

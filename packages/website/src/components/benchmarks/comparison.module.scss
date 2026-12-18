@@ -1,6 +1,6 @@
-// The summary: a list of apps, each a verdict and two short bars, readable
-// on a phone. Colors match the detail charts: AngularLynx in the site's red,
-// the others in one gray.
+// The summary: one chart per measure, a bar per app, readable on a phone.
+// Colors match the detail charts: AngularLynx in the site's red, the others
+// in one gray.
 
 .comparison {
   margin: 16px 0 8px;
@@ -14,27 +14,32 @@
   color: var(--rp-c-text-1);
 }
 
+// The chart: every app's row in one frame, so it reads as one chart.
+.chart {
+  padding: 14px 16px;
+  border: 1px solid var(--rp-c-divider-light);
+  border-radius: 10px;
+  background: var(--rp-c-bg);
+}
+
 .rows {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
 .row {
   margin: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--rp-c-divider-light);
-  border-radius: 10px;
-  background: var(--rp-c-bg);
 }
 
-// AngularLynx once, above every other app, when one session measured them all.
+// AngularLynx, once, above every other app.
 .reference {
-  margin-bottom: 10px;
-  background: var(--rp-c-bg-soft);
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--rp-c-divider-light);
 }
 
 .row-head {
@@ -42,12 +47,12 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 12px;
-  margin-bottom: 6px;
+  gap: 2px 12px;
+  margin-bottom: 4px;
 }
 
 .name {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--rp-c-text-1);
 }
@@ -58,26 +63,18 @@
   color: var(--rp-c-text-2);
 }
 
-.bar-row {
-  display: grid;
-  grid-template-columns: minmax(96px, 9em) 1fr;
-  align-items: center;
-  gap: 8px;
-  margin-top: 4px;
-  font-size: 13px;
-}
-
-.bar-label {
-  color: var(--rp-c-text-2);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .track {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+// The bars' scale: the track less a column for the values.
+.area {
+  position: relative;
+  flex: 1;
   min-width: 0;
 }
 
@@ -88,14 +85,22 @@
   background: #8b8b94;
 }
 
-// The bars' scale: the track less a column for the values.
-.area {
-  flex: 1;
-  min-width: 0;
-}
-
 .ours {
   background: #dd0031;
+}
+
+// AngularLynx's time in another session, on that session's app's bar: a
+// short upright line in AngularLynx's red, ringed in the page's background
+// so it shows over the bar too.
+.mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #dd0031;
+  box-shadow: 0 0 0 1px var(--rp-c-bg);
 }
 
 .value {
@@ -109,7 +114,7 @@
 }
 
 .meta {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   font-size: 12px;
   line-height: 1.4;
   color: var(--rp-c-text-2);
@@ -122,11 +127,49 @@
   color: var(--rp-c-text-2);
 }
 
+.legend {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--rp-c-divider-light);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--rp-c-text-2);
+}
+
+.legend-mark {
+  flex: none;
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: #dd0031;
+  transform: translateY(2px);
+}
+
 .caption {
   margin-top: 10px;
   font-size: 13px;
   line-height: 1.5;
   color: var(--rp-c-text-2);
+}
+
+// Who ran in each session, and the phone's state, under the caption.
+.sessions {
+  margin: 6px 0 0;
+  padding-left: 18px;
+
+  // Rspress spaces a list in an article for prose; these are notes.
+  li {
+    margin: 2px 0;
+    line-height: 1.5;
+  }
+
+  strong {
+    font-weight: 600;
+    color: var(--rp-c-text-1);
+  }
 }
 
 .switch {

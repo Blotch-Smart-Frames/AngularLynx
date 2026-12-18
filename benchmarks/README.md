@@ -195,6 +195,32 @@ the frame, so the app's gap should be larger by a frame or so.
 Neither has been run on the iPhone yet: they're the first step of the first
 session.
 
+#### A web view app's memory
+
+The probe reads its own process's footprint, which for Ionic Angular is
+only part of what it takes: its WKWebView runs and draws the page in
+WebKit's processes (WebContent, GPU, Networking), which iOS starts for the
+app. [`harness/ios_webkit_memory.py`](harness/ios_webkit_memory.py) records
+Instruments' Activity Monitor for every process while `ios_session.py run`
+launches AngularLynx and the web view app in turn, then adds to each
+launch's reading the WebKit processes the app is responsible for, at the
+same moment (`--memory-at`):
+
+```sh
+python3 harness/ios_webkit_memory.py --device <UDID> --builds <folder> \
+  --apps angular-lynx,ionic-angular -- --launch-runs 8:8 --launch-turn 8
+```
+
+It writes `results/ios/memory-<date>-<rival>.csv`, the session's launch CSV
+with `memory_mb` the sum and `app_memory_mb`, `webkit_memory_mb` and
+`webkit_processes` the parts. The Benchmarks page's memory chart takes it in
+place of the rival's launch session. AngularLynx starts no WebKit process,
+so its rows are its app's alone. It matches each of the session's runs to
+its launch in the recording by time, so the warm-up after each install and
+a launch that didn't report aren't counted, and it won't write over a
+memory CSV that's already there (an earlier session's that day) unless
+given `--replace`.
+
 ### A session per rival (November's method)
 
 The scripts each rival's session ran until #1455, which `ios_session.py`

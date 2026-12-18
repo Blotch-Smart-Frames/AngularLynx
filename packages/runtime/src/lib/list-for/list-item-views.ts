@@ -310,6 +310,10 @@ export class ListItemViews<T> implements LynxListItemSource {
     return this.#bySign.keys();
   }
 
+  builtItems(): Iterable<LynxElement> {
+    return Array.from(this.#bySign.values(), (view) => view.root);
+  }
+
   /**
    * Forgets every view (the directive's ngOnDestroy). Its view container
    * destroys them; bind() gives nothing after this, for a componentAtIndex

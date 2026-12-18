@@ -62,6 +62,7 @@ Without the modules, both services keep values in memory, which lasts until the 
 - **`openInApp(url, options, callback)`** shows an `http` or `https` `url` in a browser sheet over the app. It calls back with `{}` once the person is back.
 - **`canOpenURL(url, callback)`** calls back with `{ value }`: `true` when something on the device opens `url`.
 - **`openAppSettings(callback)`** opens the app's own page in the phone's Settings. It calls back with `{}` once it's handed over.
+- **`openMailApp(callback)`** opens the mail app at its inbox. It calls back with `{}` once it's handed over, and with `{ error: 'failed', message }` when the phone has no mail app.
 - **On failure,** any of them calls back with `{ error: 'failed', message }`.
 
 Call the callback once per call. `openInApp()`'s `options` may hold `toolbarColor` and `controlsColor`. Each is a `#` and eight hex digits: red, green, blue and alpha.
@@ -73,10 +74,10 @@ List the schemes `canOpenURL` asks about:
 
 Copy it from the generated apps:
 
-- **iOS:** `LinkingModule.swift` uses `UIApplication.open` and `SFSafariViewController`, and opens `UIApplication.openSettingsURLString` for Settings.
-- **Android:** `LinkingModule.kt` sends an `ACTION_VIEW` intent and opens a Custom Tab, and an `ACTION_APPLICATION_DETAILS_SETTINGS` intent for Settings. It's given the activity as its param.
+- **iOS:** `LinkingModule.swift` uses `UIApplication.open` and `SFSafariViewController`, opens `UIApplication.openSettingsURLString` for Settings, and opens `message://` for Mail.
+- **Android:** `LinkingModule.kt` sends an `ACTION_VIEW` intent and opens a Custom Tab, an `ACTION_APPLICATION_DETAILS_SETTINGS` intent for Settings, and `Intent.makeMainSelectorActivity(ACTION_MAIN, CATEGORY_APP_EMAIL)` with `FLAG_ACTIVITY_NEW_TASK` for the mail app. Without the flag, the mail app opens in your app's task, and closing it can end that task. It's given the activity as its param.
 
-Without the module, `openURL()`, `openInApp()` and `openAppSettings()` reject with `unavailable`, and `canOpenURL()` resolves `false`.
+Without the module, `openURL()`, `openInApp()`, `openAppSettings()` and `openMailApp()` reject with `unavailable`, and `canOpenURL()` resolves `false`.
 
 ## Hand over the links that open the app
 

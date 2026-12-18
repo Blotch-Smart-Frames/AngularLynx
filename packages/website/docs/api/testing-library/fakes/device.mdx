@@ -1,6 +1,41 @@
 # Device and host fakes
 
-Send the app to the background, take the phone offline, press Android's back button or tap a notification in a unit test. `import { setAppState, setOnline, pressBackButton, tapNotification } from '@blotch/angular-lynx-testing-library';`
+Run on Android, send the app to the background, take the phone offline, press Android's back button or tap a notification in a unit test. `import { setPlatform, setAppState, setOnline, pressBackButton, tapNotification } from '@blotch/angular-lynx-testing-library';`
+
+## Platform
+
+Fakes the platform [`LynxSystemInfo`](/api/angular-lynx/device/system-info) reports. Each test starts on `'iOS'`.
+
+### `setPlatform()`
+
+```typescript
+function setPlatform(platform: FakePlatform): void;
+```
+
+Makes the phone report `platform` for the rest of the test, so a spec can check each platform's design of a screen. [`render()`](/api/testing-library/render#optionsplatform)'s `platform` option does the same, from that render to the end of the test.
+
+```typescript
+setPlatform('Android');
+const { container } = await render(Settings);
+
+expect(container).toHaveClass('platform-android');
+expect(screen.getByText('Material settings')).toBeInTheDocument();
+```
+
+- **Both threads report it.** The page's platform class (`platform-android`), `LynxSystemInfo.platform` and code on the [background thread](/guide/glossary#background-thread) all read it.
+- **Call it before `render()`**, or before `TestBed.inject()` in a spec that renders nothing. On a phone the platform never changes while the app runs, so the app reads it once, as it starts. It throws while an app `render()` started is running, and once `TestBed.inject()` has created TestBed's test module, as `TestBed.overrideProvider()` does. In a service spec, set it in `beforeEach`, before the `TestBed.inject()`:
+
+  ```typescript
+  beforeEach(() => {
+    setPlatform('Android');
+    layout = TestBed.inject(FeedLayout);
+  });
+  ```
+
+- **It changes only the platform.** The rest of `SystemInfo`, such as `osVersion`, stays the testing environment's iPhone's.
+- **Spell it as Lynx does:** `'iOS'`, `'Android'`, `'Harmony'`, `'macOS'` or `'windows'`. Any other name works too, for a platform a later Lynx adds.
+- **`'web'` throws.** On `'web'` the runtime's services use the browser's APIs, which in a spec are jsdom's, where the library's fakes don't apply, while the elements still take the native code. Such a spec would test neither the web preview nor a phone, so check the web preview in a browser.
+- **The `android:` and `ios:` Tailwind variants don't apply.** The testing library loads no CSS, so check the platform class on the page instead.
 
 ## App state
 
@@ -228,6 +263,7 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 
 | Type                         | Description                                                                                                      |
 | ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `FakePlatform`               | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
 | `AppState`                   | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
 | `FakeNotificationPermission` | What `setNotificationPermission()` takes                                                                         |
 | `FakePendingNotification`    | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
@@ -236,6 +272,7 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 ## Related
 
 - [Device fakes](/api/testing-library/fakes/)
+- [`LynxSystemInfo`](/api/angular-lynx/device/system-info)
 - [`LynxAppState`](/api/angular-lynx/device/app-state)
 - [`LynxNetwork`](/api/angular-lynx/device/network)
 - [`LynxBackButton`](/api/angular-lynx/host/back-button)

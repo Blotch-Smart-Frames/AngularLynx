@@ -1,6 +1,6 @@
 # LynxLinking
 
-Opens links outside the app, in the browser, in another app, or in a browser sheet over the app, opens the app's own page in the phone's Settings, and hears the links that open this one. `import { LynxLinking, LinkingError, type OpenInAppOptions, type LinkingErrorCode, type LynxLinkHandler } from '@blotch/angular-lynx';`
+Opens links outside the app, in the browser, in another app, or in a browser sheet over the app, opens the app's own page in the phone's Settings or the mail app at its inbox, and hears the links that open this one. `import { LynxLinking, LinkingError, type OpenInAppOptions, type LinkingErrorCode, type LynxLinkHandler } from '@blotch/angular-lynx';`
 
 [Open links outside the app](/guide/open-links) and [Open the app from a link](/guide/deep-links) show it in use.
 
@@ -39,6 +39,7 @@ await linking.openInApp('https://example.com/help');
 await linking.openURL('mailto:support@example.com');
 const hasWhatsApp = await linking.canOpenURL('whatsapp://send');
 await linking.openAppSettings(); // after the person refused a permission
+await linking.openMailApp(); // after emailing them a link or a code
 ```
 
 ## API
@@ -50,13 +51,13 @@ await linking.openAppSettings(); // after the person refused a permission
 class LynxLinking {}
 ```
 
-| Host                                                                          | `openURL()`                | `openInApp()`              | `canOpenURL()`             | `openAppSettings()`                                                     |
-| ----------------------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- | ----------------------------------------------------------------------- |
-| iOS (`ng build --platform ios`)                                               | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` | `UIApplication.openSettingsURLString`                                   |
-| Android (`ng build --platform android`)                                       | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          | `ACTION_APPLICATION_DETAILS_SETTINGS` (App info)                        |
-| Web preview                                                                   | A new tab                  | A new tab                  | `true`                     | Rejects with `unavailable`                                              |
-| Lynx Explorer                                                                 | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    | Rejects with `unavailable`                                              |
-| Unit tests ([testing library](/api/testing-library/fakes/sharing#openedurls)) | Records the URL            | Records the URL            | `true`                     | [Counts the call](/api/testing-library/fakes/sharing#openedappsettings) |
+| Host                                                                          | `openURL()`                | `openInApp()`              | `canOpenURL()`             | `openAppSettings()`                                                     | `openMailApp()`                                                     |
+| ----------------------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| iOS (`ng build --platform ios`)                                               | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` | `UIApplication.openSettingsURLString`                                   | Mail, through `message://`                                          |
+| Android (`ng build --platform android`)                                       | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          | `ACTION_APPLICATION_DETAILS_SETTINGS` (App info)                        | The default mail app (`CATEGORY_APP_EMAIL`)                         |
+| Web preview                                                                   | A new tab                  | A new tab                  | `true`                     | Rejects with `unavailable`                                              | Rejects with `unavailable`                                          |
+| Lynx Explorer                                                                 | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    | Rejects with `unavailable`                                              | Rejects with `unavailable`                                          |
+| Unit tests ([testing library](/api/testing-library/fakes/sharing#openedurls)) | Records the URL            | Records the URL            | `true`                     | [Counts the call](/api/testing-library/fakes/sharing#openedappsettings) | [Counts the call](/api/testing-library/fakes/sharing#openedmailapp) |
 
 Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](#set-it-up-in-angularjson), or a domain in its `appLinkDomains`.
 
@@ -160,6 +161,45 @@ export class FindFrame {
 }
 ```
 
+### `LynxLinking.openMailApp()`
+
+```typescript
+openMailApp(): Promise<void>;
+```
+
+Opens the phone's mail app at its inbox, for a screen that has just emailed the person a sign-in link or a code: "Open Mail". [`openURL('mailto:…')`](#lynxlinkingopenurl) starts a new message instead.
+
+- **iOS:** iOS has no way to open the default mail app, so this opens Apple's Mail, through its `message://` scheme. To open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes` (`googlegmail`, `ms-outlook`), check it with [`canOpenURL('googlegmail://')`](#lynxlinkingcanopenurl) and open it with [`openURL('googlegmail://')`](#lynxlinkingopenurl).
+- **Android:** the default mail app, or the chooser when the person has several and no default (an `ACTION_MAIN` intent for `CATEGORY_APP_EMAIL`).
+
+Resolves once the mail app is opening. Rejects with a [`LinkingError`](#linkingerror): `failed` when the phone has no mail app, as when the person deleted Mail on iOS, and `unavailable` in the web preview and Lynx Explorer, which can't open one.
+
+```typescript
+@Component({
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <text>We've sent a sign-in link to {{ email() }}.</text>
+    @if (canOpenMail()) {
+      <view (click)="openMail()"><text>Open Mail</text></view>
+    }
+  `,
+})
+export class CheckYourEmail {
+  readonly email = input.required<string>();
+  readonly #linking = inject(LynxLinking);
+  protected readonly canOpenMail = signal(true);
+
+  protected async openMail(): Promise<void> {
+    try {
+      await this.#linking.openMailApp();
+    } catch {
+      // No mail app here: the person opens their mail themselves.
+      this.canOpenMail.set(false);
+    }
+  }
+}
+```
+
 ### `LynxLinking.getInitialURL()`
 
 ```typescript
@@ -214,7 +254,7 @@ class LinkingError extends Error {
 type LinkingErrorCode = 'unavailable' | 'failed';
 ```
 
-| `code`        | When                                                                                                                             |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable` | The host can't open links, or has no Settings page for the app. Only the apps `--platform` builds (`ng build` or `ng serve`) can |
-| `failed`      | Nothing on the device opens the URL, a browser sheet was already open, the browser blocked the new tab, or Settings didn't open  |
+| `code`        | When                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host can't open links, has no Settings page for the app, or can't open the mail app. Only the apps `--platform` builds (`ng build` or `ng serve`) can  |
+| `failed`      | Nothing on the device opens the URL, a browser sheet was already open, the browser blocked the new tab, Settings didn't open, or the phone has no mail app |

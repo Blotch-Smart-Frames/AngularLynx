@@ -138,11 +138,27 @@ export class FindFrame {
 
 On iOS `openAppSettings()` opens the app's page in Settings, and on Android its App info page. When the person comes back, `bluetooth.state()` has already changed, since the services read their permission again as the app returns to the front, so the screen moves on by itself. iOS ends an app when the person changes some of its permissions, such as the camera's, and it then starts again with the new answer.
 
+## Open the mail app
+
+After a screen emails the person a sign-in link or a code, offer a button that opens their mail app at its inbox with `openMailApp()`. `openURL('mailto:…')` would start a new message instead:
+
+```typescript title="src/app/check-your-email.ts"
+protected async openMail(): Promise<void> {
+  try {
+    await this.linking.openMailApp();
+  } catch {
+    // No mail app: the person opens their mail themselves.
+  }
+}
+```
+
+iOS has no way to open the default mail app, so on iOS it opens Apple's Mail (`message://`). To open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes` (`googlegmail`, `ms-outlook`, as [above](#check-before-you-link)), then check it with `canOpenURL('googlegmail://')` and open it with `openURL('googlegmail://')`. On Android it opens the default mail app, or the chooser when there are several. It rejects with `failed` when the phone has no mail app, as when the person deleted Mail on iOS.
+
 ## In the web preview, Lynx Explorer and tests
 
-- **In the [web preview](/guide/glossary#web-preview),** `openURL()` and `openInApp()` open a new tab, and `canOpenURL()` resolves `true`, since a browser can't tell. `openInApp()` resolves when the person closes the tab or comes back to your app's tab. Browsers block a new tab that doesn't come from a tap, so call them from a tap handler, before anything is awaited. A browser has no Settings page for your app, so `openAppSettings()` rejects with `unavailable`.
-- **In Lynx Explorer,** which doesn't have your app's native modules, `openURL()`, `openInApp()` and `openAppSettings()` reject with `unavailable`, and `canOpenURL()` resolves `false`. Try links on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps/devices). To use them in your own native app, see [Embed in a Native App](/guide/embedding/app-features#open-links-outside-the-app).
-- **In unit tests,** the [testing library](/api/testing-library/fakes/sharing#openedurls) records each URL instead of opening it, so a spec can check where a tap leads. [`openedAppSettings()`](/api/testing-library/fakes/sharing#openedappsettings) counts the times the app opened Settings:
+- **In the [web preview](/guide/glossary#web-preview),** `openURL()` and `openInApp()` open a new tab, and `canOpenURL()` resolves `true`, since a browser can't tell. `openInApp()` resolves when the person closes the tab or comes back to your app's tab. Browsers block a new tab that doesn't come from a tap, so call them from a tap handler, before anything is awaited. A browser has no Settings page for your app, and can't open the mail app's inbox, so `openAppSettings()` and `openMailApp()` reject with `unavailable`.
+- **In Lynx Explorer,** which doesn't have your app's native modules, `openURL()`, `openInApp()`, `openAppSettings()` and `openMailApp()` reject with `unavailable`, and `canOpenURL()` resolves `false`. Try links on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps/devices). To use them in your own native app, see [Embed in a Native App](/guide/embedding/app-features#open-links-outside-the-app).
+- **In unit tests,** the [testing library](/api/testing-library/fakes/sharing#openedurls) records each URL instead of opening it, so a spec can check where a tap leads. [`openedAppSettings()`](/api/testing-library/fakes/sharing#openedappsettings) counts the times the app opened Settings, and [`openedMailApp()`](/api/testing-library/fakes/sharing#openedmailapp) the times it opened the mail app:
 
 ```typescript title="src/app/account.test.ts"
 import {

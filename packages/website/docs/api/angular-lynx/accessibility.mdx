@@ -200,7 +200,7 @@ Write the plural: Lynx ignores `accessibility-trait`. `ng update` renames it in 
 
 ## ARIA attributes
 
-On iOS and Android, `aria-label`, `aria-labelledby`, `aria-hidden`, `aria-modal`, `aria-valuetext`, `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-valuenow` (with `aria-valuemin` and `aria-valuemax`), `aria-busy`, `aria-selected`, `aria-disabled` and `role` give the attributes above, the states in the words of [`ACCESSIBILITY_WORDS`](#accessibility_words). The rest of ARIA does nothing. [Use ARIA attributes](/guide/accessibility#use-aria-attributes) has the table. An attribute above that you set yourself wins over the one ARIA gives.
+On iOS and Android, `aria-label`, `aria-labelledby`, `aria-hidden`, `aria-modal`, `aria-valuetext`, `aria-checked`, `aria-pressed`, `aria-expanded`, `aria-valuenow` (with `aria-valuemin` and `aria-valuemax`), `aria-invalid`, `aria-busy`, `aria-selected`, `aria-disabled` and `role` give the attributes above, the states in the words of [`ACCESSIBILITY_WORDS`](#accessibility_words). The rest of ARIA does nothing. [Use ARIA attributes](/guide/accessibility#use-aria-attributes) has the table. An attribute above that you set yourself wins over the one ARIA gives.
 
 ## Types
 
@@ -252,6 +252,7 @@ type AccessibilityWords = {
   expanded: string; // 'Expanded'
   collapsed: string; // 'Collapsed'
   busy: string; // 'Busy', aria-busy="true"
+  invalid: string; // 'Invalid', aria-invalid="true"
   selected: string; // 'Selected', aria-selected on Android
   disabled: string; // 'Disabled', aria-disabled on Android
   percent: (percent: number) => string; // '40%'

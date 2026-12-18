@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { CollationData } from './collation-format';
 import { collationData } from './collation-data';
 import {
   HOST_DEFAULT_LOCALE,
+  type IntlSetupOptions,
   localZoneTransitions,
   pickLocale,
   setUpIntl,
@@ -48,11 +48,21 @@ const loadFormatJs = async (
   {
     collation,
     strings = {},
-  }: { collation?: CollationData; strings?: object } = {},
+    locales = ['en', 'fr', 'de'],
+    localeDataAliases,
+  }: Partial<Pick<IntlSetupOptions, 'collation' | 'localeDataAliases'>> & {
+    strings?: object;
+    locales?: readonly string[];
+  } = {},
 ) => {
   setGlobalProps(props);
   const host = globalThis.Intl;
-  const intl: IntlLike = { getCanonicalLocales: host.getCanonicalLocales };
+  // With Intl.Locale, which FormatJS's matcher needs to resolve a locale
+  // it has no data of its own for: on Lynx, intl-locale's polyfill.
+  const intl: IntlLike = {
+    getCanonicalLocales: host.getCanonicalLocales,
+    Locale: host.Locale,
+  };
   vi.resetModules();
   let modules;
   try {
@@ -86,7 +96,7 @@ const loadFormatJs = async (
       value,
     });
   }
-  for (const locale of ['en', 'fr', 'de']) {
+  for (const locale of locales) {
     for (const api of [
       'pluralrules',
       'numberformat',
@@ -96,7 +106,10 @@ const loadFormatJs = async (
       loadData(intl, `@formatjs/intl-${api}/locale-data/${locale}.js`);
     }
   }
-  setUpIntl({ sourceLocale: 'en-US', collation }, { intl, strings });
+  setUpIntl(
+    { sourceLocale: 'en-US', collation, localeDataAliases },
+    { intl, strings },
+  );
   return { intl, DateTimeFormat: DateTimeFormat as any };
 };
 
@@ -403,6 +416,43 @@ describe('localeCompare', () => {
   });
 });
 
+describe('locale data registered under the tag the app lists (temporary, formatjs/formatjs#8512)', () => {
+  const plurals = (intl: IntlLike, tag: string) => {
+    const rules = new intl['PluralRules'](tag);
+    return [rules.resolvedOptions().locale, rules.select(1)];
+  };
+
+  it("is needed: FormatJS's matcher doesn't use zh's plural rules for zh-TW, its only ones", async () => {
+    // It formats in the host's default, the source locale here, the phone's
+    // language on a phone. When this fails, FormatJS has fixed its matcher:
+    // take the stopgap out (localeDataAliases, here and in apply-intl.ts).
+    const { intl } = await loadFormatJs(undefined, { locales: ['en', 'zh'] });
+    expect(plurals(intl, 'zh-TW')).toEqual(['en-US', 'one']);
+    expect(plurals(intl, 'zh-CN')).toEqual(['zh', 'other']);
+  });
+
+  it("makes zh-TW use zh's plural rules, as a browser does", async () => {
+    const { intl } = await loadFormatJs(undefined, {
+      locales: ['en', 'zh'],
+      localeDataAliases: { PluralRules: { 'zh-TW': 'zh' } },
+    });
+    expect(plurals(intl, 'zh-TW')).toEqual(['zh-TW', 'other']);
+    expect(plurals(intl, 'zh-CN')).toEqual(['zh', 'other']);
+    expect(plurals(intl, 'en-GB')).toEqual(['en', 'one']);
+  });
+
+  it("skips data that didn't load, and an API FormatJS didn't add", async () => {
+    const { intl } = await loadFormatJs(undefined, {
+      localeDataAliases: {
+        PluralRules: { 'zh-TW': 'zh' },
+        RelativeTimeFormat: { 'az-IR': 'az' },
+      },
+    });
+    expect(plurals(intl, 'zh-TW')).toEqual(['en-US', 'one']);
+    expect(intl['RelativeTimeFormat']).toBeUndefined();
+  });
+});
+
 describe('setUpIntl', () => {
   it('leaves the Collator and localeCompare alone without the Collator data', () => {
     const bare: IntlLike = { getCanonicalLocales: Intl.getCanonicalLocales };
@@ -421,10 +471,15 @@ describe('setUpIntl', () => {
     };
     const prototype = {};
     setUpIntl(
-      { sourceLocale: 'en', collation: collationData(['en']) },
+      {
+        sourceLocale: 'en',
+        collation: collationData(['en']),
+        localeDataAliases: { NumberFormat: { 'az-IR': 'az' } },
+      },
       { intl: native, strings: prototype },
     );
     expect(native['Collator']).toBe(Intl.Collator);
+    expect(Intl.NumberFormat.supportedLocalesOf('az-IR')).toEqual(['az-IR']);
     expect(prototype).toEqual({});
     expect(
       Object.getOwnPropertyDescriptor(Intl.DateTimeFormat, '__defaultTimeZone'),

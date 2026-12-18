@@ -13,7 +13,10 @@
     "directory": "packages/rsbuild-plugin-angular-lynx"
   },
   "files": [
-    "dist"
+    "dist",
+    "!dist/**/*.test.js",
+    "!dist/**/*.test.js.map",
+    "!dist/**/*.test.d.ts"
   ],
   "type": "module",
   "module": "./dist/index.js",

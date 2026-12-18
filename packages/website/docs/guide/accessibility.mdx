@@ -30,6 +30,7 @@ Use `id` unless you have a reason not to.
 - **`<text>` and `<image>` are read by default.** A `<text>` reads its own text, so most text needs nothing extra.
 - **`[accessibility-element]="true"` makes an element one stop** for the screen reader. Use it on a `<view>` that acts as a button or groups related content.
 - **`accessibility-label` is what gets read.** Give one to anything without readable text, such as an icon button.
+- **On Android, the text inside an element is a stop of its own.** VoiceOver reads an element and leaves out what's inside it. TalkBack stops on the element, then on each `<text>` inside it again, with the same words and nothing to tap. Give those texts `aria-hidden="true"`, as in [Make a control one stop](#make-a-control-one-stop).
 - **`accessibility-traits` says what kind of thing it is,** such as `button`, `image`, `link` or `header`. Note the plural: Lynx ignores `accessibility-trait`.
 - **iOS takes several traits,** separated by commas with no spaces, such as `button,selected`. Android reads only one.
 - **A heading needs two attributes:** `accessibility-traits="header"` for iOS, and `accessibility-heading` for Android, which reads only the `none`, `image` and `button` traits. Screen reader users skim a screen by jumping from heading to heading.
@@ -38,6 +39,25 @@ Use `id` unless you have a reason not to.
 - **An active `routerLinkActive` link is `selected` for you.** `LYNX_ELEMENTS` adds the trait while its route is active, after the element's own traits. See [Routing](/guide/routing/#navigate-between-screens).
 
 Every accessibility attribute, with the platforms that read it, is in the [API reference](/api/angular-lynx/accessibility#attributes).
+
+### Make a control one stop
+
+A button whose `<view>` is the element, with its words in a `<text>`, is one stop on iOS and two on Android. Hide the text from the screen reader, so TalkBack reads the button once:
+
+```angular-html
+<view
+  [accessibility-element]="true"
+  accessibility-traits="button"
+  [accessibility-label]="label()"
+  (bindtap)="save()"
+>
+  <text aria-hidden="true">{{ label() }}</text>
+</view>
+```
+
+- **Do the same in a banner or a card** that is one element with a label: hide each `<text>` inside it, or TalkBack reads the banner, then its heading, then its line.
+- **`[accessibility-element]="false"` on the text works too,** as in [Dolan](/dolan/)'s button, tab bar and dock, except on a screen that was open before TalkBack started (see [Turn TalkBack on first](#turn-talkback-on-first)). `aria-hidden` works there as well.
+- **iOS needs neither.** It leaves out an element's children already, so the attribute changes nothing there.
 
 ## Use ARIA attributes
 
@@ -49,30 +69,30 @@ Every accessibility attribute, with the platforms that read it, is in the [API r
 
 Lynx doesn't read ARIA, so on iOS and Android AngularLynx gives each ARIA attribute that has an equivalent as Lynx's own. That covers the attributes you'd write on the web, and what libraries such as Angular Aria and the CDK set. Bindings work too, such as `[aria-label]="name()"`, `[aria-checked]="on()"` and `[aria-expanded]="open()"`.
 
-| ARIA                                                         | Lynx                                                                                             | iOS      | Android                           |
-| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------- | --------------------------------- |
-| `aria-label`                                                 | `accessibility-label`                                                                            | ✅       | ✅                                |
-| `aria-labelledby`                                            | `accessibility-label`: the text of the elements it names                                         | ✅       | ✅                                |
-| `aria-hidden="true"`                                         | `accessibility-elements-hidden`                                                                  | ✅       | The element, not what's inside it |
-| `aria-modal="true"`                                          | `accessibility-exclusive-focus`                                                                  | ✅       | ✅                                |
-| `aria-valuetext`                                             | `accessibility-value`                                                                            | ✅       | ✅ Android 11+                    |
-| `aria-checked`, `aria-pressed`, `aria-expanded`              | `accessibility-value`: "Checked", "On", "Pressed", "Expanded"…                                   | ✅       | ✅ Android 11+                    |
-| `aria-valuenow`, `aria-valuemin`, `aria-valuemax`            | `accessibility-value`: "40%" for a progress bar, a meter or a slider, the number for other roles | ✅       | ✅ Android 11+                    |
-| `aria-busy="true"`                                           | `accessibility-value`: "Busy", after the other states                                            | ✅       | ✅ Android 11+                    |
-| `aria-pressed="true"`                                        | The `selected` trait too                                                                         | ✅       | ❌                                |
-| `aria-selected="true"`                                       | The `selected` trait, or on Android `accessibility-value` "Selected"                             | ✅       | ✅ Android 11+, as a value        |
-| `aria-disabled="true"`                                       | The `disabled` trait, or on Android `accessibility-value` "Disabled"                             | ✅       | ✅ Android 11+, as a value        |
-| `role="button"`                                              | The `button` trait, and `accessibility-element`                                                  | ✅       | ✅                                |
-| `role="img"`, `role="image"`                                 | The `image` trait, and `accessibility-element`                                                   | ✅       | ✅                                |
-| `role="heading"`                                             | The `header` trait, `accessibility-heading` and `accessibility-element`                          | ✅       | ✅                                |
-| `role="link"`                                                | The `link` trait, and `accessibility-element`                                                    | ✅       | One stop, not a link              |
-| `role="searchbox"`                                           | The `search` trait, and `accessibility-element`                                                  | ✅       | One stop, not a search box        |
-| `role="tablist"`                                             | The `tabbar` trait                                                                               | ✅       | ❌                                |
-| `role="switch"`, `role="checkbox"`, `menuitemcheckbox`       | The `button` trait, `accessibility-role-description` and `accessibility-element`                 | A button | A switch or a checkbox            |
-| `role="progressbar"`, `role="meter"`                         | `accessibility-role-description` and `accessibility-element`                                     | One stop | A progress bar                    |
-| `role="tab"`, `radio`, `menuitemradio`, `menuitem`, `option` | The `button` trait, `accessibility-role-description` and `accessibility-element`                 | A button | Named: "Tab", "Radio button"…     |
-| `role="slider"`, `spinbutton`, `combobox`, `textbox`         | `accessibility-role-description` and `accessibility-element`                                     | One stop | Named: "Slider", "Combo box"…     |
-| `role="none"`, `role="presentation"`                         | `accessibility-element="false"`                                                                  | ✅       | ✅                                |
+| ARIA                                                         | Lynx                                                                                             | iOS      | Android                       |
+| ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | -------- | ----------------------------- |
+| `aria-label`                                                 | `accessibility-label`                                                                            | ✅       | ✅                            |
+| `aria-labelledby`                                            | `accessibility-label`: the text of the elements it names                                         | ✅       | ✅                            |
+| `aria-hidden="true"`                                         | `accessibility-elements-hidden`                                                                  | ✅       | ✅                            |
+| `aria-modal="true"`                                          | `accessibility-exclusive-focus`                                                                  | ✅       | ✅                            |
+| `aria-valuetext`                                             | `accessibility-value`                                                                            | ✅       | ✅ Android 11+                |
+| `aria-checked`, `aria-pressed`, `aria-expanded`              | `accessibility-value`: "Checked", "On", "Pressed", "Expanded"…                                   | ✅       | ✅ Android 11+                |
+| `aria-valuenow`, `aria-valuemin`, `aria-valuemax`            | `accessibility-value`: "40%" for a progress bar, a meter or a slider, the number for other roles | ✅       | ✅ Android 11+                |
+| `aria-busy="true"`                                           | `accessibility-value`: "Busy", after the other states                                            | ✅       | ✅ Android 11+                |
+| `aria-pressed="true"`                                        | The `selected` trait too                                                                         | ✅       | ❌                            |
+| `aria-selected="true"`                                       | The `selected` trait, or on Android `accessibility-value` "Selected"                             | ✅       | ✅ Android 11+, as a value    |
+| `aria-disabled="true"`                                       | The `disabled` trait, or on Android `accessibility-value` "Disabled"                             | ✅       | ✅ Android 11+, as a value    |
+| `role="button"`                                              | The `button` trait, and `accessibility-element`                                                  | ✅       | ✅                            |
+| `role="img"`, `role="image"`                                 | The `image` trait, and `accessibility-element`                                                   | ✅       | ✅                            |
+| `role="heading"`                                             | The `header` trait, `accessibility-heading` and `accessibility-element`                          | ✅       | ✅                            |
+| `role="link"`                                                | The `link` trait, and `accessibility-element`                                                    | ✅       | One stop, not a link          |
+| `role="searchbox"`                                           | The `search` trait, and `accessibility-element`                                                  | ✅       | One stop, not a search box    |
+| `role="tablist"`                                             | The `tabbar` trait                                                                               | ✅       | ❌                            |
+| `role="switch"`, `role="checkbox"`, `menuitemcheckbox`       | The `button` trait, `accessibility-role-description` and `accessibility-element`                 | A button | A switch or a checkbox        |
+| `role="progressbar"`, `role="meter"`                         | `accessibility-role-description` and `accessibility-element`                                     | One stop | A progress bar                |
+| `role="tab"`, `radio`, `menuitemradio`, `menuitem`, `option` | The `button` trait, `accessibility-role-description` and `accessibility-element`                 | A button | Named: "Tab", "Radio button"… |
+| `role="slider"`, `spinbutton`, `combobox`, `textbox`         | `accessibility-role-description` and `accessibility-element`                                     | One stop | Named: "Slider", "Combo box"… |
+| `role="none"`, `role="presentation"`                         | `accessibility-element="false"`                                                                  | ✅       | ✅                            |
 
 ```angular-html
 <view
@@ -101,7 +121,6 @@ The first is a button whose value is "Collapsed" until it opens. The second is a
 - **An `<img>`'s `aria-labelledby` and `aria-label` come before its `alt`,** as in a browser.
 - **TalkBack hears `aria-selected` and `aria-disabled` only as a value.** Lynx 4.1's Android reads one trait per element, and has no selected or disabled state (an open Lynx pull request, [lynx-family/lynx#11000](https://github.com/lynx-family/lynx/pull/11000), would add them). So on Android they're words in the element's value, "Selected" or "Disabled", after any other state's: a disabled checked checkbox is "Checked, Disabled". VoiceOver reads both as traits.
 - **There's no swipe to change a slider's value.** Lynx 4.1 gives VoiceOver no increment or decrement, so `role="slider"` doesn't get the `adjustable` trait. Give `accessibility-actions` for that, as [Dolan's slider](/dolan/slider) does.
-- **TalkBack still reaches what's inside an `aria-hidden` element,** as it does with `accessibility-elements-hidden`. See [Hide decoration](#hide-decoration).
 - **VoiceOver takes each view directly inside a `role="tablist"` for a tab.** Put it on the row whose children are the tabs.
 - **The rest of ARIA does nothing,** because Lynx has no equivalent: `aria-live`, `aria-describedby`, `aria-current`, `aria-controls` and the other relationship attributes, and the container roles such as `listbox`, `menu` and `dialog`. A `role="dialog"` isn't a stop of its own, so the screen reader doesn't read a label from its `aria-label` or `aria-labelledby`; its `aria-modal` works. Announce a change with [`LynxAccessibility.announce()`](#announce-changes-and-move-focus-from-code).
 - **In the [web preview](/guide/glossary#web-preview)**, the browser reads the ARIA attributes themselves.
@@ -186,12 +205,9 @@ A test finds the chosen option with `getByRole('button', { name: 'Landscape', se
 </view>
 ```
 
-`[accessibility-elements-hidden]="true"`, or `aria-hidden="true"`, hides an element and everything inside it from VoiceOver.
+`[accessibility-elements-hidden]="true"`, or `aria-hidden="true"`, hides an element and everything inside it from VoiceOver and TalkBack.
 
-On Android, Lynx 4.1 hides only the element itself. It leaves the children in TalkBack's tree, so hide each child that's an element of its own too:
-
-- **With `[accessibility-element]="false"`.**
-- **Or with `role="presentation"`,** on a child that doesn't set `accessibility-element` itself. A child's own `accessibility-element="true"` wins over the role, so change that one to `false`.
+On Android, tools that list every view, such as `uiautomator dump`, Maestro and Appium, still show what's inside it. Android hides it from screen readers only, so check what TalkBack reaches with TalkBack itself.
 
 ## Keep focus inside a dialog
 
@@ -366,6 +382,15 @@ VoiceOver doesn't run in the iOS [Simulator](/guide/glossary#simulator), the vir
 TalkBack also runs in the Android [emulator](/guide/glossary#emulator), the virtual Android phone on your computer. Drag with the mouse to swipe. If its Settings has no TalkBack, install **Android Accessibility Suite** from the Play Store, which needs an emulator image with Google Play.
 
 You can test either way in [Lynx Explorer](/guide/glossary#lynx-explorer) or in your own app. AngularLynx turns on Lynx's accessibility support in every build, so there's nothing to enable.
+
+### Turn TalkBack on first
+
+On Android, Lynx gets a screen ready for TalkBack when it builds the screen, not when TalkBack starts. A screen built while TalkBack was off stays that way after TalkBack starts:
+
+- **A `<text>` without `flatten="false"` can't be reached.** Lynx draws it into the view around it, so TalkBack has nothing to stop on, even with `[accessibility-element]="true"`.
+- **The rest has none of TalkBack's support.** A button doesn't answer TalkBack's click, and `accessibility-traits`, `accessibility-heading` and `[accessibility-element]="false"` aren't applied.
+
+A screen the app builds after TalkBack starts is complete, and so is every screen once the app is started again. So force-stop the app, turn TalkBack on, then open the app. Someone who turns TalkBack on with your app open gets complete screens from the next one they open. `flatten="false"` keeps a `<text>` reachable on a screen built before, but nothing in the app can give that screen the rest: Lynx 4.1 doesn't build a screen again when TalkBack starts.
 
 ## Related
 

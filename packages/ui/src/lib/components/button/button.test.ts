@@ -502,6 +502,19 @@ describe('UiButton', () => {
     expect(button().getAttribute('accessibility-element')).toBe('true');
     expect(getByText('Save').hasAttribute('accessibility-traits')).toBe(false);
   });
+
+  it('keeps its label text from being a second stop once the button is one element', async () => {
+    const { host, getByText, update } = await renderButton();
+    expect(getByText('Save').hasAttribute('accessibility-element')).toBe(false);
+
+    await update(() => host.label.set('Save the draft'));
+    expect(getByText('Save').getAttribute('accessibility-element')).toBe(
+      'false',
+    );
+
+    await update(() => host.label.set(undefined));
+    expect(getByText('Save').hasAttribute('accessibility-element')).toBe(false);
+  });
 });
 
 describe('UiButton glass variants', () => {

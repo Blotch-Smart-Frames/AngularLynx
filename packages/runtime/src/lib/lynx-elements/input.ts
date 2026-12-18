@@ -121,17 +121,29 @@ const AUTOCOMPLETE_TOKENS: ReadonlySet<string> = new Set<LynxAutocomplete>([
 declare const ngDevMode: unknown;
 
 /**
- * Warns, in development, about an `autocomplete` token the app builds don't
- * read: the shells ignore it, so the field would quietly get no hint. It's
- * still set, for the web preview's browser, which may know it. Tokens are
- * read as the web reads them, whatever their case.
+ * The field name in an `autocomplete` token list, as the web reads it: the
+ * last token, whatever its case, before a trailing `webauthn`. The tokens
+ * before it (a `section-*`, `shipping` or `billing`, `home` or `work`) have
+ * nothing to set on iOS and Android, so they're skipped, as the shells skip
+ * them.
+ */
+const autocompleteFieldName = (value: string): string => {
+  const tokens = value.toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.at(-1) === 'webauthn') tokens.pop();
+  return tokens.at(-1) ?? '';
+};
+
+/**
+ * Warns, in development, about an `autocomplete` field name the app builds
+ * don't read: the shells ignore it, so the field would quietly get no hint.
+ * It's still set, for the web preview's browser, which may know it.
  */
 const warnUnknownAutocomplete = (changes: SimpleChanges): void => {
   if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
   const token: unknown = changes['autocomplete']?.currentValue;
   if (
     typeof token !== 'string' ||
-    AUTOCOMPLETE_TOKENS.has(token.trim().toLowerCase())
+    AUTOCOMPLETE_TOKENS.has(autocompleteFieldName(token))
   ) {
     return;
   }
@@ -226,7 +238,7 @@ export class LynxInput extends LynxElementBase {
    * themselves ignore it. The web preview passes it to its `<input>`.
    *
    * Any other string compiles, as Angular's DOM schema lets it, such as
-   * `given-name` or `username webauthn` for the web preview: the field gets
+   * `given-name` or `tel` for the web preview: the field gets
    * no hint on iOS and Android, and a warning in development. `string & {}`
    * keeps the tokens above in an editor's completion.
    */

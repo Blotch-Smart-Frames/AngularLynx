@@ -2067,6 +2067,24 @@ The Lynx `<input>` element has a distinct API:
 
 ---
 
+## `<x-input>` ignores `autocomplete` on iOS and Android
+
+### What you'd expect (web)
+
+`autocomplete` tells the browser and its password manager what a field holds: a list of tokens whose last one, before a trailing `webauthn`, names the field (`username`, `current-password`, `one-time-code`, …). `off` asks the browser not to fill it.
+
+### What Lynx does
+
+Lynx's web platform forwards it: `@lynx-js/web-elements`' `XInputAttribute` observes `autocomplete` and sets it on the `<input>` in the shadow root. On iOS and Android, XElement's `LynxUIInput` (Lynx 4.1.0) has no `autocomplete` prop and sets no `textContentType`, autofill hints or autofill importance. The `type` setter touches only the keyboard and secure entry, so a field gets only what the platform guesses from it. Lynx Explorer and apps that embed Lynx themselves still ignore the attribute.
+
+iOS has nothing to set for `off`: `textContentType` has no "don't fill" value, so `off` leaves the field to iOS's own guess.
+
+### The fix in AngularLynx
+
+The shells' `InputUI` fills the gap in app builds (`ng build --platform`). It subclasses XElement's `<input>` on both platforms and reads the field name of the token list. Android maps it to `setAutofillHints` with `importantForAutofill` YES (and NO for `off`); iOS maps it to `textContentType`. The seven tokens are `on`, `off`, `username`, `email`, `current-password`, `new-password` and `one-time-code`. `LynxInput` declares the attribute, and warns in development about a field name the app builds don't read.
+
+---
+
 ## `object-fit` and `object-position` are not supported — use the `mode` attribute
 
 ### What you'd expect (web)

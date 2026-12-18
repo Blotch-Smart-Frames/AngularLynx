@@ -697,6 +697,7 @@
     "applinks",
     "webcredentials",
     "webauthn",
+    "creds",
     "xelement",
     "IDFA",
     "dumpsys",

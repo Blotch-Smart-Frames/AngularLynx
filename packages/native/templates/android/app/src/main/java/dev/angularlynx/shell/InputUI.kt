@@ -143,15 +143,28 @@ private val AUTOFILL_HINTS = mapOf(
 )
 
 /**
- * What an `autocomplete` token asks of autofill. A known token gives its
- * hint and asks autofill to look at the field; `off` asks it not to. `on`,
- * none, and a token Android has no hint for leave it to Android's own
- * guess from the input type, as before the attribute (the runtime warns
- * about an unknown one in development). Tokens are read as the web reads
- * them, whatever their case.
+ * The field name in an `autocomplete` token list, as the web reads it: the
+ * last token, whatever its case, before a trailing `webauthn`. The tokens
+ * before it (a `section-*`, `shipping` or `billing`, `home` or `work`) have
+ * no autofill hint, so they're skipped.
+ */
+internal fun fieldName(tokens: String): String? {
+    val list = tokens.lowercase().split(WHITESPACE).filter(String::isNotEmpty)
+    val named = if (list.lastOrNull() == "webauthn") list.dropLast(1) else list
+    return named.lastOrNull()
+}
+
+private val WHITESPACE = Regex("\\s+")
+
+/**
+ * What an `autocomplete` token list asks of autofill. A known field name
+ * gives its hint and asks autofill to look at the field; `off` asks it not
+ * to. `on`, none, and a field name Android has no hint for leave it to
+ * Android's own guess from the input type, as before the attribute (the
+ * runtime warns about an unknown one in development).
  */
 internal fun autofill(token: String?): Autofill {
-    val name = token?.trim()?.lowercase()
+    val name = token?.let(::fieldName)
     if (name == "off") return Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_NO)
     val hint = AUTOFILL_HINTS[name] ?: return Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_AUTO)
     return Autofill(listOf(hint), View.IMPORTANT_FOR_AUTOFILL_YES)

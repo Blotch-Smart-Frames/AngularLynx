@@ -68,6 +68,15 @@ class InputUITest {
     }
 
     @Test
+    fun readsTheFieldNameInATokenListAsTheWebDoes() {
+        assertEquals(autofill("username"), autofill("username webauthn"))
+        assertEquals(autofill("current-password"), autofill("section-login current-password"))
+        assertEquals(autofill("email"), autofill("work email"))
+        assertEquals(autofill("email"), autofill(" Shipping\tEMAIL "))
+        assertEquals(autofill("one-time-code"), autofill("section-a one-time-code webauthn"))
+    }
+
+    @Test
     fun keepsAutofillAwayForOff() {
         assertEquals(Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_NO), autofill("off"))
     }
@@ -75,7 +84,7 @@ class InputUITest {
     @Test
     fun leavesItToAndroidForOnNoneOrATokenItDoesNotKnow() {
         val auto = Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_AUTO)
-        for (token in listOf("on", null, "", "street-address")) {
+        for (token in listOf("on", null, "", "street-address", "webauthn", "given-name webauthn", "  ")) {
             assertEquals(auto, autofill(token))
         }
     }

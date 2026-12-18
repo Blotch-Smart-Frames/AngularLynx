@@ -37,13 +37,19 @@ export const REPO_ROOT = path.resolve(
   '../../..',
 );
 
-// Order matters: it is the publish order. Each package is published before
-// anything that installs it or peers on it, so a failed publish part-way
-// through never leaves a released package pointing at a version of a
-// dependency that doesn't exist. The runtime goes first: the rsbuild plugin,
-// the builders and the testing library each peer on it at exactly their own
-// version (see readInternalPeers), and npm refuses to install one whose
+// Order matters: it is the publish order. Each package is published after
+// every package its package.json pins or peers on (see readInternalPins and
+// readInternalPeers; findPublishOrderMismatches checks it), so each one's
+// declared dependencies are on the registry before it is. The runtime goes
+// first: the rsbuild plugin, the builders and the testing library each peer
+// on it at exactly their own version, and npm refuses to install one whose
 // runtime isn't on the registry yet.
+//
+// No order makes a release that stops part-way usable, though. The runtime's
+// `ng add` installs `@blotch/angular-lynx-build@^<its version>` and
+// `add-testing` the testing library, which come after it, so until the whole
+// release is out a new runtime's schematics fail with ETARGET. A publish that
+// stops part-way has to be finished (#1528).
 export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
   {
     name: '@blotch/angular-lynx',
@@ -194,6 +200,29 @@ export const readInternalPeers = (pkg: PublishablePackage) =>
   Object.entries(readPackageJson(pkg).peerDependencies ?? {})
     .filter(([name]) => PUBLISHABLE_NAMES.has(name))
     .map(([name, version]) => ({ name, version }));
+
+/**
+ * The pins and peers that point at a package published after the one that
+ * has them in {@link PUBLISHABLE_PACKAGES}, as "<package> → <target>". A
+ * publish that stopped between the two would leave a released package whose
+ * declared dependency isn't on the registry. Exact peers on the runtime were
+ * added once without moving it ahead of the packages that peer on it. The
+ * `consistent-package-versions` lint rule reports them.
+ */
+export const findPublishOrderMismatches = (
+  packages: readonly PublishablePackage[] = PUBLISHABLE_PACKAGES,
+  internalDependencies = (pkg: PublishablePackage) => [
+    ...readInternalPins(pkg),
+    ...readInternalPeers(pkg),
+  ],
+): string[] => {
+  const position = new Map(packages.map((pkg, index) => [pkg.name, index]));
+  return packages.flatMap((pkg, index) =>
+    internalDependencies(pkg)
+      .filter(({ name }) => (position.get(name) ?? -1) > index)
+      .map(({ name }) => `${pkg.name} → ${name}`),
+  );
+};
 
 /**
  * Each publishable package's version, from its source `package.json`, each

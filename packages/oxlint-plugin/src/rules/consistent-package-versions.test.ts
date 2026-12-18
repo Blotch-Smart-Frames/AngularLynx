@@ -8,6 +8,7 @@ vi.mock('../../../release/src/packages.ts', () => ({
   readVersions: vi.fn(),
   findPackageGroupMismatches: vi.fn(() => []),
   findAngularPeerFloorMismatches: vi.fn(() => []),
+  findPublishOrderMismatches: vi.fn(() => []),
 }));
 
 const createContext = () => ({ report: vi.fn() });
@@ -19,10 +20,14 @@ describe('consistent-package-versions', () => {
   beforeEach(async () => {
     vi.resetModules();
     vi.resetAllMocks();
-    const { findPackageGroupMismatches, findAngularPeerFloorMismatches } =
-      await import('../../../release/src/packages.ts');
+    const {
+      findPackageGroupMismatches,
+      findAngularPeerFloorMismatches,
+      findPublishOrderMismatches,
+    } = await import('../../../release/src/packages.ts');
     vi.mocked(findPackageGroupMismatches).mockReturnValue([]);
     vi.mocked(findAngularPeerFloorMismatches).mockReturnValue([]);
+    vi.mocked(findPublishOrderMismatches).mockReturnValue([]);
   });
 
   it('reports nothing when every published package has the same version', async () => {
@@ -91,6 +96,26 @@ describe('consistent-package-versions', () => {
     const report = context.report.mock.calls[0][0];
     expect(report.messageId).toBe('packageGroupMismatch');
     expect(report.data.detail).toBe('@blotch/angular-lynx-build');
+  });
+
+  it('reports pins and peers on a package that publishes later', async () => {
+    const { readVersions, findPublishOrderMismatches } =
+      await import('../../../release/src/packages.ts');
+    vi.mocked(readVersions).mockReturnValue(versionsOf('1.2.3', '1.2.3'));
+    vi.mocked(findPublishOrderMismatches).mockReturnValue([
+      '@blotch/angular-lynx-build → @blotch/angular-lynx',
+    ]);
+    const { default: rule } = await import('./consistent-package-versions.mjs');
+    const context = createContext();
+
+    rule.create(context as never).Program();
+
+    expect(context.report).toHaveBeenCalledTimes(1);
+    const report = context.report.mock.calls[0][0];
+    expect(report.messageId).toBe('publishOrderMismatch');
+    expect(report.data.detail).toBe(
+      '@blotch/angular-lynx-build → @blotch/angular-lynx',
+    );
   });
 
   it('reports Angular peer ranges that start above the others', async () => {

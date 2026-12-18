@@ -47,7 +47,7 @@ describe('runtime bootstrapApplication', () => {
     delete (globalThis as any).__LYNX_ANGULAR_APP_REF__;
     delete (globalThis as any).__lynxLastError;
 
-    // Re-import to get a fresh module with a fresh pageReady Subject and
+    // Re-import to get a fresh module with a fresh pageReady promise and
     // empty worklet map. Pattern mirrors lazy-bundle.test.ts.
     vi.resetModules();
     const mod = await import('./runtime');
@@ -228,7 +228,7 @@ describe('runtime bootstrapApplication', () => {
       });
 
       // Yield to the microtask queue — the async function should be suspended
-      // at firstValueFrom(pageReady), so Angular's bootstrap should not yet run.
+      // at `await pageReady`, so Angular's bootstrap should not yet run.
       await Promise.resolve();
       expect(mockNgBootstrap).not.toHaveBeenCalled();
       expect(resolved).toBe(false);

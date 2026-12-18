@@ -41,6 +41,8 @@ export class CartButton {
 
 The screen reader is VoiceOver on iOS and TalkBack on Android.
 
+On Android, TalkBack reaches a screen fully only if TalkBack was on when the screen was built: Lynx 4.1 doesn't build a screen again when TalkBack starts, so a `<text>` without `flatten="false"` can't be reached there, and its controls don't answer TalkBack's click. `flatten="false"` keeps such a text reachable, but not the rest. TalkBack also stops on each `<text>` inside an element, after the element; hide it with `aria-hidden="true"`. See [Turn TalkBack on first](/guide/accessibility#turn-talkback-on-first) and [Make a control one stop](/guide/accessibility#make-a-control-one-stop).
+
 ## API
 
 ### `LynxAccessibility`

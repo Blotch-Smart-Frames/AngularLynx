@@ -45,12 +45,7 @@ Every accessibility attribute, with the platforms that read it, is in the [API r
 A button whose `<view>` is the element, with its words in a `<text>`, is one stop on iOS and two on Android. Hide the text from the screen reader, so TalkBack reads the button once:
 
 ```angular-html
-<view
-  [accessibility-element]="true"
-  accessibility-traits="button"
-  [accessibility-label]="label()"
-  (bindtap)="save()"
->
+<view role="button" [aria-label]="label()" (click)="save()">
   <text aria-hidden="true">{{ label() }}</text>
 </view>
 ```

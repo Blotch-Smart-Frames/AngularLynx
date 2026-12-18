@@ -2,13 +2,7 @@ import {
   type Rule,
   type Tree,
   chain,
-  MergeStrategy,
   SchematicsException,
-  apply,
-  applyTemplates,
-  mergeWith,
-  move,
-  url,
 } from '@angular-devkit/schematics';
 import {
   addDependency,
@@ -26,6 +20,7 @@ import {
 import { ignoreDevLogs } from '../utility/dev-logs-gitignore';
 import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
+import { addTsconfigTypes } from '../utility/tsconfig-types';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
 import { DEFAULT_TEST_FILE_SUFFIX, listTestFiles } from '../utility/test-files';
 import type { Schema } from './schema';
@@ -72,9 +67,22 @@ export default (options: Schema): Rule =>
     // The devkit reads `prefix` into the project itself, not its extensions:
     // `ng new --prefix cs` names `<cs-root>` in index.html.
     const prefix = project.prefix ?? 'app';
+    // The tsconfig the app is built with. `ng new` points the build target's
+    // `tsConfig` at tsconfig.app.json.
+    const buildTsConfig = project.targets.get('build')?.options?.['tsConfig'];
+    const appTsconfig =
+      typeof buildTsConfig === 'string'
+        ? buildTsConfig
+        : `${projectRoot ? projectRoot + '/' : ''}tsconfig.app.json`;
+    const specTsconfig = `${projectRoot ? projectRoot + '/' : ''}tsconfig.spec.json`;
 
     const rules: Rule[] = [
-      addTemplateFiles(projectRoot, sourceRoot),
+      // The types of what the bundler handles in app code: asset and CSS
+      // module imports, `import.meta.env`. Named in the tsconfigs rather than
+      // in a `src/rspeedy-env.d.ts`, so no app source names the build
+      // package, a dev dependency (see utility/tsconfig-types.ts).
+      addTsconfigTypes(appTsconfig, CLIENT_TYPES),
+      addTsconfigTypes(specTsconfig, CLIENT_TYPES),
       replaceMainTs(sourceRoot),
       replaceAppConfig(sourceRoot),
       replaceApp(sourceRoot, prefix, projectName),
@@ -104,15 +112,8 @@ export default (options: Schema): Rule =>
     return chain(rules);
   };
 
-const addTemplateFiles = (projectRoot: string, _sourceRoot: string): Rule =>
-  mergeWith(
-    // MergeStrategy.Overwrite is deliberate — `ng add` is meant to be
-    // idempotent so re-running it should refresh the template files
-    // (src/rspeedy-env.d.ts) to the package's current version. Default merge
-    // strategy would error on file collisions.
-    apply(url('../files'), [applyTemplates({}), move(projectRoot || '/')]),
-    MergeStrategy.Overwrite,
-  );
+/** The build package's types for what the bundler handles in app code. */
+const CLIENT_TYPES = '@blotch/angular-lynx-build/client';
 
 const replaceMainTs = (sourceRoot: string): Rule => {
   return (tree: Tree) => {

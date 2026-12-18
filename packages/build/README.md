@@ -101,10 +101,14 @@ export default defineConfig({
 });
 ```
 
-For the types of what the bundler handles (asset and CSS module imports, `import.meta.env`), reference them from here too, as `ng add` does in `src/rspeedy-env.d.ts`:
+For the types of what the bundler handles (asset and CSS module imports, `import.meta.env`), name them from here too, in the `types` of `tsconfig.app.json` and `tsconfig.spec.json`, as `ng add` does:
 
-```ts
-/// <reference types="@blotch/angular-lynx-build/client" />
+```json
+{
+  "compilerOptions": {
+    "types": ["@blotch/angular-lynx-build/client"]
+  }
+}
 ```
 
 ## How it's put together

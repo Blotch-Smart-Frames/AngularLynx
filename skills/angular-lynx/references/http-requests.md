@@ -106,6 +106,7 @@ It has the standard's ready states, `binaryType` (`'blob'` by default, or `'arra
 - **In the background**, the platform may end the connection (iOS suspends the app): the socket reports `error` and `close` (1006) when the app is back, so open a new one then. `LynxAppState.active()` says when the app is back.
 - **`extensions` is empty on iOS** (Network's WebSocket negotiates none).
 - **The `close` event has the server's code and reason** on both platforms, as in a browser: a `close()` ends the socket once the server has answered it, or after 60 seconds with an `error` and a `close` of 1006.
+- **A handshake the server never answers fails after 240 seconds** on both platforms, with an `error` and a `close` of 1006, as in Chrome. An open socket can stay quiet for as long as it likes.
 - **iOS sockets aren't URLSession's** (Network's `NWConnection`), unlike iOS's `fetch()`: they send the app's cookies but don't store a `Set-Cookie` from the handshake, don't go through the system's HTTP proxy, and App Transport Security doesn't cover them, so a `ws:` URL connects without an Info.plist exception. Use `wss:` beyond the development machine.
 
 ## Sign in through a web page

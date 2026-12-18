@@ -26,6 +26,7 @@ import {
   type TestFileSuffix,
   listTestFiles,
 } from '../utility/test-files';
+import { addTsconfigTypes } from '../utility/tsconfig-types';
 
 export default (options: Schema): Rule =>
   async (tree: Tree) => {
@@ -57,6 +58,7 @@ export default (options: Schema): Rule =>
       componentTestFileSuffix(workspace.extensions['schematics']) ??
       DEFAULT_TEST_FILE_SUFFIX;
 
+    const projectRoot = project.root;
     return chain([
       useLynxTestBuilder(projectName),
       listTestFiles(project, suffix),
@@ -65,6 +67,14 @@ export default (options: Schema): Rule =>
         : noop(),
       updatePackageScripts(),
       addTestingDependencies(),
+      // The unit-test builder loads the setup itself, so no file of the app
+      // names the library. Listed in the specs' `types`, the setup's types
+      // load, which type jest-dom's matchers (`toBeInTheDocument()`) in
+      // specs, and the dependency is visible to tools that look for its use.
+      addTsconfigTypes(
+        `${projectRoot ? projectRoot + '/' : ''}tsconfig.spec.json`,
+        '@blotch/angular-lynx-testing-library/setup',
+      ),
     ]);
   };
 

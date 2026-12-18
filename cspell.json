@@ -696,6 +696,7 @@
     "xctrace",
     "applinks",
     "webcredentials",
+    "webauthn",
     "xelement",
     "IDFA",
     "dumpsys",

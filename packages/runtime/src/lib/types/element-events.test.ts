@@ -371,9 +371,9 @@ const cases: readonly Case[] = [
       },
     ]),
   ),
-  // The autocomplete tokens the app builds read, as on the web, and a token
-  // they don't, which a strict template reports rather than the field
-  // quietly ignoring it.
+  // The autocomplete tokens the app builds read, as on the web, and any other
+  // string, which compiles as Angular's DOM schema lets it (the field gets no
+  // hint on iOS and Android, and a warning in development).
   {
     name: 'autocomplete with a token the app builds read',
     template:
@@ -388,12 +388,17 @@ const cases: readonly Case[] = [
     errors: [],
   },
   {
-    name: "autocomplete with a token the app builds don't read",
-    template: '<input autocomplete="street-address" />',
+    name: "autocomplete with tokens the app builds don't read",
+    template:
+      '<input autocomplete="street-address" /><input autocomplete="username webauthn" />',
     members: '',
-    errors: [
-      `Type '"street-address"' is not assignable to type 'LynxAutocomplete | undefined'.`,
-    ],
+    errors: [],
+  },
+  {
+    name: 'autocomplete bound to any string',
+    template: '<input [autocomplete]="hint" />',
+    members: "protected hint = 'given-name';",
+    errors: [],
   },
   {
     name: 'a handler declared apart from the template',

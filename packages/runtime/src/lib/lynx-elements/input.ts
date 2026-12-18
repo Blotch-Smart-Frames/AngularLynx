@@ -123,9 +123,8 @@ declare const ngDevMode: unknown;
 /**
  * Warns, in development, about an `autocomplete` token the app builds don't
  * read: the shells ignore it, so the field would quietly get no hint. It's
- * still set, for the web preview's browser, which may know it. A strict
- * template reports such a token already; this catches one bound from an
- * untyped value. Tokens are read as the web reads them, whatever their case.
+ * still set, for the web preview's browser, which may know it. Tokens are
+ * read as the web reads them, whatever their case.
  */
 const warnUnknownAutocomplete = (changes: SimpleChanges): void => {
   if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
@@ -225,8 +224,13 @@ export class LynxInput extends LynxElementBase {
    * App builds only (`ng build --platform`): it comes from the shells'
    * `<input>` (`InputUI`), so Lynx Explorer and apps that embed Lynx
    * themselves ignore it. The web preview passes it to its `<input>`.
+   *
+   * Any other string compiles, as Angular's DOM schema lets it, such as
+   * `given-name` or `username webauthn` for the web preview: the field gets
+   * no hint on iOS and Android, and a warning in development. `string & {}`
+   * keeps the tokens above in an editor's completion.
    */
-  declare autocomplete?: LynxAutocomplete;
+  declare autocomplete?: LynxAutocomplete | (string & {});
   /**
    * Keyboard type shown when this input gains focus.
    */

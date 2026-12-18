@@ -14,7 +14,22 @@ import {
  * inside it resolves them, as an app that installed them does.
  */
 const packageRoot = path.resolve(import.meta.dirname, '../..');
-const formatJs = path.resolve(packageRoot, '../../node_modules/@formatjs');
+/**
+ * Where they are, by real path. Node's resolution follows symlinks, so with
+ * node_modules linked in (a git worktree sharing the main clone's), the
+ * module names files under the link's target, not under this checkout.
+ * Comparing real paths, on both sides, holds in either layout, and under
+ * NODE_PRESERVE_SYMLINKS too.
+ */
+const formatJs = fs.realpathSync(
+  path.resolve(packageRoot, '../../node_modules/@formatjs'),
+);
+
+/**
+ * A FormatJS file the module names, as `<package>/<file>`.
+ */
+const formatJsFile = (file: string): string =>
+  path.relative(formatJs, fs.realpathSync(file)).replaceAll(path.sep, '/');
 
 let rootPath: string;
 
@@ -33,9 +48,7 @@ afterEach(() => {
 
 const imports = (source: string): string[] =>
   [...source.matchAll(/^import "(.*)";$/gm)].map(([, file]) =>
-    path.isAbsolute(file!)
-      ? path.relative(formatJs, file!).replaceAll(path.sep, '/')
-      : file!,
+    path.isAbsolute(file!) ? formatJsFile(file!) : file!,
   );
 
 const setupOf = (source: string) =>
@@ -76,15 +89,17 @@ describe('renderIntlModule', () => {
       sourceLocale: 'fr',
       localeDataAliases: { PluralRules: { 'zh-TW': 'zh' } },
     });
-    expect(module.dataFiles.get('PluralRules')?.get('zh-TW')).toBe(
-      path.join(formatJs, 'intl-pluralrules/locale-data/zh.js'),
-    );
+    expect(
+      formatJsFile(module.dataFiles.get('PluralRules')!.get('zh-TW')!),
+    ).toBe('intl-pluralrules/locale-data/zh.js');
     // Intl.getCanonicalLocales from the index intl-locale imports, not
     // the polyfill's own bundle with a second copy of its data.
-    expect(module.canonicalLocalesSource).toContain(
-      `import { getCanonicalLocales } from ${JSON.stringify(
-        path.join(formatJs, 'intl-getcanonicallocales/index.js'),
-      )};`,
+    const canonicalLocales =
+      /^import \{ getCanonicalLocales \} from (".*");$/m.exec(
+        module.canonicalLocalesSource,
+      );
+    expect(formatJsFile(JSON.parse(canonicalLocales![1]!))).toBe(
+      'intl-getcanonicallocales/index.js',
     );
     // And the phone's language as the host's default, which FormatJS's
     // locale matcher reads once, when the first polyfill after it loads it.
@@ -94,9 +109,9 @@ describe('renderIntlModule', () => {
     expect(module.canonicalLocalesSource).toMatch(
       /\nuseAppLocaleAsHostDefault\("fr"\);\n$/,
     );
-    expect(module.dataFiles.get('DateTimeFormat')?.get('zh-TW')).toBe(
-      path.join(formatJs, 'intl-datetimeformat/locale-data/zh-Hant.js'),
-    );
+    expect(
+      formatJsFile(module.dataFiles.get('DateTimeFormat')!.get('zh-TW')!),
+    ).toBe('intl-datetimeformat/locale-data/zh-Hant.js');
     expect(module.missingLocales.size).toBe(0);
   });
 
@@ -193,9 +208,9 @@ describe('renderIntlModule', () => {
       ]),
     );
     expect(module.dataFiles.get('NumberFormat')?.has('en-XA')).toBe(false);
-    expect(module.dataFiles.get('NumberFormat')?.get('en-GB')).toBe(
-      path.join(formatJs, 'intl-numberformat/locale-data/en-GB.js'),
-    );
+    expect(
+      formatJsFile(module.dataFiles.get('NumberFormat')!.get('en-GB')!),
+    ).toBe('intl-numberformat/locale-data/en-GB.js');
     expect(imports(module.source)).not.toContain(
       'intl-numberformat/locale-data/az.js',
     );

@@ -1,0 +1,21 @@
+timestamp,device,os_build,app,bundle_id,run,previous_app,first_frame_ms,fully_drawn_ms,mount_ms,memory_mb,peak_memory_mb,thermal_state,battery_percent,charging,host_load
+2026-12-18T12:36:23+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,1,angular-lynx,91.4,222.1,126.4,,,Nominal,98,true,6.5
+2026-12-18T12:36:27+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,2,angular-lynx,87.2,222.0,125.4,,,Nominal,98,true,6.3
+2026-12-18T12:36:30+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,3,angular-lynx,85.4,216.9,125.2,,,Nominal,98,true,5.8
+2026-12-18T12:36:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,4,angular-lynx,86.0,217.1,124.2,,,Nominal,98,true,6.3
+2026-12-18T12:36:38+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,angular-lynx,87.3,218.2,120.3,,,Nominal,98,true,6.3
+2026-12-18T13:06:25+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,6,angular-lynx,89.7,221.9,125.3,,,Nominal,99,false,20.7
+2026-12-18T13:06:30+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,7,angular-lynx,86.7,217.1,122.1,,,Nominal,99,false,20.6
+2026-12-18T13:06:35+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,8,angular-lynx,86.8,215.5,122.1,,,Nominal,99,false,21.0
+2026-12-18T13:06:39+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,9,angular-lynx,88.4,218.6,125.3,,,Nominal,99,false,20.4
+2026-12-18T13:06:44+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,10,angular-lynx,88.6,212.5,119.0,,,Nominal,99,false,19.5
+2026-12-18T13:30:56+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,1,flutter,174.7,170.0,75.5,,,Nominal,100,true,26.4
+2026-12-18T13:30:59+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,2,flutter,179.9,171.0,78.9,,,Nominal,100,true,25.1
+2026-12-18T13:31:03+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,3,flutter,175.4,169.5,74.0,,,Nominal,100,true,25.1
+2026-12-18T13:31:07+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,4,flutter,171.5,168.3,73.0,,,Nominal,100,true,23.3
+2026-12-18T13:31:10+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,5,flutter,176.7,172.8,75.3,,,Nominal,100,true,21.7
+2026-12-18T13:34:32+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,6,flutter,170.1,165.4,73.2,,,Nominal,100,true,5.7
+2026-12-18T13:34:36+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,7,flutter,173.4,170.4,75.9,,,Nominal,100,true,5.4
+2026-12-18T13:34:40+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,8,flutter,175.0,170.6,75.8,,,Nominal,100,true,5.2
+2026-12-18T13:34:44+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,9,flutter,173.0,168.8,73.3,,,Nominal,100,true,5.2
+2026-12-18T13:34:48+00:00,"iPhone15,2",27.2.1 (24B156),flutter,com.angularlynx.bench.rival,10,flutter,175.2,171.9,75.6,,,Nominal,100,true,5.1

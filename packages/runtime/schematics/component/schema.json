@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema",
   "$id": "SchematicsAngularLynxComponent",
   "title": "AngularLynx component schematic",
-  "description": "Generates a component with Angular's component schematic, then makes it a Lynx one: its template uses Lynx elements and it imports LYNX_ELEMENTS. The options are Angular's (a test keeps them in step); left out, they take the defaults angular.json sets for @schematics/angular:component, then Angular's.",
+  "description": "Generates a component with Angular's component schematic, then makes it a Lynx one: its template uses Lynx elements and it imports LYNX_ELEMENTS. The options are Angular's (a test keeps them in step), plus testFileSuffix; left out, they take the defaults angular.json sets for @schematics/angular:component, then Angular's.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -130,6 +130,12 @@
     "ngHtml": {
       "type": "boolean",
       "description": "Generate component template files with an '.ng.html' file extension instead of '.html'."
+    },
+    "testFileSuffix": {
+      "type": "string",
+      "enum": ["test", "spec"],
+      "default": "test",
+      "description": "AngularLynx's own option: what the name of the test that renders the component on Lynx ends in before `.ts`, `test` (`name.test.ts`) or `spec` (`name.spec.ts`). Applies when the project has @blotch/angular-lynx-testing-library. Set it for every component in angular.json's `schematics`, as `\"@blotch/angular-lynx:component\": { \"testFileSuffix\": \"spec\" }` (`ng g @blotch/angular-lynx:add-testing --test-file-suffix spec` does)."
     }
   },
   "required": ["name", "project"]

@@ -1,0 +1,5 @@
+# ios_session.py's state for carrying on a session on this Mac: the phone's
+# UDID and the absolute paths of the CSVs it exported. Neither belongs in the
+# record, and the UDID identifies someone's phone.
+session-*/device.txt
+session-*/exported.txt

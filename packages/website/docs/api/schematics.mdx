@@ -59,33 +59,34 @@ ng generate component pages/dashboard   # or: ng g c pages/dashboard
 - **Runs Angular's component schematic** with your options and `angular.json`'s `@schematics/angular:component` defaults, so it creates the files you know.
 - **The template** gets Lynx elements: the `<p>dashboard works!</p>` placeholder becomes `<view><text>dashboard works!</text></view>`, in the `.html` file or inline.
 - **The component** imports `LYNX_ELEMENTS`, so its template type-checks in your editor and under `ng test`. A component declared in an NgModule (`--standalone false`) is left as Angular made it.
-- **The test**: if `@blotch/angular-lynx-testing-library` is in `package.json`, `dashboard.spec.ts` is replaced by `dashboard.test.ts`, which renders the component with [`render()`](/api/testing-library/). Without the library, Angular's spec stays.
+- **The test**: if `@blotch/angular-lynx-testing-library` is in `package.json`, Angular's `dashboard.spec.ts` is replaced by `dashboard.test.ts`, which renders the component with [`render()`](/api/testing-library/). With `--test-file-suffix spec`, the test that renders on Lynx keeps the name `dashboard.spec.ts`. Without the library, Angular's spec stays.
 
 It takes all of [Angular's component options](https://angular.dev/cli/generate/component). Defaults come from `angular.json`, then Angular.
 
-| Option                     | Alias | Type                                          | Description                                           |
-| -------------------------- | ----- | --------------------------------------------- | ----------------------------------------------------- |
-| `name`                     |       | `string`                                      | The component name, optionally with a path. Required  |
-| `--project`                |       | `string`                                      | The project to add it to                              |
-| `--inline-template`        | `-t`  | `boolean`                                     | Put the template in the `.ts` file                    |
-| `--inline-style`           | `-s`  | `boolean`                                     | Put the styles in the `.ts` file                      |
-| `--style`                  |       | `css` \| `scss` \| `sass` \| `less` \| `none` | The stylesheet type                                   |
-| `--skip-tests`             |       | `boolean`                                     | Don't create a test file                              |
-| `--flat`                   |       | `boolean`                                     | Don't create a folder for the files                   |
-| `--type`                   |       | `string`                                      | Add a type to the file name, e.g. `dashboard.page.ts` |
-| `--add-type-to-class-name` |       | `boolean`                                     | Also add the type to the class name                   |
-| `--prefix`                 | `-p`  | `string`                                      | The selector prefix                                   |
-| `--selector`               |       | `string`                                      | The selector                                          |
-| `--skip-selector`          |       | `boolean`                                     | Don't give the component a selector                   |
-| `--change-detection`       | `-c`  | `Eager` \| `OnPush`                           | The change detection strategy                         |
-| `--view-encapsulation`     | `-v`  | `Emulated` \| `None` \| `ShadowDom`           | How styles are scoped                                 |
-| `--display-block`          | `-b`  | `boolean`                                     | Add `:host { display: block; }` to the styles         |
-| `--export-default`         |       | `boolean`                                     | Use a default export                                  |
-| `--ng-html`                |       | `boolean`                                     | Name the template `.ng.html`                          |
-| `--standalone`             |       | `boolean`                                     | Make a standalone component                           |
-| `--module`                 | `-m`  | `string`                                      | The NgModule to declare it in                         |
-| `--export`                 |       | `boolean`                                     | Export it from that NgModule                          |
-| `--skip-import`            |       | `boolean`                                     | Don't add it to an NgModule                           |
+| Option                     | Alias | Type                                          | Description                                             |
+| -------------------------- | ----- | --------------------------------------------- | ------------------------------------------------------- |
+| `name`                     |       | `string`                                      | The component name, optionally with a path. Required    |
+| `--project`                |       | `string`                                      | The project to add it to                                |
+| `--inline-template`        | `-t`  | `boolean`                                     | Put the template in the `.ts` file                      |
+| `--inline-style`           | `-s`  | `boolean`                                     | Put the styles in the `.ts` file                        |
+| `--style`                  |       | `css` \| `scss` \| `sass` \| `less` \| `none` | The stylesheet type                                     |
+| `--skip-tests`             |       | `boolean`                                     | Don't create a test file                                |
+| `--flat`                   |       | `boolean`                                     | Don't create a folder for the files                     |
+| `--type`                   |       | `string`                                      | Add a type to the file name, e.g. `dashboard.page.ts`   |
+| `--add-type-to-class-name` |       | `boolean`                                     | Also add the type to the class name                     |
+| `--prefix`                 | `-p`  | `string`                                      | The selector prefix                                     |
+| `--selector`               |       | `string`                                      | The selector                                            |
+| `--skip-selector`          |       | `boolean`                                     | Don't give the component a selector                     |
+| `--change-detection`       | `-c`  | `Eager` \| `OnPush`                           | The change detection strategy                           |
+| `--view-encapsulation`     | `-v`  | `Emulated` \| `None` \| `ShadowDom`           | How styles are scoped                                   |
+| `--display-block`          | `-b`  | `boolean`                                     | Add `:host { display: block; }` to the styles           |
+| `--export-default`         |       | `boolean`                                     | Use a default export                                    |
+| `--ng-html`                |       | `boolean`                                     | Name the template `.ng.html`                            |
+| `--standalone`             |       | `boolean`                                     | Make a standalone component                             |
+| `--module`                 | `-m`  | `string`                                      | The NgModule to declare it in                           |
+| `--export`                 |       | `boolean`                                     | Export it from that NgModule                            |
+| `--skip-import`            |       | `boolean`                                     | Don't add it to an NgModule                             |
+| `--test-file-suffix`       |       | `test` \| `spec`                              | Name the Lynx test `*.test.ts` (default) or `*.spec.ts` |
 
 ## `add-tailwind`
 
@@ -124,14 +125,16 @@ Adds the [testing library](/api/testing-library/), so tests can render component
 **What it changes:**
 
 - **`package.json`**: adds `@blotch/angular-lynx-testing-library` as a dev dependency, at the same exact version as `@blotch/angular-lynx` (see [`ng-add`](#ng-add)), plus `vitest` and `jsdom` if they're missing. `ng new` already adds both. Sets the `test` script to `ng test`.
-- **`angular.json`**: points `test` at `@blotch/angular-lynx-build:unit-test`, if it isn't already. `ng add` does this for new projects.
+- **`angular.json`**: points `test` at `@blotch/angular-lynx-build:unit-test`, if it isn't already. `ng add` does this for new projects. With `--test-file-suffix`, it records the suffix as the [`component`](#component) default, in the nested form `"@blotch/angular-lynx": { "component": { … } }` too when the project sets the suffix there, since Angular CLI reads that form over the other.
+- **`tsconfig.app.json`**, and any other tsconfig the build target's configurations name, excludes the test files (`src/**/*.test.ts`, or `src/**/*.spec.ts` with `--test-file-suffix spec`), and **`tsconfig.spec.json`** includes them. Each glob is written from its tsconfig's folder (`../src/**/*.spec.ts` in `config/tsconfig.prod.json`). A tsconfig without a list of its own keeps the one it inherits through `extends` and adds the glob, and a `tsconfig.spec.json` that would inherit the app's exclusions (one extending `tsconfig.app.json`) gets its own list without the test globs. It warns about a tsconfig it should change that doesn't exist, and about a `test` target whose `include` finds no tests with the suffix.
 - **`tsconfig.spec.json`**: lists `@blotch/angular-lynx-testing-library/setup` in `types`, which types jest-dom's matchers (`toBeInTheDocument()` and the rest) in specs.
 
 There's no Vitest config or setup file to add: `ng test` loads the library's setup itself. Components you generate from then on get a test that renders them on Lynx.
 
-| Option      | Type     | Default             | Description           |
-| ----------- | -------- | ------------------- | --------------------- |
-| `--project` | `string` | The current project | The project to change |
+| Option               | Type             | Default                                              | Description                                |
+| -------------------- | ---------------- | ---------------------------------------------------- | ------------------------------------------ |
+| `--project`          | `string`         | The current project                                  | The project to change                      |
+| `--test-file-suffix` | `test` \| `spec` | The `component` default in `angular.json`, or `test` | Name test files `*.test.ts` or `*.spec.ts` |
 
 ## `add-i18n`
 

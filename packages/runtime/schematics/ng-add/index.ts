@@ -22,6 +22,7 @@ import { denyAngularBuildScripts } from '../utility/pnpm-builds';
 import { setUpTailwind, tailwindVersionFor } from '../utility/tailwind';
 import { addTsconfigTypes } from '../utility/tsconfig-types';
 import { useLynxExtractI18n } from '../utility/extract-i18n-target';
+import { DEFAULT_TEST_FILE_SUFFIX, listTestFiles } from '../utility/test-files';
 import type { Schema } from './schema';
 import { VERSIONS, ownVersion } from './versions';
 
@@ -87,8 +88,9 @@ export default (options: Schema): Rule =>
       replaceApp(sourceRoot, prefix, projectName),
       replaceAppSpec(sourceRoot, projectName),
       deleteOldAppFiles(sourceRoot),
-      excludeTestFilesFromAppBuild(appTsconfig),
-      includeTestFilesInSpecTsconfig(specTsconfig),
+      // `ng new` lists `*.spec.ts`; AngularLynx's schematics name tests
+      // `*.test.ts` unless add-testing is told otherwise.
+      listTestFiles(project, DEFAULT_TEST_FILE_SUFFIX),
       useLynxBuilders(projectName),
       useLynxSchematics(),
       updatePackageScripts(),
@@ -306,45 +308,6 @@ const deleteOldAppFiles = (sourceRoot: string): Rule => {
       if (tree.exists(file)) {
         tree.delete(file);
       }
-    }
-  };
-};
-
-const excludeTestFilesFromAppBuild = (tsconfigPath: string): Rule => {
-  return (tree: Tree) => {
-    // `ng new` excludes `*.spec.ts` from the app build, but AngularLynx's
-    // component and add-testing schematics name tests `*.test.ts`. Left
-    // in, the Rsbuild plugin compiles every test file into the app, and a
-    // test importing the testing library (a devDependency the app bundle
-    // can't resolve) produces build errors.
-    if (!tree.exists(tsconfigPath)) {
-      return;
-    }
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const exclude = tsconfig.get(['exclude']);
-    const patterns = Array.isArray(exclude) ? (exclude as string[]) : [];
-    if (!patterns.includes('src/**/*.test.ts')) {
-      tsconfig.modify(['exclude'], [...patterns, 'src/**/*.test.ts']);
-    }
-  };
-};
-
-const includeTestFilesInSpecTsconfig = (tsconfigPath: string): Rule => {
-  return (tree: Tree) => {
-    // `ng test` compiles `*.test.ts` files alongside `ng new`'s `*.spec.ts`
-    // ones, and AngularLynx's schematics name tests `*.test.ts`. Listed in
-    // tsconfig.spec.json, editors type-check them with the test types
-    // (vitest/globals) instead of treating them as files of no project.
-    if (!tree.exists(tsconfigPath)) {
-      return;
-    }
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const include = tsconfig.get(['include']);
-    if (Array.isArray(include) && !include.includes('src/**/*.test.ts')) {
-      tsconfig.modify(
-        ['include'],
-        [...(include as string[]), 'src/**/*.test.ts'],
-      );
     }
   };
 };

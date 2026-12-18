@@ -82,10 +82,10 @@ Write a `boolean` attribute bound, or as a static attribute, which reads as Angu
 <input type="password" autocomplete="current-password" placeholder="Password" />
 ```
 
-- **An email address you sign in with is a `username`,** with `type="email"` for its keyboard, as on the web. `email` doesn't tell the password manager it's half of a sign-in.
+- **An email address you sign in with is a `username`,** with `type="email"` for its keyboard, as on the web. Android's autofill pairs a `username` with the password; iOS offers Passwords on an `email` field beside a password too, but `username` is the hint both read as the sign-in.
 - **App builds only** (`ng build --platform ios|android`): the shells' `<input>` reads it (`InputUI.kt`, `InputUI.swift`), so Lynx Explorer and apps that embed Lynx themselves ignore it. The web preview passes it to its `<input>`.
 - **Other tokens** fail a strict template. One bound from an untyped value gets no hint on iOS and Android, and a warning in development.
-- **iOS ties saved sign-ins to a website** through the app's Associated Domains: offering a strong password for `new-password`, and the site's own sign-in first, need a `webcredentials:` entry for the site, which `appLinkDomains` doesn't add (it adds `applinks:`). Without one, the field still shows Passwords over the keyboard to pick a sign-in from.
+- **To share sign-ins with your website on iOS,** so the site's saved password is offered in the app and one saved here is offered on the site, the app needs a `webcredentials:` Associated Domain for it, which `appLinkDomains` doesn't add (it adds `applinks:`). Without one, iOS still offers the Passwords bar and a strong password, and saves it in Passwords for the app.
 
 ### Bind the value
 

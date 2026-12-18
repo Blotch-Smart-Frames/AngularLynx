@@ -78,4 +78,24 @@ describe('the add-testing schematic', () => {
       '@blotch/angular-lynx-testing-library/setup',
     ]);
   });
+
+  // A local list replaces the one tsconfig.spec.json inherits, so writing the
+  // setup alone would drop the base's entries from the specs.
+  it('keeps the types the specs inherit from tsconfig.json', async () => {
+    tree.overwrite(
+      'tsconfig.spec.json',
+      JSON.stringify({ extends: './tsconfig.json', include: ['src/**/*.ts'] }),
+    );
+    tree.overwrite(
+      'tsconfig.json',
+      JSON.stringify({ compilerOptions: { types: ['vitest/globals'] } }),
+    );
+
+    await addTesting();
+
+    expect(specTypes()).toEqual([
+      'vitest/globals',
+      '@blotch/angular-lynx-testing-library/setup',
+    ]);
+  });
 });

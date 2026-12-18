@@ -49,6 +49,7 @@ import {
   type Queries,
   getQueriesForElement,
 } from '@testing-library/dom';
+import { type FakePlatform, reportPlatform } from './platform.js';
 import {
   provideRenderer,
   ɵenableBlob,
@@ -191,6 +192,19 @@ export type RenderOptions<Q extends Queries = LynxQueries, C = unknown> = {
    * `null`. A link that arrives while the app is open is `openLink()`'s.
    */
   initialURL?: string;
+  /**
+   * The platform the phone reports, such as `'Android'`, spelled as Lynx's
+   * `SystemInfo.platform` spells it. Left out, it's the environment's iPhone
+   * (`'iOS'`), or what setPlatform() set.
+   *
+   * It's set on both threads before the app starts, so the page's platform
+   * class (`platform-android`), `LynxSystemInfo.platform` and code on the
+   * background thread all read it, and a spec can render each platform's
+   * design of a screen. A rerender() with another component keeps it unless
+   * its own options give one, as a phone doesn't change platform between
+   * screens. Each test starts on iOS again.
+   */
+  platform?: FakePlatform;
 };
 
 /**
@@ -404,6 +418,45 @@ export const cleanup = (): void => {
 };
 
 /**
+ * Makes the phone report `platform`, such as `'Android'`, for the rest of the
+ * test, so a spec can check what each platform's design of a screen shows.
+ * render()'s `platform` option does the same for one render.
+ *
+ * Set it before render(), or before a spec that renders nothing creates a
+ * service: on a phone the platform never changes while the app runs, so the
+ * page's platform class and `LynxSystemInfo` read it once, as the app starts.
+ * That's why it throws while an app render() started is running. Each test
+ * starts on iOS, the environment's iPhone.
+ *
+ * It changes only the platform `SystemInfo` reports: the rest, such as its
+ * `osVersion`, stays the environment's.
+ *
+ * @example
+ * ```ts
+ * setPlatform('Android');
+ * const { container } = await render(Settings);
+ * expect(container).toHaveClass('platform-android');
+ * ```
+ *
+ * @param platform - The platform, spelled as Lynx's `SystemInfo.platform`
+ *   spells it: `'Android'`, `'iOS'`, `'Harmony'`, `'macOS'`, `'windows'`
+ *   or `'web'`.
+ */
+export const setPlatform = (platform: FakePlatform): void => {
+  if (currentAppRef) {
+    throw new Error(
+      "setPlatform() can't change the platform of the app render() started: it read the platform as it started, as an app does on a phone. " +
+        "Call setPlatform() before render(), or pass render()'s platform option.",
+    );
+  }
+  const env = (globalThis as any).lynxTestingEnv;
+  // The global is the main thread's SystemInfo only while it's the main
+  // thread's turn (see reportPlatform()).
+  env.switchToMainThread();
+  reportPlatform(env, platform);
+};
+
+/**
  * The microtask turns that passed between bootstrap and an
  * `await bootstrapApplication()` resuming, as measured on Angular 22.2: the
  * promise chain its bootstrap returns through.
@@ -610,6 +663,10 @@ const renderApp = async (
   // Before createApplication(): provideRouter() reads the link while the
   // app's providers start, to pick the router's first route.
   setInitialURL(env, options.initialURL);
+  // Before createApplication() too: the page takes its platform class as the
+  // app's root element is created, and LynxSystemInfo keeps the SystemInfo it
+  // first reads.
+  if (options.platform !== undefined) reportPlatform(env, options.platform);
 
   // Clear JSDOM body so previous render's elements are gone.
   const doc = (globalThis as any).document as Document;

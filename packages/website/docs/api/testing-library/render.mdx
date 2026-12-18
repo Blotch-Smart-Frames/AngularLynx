@@ -72,6 +72,20 @@ await render(Counter, {
 - Left out, `getInitialURL()` is `null`.
 - A link that arrives while the app is open is [`openLink()`](/api/testing-library/fakes/sharing#openlink)'s.
 
+### `options.platform`
+
+**`platform`** is the platform the phone reports, such as `'Android'`. Render a screen once for each platform to check both designs.
+
+```typescript
+const { container } = await render(Settings, { platform: 'Android' });
+expect(container).toHaveClass('platform-android');
+```
+
+- **The whole app sees it.** It's set on both threads before the app starts, so the page's platform class, [`LynxSystemInfo.platform`](/api/angular-lynx/device/system-info#lynxsysteminfoplatform) and code on the background thread agree.
+- **Left out, it's `'iOS'`**, the testing environment's iPhone, or what [`setPlatform()`](/api/testing-library/fakes/device#setplatform) set.
+- **`rerender()` with another component keeps it**, unless its own options give one. A phone doesn't change platform between screens.
+- **Each test starts on `'iOS'` again.**
+
 ## `renderDirective(directive, options?)`
 
 ```typescript
@@ -106,7 +120,7 @@ expect(directiveInstance.color()).toBe('blue');
 - **The element:** `options.tagName`, such as `'view'`. Left out, it's the element the selector names: `text[appBold]` goes on a `<text>`.
 - **A selector with no element or several needs `tagName`.** `[appHighlight]` names none, and `view[appX], text[appX]` names two. Without `tagName`, it throws Angular's error for each.
 - **The tree:** the element is the only child of the `<page>`, the result's `container`.
-- **The rest is `render()`'s.** `inputs`, `bindings`, `providers`, `queries` and `initialURL` work as they do there, and so do `rerender({ inputs })`, `fireEvent`, `waitForUpdate()` and `cleanup()`.
+- **The rest is `render()`'s.** `inputs`, `bindings`, `providers`, `queries`, `initialURL` and `platform` work as they do there, and so do `rerender({ inputs })`, `fireEvent`, `waitForUpdate()` and `cleanup()`.
 - **It rejects a component**, pointing to `render()`, and `render()` rejects a directive, pointing here.
 
 **Unlike `TestBed.createDirective()`, the directive's element isn't the root.** On the web, the fixture's `nativeElement` is the directive's element. A Lynx app's root is always a `<page>`, which can't be a `<view>` or a `<text>`, so the element sits inside it. Read it as `container.firstElementChild`.
@@ -147,6 +161,7 @@ type RenderOptions<Q extends Queries = typeof queries, C = unknown> = {
   inputs?: RenderInputs<C>;
   bindings?: Binding[];
   initialURL?: string;
+  platform?: FakePlatform;
 };
 ```
 
@@ -157,6 +172,7 @@ type RenderOptions<Q extends Queries = typeof queries, C = unknown> = {
 | `inputs`     | Values for the component's inputs, keyed by the name a template binds. An aliased input takes its alias         |
 | `bindings`   | Angular's `outputBinding()`, `twoWayBinding()` and `inputBinding()`. See [`options.bindings`](#optionsbindings) |
 | `initialURL` | The link that started the app. See [`options.initialURL`](#optionsinitialurl)                                   |
+| `platform`   | The platform the phone reports, such as `'Android'`. See [`options.platform`](#optionsplatform)                 |
 
 ### `RenderInputs`
 

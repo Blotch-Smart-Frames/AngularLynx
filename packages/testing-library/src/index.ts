@@ -1,4 +1,11 @@
-export { render, renderDirective, cleanup, waitForUpdate } from './render.js';
+export {
+  render,
+  renderDirective,
+  cleanup,
+  setPlatform,
+  waitForUpdate,
+} from './render.js';
+export type { FakePlatform } from './platform.js';
 export type {
   RenderDirectiveOptions,
   RenderDirectiveResult,

@@ -31,6 +31,13 @@ public class AppStartupModule: Module {
     Function("reportMountEnd") {
       self.signposter.emitEvent("MountEnd", id: self.signposter.makeSignpostID())
     }
+
+    // The rows screen's report of its steps' times, as JSON, for the benchmark's probe to keep
+    // (harness/probe/BenchProbe.m, "Timing"): the AngularLynx app hands the same mark to its
+    // shell's markEvent.
+    Function("reportBench") { (report: String) in
+      AppStartupModule.benchMark("Report " + report)
+    }
   }
 
   // A launch has one first frame and one fully drawn moment; a second call (a remount, a tab

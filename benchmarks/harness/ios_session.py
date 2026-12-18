@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Measures every benchmark app on an iPhone in one session: the Pokédex's
-launch, the screens of many elements and scrolling, the apps taking turns
-round by round, each app timing its own launches.
+launch, the screens of many elements, Angular Native's 1,000-row benchmark
+(the rows screen, AngularLynx and Angular Native only) and scrolling, the
+apps taking turns round by round, each app timing its own launches.
 
     # Before the session, on the Mac: each app's Pokédex and each mount
     # screen, built for the phone into one folder (an hour or two of builds,
@@ -54,7 +55,10 @@ other" case, about 80 ms slower, would need a second app on the phone between
 launches.
 
 The mount screens are still chosen when the app is built (BENCH_SCREEN), so
-each is a build of its own, installed for its turn.
+each is a build of its own, installed for its turn, and so is the rows
+screen. Its steps are timed by the app itself (benchmarks/SPEC.md, "Rows"),
+which hands them to the probe once the last one is done: each launch of it
+writes a row per step, in rows.csv.
 
 Each launch is ended after it's read (`devicectl device process terminate`),
 so every launch is a new process with warm file caches, as xctrace's were.
@@ -66,12 +70,14 @@ drawn.
 CSVs:
 
 - Each measurement's rows as they come, in <out-dir>/session-<date>/:
-  launch.csv, mount-<kind>-<count>.csv and scroll.csv, every app in one.
+  launch.csv, mount-<kind>-<count>.csv, rows.csv and scroll.csv, every app
+  in one.
 - At the end (and if the session stops early), one per rival, beside the
   older sessions', with AngularLynx's rows from the same session in each, as
   the Benchmarks page reads them: launch-<date>-<rival>.csv,
-  mount-<date>-<kind>-<count>-<rival>.csv and scroll-<date>-<rival>.csv. The
-  columns are the old harnesses' (ios_launch.FIELDS, ios_scroll.FIELDS).
+  mount-<date>-<kind>-<count>-<rival>.csv, rows-<date>-<rival>.csv and
+  scroll-<date>-<rival>.csv. The columns are the old harnesses'
+  (ios_launch.FIELDS, ios_scroll.FIELDS), and ROWS_FIELDS for the rows.
 
 With --simulator, --device is a booted Simulator: the builds are the
 Simulator's (build --simulator), each launch is `simctl launch`, the report
@@ -116,6 +122,38 @@ APPS = [
 ]
 OURS = "angular-lynx"
 POKEDEX = "pokedex"
+# Angular Native's renderer benchmark, which only the two Angular apps that
+# share its renderer's model have a screen for (benchmarks/SPEC.md, "Rows").
+ROWS = "rows"
+ROWS_APPS = ["angular-lynx", "angular-native"]
+# The rows screen's CSV: a row per step of each launch, with what the app
+# measured (the step's time to its commit, and the part of it spent in the
+# native calls), and the launch's own marks.
+ROWS_FIELDS = [
+    "timestamp",
+    "device",
+    "os_build",
+    "app",
+    "bundle_id",
+    "run",
+    "previous_app",
+    "phase",
+    "phase_ms",
+    "renderer_ms",
+    "native_ms",
+    "gc_ms",
+    "allocated_mb",
+    "created",
+    "cloned",
+    "native_calls",
+    "boot_ms",
+    "fully_drawn_ms",
+    "mount_ms",
+    "thermal_state",
+    "battery_percent",
+    "charging",
+    "host_load",
+]
 # Where the probe writes its report, in the app's data container.
 REPORT = "Library/Caches/bench-timing.json"
 # A session whose launches fail this many times in a row measures nothing.
@@ -131,6 +169,8 @@ def build_screen(build):
     """BENCH_SCREEN for a build's name: empty for the Pokédex."""
     if build == POKEDEX:
         return ""
+    if build == ROWS:
+        return ROWS
     _, kind, count = build.split("-")
     return f"mount?kind={kind}&count={count}"
 
@@ -147,13 +187,13 @@ def bundle_id_for(app):
 
 class Measure:
     """One thing measured for one app: its Pokédex launches, one mount screen,
-    or scrolling. samples holds the value the stop rule watches, one per
-    launch (fully drawn) or per swipe (CPU time); runs counts launches or
-    scroll runs."""
+    the rows screen, or scrolling. samples holds the value the stop rule
+    watches, one per launch (fully drawn, or the rows screen's steps added
+    up) or per swipe (CPU time); runs counts launches or scroll runs."""
 
     def __init__(self, app, kind, build, minimum, maximum, per_turn):
         self.app = app
-        self.kind = kind  # "launch", "mount" or "scroll"
+        self.kind = kind  # "launch", "mount", "rows" or "scroll"
         self.build = build
         self.minimum = minimum
         self.maximum = maximum
@@ -172,7 +212,7 @@ class Measure:
 
     @property
     def csv_name(self):
-        """Its CSV in the session's folder: launch, scroll or mount-<kind>-<count>."""
+        """Its CSV in the session's folder: launch, scroll, rows or mount-<kind>-<count>."""
         return "launch" if self.kind == "launch" else self.name
 
     def turn_runs(self):
@@ -222,6 +262,15 @@ def resume_measure(measure, rows, tolerance):
             earlier = set(runs[:count])
             return sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
 
+    elif measure.kind == "rows":
+        # A row per step: each launch's are added up, as run_rows does.
+        totals = rows_totals(rows)
+        measure.runs = len(totals)
+        measure.samples = list(totals)
+
+        def samples_before(count):
+            return count
+
     else:
         measure.runs = len(rows)
         measure.samples = [float(row["fully_drawn_ms"]) for row in rows if row.get("fully_drawn_ms")]
@@ -238,10 +287,23 @@ def resume_measure(measure, rows, tolerance):
     measure.finish_turn(samples_before(max(0, measure.runs - measure.per_turn)), tolerance)
 
 
+def rows_totals(rows):
+    """Each launch's steps of the rows screen added up, in the order they were
+    made, from rows.csv's rows (a row per step, a launch's sharing its run
+    number and timestamp)."""
+    totals = {}
+    for row in rows:
+        if row.get("phase_ms"):
+            key = (row["run"], row["timestamp"])
+            totals[key] = totals.get(key, 0.0) + float(row["phase_ms"])
+    return list(totals.values())
+
+
 def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
     first (its first run is the Pokédex's warm-up), then the Pokédex's
-    launches, then each mount screen."""
+    launches, then each mount screen, then the rows screen, for the apps
+    that have one."""
     plans = {}
     for app in apps:
         items = []
@@ -252,6 +314,8 @@ def plan(apps, screens, measures, runs, per_turn):
         if "mount" in measures:
             for kind, count in screens:
                 items.append(Measure(app, "mount", screen_build(kind, count), *runs["mount"], per_turn["mount"]))
+        if "rows" in measures and app in ROWS_APPS:
+            items.append(Measure(app, "rows", ROWS, *runs["rows"], per_turn["rows"]))
         plans[app] = items
     return plans
 
@@ -275,13 +339,15 @@ def needs_network(build):
 # MARK: - Reports
 
 
-def report_values(report, token, memory, partial=False):
+def report_values(report, token, memory, partial=False, app_report=False):
     """A launch's CSV cells from the app's report, or None when the report
     isn't this launch's or isn't complete yet: fully drawn, the first frame
     (which a Lynx app's engine thread can report drawn before the main
     thread's first pass commits) and, if memory, the memory reading. partial
     takes a report with fully drawn and without the rest, once waiting has
-    run out. Raises ValueError for a prewarmed process, which iOS started
+    run out. app_report waits for the app's own report too (the rows
+    screen's steps), which partial doesn't excuse, and adds it, parsed, as
+    "app_report". Raises ValueError for a prewarmed process, which iOS started
     before the launch, so its start says nothing of it."""
     if not report or report.get("token") != token:
         return None
@@ -291,12 +357,14 @@ def report_values(report, token, memory, partial=False):
     fully_drawn = report.get("fully_drawn_ns")
     if not start or fully_drawn is None:
         return None
+    if app_report and not report.get("app_report"):
+        return None
     if not partial and ("first_frame_ns" not in report or (memory and "memory_bytes" not in report)):
         return None
     ms = lambda ns: f"{(ns - start) / 1e6:.1f}" if ns else ""
     mb = lambda b: f"{b / 1048576:.1f}" if b else ""
     mount_start = report.get("mount_start_ns")
-    return {
+    values = {
         "first_frame_ms": ms(report.get("first_frame_ns")),
         "fully_drawn_ms": ms(fully_drawn),
         "mount_ms": ios_launch.mount_ms(fully_drawn, mount_start),
@@ -304,6 +372,36 @@ def report_values(report, token, memory, partial=False):
         "peak_memory_mb": mb(report.get("peak_memory_bytes")),
         "thermal_state": report.get("thermal_state", ""),
     }
+    if app_report:
+        values["app_report"] = json.loads(report["app_report"])
+    return values
+
+
+def rows_rows(values):
+    """The rows CSV's cells for each step in a launch's report: what the app
+    measured, and the launch's own marks. A column the app doesn't measure
+    (AngularLynx's engine reports no collections; Lynx has nothing cloned) is
+    left empty."""
+    report = values["app_report"]
+    cell = lambda value: "" if value is None else value
+    return [
+        {
+            "phase": phase["name"],
+            "phase_ms": cell(phase.get("ms")),
+            "renderer_ms": cell(phase.get("renderer_ms")),
+            "native_ms": cell(phase.get("native_ms")),
+            "gc_ms": cell(phase.get("gc_ms")),
+            "allocated_mb": cell(phase.get("allocated_mb")),
+            "created": cell(phase.get("created")),
+            "cloned": cell(phase.get("cloned")),
+            "native_calls": cell(phase.get("native_calls")),
+            "boot_ms": cell(report.get("boot_ms")),
+            "fully_drawn_ms": values["fully_drawn_ms"],
+            "mount_ms": values["mount_ms"],
+            "thermal_state": values["thermal_state"],
+        }
+        for phase in report.get("phases", [])
+    ]
 
 
 # MARK: - Devices
@@ -484,7 +582,7 @@ class Simulator:
         return plain_warm_up(self, bundle_id)
 
     def scroll(self, bundle_id, swipes, name):
-        raise SystemExit("scrolling runs on a phone: leave it out with --measures launch,mount")
+        raise SystemExit("scrolling runs on a phone: leave it out with --measures launch,mount,rows")
 
 
 def find_pid(result):
@@ -505,21 +603,22 @@ def find_pid(result):
     return None
 
 
-def await_report(device, bundle_id, token, memory, timeout, first_wait):
+def await_report(device, bundle_id, token, memory, timeout, first_wait, app_report=False):
     """Reads the app's report until it holds this launch's values, or until
     timeout seconds have passed. Returns its CSV cells, or None (and says
-    what the report held last)."""
+    what the report held last). app_report waits for the app's own report
+    too (report_values)."""
     time.sleep(first_wait)
     deadline = time.monotonic() + timeout
     while True:
         # Each read gets what's left of the timeout (a second at least, for
         # the last one), so a copy that hangs can't hold the session past it.
         report = device.read_report(bundle_id, max(1.0, deadline - time.monotonic()))
-        values = report_values(report, token, memory)
+        values = report_values(report, token, memory, app_report=app_report)
         if values is not None:
             return values
         if time.monotonic() > deadline:
-            values = report_values(report, token, memory, partial=True)
+            values = report_values(report, token, memory, partial=True, app_report=app_report)
             if values is not None:
                 print(f"{bundle_id}: no first frame or memory by the deadline", file=sys.stderr, flush=True)
                 return values
@@ -630,8 +729,12 @@ class Session:
         token = uuid.uuid4().hex
         env = {"BENCH_TIMING": token}
         memory = measure.kind == "launch"
+        rows = measure.kind == "rows"
         if memory:
             env["BENCH_MEMORY_AT"] = str(self.args.memory_at)
+        # The rows screen reports once its last step is done, about 4 s after
+        # it's drawn (data/rows.ts: STEP_MS a step).
+        first_wait = self.args.memory_at if memory else self.args.rows_wait if rows else 1
         try:
             pid = self.device.launch(bundle_id, env)
         except subprocess.CalledProcessError as error:
@@ -647,7 +750,8 @@ class Session:
                 token,
                 memory,
                 self.args.report_timeout,
-                self.args.memory_at if memory else 1,
+                first_wait,
+                app_report=rows,
             )
         except ValueError as error:
             print(f"{app} {build}: {error}, launching again", file=sys.stderr, flush=True)
@@ -682,6 +786,35 @@ class Session:
                 f"first frame {row['first_frame_ms'] or '-':>7} ms, fully drawn {row['fully_drawn_ms']:>7} ms, "
                 f"mount {row['mount_ms'] or '-':>7} ms, memory {row['memory_mb'] or '-'} MB, "
                 f"{row['thermal_state']}, battery {row.get('battery_percent') or '-'}%",
+                flush=True,
+            )
+        measure.finish_turn(before, self.args.tolerance)
+
+    def run_rows(self, measure):
+        """A turn of launches of the rows screen, each writing a row per step.
+        The stop rule watches each launch's steps added up."""
+        before = measure.turn_start()
+        turn, made = measure.turn_runs(), 0
+        while made < turn:
+            row = self.launch_once(measure)
+            steps = rows_rows(row) if row is not None else []
+            if not steps:
+                self.failures += 1
+                print(f"{measure.app} {measure.build}: no report from the app", file=sys.stderr, flush=True)
+                if self.failures >= FAILURES_IN_A_ROW:
+                    raise SystemExit(f"{self.failures} launches in a row didn't report: ending the session")
+                continue
+            self.failures = 0
+            measure.runs += 1
+            made += 1
+            base = {key: row[key] for key in ROWS_FIELDS if key in row}
+            self.write("rows", ROWS_FIELDS, [{**base, **step} for step in steps])
+            total = sum(float(step["phase_ms"]) for step in steps if step["phase_ms"] != "")
+            measure.samples.append(total)
+            print(
+                f"{measure.app:>20} rows run {measure.runs:>2}: "
+                + ", ".join(f"{step['phase']} {float(step['phase_ms']):.1f}" for step in steps)
+                + f" ms, {row['thermal_state']}, battery {row.get('battery_percent') or '-'}%",
                 flush=True,
             )
         measure.finish_turn(before, self.args.tolerance)
@@ -736,6 +869,8 @@ class Session:
             for measure in measures:
                 if measure.kind == "scroll":
                     self.run_scrolls(measure)
+                elif measure.kind == "rows":
+                    self.run_rows(measure)
                 else:
                     self.run_launches(measure)
 
@@ -905,6 +1040,8 @@ def check_builds(builds, apps, needed, simulator):
     missing = []
     for app in apps:
         for build in needed:
+            if build == ROWS and app not in ROWS_APPS:
+                continue
             path = builds.get(app, {}).get(build)
             if not path:
                 missing.append(f"{app}/{build}.app")
@@ -919,13 +1056,14 @@ def check_builds(builds, apps, needed, simulator):
 
 
 def build(args):
-    """Builds each app's Pokédex and mount screens into --builds, one .app per
-    build: build_ios_app.sh writes each app's builds to one place, so each is
-    copied out before the next."""
+    """Builds each app's Pokédex and mount screens, and the rows screen of the
+    apps that have one, into --builds, one .app per build: build_ios_app.sh
+    writes each app's builds to one place, so each is copied out before the
+    next."""
     screens = parse_screens(args.screens, args.simulator)
     names = [POKEDEX] + [screen_build(kind, count) for kind, count in screens]
     for app in args.apps:
-        for name in names:
+        for name in names + ([ROWS] if app in ROWS_APPS and not args.no_rows else []):
             out = os.path.join(args.builds, app, f"{name}.app")
             if os.path.exists(out) and not args.force:
                 # A folder of the phone's builds isn't one of the Simulator's:
@@ -1209,9 +1347,10 @@ def main():
         command.add_argument("--apps", type=apps_list, default=APPS, help="comma-separated (default: all eight)")
         command.add_argument("--simulator", action="store_true", help="a booted iOS Simulator, with its builds")
 
-    building = commands.add_parser("build", help="build every app's Pokédex and mount screens into --builds")
+    building = commands.add_parser("build", help="build every app's Pokédex, mount and rows screens into --builds")
     common(building)
     building.add_argument("--screens", help="kind:count,..., or none (default: as ios_mount.py)")
+    building.add_argument("--no-rows", action="store_true", help="leave the rows screen out")
     building.add_argument("--force", action="store_true", help="build again what's already in --builds")
 
     running = commands.add_parser("run", help="the session")
@@ -1221,14 +1360,16 @@ def main():
     running.add_argument(
         "--measures",
         default=None,
-        help="comma-separated: launch, mount, scroll (default: all three, or launch,mount with --simulator)",
+        help="comma-separated: launch, mount, rows, scroll (default: all four, or launch,mount,rows with --simulator)",
     )
     running.add_argument("--launch-runs", type=parse_runs, default=(10, 20), help="Pokédex launches per app, MIN:MAX")
     running.add_argument("--mount-runs", type=parse_runs, default=(5, 10), help="launches per mount screen, MIN:MAX")
     running.add_argument("--scroll-runs", type=parse_runs, default=(4, 10), help="scroll runs per app, MIN:MAX")
+    running.add_argument("--rows-runs", type=parse_runs, default=(10, 20), help="launches of the rows screen per app, MIN:MAX")
     running.add_argument("--launch-turn", type=positive, default=5, help="Pokédex launches per turn")
     running.add_argument("--mount-turn", type=positive, default=5, help="launches per mount screen per turn")
     running.add_argument("--scroll-turn", type=positive, default=2, help="scroll runs per turn")
+    running.add_argument("--rows-turn", type=positive, default=5, help="launches of the rows screen per turn")
     running.add_argument(
         "--tolerance",
         type=float,
@@ -1238,6 +1379,12 @@ def main():
     running.add_argument("--swipes", type=int, default=10, help="swipes measured per scroll run")
     running.add_argument("--memory-at", type=float, default=7, help="seconds from the process's start to read memory")
     running.add_argument("--report-timeout", type=float, default=20, help="seconds to wait for a launch's report")
+    running.add_argument(
+        "--rows-wait",
+        type=float,
+        default=5,
+        help="seconds before the first read of the rows screen's report, which comes once its steps are done",
+    )
     running.add_argument("--rest", type=float, default=2, help="seconds between launches")
     running.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
     running.add_argument("--out-dir", help="where the CSVs go (default ../results/ios, or ios-simulator)")
@@ -1276,8 +1423,8 @@ def main():
         cross_check(args, device, builds)
         return
 
-    measures = (args.measures or ("launch,mount" if args.simulator else "launch,mount,scroll")).split(",")
-    unknown = set(measures) - {"launch", "mount", "scroll"}
+    measures = (args.measures or ("launch,mount,rows" if args.simulator else "launch,mount,rows,scroll")).split(",")
+    unknown = set(measures) - {"launch", "mount", "rows", "scroll"}
     if unknown:
         parser.error(f"unknown measures: {', '.join(sorted(unknown))}")
     if not args.out_dir:
@@ -1287,8 +1434,8 @@ def main():
         args.apps,
         screens,
         measures,
-        {"launch": args.launch_runs, "mount": args.mount_runs, "scroll": args.scroll_runs},
-        {"launch": args.launch_turn, "mount": args.mount_turn, "scroll": args.scroll_turn},
+        {"launch": args.launch_runs, "mount": args.mount_runs, "rows": args.rows_runs, "scroll": args.scroll_runs},
+        {"launch": args.launch_turn, "mount": args.mount_turn, "rows": args.rows_turn, "scroll": args.scroll_turn},
     )
     needed = sorted({m.build for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)

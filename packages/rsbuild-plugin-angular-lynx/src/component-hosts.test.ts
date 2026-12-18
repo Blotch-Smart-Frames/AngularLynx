@@ -1,4 +1,5 @@
 // cspell:words appgrid ɵɵdefineComponent ɵɵelement ɵɵelementStart ɵɵelementEnd ɵɵdomElement ɵɵconditionalCreate
+import * as compiler from '@angular/compiler';
 import { describe, expect, it } from 'vitest';
 import {
   componentSelectorsOf,
@@ -15,6 +16,15 @@ describe('componentSelectorsOf', () => {
         static ɵcmp = i0.ɵɵdefineComponent({ type: B, selectors: [["card"]], decls: 1 });`,
       ),
     ).toEqual([['table', 'appTable', ''], ['grid', 8, 'wide'], ['card']]);
+  });
+
+  it("leaves out a component's selectors it can't read", () => {
+    // A definition written by hand, as the runtime's own tests write some.
+    expect(
+      componentSelectorsOf(
+        'static ɵcmp = i0.ɵɵdefineComponent({ type: A, selectors: [[TAG]], decls: 1 });',
+      ),
+    ).toEqual([]);
   });
 
   it("leaves out a directive's", () => {
@@ -112,6 +122,33 @@ describe('matchesSelector', () => {
   });
 });
 
+describe('matchesSelector with selectors Angular compiled', () => {
+  /**
+   * A selector as Angular's compiler writes it in a definition.
+   */
+  const compiled = (selector: string) =>
+    compiler.core.parseSelectorToR3Selector(selector)[0]!;
+
+  it('matches a :not() of several parts only when every part does', () => {
+    // `grid:not([wide].big)`: ["grid", 3, "wide", "", 8, "big"].
+    const selector = compiled('grid:not([wide].big)');
+    expect(matchesSelector(selector, 'grid', [])).toBe(true);
+    expect(matchesSelector(selector, 'grid', ['wide', ''])).toBe(true);
+    expect(matchesSelector(selector, 'grid', [1, 'big'])).toBe(true);
+    expect(matchesSelector(selector, 'grid', ['wide', '', 1, 'big'])).toBe(
+      false,
+    );
+  });
+
+  it('matches several :not()s only when none of them matches', () => {
+    // `grid:not(.a):not(.b)`: ["grid", 9, "a", 9, "b"].
+    const selector = compiled('grid:not(.a):not(.b)');
+    expect(matchesSelector(selector, 'grid', [1, 'c'])).toBe(true);
+    expect(matchesSelector(selector, 'grid', [1, 'a'])).toBe(false);
+    expect(matchesSelector(selector, 'grid', [1, 'b'])).toBe(false);
+  });
+});
+
 describe('couldSelectTag', () => {
   it('is whether the selector names the tag, or no tag', () => {
     expect(couldSelectTag(['table', 'appTable', ''], 'table')).toBe(true);
@@ -122,6 +159,21 @@ describe('couldSelectTag', () => {
 });
 
 describe('tagsWithoutComponent', () => {
+  it("leaves out the elements of a template it can't follow", () => {
+    // A definition written by hand, whose template is declared elsewhere.
+    expect(
+      tagsWithoutComponent(
+        `import * as i0 from "@angular/core";
+const render = (rf, ctx) => { if (rf & 1) { i0.ɵɵelement(0, "table"); } };
+export class App {
+  static ɵcmp = i0.ɵɵdefineComponent({ type: App, selectors: [["app-root"]], decls: 1, vars: 0, template: render });
+}`,
+        'app.js',
+        [['table', 'appTable', '']],
+      ),
+    ).toEqual(new Set());
+  });
+
   const TABLE = [['table', 'appTable', '']];
 
   /**
@@ -188,6 +240,7 @@ export class App {
   it("leaves out an element whose attributes it can't read", () => {
     for (const [consts, elements] of [
       ['makeConsts()', 'i0.ɵɵelement(0, "table", 0);'],
+      ['() => { return makeConsts(); }', 'i0.ɵɵelement(0, "table", 0);'],
       ['[attrs]', 'i0.ɵɵelement(0, "table", 0);'],
       ['[["appTable", value]]', 'i0.ɵɵelement(0, "table", 0);'],
       ['[]', 'i0.ɵɵelement(0, "table", 3);'],

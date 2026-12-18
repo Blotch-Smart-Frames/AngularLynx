@@ -79,13 +79,16 @@ import { AppTable } from './table';
     <table appTable></table>
     <table [appTable]="kind" title="Rows"></table>
     <grid class="wide"></grid>
+    <table appTable ngProjectAs="rows"></table>
     @if (kind) {
-      <table appTable #rows></table>
+      <table appTable #rows (click)="pick()"></table>
     }
+    @if (!kind) {}
   \`,
 })
 export class Hosts {
   readonly kind = 'rows';
+  pick(): void {}
 }
 `,
     );

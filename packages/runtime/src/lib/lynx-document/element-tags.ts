@@ -10,10 +10,10 @@
  * nothing. The renderer gives such an element its tag's class (`tagClassOf`)
  * instead, and the build plugin rewrites the type selector to that class.
  *
- * The build plugin keeps its own copy of this list
- * (`packages/rsbuild-plugin-angular-lynx/src/type-selectors.ts`), and a test
- * there keeps the two the same: a Lynx tag missing from its copy would have its
- * selectors rewritten to a class no element has.
+ * The build plugin and the native builder read this list from
+ * `drawn-tags.json` (the tags drawn as their own element), which
+ * `npm run generate:drawn-tags` writes: a Lynx tag missing there would have
+ * its selectors rewritten to a class no element has.
  */
 export const LYNX_ELEMENT_TAGS: ReadonlySet<string> = new Set([
   'page',

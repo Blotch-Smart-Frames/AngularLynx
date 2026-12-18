@@ -41,6 +41,7 @@
     "cspell": "cspell .",
     "generate:ios-project": "vite build",
     "generate:webgl-ops": "node scripts/webgl-ops.ts",
+    "generate:drawn-tags": "node -e \"require('node:fs').copyFileSync('../runtime/drawn-tags.json', 'src/drawn-tags.json')\"",
     "build:lynx-ios-frameworks": "scripts/build-lynx-ios-frameworks.sh",
     "build:angle-ios-frameworks": "scripts/build-angle-ios-frameworks.sh",
     "publish:local": "yalc publish --push"

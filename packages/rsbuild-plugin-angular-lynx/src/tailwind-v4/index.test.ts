@@ -271,6 +271,119 @@ describe('tailwindForLynx', () => {
     ]);
   });
 
+  // A component stylesheet `@reference`s the global styles for their theme,
+  // and Tailwind emits none of their rules, so the twins aren't in its
+  // output: the lowering reads them from the stylesheets Tailwind read.
+  it("lowers a component stylesheet's opacity modifier with the channel variables of the stylesheets it references", async () => {
+    const tailwind = path.resolve('node_modules/tailwindcss');
+    // The twins are in a stylesheet the global one imports, in a rule; one
+    // in @theme, which Tailwind leaves out of the global stylesheet's output
+    // when no utility reads it, doesn't count.
+    const theme = path.join(sourceDir, 'reference-theme.css');
+    const writeTheme = (twins: string) =>
+      fs.writeFileSync(
+        theme,
+        `@theme inline {
+  --color-brand: var(--ds-color-brand);
+  --color-tint: var(--ds-color-tint);
+}
+@theme { --ds-color-tint-rgb: 37, 99, 235; }
+page {
+  --ds-color-brand: #e11d48;
+  --ds-color-tint: #2563eb;${twins}
+}`,
+      );
+    writeTheme('\n  --ds-color-brand-rgb: 225, 29, 72;');
+    const global = path.join(sourceDir, 'reference-styles.css');
+    fs.writeFileSync(
+      global,
+      `@layer theme, base, components, utilities;
+@import '${tailwind}/theme.css' layer(theme);
+@import '${tailwind}/utilities.css' layer(utilities);
+@import '${theme}';`,
+    );
+    const component = async () => {
+      const { root, messages } = await postcss([
+        tailwindcss({ base: sourceDir }),
+        tailwindForLynx(),
+      ]).process(
+        `@reference '${global}';
+.card { @apply bg-brand/50; }
+.badge { @apply bg-tint/50; }`,
+        { from: path.join(sourceDir, 'card.component.css') },
+      );
+      return {
+        card: declarationsOf(root, '.card'),
+        badge: declarationsOf(root, '.badge'),
+        missing: messages
+          .filter(({ type }) => type === MISSING_COLOR_CHANNELS)
+          .map((message) => (message as MissingColorChannelsMessage).variable),
+      };
+    };
+
+    expect(await component()).toEqual({
+      card: [
+        'background-color: var(--ds-color-brand)',
+        'background-color: rgba(var(--ds-color-brand-rgb), 0.5)',
+      ],
+      badge: ['background-color: var(--ds-color-tint)'],
+      missing: ['--ds-color-tint'],
+    });
+
+    // A change to the theme reaches the next compile, as under ng serve,
+    // where Tailwind's dependency messages make rspack compile it again.
+    writeTheme('');
+    const later = new Date(Date.now() + 2000);
+    fs.utimesSync(theme, later, later);
+    expect(await component()).toEqual({
+      card: ['background-color: var(--ds-color-brand)'],
+      badge: ['background-color: var(--ds-color-tint)'],
+      missing: ['--ds-color-brand', '--ds-color-tint'],
+    });
+  });
+
+  it('reads the channel variables of each CSS file a stylesheet read that it can, outside a @theme that Tailwind leaves out', async () => {
+    const file = (name: string, css: string) => {
+      const filePath = path.join(sourceDir, name);
+      fs.writeFileSync(filePath, css);
+      return filePath;
+    };
+    const files = [
+      file('static.css', '@theme static { --a-rgb: 1, 2, 3; }'),
+      file('inline.css', '@theme inline { --b-rgb: 1, 2, 3; }'),
+      file('broken.css', 'page { --c-rgb: 1, 2, 3;'),
+      file('script.js', '--d-rgb: 1, 2, 3;'),
+      path.join(sourceDir, 'missing.css'),
+    ];
+    const dependencies: AcceptedPlugin = {
+      postcssPlugin: 'dependencies',
+      Once(_root, { result }) {
+        for (const dependency of files) {
+          result.messages.push({
+            type: 'dependency',
+            plugin: 'test',
+            file: dependency,
+          });
+        }
+      },
+    };
+    const mix = (name: string) =>
+      `.${name} { color: color-mix(in oklab, var(--${name}) 50%, transparent); }`;
+    const { css } = await postcss([
+      dependencies,
+      tailwindForLynx({ assumeTailwind: true }),
+    ]).process(['a', 'b', 'c', 'd'].map(mix).join('\n'), {
+      from: path.join(sourceDir, 'component.css'),
+    });
+
+    expect(css.trim().split('\n')).toEqual([
+      '.a { color: rgba(var(--a-rgb), 0.5); }',
+      mix('b'),
+      mix('c'),
+      mix('d'),
+    ]);
+  });
+
   it("gives the Lynx preset's utilities and variants through @blotch/angular-lynx/tailwind.css", async () => {
     fs.writeFileSync(
       path.join(sourceDir, 'lynx.html'),

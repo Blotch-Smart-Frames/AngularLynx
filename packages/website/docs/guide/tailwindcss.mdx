@@ -172,7 +172,7 @@ page {
 
 - `bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)`, which Lynx reads. So do `text-brand/30`, `ring-brand/50` and `from-brand/50`.
 - **The twin is named for the variable inside the `color-mix()`:** `--ds-color-brand-rgb` with `@theme inline`, as above, and `--color-brand-rgb` with a plain `@theme`.
-- **Set it in a rule of the same stylesheet, not in `@theme`.** The build looks for it only in the stylesheet Tailwind compiled, and Tailwind leaves out a theme variable no utility reads. Where you set the color again, such as under `page.dark`, set the twin too.
+- **Set it in a rule, not in `@theme`,** in the stylesheet or in one it `@import`s or `@reference`s. Tailwind leaves out a theme variable no utility reads. Where you set the color again, such as under `page.dark`, set the twin too.
 - **Without the twin, the build warns** (see [`cssChecks`](/api/build#build-options)), once for each variable, at the line that sets it, with the classes and the line to add. The channels are filled in when the stylesheet sets the variable to one color:
 
 ```
@@ -181,7 +181,7 @@ File: src/styles.css:6:3
 ```
 
 - A shadow color's modifier (`shadow-brand/20`) stays without its opacity even with the twin, since Tailwind mixes it again with a variable, so the build doesn't ask for one.
-- A component stylesheet that `@reference`s your styles doesn't see the twin, so its `@apply bg-brand/50` keeps the `color-mix()`. Put the class in the template instead.
+- A component stylesheet that `@reference`s your styles sees their twins, so its `@apply bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)` too, though Tailwind writes none of your styles' rules into it.
 
 ### Run the lowering yourself
 

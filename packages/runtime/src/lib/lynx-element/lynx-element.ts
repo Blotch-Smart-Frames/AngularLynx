@@ -2688,6 +2688,15 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal The `<list-item>`s this element's `*lynxListFor` runs have
+   * built, which aren't among its virtual children either: a list's (see
+   * LynxListElement). None here.
+   */
+  builtSourceItems(): LynxElement[] {
+    return [];
+  }
+
+  /**
    * @internal Whether `child`, one of this element's virtual children, is
    * in the native element already: a list's item native asked for (see
    * LynxListElement). None here.
@@ -6174,6 +6183,11 @@ export class LynxElement implements BaseLynxElement {
    * as #adoptChild, it passes text styles down to the #webText inside.
    */
   adoptVirtualChild(child: LynxElement): void {
+    // It may be or hold a field behind an open modal, as for any insert
+    // (see #prepareInsert), which a list's items don't go through.
+    if (LynxElement.#exclusiveFocus.size > 0) {
+      LynxElement.#behindModalChanged = true;
+    }
     // An element child is put back in the tree, as #attach puts one back:
     // whoever puts it there still uses it, and one removed in an earlier
     // cycle lost its native elements, so the list gets new ones to show. A
@@ -7430,9 +7444,12 @@ export class LynxElement implements BaseLynxElement {
    * input or a text area is a native field without one, so TalkBack still
    * reached the page's fields behind an open sheet. `accessibility-elements-
    * hidden` hides a native field itself. It's written straight to native:
-   * the element's own value, which a rebuild replays and which comes back
-   * when the modal goes, stays in its attributes. iOS needs none of this:
-   * there, Lynx hides everything beside the modal and its parents.
+   * the element's own value, which comes back when the modal goes, stays in
+   * its attributes, and a rebuild writes the hiding again (see
+   * #recreateSubtree). So only the fields hidden now are written, not every
+   * one again after each insert while the modal is open, which a sheet of
+   * search results makes with each key. iOS needs none of this: there, Lynx
+   * hides everything beside the modal and its parents.
    */
   static #hideNativeFieldsBehindModals(): void {
     LynxElement.#behindModalChanged = false;
@@ -7445,6 +7462,11 @@ export class LynxElement implements BaseLynxElement {
     }
     for (const page of pages) page.#collectFieldsOutsideModals(behind);
     for (const field of behind) {
+      if (LynxElement.#hiddenBehindModal.has(field)) continue;
+      // Its own value's removal in this cycle would land after this, and
+      // Lynx applies a flush's removals after its sets: it's gone from its
+      // attributes already, so the modal's close shows the field.
+      field.#removedAttributes?.delete('accessibility-elements-hidden');
       __SetAttribute(field.element, 'accessibility-elements-hidden', true);
     }
     for (const field of LynxElement.#hiddenBehindModal) {
@@ -7485,7 +7507,9 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Adds to `fields` the `<input>`s and `<textarea>`s in this element's
-   * subtree that no element with exclusive focus holds.
+   * subtree that no element with exclusive focus holds. A list's items are
+   * outside its #children (see virtualChildren), and its `*lynxListFor`
+   * items outside those too (see builtSourceItems).
    */
   #collectFieldsOutsideModals(fields: Set<LynxElement>): void {
     const pending: LynxElement[] = [this];
@@ -7493,6 +7517,7 @@ export class LynxElement implements BaseLynxElement {
       if (LynxElement.#exclusiveFocus.has(el)) continue;
       if (el.tagName === 'input' || el.tagName === 'textarea') fields.add(el);
       if (el.#children) pending.push(...el.#children);
+      pending.push(...el.virtualChildren(), ...el.builtSourceItems());
     }
   }
 
@@ -7940,6 +7965,11 @@ export class LynxElement implements BaseLynxElement {
           this.#noteExclusiveFocus(value);
         }
       }
+    }
+    // A field behind an open modal is hidden in its new element too, over
+    // its own value (see #hideNativeFieldsBehindModals).
+    if (LynxElement.#hiddenBehindModal.has(this)) {
+      __SetAttribute(fresh, 'accessibility-elements-hidden', true);
     }
     // Its lone text went with its old element (see #loneText).
     if (typeof this.#loneText === 'string') {

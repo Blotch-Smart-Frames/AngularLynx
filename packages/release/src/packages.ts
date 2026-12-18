@@ -211,7 +211,11 @@ export const readInternalPeers = (pkg: PublishablePackage) =>
  */
 export const findPublishOrderMismatches = (
   packages: readonly PublishablePackage[] = PUBLISHABLE_PACKAGES,
-  internalDependencies = (pkg: PublishablePackage) => [
+  // Only the names are read, so a caller (a test's made-up order) needn't
+  // give versions.
+  internalDependencies: (
+    pkg: PublishablePackage,
+  ) => readonly { readonly name: string }[] = (pkg) => [
     ...readInternalPins(pkg),
     ...readInternalPeers(pkg),
   ],

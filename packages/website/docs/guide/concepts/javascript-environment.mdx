@@ -219,7 +219,7 @@ To set an entry before the app bundles its module, such as in a template whose a
 }
 ```
 
-An optional entry accepts what a path does, and warns that it accepted nothing only once its module is in the build. Until then it's quiet, and that's the trade: a mistyped path names a module that's never in the build, so an optional entry with a typo is never reported. Write an entry for a module the app bundles as a plain path.
+An optional entry accepts what a path does, and warns that it accepted nothing only once its package is in the build: any of the package's files, not just the one it names. Once Zod is bundled, an optional entry with a wrong file, a folder or a glob in Zod warns as a plain one does, and so does one for a file Zod has moved its pattern out of. Until then it's quiet, and that's the trade: a mistyped path is quiet too while its package is absent, and one that misspells the package's own name stays quiet. For your own code, an entry counts as in the build when its file is, or a file in the folder it names. Write an entry for a module the app bundles as a plain path.
 
 The build can't see a string inside an object or array, or one passed to a function as an argument. It can't see a pattern built from data at run time either.
 

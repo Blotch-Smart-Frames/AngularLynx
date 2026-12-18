@@ -1409,7 +1409,7 @@ describe('UiDockAction with a menu', () => {
     expect(style(glass(), 'visibility')).toBe('');
 
     // A tap beside the menu closes it.
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
     expect(host.open()).toBe(false);
     await after(CLOSED);
     expect(style(action(), 'visibility')).toBe('');
@@ -1428,7 +1428,7 @@ describe('UiDockAction with a menu', () => {
     expect(glass().hasAttribute('glass-effect-id')).toBe(false);
 
     // The menu takes the next tap as one of its own, and closes.
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
     await tick();
     expect(host.open()).toBe(false);
 

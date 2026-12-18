@@ -158,7 +158,7 @@ const renderPopup = async ({
     /** Runs change detection and effects now. */
     tick: () => appRef.tick(),
     overlay: () => query('overlay')!,
-    backdrop: () => query('overlay > view')!,
+    backdrop: () => query('overlay > view > view')!,
     panel: () => query('overlay blur-view[ui-glass]')!,
     scroller: () => query('overlay scroll-view')!,
     slot: () =>

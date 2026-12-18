@@ -216,6 +216,8 @@ The native `<overlay>` element occupies **no space** (`OverlayShadowNode::Measur
 
 ### The fix
 
+The runtime now does this itself: every child of an `<overlay>` goes in a `<view>` of the runtime's, `width: 100%; height: 100%`, which is the overlay's only child (LynxElement's `#overlayContent`). So content is full-screen by default, siblings stack in that view, and an `@if` straight under `<overlay>` works. What follows is the history of the problem.
+
 Make the overlay's first child a **full-size backdrop view** (`class="h-full w-full"`), then position content inside it. This is why `bottom-sheet` (overlay → `h-full w-full` backdrop → `position: absolute; bottom: 0` panel) docks correctly, and the toast did not until wrapped the same way.
 
 An `@if` directly inside the overlay does the same, even with a full-size view in it: Angular inserts a hidden `<view>` to anchor the block and puts the block's content before it, and the overlay still didn't size that content. The alert dialog had its two panels in an `@if` straight under `<overlay>`, and on the iOS 27 Simulator its glass panel drew in the top-left corner. Wrapping the `@if` in an `h-full w-full` view fixed it.
@@ -7099,7 +7101,7 @@ A non-modal popover is an element above the page, and a `click` listener on `doc
 
 ### What Lynx does
 
-- **An `<overlay>` takes every touch** while it's shown (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
+- **An `<overlay>` takes every touch** while it's shown, unless its `events-pass-through` is on (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
 - **A listener on the page root hears only the touches that bubble up to it**, and a `catch` listener on the way stops them. (The runtime's `document` now hears every touch, through the `global-bind` listeners below: see "Lynx elements have no `ownerDocument`".)
 - **`global-bind` listeners run for a touch on any element** (`global-bindtouchstart`), however it bubbles: Lynx queues them before the touched element's own capture and bubble listeners (`TouchEventHandler::HandleEventInternal` in `core/renderer/events/touch_event_handler.cc`), and web-core runs them in the same dispatch. On the iOS 27 Simulator in Lynx Explorer 4.1, the global listener ran first, then the touched element's.
 - **`capture-bind` listeners didn't run on iOS.** A `capture-bindtouchstart` or `capture-bindtap` on a view or a blur view never ran there in Lynx Explorer 4.1, while a `bindtouchstart` on the same element did. Not traced further.

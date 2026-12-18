@@ -379,7 +379,7 @@ describe('UiMultiSelect sheet', () => {
   it('closes from the backdrop, and the field opens it again', async () => {
     const { overlay, open, closed } = await renderTopics();
     await open();
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     expect(await closed()).toBe(true);
 
     // The select kept track of the sheet closing itself, so one tap opens it.

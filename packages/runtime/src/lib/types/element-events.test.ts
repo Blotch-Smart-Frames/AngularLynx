@@ -290,7 +290,7 @@ const cases: readonly Case[] = [
       ['list-item', ['full-span', 'sticky-top', 'sticky-bottom', 'recyclable']],
       ['image', ['auto-size', 'autoplay', 'defer-src-invalidation']],
       ['video', ['loop', 'muted']],
-      ['overlay', ['visible', 'ios-enable-swipe-back']],
+      ['overlay', ['visible', 'ios-enable-swipe-back', 'events-pass-through']],
       [
         'text',
         [

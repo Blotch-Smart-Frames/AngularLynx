@@ -327,16 +327,6 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       self?.lynxView?.loadTemplate(fromURL: templateURL, initData: nil)
     }
 
-    // Send the new theme when the phone switches between light and dark
-    // while the app is open. Before iOS 17, traitCollectionDidChange does.
-    if #available(iOS 17.0, *) {
-      registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-        (controller: LynxViewController, _: UITraitCollection) in
-        controller.applyColorScheme()
-        controller.lynxView?.updateGlobalProps(with: controller.globalProps())
-      }
-    }
-
     // Send the accessibility settings again when the user changes one while
     // the app is open, so the components adapt at once.
     for name in [
@@ -418,6 +408,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     applyColorScheme()
   }
 
+  /// The phone switched between light and dark while the app is open:
+  /// SceneDelegate hears it from the window scene (see phoneStyle).
+  func phoneAppearanceDidChange() {
+    applyColorScheme()
+    lynxView?.updateGlobalProps(with: globalProps())
+  }
+
   /// The app's own choice, from ShellModule: `light` or `dark` whatever the
   /// phone says, or `system` to follow it again. On the main thread.
   func setColorScheme(_ scheme: String) {
@@ -437,13 +434,37 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// the phone's, as it does for the `dark` class.
   private func colorScheme() -> LynxColorScheme {
     if let colorSchemeOverride { return colorSchemeOverride }
-    return traitCollection.userInterfaceStyle == .dark ? .dark : .light
+    return phoneStyle == .dark ? .dark : .light
+  }
+
+  /// The phone's own light or dark. The app's choice is the window's
+  /// overrideUserInterfaceStyle (see applyColorScheme), which this
+  /// controller's traits follow, so the phone's comes from the window scene,
+  /// which the override doesn't reach. Before the view is in its window,
+  /// there's no override yet, and its own traits are the phone's.
+  private var phoneStyle: UIUserInterfaceStyle {
+    (viewIfLoaded?.window?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle
   }
 
   /// Gives Lynx the color scheme, only when it changes: Lynx resolves the
   /// page's styles again for each.
+  ///
+  /// The window takes the app's choice too, so the status bar's text and
+  /// the home indicator are dark over a light page and light over a dark
+  /// one, rather than following the phone (no controller overrides
+  /// preferredStatusBarStyle, whose default follows the traits). So does
+  /// everything UIKit draws for the app: alerts, pickers, the keyboard, the
+  /// share sheet, and the launch color behind the LynxView. `system` takes
+  /// the override away, and the window follows the phone again. It's set
+  /// even when Lynx already has the scheme: a reload gives Lynx the one it
+  /// was built with, but leaves the window as it was.
   private func applyColorScheme() {
     let scheme = colorScheme()
+    let style: UIUserInterfaceStyle =
+      colorSchemeOverride.map { $0 == .dark ? .dark : .light } ?? .unspecified
+    if let window = viewIfLoaded?.window, window.overrideUserInterfaceStyle != style {
+      window.overrideUserInterfaceStyle = style
+    }
     guard scheme != appliedColorScheme else { return }
     appliedColorScheme = scheme
     // Lynx's updateColorScheme:, which Swift imports as update(_:).
@@ -466,17 +487,6 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     let scale = UIFontMetrics(forTextStyle: .body).scaledValue(for: body, compatibleWith: traits) / body
     guard let maxTextScale else { return scale }
     return min(scale, CGFloat(maxTextScale))
-  }
-
-  @available(iOS, deprecated: 17.0, message: "registerForTraitChanges in viewDidLoad replaces it")
-  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-    super.traitCollectionDidChange(previousTraitCollection)
-    if #unavailable(iOS 17.0),
-      traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection)
-    {
-      applyColorScheme()
-      lynxView?.updateGlobalProps(with: globalProps())
-    }
   }
 
   override func viewDidLayoutSubviews() {
@@ -559,7 +569,8 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
       // iPhones with a notch or Dynamic Island.
       "isNotchScreen": insets.top > 20 || insets.bottom > 0 || insets.left > 0
         || insets.right > 0,
-      "theme": traitCollection.userInterfaceStyle == .dark ? "Dark" : "Light",
+      // The phone's, which LynxTheme.theme() reports, not the app's choice.
+      "theme": phoneStyle == .dark ? "Dark" : "Light",
       // Lynx has no API for these. The glass components adapt what they draw
       // to them, and follow Reduce Motion in their own animations.
       "reduceMotion": UIAccessibility.isReduceMotionEnabled,

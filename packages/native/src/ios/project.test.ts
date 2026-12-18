@@ -812,9 +812,9 @@ describe('iosGenerator', () => {
     );
     // From the first frame, for the media queries Lynx evaluates itself.
     expect(controller).toContain('builder.colorScheme = self.builtColorScheme');
-    // On every switch, before and since iOS 17, and after a load, which gives
-    // the new engine the scheme the LynxView was built with.
-    expect(controller.match(/applyColorScheme\(\)\n/g)?.length).toBe(4);
+    // On every switch, the app's and the phone's, and after a load, which
+    // gives the new engine the scheme the LynxView was built with.
+    expect(controller.match(/applyColorScheme\(\)\n/g)?.length).toBe(3);
     expect(controller).toContain('appliedColorScheme = builtColorScheme');
     // Lynx's updateColorScheme:, as Swift imports it.
     expect(controller).toContain('lynxView?.update(scheme)');
@@ -830,6 +830,40 @@ describe('iosGenerator', () => {
     );
     expect(module).toContain('"setColorScheme": NSStringFromSelector');
     expect(module).toContain('host?.setColorScheme(scheme)');
+  });
+
+  it('puts the window in the scheme the page is drawn in', () => {
+    iosGenerator.configure(dir, app(), dir);
+    const controller = readFileSync(
+      path.join(dir, 'App/LynxViewController.swift'),
+      'utf8',
+    );
+    // The app's choice, or the phone's with `system`, for the status bar
+    // and everything else UIKit draws. Set even when Lynx already has the
+    // scheme: a reload leaves the window as it was.
+    expect(controller).toMatch(
+      /private func applyColorScheme\(\) \{[\s\S]*?colorSchemeOverride\.map \{ \$0 == \.dark \? \.dark : \.light \} \?\? \.unspecified[\s\S]*?window\.overrideUserInterfaceStyle = style\s+\}\s+guard scheme != appliedColorScheme/,
+    );
+    // The phone's own scheme, and the theme global prop, come from the
+    // window scene, which the override doesn't reach.
+    expect(controller).toContain(
+      '(viewIfLoaded?.window?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle',
+    );
+    expect(controller).toContain('"theme": phoneStyle == .dark');
+    expect(controller).not.toContain('traitCollection.userInterfaceStyle ==');
+    // Nothing overrides the status bar's style, which follows the traits.
+    expect(controller).not.toContain(
+      'preferredStatusBarStyle: UIStatusBarStyle',
+    );
+    // The phone's switches are heard from the scene, before and since iOS 17.
+    const delegate = readFileSync(
+      path.join(dir, 'App/AppDelegate.swift'),
+      'utf8',
+    );
+    expect(delegate).toContain(
+      'windowScene.registerForTraitChanges([UITraitUserInterfaceStyle.self])',
+    );
+    expect(delegate.match(/phoneAppearanceDidChange\(\)/g)?.length).toBe(2);
   });
 
   it("keeps the barcode scanner's module only with the camera permission", () => {

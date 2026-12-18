@@ -384,6 +384,47 @@ page {
     ]);
   });
 
+  // A shadow color is a mix with an alpha variable even without a modifier.
+  // Resolving the variables makes a :root color's mix 100% of a literal,
+  // which is the color itself: lowering it would only stop it following the
+  // theme, which its fallback before the @supports does.
+  it("lowers a shadow color's mix of a :root color only when its modifier makes it translucent", async () => {
+    fs.writeFileSync(
+      path.join(sourceDir, 'shadow.html'),
+      `<view class="shadow-lg shadow-brand shadow-brand/20 inset-shadow-sm
+        inset-shadow-brand drop-shadow-lg drop-shadow-brand shadow-page"></view>`,
+    );
+    const root = await compile(`${STYLESHEET}
+@theme inline {
+  --color-brand: var(--ds-brand);
+  --color-page: var(--ds-page);
+}
+:root { --ds-brand: #e11d48; }
+page { --ds-page: #2563eb; }`);
+    const shadowColors = (selector: string) =>
+      declarationsOf(root, selector).filter((declaration) =>
+        /^--tw-(?:inset-|drop-)?shadow-color:/.test(declaration),
+      );
+
+    expect(shadowColors('.shadow-brand')).toEqual([
+      '--tw-shadow-color: var(--ds-brand)',
+    ]);
+    expect(shadowColors('.inset-shadow-brand')).toEqual([
+      '--tw-inset-shadow-color: var(--ds-brand)',
+    ]);
+    expect(shadowColors('.drop-shadow-brand')).toEqual([
+      '--tw-drop-shadow-color: var(--ds-brand)',
+    ]);
+    expect(shadowColors('.shadow-brand\\/20')).toEqual([
+      '--tw-shadow-color: var(--ds-brand)',
+      '--tw-shadow-color: rgba(225, 29, 72, 0.2)',
+    ]);
+    // A color set on page isn't resolved, so its shadow is as before.
+    expect(shadowColors('.shadow-page')).toEqual([
+      '--tw-shadow-color: var(--ds-page)',
+    ]);
+  });
+
   it("gives the Lynx preset's utilities and variants through @blotch/angular-lynx/tailwind.css", async () => {
     fs.writeFileSync(
       path.join(sourceDir, 'lynx.html'),

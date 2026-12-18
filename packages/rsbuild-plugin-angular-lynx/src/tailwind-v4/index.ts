@@ -224,9 +224,20 @@ export const lowerForLynx = (
   resolveNestedVariables(root, registrations);
   // Resolving can leave a mix of a literal color where there was a mix of a
   // variable (`--tw-gradient-from` of `from-black/50`), which only now can
-  // be lowered.
+  // be lowered. Only a mix that makes the color translucent is: a shadow
+  // color is a mix even without a modifier (`shadow-brand`, at the 100% its
+  // alpha variable resolves to), and lowering that gives the opaque color,
+  // which the fallback before its @supports already draws, and would stop
+  // it following the theme (`page.dark`).
   root.walkDecls(/^--/, (declaration) => {
-    declaration.value = lowerColors(declaration.value, channelVariables);
+    const lowered = lowerColors(declaration.value, channelVariables);
+    if (
+      isTranslucent(lowered) ||
+      !declaration.value.includes('color-mix(') ||
+      lowered.includes('color-mix(')
+    ) {
+      declaration.value = lowered;
+    }
   });
   unwrapLoweredColorMixSupports(root);
   for (const [variable, declaration, rule] of missing) {

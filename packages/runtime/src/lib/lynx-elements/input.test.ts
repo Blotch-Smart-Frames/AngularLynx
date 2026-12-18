@@ -358,6 +358,29 @@ describe('LynxInput autocomplete', () => {
     },
   );
 
+  it('splits a token list on the ASCII whitespace HTML splits on', () => {
+    field().ngOnChanges({
+      autocomplete: change('section-a\fwork\r\nemail\twebauthn'),
+    });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  // HTML's token lists split on ASCII whitespace only: a no-break space, a
+  // byte order mark or a vertical tab is part of a token.
+  it.each([
+    'username\u00A0webauthn',
+    'username\uFEFFwebauthn',
+    'username\vwebauthn',
+  ])(
+    'warns about %j, one token rather than a field name and webauthn',
+    (token) => {
+      field().ngOnChanges({ autocomplete: change(token) });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it.each(['given-name webauthn', 'webauthn', 'username street-address'])(
     'warns about the token list %j, whose field name the app builds ignore',
     (token) => {

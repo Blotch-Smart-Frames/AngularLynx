@@ -32,6 +32,10 @@ final class InputUI: LynxUIInput {
     "one-time-code": .oneTimeCode,
   ]
 
+  /// The ASCII whitespace HTML splits token lists on: TAB, LF, FF, CR and
+  /// SPACE. `isWhitespace` would add others, such as a no-break space.
+  private static let asciiWhitespace: Set<Unicode.Scalar> = ["\t", "\n", "\u{0C}", "\r", " "]
+
   /// The content type for an `autocomplete` token list, or nil for none.
   /// It reads the field name as the web does: the last token, whatever its
   /// case, before a trailing `webauthn`. The tokens before it (a
@@ -39,10 +43,13 @@ final class InputUI: LynxUIInput {
   /// set, so they're skipped.
   static func contentType(for tokens: String?) -> UITextContentType? {
     guard let tokens else { return nil }
-    var list = tokens.lowercased().split(whereSeparator: \.isWhitespace)
+    // Split on scalars, not Characters, which make "\r\n" one.
+    var list = tokens.lowercased().unicodeScalars
+      .split(whereSeparator: asciiWhitespace.contains)
+      .map { String(Substring($0)) }
     if list.last == "webauthn" { list.removeLast() }
     guard let name = list.last else { return nil }
-    return contentTypes[String(name)]
+    return contentTypes[name]
   }
 
   /// The attributes this class adds, as Lynx finds a Swift element's: an

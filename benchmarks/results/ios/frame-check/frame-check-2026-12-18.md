@@ -14,12 +14,20 @@ second, UIKit's deceleration drops to 60, in both apps. Over the whole swipe
 that's about 85 a second in both, the rate the benchmark measured for every app
 but React Native 0.88.
 
-**React Native 0.88's screen swaps at 120 Hz to the end of the swipe,** and
-shows the same frame twice from the second on. The scroll benchmark's frame
-rate follows the screen's swaps: about 115 here, as in the 16 December session.
-So React Native 0.88's higher number is frames repeated, not a difference
-anyone sees. AngularLynx's screen swaps when its list draws, so its two numbers
-agree.
+**React Native 0.88's screen swaps at 120 Hz to the end of each recorded
+swipe,** and shows the same frame twice from the second on. The scroll
+benchmark's frame rate follows the screen's swaps: about 115 here. So React
+Native 0.88's higher number is frames repeated, not a difference anyone sees.
+AngularLynx's screen swaps when its list draws, so its two numbers agree.
+
+**The 16 December session's swipes come in two kinds,** and this recording
+caught only the faster one. Of React Native 0.88's 100 measured swipes there,
+56 came out at 110.7 to 118.3 frames a second, like the three recorded here.
+The other 44 came out at 99.6 to 103.2, with 1 to 6 of them in every launch.
+The page's 110 is the two kinds together. A swipe at about 101 means the
+screen stayed at 120 Hz for only part of its deceleration, which the
+explanation below doesn't account for. The list's own frames, about 85 a
+second, aren't in question: the recording shows them directly.
 
 **What keeps React Native 0.88's screen at 120 Hz is most likely
 react-native-worklets** 0.13.0, which the app depends on with Reanimated 4.7.1.
@@ -36,7 +44,8 @@ Animated's, which ticks during the swipes; React Native 0.81 has the same
 Animated code. Its app has react-native-worklets 0.5.1, which asks for a frame
 only when a callback is waiting, and it scrolls at 85 like the rest. A build of
 React Native 0.88 with the loop stopping when idle wasn't measured swiping: the
-phone ran out of storage first.
+phone ran out of storage first. When it is, recording more swipes per launch
+should catch both kinds (#1539).
 
 The screen running at 120 Hz doesn't make the list draw more often: UIKit moves
 the list at its own rate, 60 times a second as it slows. So an AngularLynx app

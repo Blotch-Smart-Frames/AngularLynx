@@ -119,7 +119,7 @@ Ionic Angular's mark comes from its web page. So it may come before WebKit has d
 
 - **Scrolling is smooth in every app,** with next to no [hitches](/guide/glossary#hitch). NativeScript Angular had the most: about 4.5 ms of them a second of scrolling, which Apple still counts as good.
 - **Every app's list draws about 85 new frames a second, React Native 0.88's too.** The phone's 120 Hz screen shows the swipe's fast start at about 115 in every app. As the list slows, iOS asks for 60.
-- **React Native 0.88's 110 counts frames the screen shows twice.** Something in the app keeps its screen at 120 Hz, most likely Reanimated's Worklets, which asks for a frame every frame. So as the list slows, the screen shows each of its frames twice. That's no difference anyone sees ([the check](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/results/ios/frame-check/frame-check-2026-12-18.md)).
+- **React Native 0.88's 110 counts frames the screen shows twice.** Something in the app keeps its screen at 120 Hz through some or all of each swipe, most likely Reanimated's Worklets, which asks for a frame every frame. So as the list slows, the screen shows some of its frames twice. That's no difference anyone sees ([the check](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/results/ios/frame-check/frame-check-2026-12-18.md)).
 - **Scrolling takes a little more CPU than in ReactLynx, and much less than in React Native, Angular Native and NativeScript Angular.** AngularLynx spent about 410 to 470 ms of CPU on a swipe through new rows in December. The others:
   - ReactLynx: about 375 ms
   - Angular Native: about 880 ms

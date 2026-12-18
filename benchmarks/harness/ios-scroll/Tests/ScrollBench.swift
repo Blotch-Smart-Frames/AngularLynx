@@ -129,7 +129,7 @@ final class ScrollBench: XCTestCase {
     // Closed first, so the app it waits for is the one xctrace launches,
     // not one still open from before.
     if app.state != .notRunning { app.terminate() }
-    // The harness starts xctrace once this line is out.
+    // xctrace launches the app once this line is out (README step 9).
     print("BENCH_SWIPE_READY")
     let deadline = Date().addingTimeInterval(90)
     // The run loop, not Thread.sleep: XCTest learns of the app's launch on

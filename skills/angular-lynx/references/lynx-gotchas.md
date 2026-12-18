@@ -208,6 +208,8 @@ Use DOM ordering (earlier siblings = lower z-order, later = higher).
 
 Write `xmlns="http://www.w3.org/2000/svg"` on the root of an `<svg content>` string. The phone draws it either way, but the web preview shows `content` as an SVG image, which a browser leaves blank without the namespace. SVG copied from an HTML page often leaves it out. `<ui-icon [svg]>`, and the `[svg]` of the tab bar's, dock's, menu's and toolbar's items and the empty state, add it for you.
 
+`currentColor` in the markup is the `<svg>`'s `current-color` attribute. Without one, Lynx 4.3 and later use the element's CSS `color`, which older Lynx ignores.
+
 ### No `<input type="file">`
 
 Pick photos with `LynxImagePicker`, which opens the phone's picker, or its camera with `source: 'camera'` (needs `permissions.camera`), and resolves with a `Blob`. Show it with `<image [src]>` and `URL.createObjectURL()`. See [http-requests.md](http-requests.md#pick-a-photo-to-upload). For any other file (a PDF, a CSV) use `LynxFilePicker`, which also saves a file where the person chooses, as a download does; it needs `"filePicker": true` in angular.json. See [http-requests.md](http-requests.md#pick-a-document-or-save-a-file).

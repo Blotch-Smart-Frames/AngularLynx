@@ -1,6 +1,14 @@
 import type { workspaces } from '@angular-devkit/core';
-import { type Rule, type Tree, chain } from '@angular-devkit/schematics';
+import {
+  type Rule,
+  type SchematicContext,
+  type Tree,
+  chain,
+} from '@angular-devkit/schematics';
 import { JSONFile } from '@schematics/angular/utility/json-file';
+import { posix } from 'node:path';
+
+import { effectiveList, warnUnreadBases } from './tsconfig-types';
 
 /**
  * What a test file's name ends in before `.ts`. AngularLynx names tests
@@ -13,12 +21,15 @@ export type TestFileSuffix = 'test' | 'spec';
 export const DEFAULT_TEST_FILE_SUFFIX: TestFileSuffix = 'test';
 
 /**
- * Where the component schematic's defaults live in angular.json, under a
- * project's or the workspace's `schematics`. Angular CLI merges them into the
- * options of `ng generate component` (and of `ng g c`, which resolves to it
- * once `ng add` lists AngularLynx first in `cli.schematicCollections`).
+ * AngularLynx's schematics collection, and its component schematic's key in
+ * angular.json's `schematics`, under a project's or the workspace's. Angular
+ * CLI merges the defaults there into the options of `ng generate component`
+ * (and of `ng g c`, which resolves to it once `ng add` lists AngularLynx first
+ * in `cli.schematicCollections`). It also reads them nested, as
+ * `"@blotch/angular-lynx": { "component": … }`.
  */
-export const COMPONENT_SCHEMATIC = '@blotch/angular-lynx:component';
+export const COLLECTION = '@blotch/angular-lynx';
+export const COMPONENT_SCHEMATIC = `${COLLECTION}:component`;
 
 /**
  * The glob for a project's test files with this suffix, as tsconfigs list it.
@@ -28,22 +39,30 @@ export const testFileGlob = (suffix: TestFileSuffix): string =>
 
 /**
  * Lists a project's test files with this suffix in its tsconfigs: out of the
- * app's build, and in tsconfig.spec.json.
+ * app's build, and in tsconfig.spec.json. An app tsconfig that should list
+ * them but doesn't exist is named in a warning, so the operator can finish
+ * the job.
  */
 export const listTestFiles = (
   project: workspaces.ProjectDefinition,
   suffix: TestFileSuffix,
 ): Rule => {
   const root = project.root ? `${project.root}/` : '';
-  // The tsconfig the app is built with. `ng new` points the build target's
-  // `tsConfig` at tsconfig.app.json.
-  const buildTsConfig = project.targets.get('build')?.options?.['tsConfig'];
+  const build = project.targets.get('build');
+  // The tsconfigs the app is built with: `ng new` points the build target's
+  // `tsConfig` at tsconfig.app.json, and a configuration can name another.
+  const buildTsConfig = build?.options?.['tsConfig'];
+  const appTsconfigs = new Set([
+    typeof buildTsConfig === 'string'
+      ? buildTsConfig
+      : `${root}tsconfig.app.json`,
+    ...Object.values(build?.configurations ?? {})
+      .map((configuration) => configuration?.['tsConfig'])
+      .filter((path): path is string => typeof path === 'string'),
+  ]);
   return chain([
-    excludeTestFilesFromAppBuild(
-      typeof buildTsConfig === 'string'
-        ? buildTsConfig
-        : `${root}tsconfig.app.json`,
-      suffix,
+    ...[...appTsconfigs].map((path) =>
+      excludeTestFilesFromAppBuild(path, suffix),
     ),
     includeTestFilesInSpecTsconfig(`${root}tsconfig.spec.json`, suffix),
   ]);
@@ -57,34 +76,84 @@ export const listTestFiles = (
  */
 const excludeTestFilesFromAppBuild =
   (tsconfigPath: string, suffix: TestFileSuffix): Rule =>
-  (tree: Tree) => {
+  (tree: Tree, context: SchematicContext) => {
+    const glob = testFileGlob(suffix);
     if (!tree.exists(tsconfigPath)) {
+      context.logger.warn(
+        `${tsconfigPath} doesn't exist, so it can't exclude "${glob}" from ` +
+          'the app build. Add the glob to the `exclude` of the tsconfig that ' +
+          'build uses.',
+      );
       return;
     }
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const exclude = tsconfig.get(['exclude']);
-    const patterns = Array.isArray(exclude) ? (exclude as string[]) : [];
-    const glob = testFileGlob(suffix);
-    if (!patterns.includes(glob)) {
-      tsconfig.modify(['exclude'], [...patterns, glob]);
-    }
+    // With no list anywhere, TypeScript's default leaves the tests in.
+    addGlob(tree, context, tsconfigPath, 'exclude', glob, []);
   };
 
 /**
  * Lists the test files in tsconfig.spec.json, so editors type-check them with
  * the test types (vitest/globals) instead of treating them as files of no
- * project. `ng test` finds `*.spec.ts` and `*.test.ts` whatever it says.
+ * project. `ng test` finds `*.spec.ts` and `*.test.ts` whatever it says. An
+ * app made with `ng new --skip-tests` has no tsconfig.spec.json, and gets
+ * none; add-testing says so (see its `warnWithoutSpecTsconfig`).
  */
 const includeTestFilesInSpecTsconfig =
   (tsconfigPath: string, suffix: TestFileSuffix): Rule =>
-  (tree: Tree) => {
+  (tree: Tree, context: SchematicContext) => {
     if (!tree.exists(tsconfigPath)) {
       return;
     }
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const include = tsconfig.get(['include']);
-    const glob = testFileGlob(suffix);
-    if (Array.isArray(include) && !include.includes(glob)) {
-      tsconfig.modify(['include'], [...(include as string[]), glob]);
-    }
+    // Nothing included is TypeScript's default, `**/*`, which has the tests.
+    addGlob(
+      tree,
+      context,
+      tsconfigPath,
+      'include',
+      testFileGlob(suffix),
+      undefined,
+    );
   };
+
+/**
+ * Adds `glob` to a tsconfig's `include` or `exclude` list, unless the list it
+ * has (its own, or the one it inherits) has it already. A local list replaces
+ * an inherited one, so the written list starts with the inherited entries,
+ * rewritten to mean the same files from this tsconfig's directory. When no
+ * config sets a list, `unset` is what to add the glob to, or `undefined` to
+ * leave the tsconfig as it is.
+ */
+const addGlob = (
+  tree: Tree,
+  context: SchematicContext,
+  tsconfigPath: string,
+  key: 'include' | 'exclude',
+  glob: string,
+  unset: string[] | undefined,
+) => {
+  const effective = effectiveList(tree, tsconfigPath, [key]);
+  const { found } = effective;
+  const list = found
+    ? relativeTo(tsconfigPath, found.from, found.entries)
+    : unset;
+  if (!list || list.includes(glob)) return;
+  new JSONFile(tree, tsconfigPath).modify([key], [...list, glob]);
+  warnUnreadBases(context, tsconfigPath, [key], effective, glob);
+};
+
+/**
+ * `include` or `exclude` entries a base at `from` lists, rewritten to mean the
+ * same files in the tsconfig at `to`: TypeScript resolves them from the
+ * directory of the config that lists them. An absolute path, and one starting
+ * with `${configDir}` (the directory of the config being compiled), are the
+ * same from anywhere.
+ */
+const relativeTo = (to: string, from: string, entries: string[]) => {
+  const fromDirectory = posix.dirname(from);
+  const toDirectory = posix.dirname(to);
+  if (fromDirectory === toDirectory) return entries;
+  return entries.map((entry) =>
+    posix.isAbsolute(entry) || entry.startsWith('${configDir}')
+      ? entry
+      : posix.relative(toDirectory, posix.join(fromDirectory, entry)),
+  );
+};

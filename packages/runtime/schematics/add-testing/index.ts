@@ -1,5 +1,6 @@
 import {
   type Rule,
+  type SchematicContext,
   type Tree,
   chain,
   noop,
@@ -21,10 +22,12 @@ import {
 import type { Schema } from './schema';
 import { VERSIONS, ownVersion } from '../ng-add/versions';
 import {
+  COLLECTION,
   COMPONENT_SCHEMATIC,
   DEFAULT_TEST_FILE_SUFFIX,
   type TestFileSuffix,
   listTestFiles,
+  testFileGlob,
 } from '../utility/test-files';
 import { addTsconfigTypes } from '../utility/tsconfig-types';
 
@@ -54,12 +57,15 @@ export default (options: Schema): Rule =>
     // hand) decides which test files the tsconfigs list.
     const suffix =
       options.testFileSuffix ??
-      componentTestFileSuffix(project.extensions['schematics']) ??
-      componentTestFileSuffix(workspace.extensions['schematics']) ??
+      recordedTestFileSuffix(
+        workspace.extensions['schematics'],
+        project.extensions['schematics'],
+      ) ??
       DEFAULT_TEST_FILE_SUFFIX;
 
-    const projectRoot = project.root;
+    const specTsconfig = `${project.root ? project.root + '/' : ''}tsconfig.spec.json`;
     return chain([
+      warnWithoutSpecTsconfig(specTsconfig, suffix),
       useLynxTestBuilder(projectName),
       listTestFiles(project, suffix),
       options.testFileSuffix
@@ -71,28 +77,63 @@ export default (options: Schema): Rule =>
       // names the library. Listed in the specs' `types`, the setup's types
       // load, which type jest-dom's matchers (`toBeInTheDocument()`) in
       // specs, and the dependency is visible to tools that look for its use.
-      addTsconfigTypes(
-        `${projectRoot ? projectRoot + '/' : ''}tsconfig.spec.json`,
-        '@blotch/angular-lynx-testing-library/setup',
-      ),
+      addTsconfigTypes(specTsconfig, TESTING_LIBRARY_SETUP),
     ]);
   };
 
+const TESTING_LIBRARY_SETUP = '@blotch/angular-lynx-testing-library/setup';
+
 /**
- * The `testFileSuffix` default angular.json's `schematics` (a project's, or
- * the workspace's) sets for the component schematic.
+ * Names what an app without tsconfig.spec.json (one made with
+ * `ng new --skip-tests`) must add by hand: the rules that list the test files
+ * and the setup's types there leave a missing file alone.
  */
-const componentTestFileSuffix = (
-  schematics: unknown,
-): TestFileSuffix | undefined => {
+const warnWithoutSpecTsconfig =
+  (tsconfigPath: string, suffix: TestFileSuffix): Rule =>
+  (tree: Tree, context: SchematicContext) => {
+    if (tree.exists(tsconfigPath)) {
+      return;
+    }
+    context.logger.warn(
+      `${tsconfigPath} doesn't exist, so no tsconfig lists the tests for ` +
+        'editors. `ng test` still runs them. In the tsconfig your editor ' +
+        `checks tests with, add "${testFileGlob(suffix)}" to \`include\` and ` +
+        `"${TESTING_LIBRARY_SETUP}" to \`compilerOptions.types\`.`,
+    );
+  };
+
+/**
+ * The `testFileSuffix` default angular.json's `schematics` sets for the
+ * component schematic, as Angular CLI's `getSchematicDefaults` merges them:
+ * the workspace's, then the project's over them, and in each the flat
+ * `"@blotch/angular-lynx:component"`, then the nested
+ * `"@blotch/angular-lynx": { "component": … }` over it.
+ */
+const recordedTestFileSuffix = (
+  ...levels: unknown[]
+): TestFileSuffix | undefined =>
+  levels
+    .flatMap(componentDefaults)
+    .map((defaults) => defaults['testFileSuffix'])
+    .filter(
+      (suffix): suffix is TestFileSuffix =>
+        suffix === 'test' || suffix === 'spec',
+    )
+    .at(-1);
+
+/**
+ * The component schematic's defaults in one `schematics` object, the flat
+ * form first and the nested one after, in the order Angular CLI applies them.
+ */
+const componentDefaults = (schematics: unknown): JsonObject[] => {
   if (!isJsonObject(schematics)) {
-    return undefined;
+    return [];
   }
-  const defaults = schematics[COMPONENT_SCHEMATIC];
-  const suffix = isJsonObject(defaults)
-    ? defaults['testFileSuffix']
-    : undefined;
-  return suffix === 'test' || suffix === 'spec' ? suffix : undefined;
+  const collection = schematics[COLLECTION];
+  return [
+    schematics[COMPONENT_SCHEMATIC],
+    isJsonObject(collection) ? collection['component'] : undefined,
+  ].filter(isJsonObject);
 };
 
 const isJsonObject = (value: unknown): value is JsonObject =>
@@ -102,7 +143,8 @@ const isJsonObject = (value: unknown): value is JsonObject =>
  * Records the suffix as the project's default for the component schematic,
  * where Angular CLI reads it for `ng generate component`. One setting then
  * decides both how components' tests are named and which files the tsconfigs
- * list, so the two can't disagree.
+ * list, so the two can't disagree. A suffix the project's nested form sets
+ * would win over the flat one, so it's changed there too.
  */
 const recordTestFileSuffix = (
   projectName: string,
@@ -114,12 +156,24 @@ const recordTestFileSuffix = (
       ? project.extensions['schematics']
       : {};
     const defaults = schematics[COMPONENT_SCHEMATIC];
+    const collection = isJsonObject(schematics[COLLECTION])
+      ? schematics[COLLECTION]
+      : {};
+    const nested = collection['component'];
     project.extensions['schematics'] = {
       ...schematics,
       [COMPONENT_SCHEMATIC]: {
         ...(isJsonObject(defaults) ? defaults : {}),
         testFileSuffix: suffix,
       },
+      ...(isJsonObject(nested) && 'testFileSuffix' in nested
+        ? {
+            [COLLECTION]: {
+              ...collection,
+              component: { ...nested, testFileSuffix: suffix },
+            },
+          }
+        : {}),
     };
   });
 

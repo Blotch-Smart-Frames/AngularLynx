@@ -12,6 +12,7 @@
       "ignore": ["**/*.ts", "!**/*.d.ts", "**/.gitignore"]
     },
     { "glob": "tailwind.css", "input": ".", "output": "." },
+    { "glob": "drawn-tags.json", "input": ".", "output": "." },
     { "glob": "main-thread-globals.d.ts", "input": ".", "output": "." },
     { "glob": "tsconfig.shared.json", "input": ".", "output": "." }
   ]

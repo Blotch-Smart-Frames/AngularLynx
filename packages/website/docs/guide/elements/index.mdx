@@ -146,7 +146,7 @@ What doesn't carry over:
 - **A `<q>` draws quotation marks in its language,** but some CSS can't change them. See [Quotation marks](#quotation-marks).
 - **There are no other browser styles.** An `<h1>` is the size of any other text and a `<button>` has no border, as with Tailwind's Preflight reset. Style them yourself.
 - **There's no browser behavior.** `<a href>` opens nothing (use `routerLink`), a `<form>` doesn't submit, and `disabled` doesn't stop a `<button>`'s taps.
-- **Other tags don't work.** A `<table>`, `<select>` or `<br>` renders as a plain `<view>`, and the build warns about it.
+- **Other tags don't work.** A `<table>`, `<dialog>`, `<select>` or `<br>` renders as a plain `<view>`, and the build warns about each. See [Tags the runtime draws](/api/angular-lynx/elements/#tags-the-runtime-draws).
 
 Write Lynx elements in new code. They have their own attributes, such as `<image mode>`, and `$event` types with what each event sends.
 

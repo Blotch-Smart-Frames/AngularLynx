@@ -49,6 +49,34 @@ On the phone, these would be a blank space, or a binding that goes nowhere.
 - **The [`elementChecks` build option](/api/build/#build-options) changes that.** `"error"` makes them errors, as in `ng test`. `"off"` leaves them out.
 - **The build reads which elements and attributes to accept from `@blotch/angular-lynx`'s type declarations.** If it can't find them, it warns and reports none of these errors, whatever `elementChecks` says.
 
+### Tags the runtime draws
+
+The runtime draws Lynx's elements, and the HTML tags it renders as one (`div` as a `<view>`, `p` as a `<text>`, `img` as an `<image>`). Any other tag without a hyphen becomes a plain `<view>`: an HTML element Lynx has none for, such as `<dialog>`, `<meter>` or `<table>`, the children of an `<svg>`, or a misspelled tag. On the phone, that's an empty box, or text that doesn't show.
+
+The build reports each of these tags, with its file:
+
+```
+[Lynx] HTML elements detected in templates:
+  src/app/app.ts: <table> is not a Lynx element. Use <view> instead.
+  src/app/app.ts: <dialog> is not a Lynx element: the runtime draws it as a plain <view>.
+```
+
+- **They're warnings,** and the build passes. The [`htmlElementChecks` build option](/api/build/#build-options) changes that: `"error"` fails the build, and `"off"` leaves them out.
+- **Not reported:** a tag with a hyphen (a component's host, `<router-outlet>`, a native element of your own), and the tag of a component your app defines, whose host is meant to be a view.
+- **The build reads which tags the runtime draws from `@blotch/angular-lynx`,** the copy your app builds with. If it can't, it warns and reports none of them.
+
+`LYNX_DRAWN_TAGS` lists the tags the runtime draws, and `lynxElementOf(tag)` says which element it draws one as, or `undefined` for a tag it draws as a plain `<view>`:
+
+```ts
+import { lynxElementOf } from '@blotch/angular-lynx';
+
+lynxElementOf('div'); // 'view'
+lynxElementOf('scroll-view'); // 'scroll-view'
+lynxElementOf('dialog'); // undefined
+```
+
+A tool that runs in Node, such as a lint rule, can't load `@blotch/angular-lynx`, so the package also has the list as `@blotch/angular-lynx/drawn-tags.json`, an object from each tag to its element.
+
 ### HTML tags and component hosts
 
 The runtime renders some HTML tags as Lynx elements, such as `div` (a `<view>`), `span` (a `<text>`) and `img` (an `<image>`). In `ng build`, they take their element's attributes too: `<div [accessibility-label]="label()">` builds without a warning.

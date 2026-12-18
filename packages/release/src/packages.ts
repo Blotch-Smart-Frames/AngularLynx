@@ -111,6 +111,9 @@ export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
       // Lynx's main thread it names, both through the package's exports.
       'tsconfig.shared.json',
       'main-thread-globals.d.ts',
+      // The tags the runtime draws, for the build plugin and tools that
+      // run in Node (scripts/drawn-tags.mts).
+      'drawn-tags.json',
     ],
   },
   {

@@ -204,7 +204,7 @@ Use DOM ordering (earlier siblings = lower z-order, later = higher).
 
 ### No SVG images
 
-`<image>` doesn't support SVG. Supported: png, jpg, jpeg, bmp, gif, webp. The `<svg>` element draws SVG markup passed as a string, `<svg [content]="markup">`, or a file's URL in `src`; its engine knows 17 SVG tags. Don't write SVG tags as its children in a template: `<svg>` has no children, so `<svg><path d="…" /></svg>` draws no path, each inner tag becoming an element of its own (an empty `<view>` for `<path>`, `<circle>`, `<g>`, with an `Unknown element tag "path"` warning).
+`<image>` doesn't support SVG. Supported: png, jpg, jpeg, bmp, gif, webp. The `<svg>` element draws SVG markup passed as a string, `<svg [content]="markup">`, or a file's URL in `src`; its engine knows 17 SVG tags. Don't write SVG tags as its children in a template: `<svg>` has no children, so `<svg><path d="…" /></svg>` draws no path, each inner tag becoming an element of its own (an empty `<view>` for `<path>`, `<circle>`, `<g>`, with an `Unknown element tag "path"` warning, which the build reports too: `htmlElementChecks`).
 
 Write `xmlns="http://www.w3.org/2000/svg"` on the root of an `<svg content>` string. The phone draws it either way, but the web preview shows `content` as an SVG image, which a browser leaves blank without the namespace. SVG copied from an HTML page often leaves it out. `<ui-icon [svg]>`, and the `[svg]` of the tab bar's, dock's, menu's and toolbar's items and the empty state, add it for you.
 

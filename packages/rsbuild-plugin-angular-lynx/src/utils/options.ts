@@ -1,6 +1,7 @@
 import type { BackgroundTreeShaking } from '../background-tree-shaking.js';
 import type { CssChecks } from '../css-checks.js';
 import type { ElementChecks } from '../element-checks.js';
+import type { HtmlElementChecks } from '../lynx-diagnostics.js';
 import type { IntlApi } from '../intl/apis.js';
 import type { IntlChecks } from '../intl/checks.js';
 import type { ScriptChecks } from '../script-checks.js';
@@ -148,6 +149,17 @@ export type PluginAngularLynxOptions = {
    * `cssChecks` build option in angular.json, which this replaces when set.
    */
   cssChecks?: CssChecks | undefined;
+  /**
+   * How the build reports the tags in templates that the runtime draws as a
+   * plain `<view>` because Lynx has no element for them: an HTML element
+   * such as `<dialog>` or `<table>`, an SVG `<path>`, a misspelled tag.
+   * `'warning'`, the default, prints each with its file, and a suggestion
+   * where there's one, and the build passes; `'error'` fails the build;
+   * `'off'` leaves them out. A tag with a hyphen (a component's host) isn't
+   * reported. The same as the `htmlElementChecks` build option in
+   * angular.json, which this replaces when set.
+   */
+  htmlElementChecks?: HtmlElementChecks | undefined;
   /**
    * Build multiple angular.json projects as separate Lynx pages.
    * Each project's `browser` field becomes a named entry producing its own .lynx.bundle.
@@ -338,6 +350,10 @@ export const normalizeOptions = (
     // css-checks.ts); 'warning' unless one of them says otherwise.
     //@ts-expect-error
     cssChecks: undefined,
+    // Undefined so angular.json's `htmlElementChecks` build option decides
+    // (see lynx-diagnostics.ts); 'warning' unless one of them says otherwise.
+    //@ts-expect-error
+    htmlElementChecks: undefined,
     //@ts-expect-error
     pages: undefined,
     // Lynx's default, 'auto', leaves an iPhone's animations at 60 fps while

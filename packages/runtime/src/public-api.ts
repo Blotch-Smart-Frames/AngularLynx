@@ -537,6 +537,7 @@ export type {
 } from './lib/web-auth-session';
 export { provideRenderer } from './lib/renderer/providers';
 export { registerHostElement } from './lib/lynx-document/host-elements';
+export { LYNX_DRAWN_TAGS, lynxElementOf } from './lib/lynx-document/drawn-tags';
 export { registerNativeElement } from './lib/lynx-document/native-elements';
 export type { HostElementTag } from './lib/lynx-document/host-elements';
 export { LynxLocationStrategy } from './lib/router/lynx-location-strategy';

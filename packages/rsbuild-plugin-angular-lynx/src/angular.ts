@@ -117,6 +117,8 @@ import { embedSourceMap, takeSourceMap } from './source-map-comment.js';
 import { type SourceMapPayload, trackSourceMap } from './source-map-edits.js';
 import {
   createLynxDiagnosticsReporter,
+  readLynxDrawnTags,
+  resolveHtmlElementChecks,
   scanCompiledOutputForHtmlElements,
   scanCompiledOutputForStructuralIssues,
   scanSourcesForUnsupportedPatterns,
@@ -229,6 +231,22 @@ export const applyAngularRules = async (
     // LYNX_ELEMENTS would be reported, so none are (as with 'off').
     api.logger.warn(
       `pluginAngularLynx(): couldn't read LYNX_ELEMENTS from @blotch/angular-lynx's type declarations, so unknown elements and properties (NG8001, NG8002) aren't reported.`,
+    );
+  }
+  // How the tags the runtime draws as a plain <view> are reported, from the
+  // runtime the app builds with: its drawn-tags.json lists the tags it draws
+  // as Lynx elements, and every other tag without a hyphen falls back.
+  const htmlElementChecks = resolveHtmlElementChecks(
+    pluginOptions.htmlElementChecks,
+    cli?.buildOptions,
+  );
+  const drawnTags =
+    htmlElementChecks === 'off'
+      ? undefined
+      : readLynxDrawnTags(api.context.rootPath);
+  if (htmlElementChecks !== 'off' && !drawnTags) {
+    api.logger.warn(
+      `pluginAngularLynx(): couldn't read @blotch/angular-lynx/drawn-tags.json, so the tags the runtime draws as a plain <view> aren't reported.`,
     );
   }
   // The plugin's own `intl` option wins: plain rspeedy apps whose angular.json
@@ -423,7 +441,7 @@ export const applyAngularRules = async (
   let angularDiagnostics: AngularDiagnostics = { errors: [], warnings: [] };
   // Lynx diagnostics (HTML elements, structural issues, ...) wait here for
   // rspack's module graph, so only files that end up in the bundle report.
-  const lynxDiagnostics = createLynxDiagnosticsReporter();
+  const lynxDiagnostics = createLynxDiagnosticsReporter(htmlElementChecks);
   // The classes each compiled file's `animate.enter` and `animate.leave` name
   // (see animate-classes.ts), from the latest Angular compile.
   let animateClasses: Map<string, Set<string>> | undefined;
@@ -721,7 +739,9 @@ export const applyAngularRules = async (
     // through type imports; the compiler hook below drops the ones rspack
     // doesn't bundle.
     lynxDiagnostics.collect([
-      ...scanCompiledOutputForHtmlElements(typeScriptFileCache),
+      ...(drawnTags
+        ? scanCompiledOutputForHtmlElements(typeScriptFileCache, drawnTags)
+        : []),
       ...scanCompiledOutputForStructuralIssues(typeScriptFileCache),
       ...scanSourcesForUnsupportedPatterns(fileNames),
       // Every file Angular compiled: `fileNames` holds only the tsconfig's
@@ -821,7 +841,9 @@ export const applyAngularRules = async (
         rspackCompilation.hooks.finishModules.tap(
           'lynx:angular:lynx-diagnostics',
           (modules) => {
-            lynxDiagnostics.report(modules);
+            // With `htmlElementChecks: 'error'`, the tags the runtime draws
+            // as a plain <view> fail the build.
+            rspackCompilation.errors.push(...lynxDiagnostics.report(modules));
             bundledFiles = new Set(
               [...modules].flatMap((module) => {
                 const file = module.nameForCondition();

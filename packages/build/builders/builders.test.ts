@@ -1679,6 +1679,7 @@ describe('unit-test builder', () => {
       'intl',
       'intlChecks',
       'cssChecks',
+      'htmlElementChecks',
       'multiTouch',
       'backgroundTreeShaking',
       'eagerImports',

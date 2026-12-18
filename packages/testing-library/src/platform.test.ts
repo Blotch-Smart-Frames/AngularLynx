@@ -80,6 +80,31 @@ describe("render()'s platform", () => {
     await expect(onBackground()).resolves.toBe('iOS');
   });
 
+  it('holds for a later render() in the same test that leaves it out', async () => {
+    await render(PlatformLabel, { platform: 'Android' });
+
+    const { container, getByText } = await render(PlatformLabel);
+
+    expect(container).toHaveClass('platform-android');
+    expect(getByText('Android')).toBeTruthy();
+    await expect(onBackground()).resolves.toBe('Android');
+  });
+
+  it('holds over what setPlatform() set, for a later render() that leaves it out', async () => {
+    setPlatform('Android');
+    await render(PlatformLabel, { platform: 'Harmony' });
+
+    const { container } = await render(PlatformLabel);
+
+    expect(container).toHaveClass('platform-harmony');
+  });
+
+  it("rejects 'web', which would send services to jsdom's browser APIs", async () => {
+    await expect(render(PlatformLabel, { platform: 'web' })).rejects.toThrow(
+      /'web' isn't a platform the testing library can fake/,
+    );
+  });
+
   it('keeps the platform for a rerender() with another component', async () => {
     const { rerender } = await render(PlatformLabel, { platform: 'Android' });
 
@@ -159,6 +184,13 @@ describe('setPlatform()', () => {
     const { container } = await render(PlatformLabel);
 
     expect(container).toHaveClass('platform-android');
+  });
+
+  it("rejects 'web', which would send services to jsdom's browser APIs", () => {
+    expect(() => setPlatform('web')).toThrow(
+      /'web' isn't a platform the testing library can fake/,
+    );
+    expect(new LynxSystemInfo().platform).toBe('iOS');
   });
 
   describe('between tests', () => {

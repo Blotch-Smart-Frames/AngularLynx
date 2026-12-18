@@ -75,7 +75,7 @@ const { container, getByText, queryByRole } = await render(MyComponent);
 | `queries`   | `Queries`                              | Custom queries to bind to `container`, next to the library's.                                                                            |
 | `inputs`    | `RenderInputs<C>`                      | Values for the component's inputs, keyed by the name a template binds (an aliased input's alias). Set before the first change detection. |
 | `bindings`  | `Binding[]`                            | Angular's `outputBinding()`, `twoWayBinding()` and `inputBinding()`, as `TestBed.createComponent()` takes them.                          |
-| `platform`  | `FakePlatform`                         | The platform the phone reports, such as `'Android'`, on both threads. Left out, `'iOS'` (or what `setPlatform()` set).                   |
+| `platform`  | `FakePlatform`                         | The platform the phone reports, such as `'Android'`, until the test ends. Left out, what the test last set (or `'iOS'`).                 |
 
 ```ts
 const { getByText, rerender } = await render(Greeting, {

@@ -194,15 +194,16 @@ export type RenderOptions<Q extends Queries = LynxQueries, C = unknown> = {
   initialURL?: string;
   /**
    * The platform the phone reports, such as `'Android'`, spelled as Lynx's
-   * `SystemInfo.platform` spells it. Left out, it's the environment's iPhone
-   * (`'iOS'`), or what setPlatform() set.
+   * `SystemInfo.platform` spells it.
    *
    * It's set on both threads before the app starts, so the page's platform
    * class (`platform-android`), `LynxSystemInfo.platform` and code on the
    * background thread all read it, and a spec can render each platform's
-   * design of a screen. A rerender() with another component keeps it unless
-   * its own options give one, as a phone doesn't change platform between
-   * screens. Each test starts on iOS again.
+   * design of a screen. Like setPlatform(), it holds from this render to the
+   * end of the test, as a phone doesn't change platform between screens: a
+   * later render() or rerender() that leaves it out keeps it. Left out, the
+   * render keeps what the test last set, which is the environment's iPhone
+   * (`'iOS'`) until the test sets one. Each test starts on iOS again.
    */
   platform?: FakePlatform;
 };
@@ -409,6 +410,22 @@ const testEnvironmentProviders = (): EnvironmentProvider[] => {
 
 let currentAppRef: ApplicationRef | null = null;
 
+/**
+ * Whether TestBed has created its test module, which `TestBed.inject()` does
+ * first. It's the check TestBed's own `overrideProvider()` makes before it
+ * throws "Cannot override provider when the test module has already been
+ * instantiated", and the only one that holds for every service: the module's
+ * injector keeps each one it creates, along with the SystemInfo it read.
+ * render() doesn't create it (its app is its own), and Angular's reset after
+ * each test, or `TestBed.resetTestingModule()`, drops it. TestBed has no
+ * public way to ask, so this reads the field that check reads; a missing
+ * field reads as no module, so a later Angular that renames it lets the call
+ * through, as before this check, rather than throwing in every spec.
+ */
+const testBedModuleCreated = (): boolean =>
+  (getTestBed() as unknown as { _testModuleRef?: unknown })._testModuleRef !=
+  null;
+
 export const cleanup = (): void => {
   if (currentAppRef) {
     const ref = currentAppRef;
@@ -420,13 +437,16 @@ export const cleanup = (): void => {
 /**
  * Makes the phone report `platform`, such as `'Android'`, for the rest of the
  * test, so a spec can check what each platform's design of a screen shows.
- * render()'s `platform` option does the same for one render.
+ * render()'s `platform` option does the same, from that render to the end of
+ * the test.
  *
  * Set it before render(), or before a spec that renders nothing creates a
- * service: on a phone the platform never changes while the app runs, so the
- * page's platform class and `LynxSystemInfo` read it once, as the app starts.
- * That's why it throws while an app render() started is running. Each test
- * starts on iOS, the environment's iPhone.
+ * service with `TestBed.inject()`: on a phone the platform never changes
+ * while the app runs, so the page's platform class and `LynxSystemInfo` read
+ * it once, as the app starts. That's why it throws while an app render()
+ * started is running, and once TestBed has created its test module, as
+ * `TestBed.overrideProvider()` does. Each test starts on iOS, the
+ * environment's iPhone.
  *
  * It changes only the platform `SystemInfo` reports: the rest, such as its
  * `osVersion`, stays the environment's.
@@ -439,14 +459,20 @@ export const cleanup = (): void => {
  * ```
  *
  * @param platform - The platform, spelled as Lynx's `SystemInfo.platform`
- *   spells it: `'Android'`, `'iOS'`, `'Harmony'`, `'macOS'`, `'windows'`
- *   or `'web'`.
+ *   spells it: `'Android'`, `'iOS'`, `'Harmony'`, `'macOS'` or `'windows'`.
+ *   Not `'web'`, which it throws for.
  */
 export const setPlatform = (platform: FakePlatform): void => {
   if (currentAppRef) {
     throw new Error(
       "setPlatform() can't change the platform of the app render() started: it read the platform as it started, as an app does on a phone. " +
         "Call setPlatform() before render(), or pass render()'s platform option.",
+    );
+  }
+  if (testBedModuleCreated()) {
+    throw new Error(
+      "setPlatform() can't change the platform of the services TestBed has created: LynxSystemInfo read the platform as it was created, as an app does on a phone. " +
+        'Call setPlatform() before TestBed.inject(), for example in beforeEach.',
     );
   }
   const env = (globalThis as any).lynxTestingEnv;

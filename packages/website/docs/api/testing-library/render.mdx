@@ -82,9 +82,10 @@ expect(container).toHaveClass('platform-android');
 ```
 
 - **The whole app sees it.** It's set on both threads before the app starts, so the page's platform class, [`LynxSystemInfo.platform`](/api/angular-lynx/device/system-info#lynxsysteminfoplatform) and code on the background thread agree.
-- **Left out, it's `'iOS'`**, the testing environment's iPhone, or what [`setPlatform()`](/api/testing-library/fakes/device#setplatform) set.
-- **`rerender()` with another component keeps it**, unless its own options give one. A phone doesn't change platform between screens.
+- **It holds to the end of the test**, as [`setPlatform()`](/api/testing-library/fakes/device#setplatform) does, from this render on. A later `render()` or `rerender()` that leaves it out keeps it: a phone doesn't change platform between screens. To check both designs in one test, give each render its `platform`.
+- **Left out, the render keeps what the test last set**, with this option or `setPlatform()`. A test that sets none is on `'iOS'`, the testing environment's iPhone.
 - **Each test starts on `'iOS'` again.**
+- **`'web'` throws.** On `'web'` the runtime's services use the browser's APIs, which in a spec are jsdom's, where the library's fakes don't apply, while the elements still take the native code. Check the web preview in a browser.
 
 ## `renderDirective(directive, options?)`
 

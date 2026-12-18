@@ -14,7 +14,7 @@ ng generate @blotch/angular-lynx:add-testing
 
 ### Name tests `*.spec.ts`
 
-Does your repo run another test runner over `*.test.*` files, such as `bun test` at a monorepo's root? Keep the app's tests out of its way:
+Does your repo run another test runner over `*.test.*` files and leave `*.spec.*` to each framework's own runner? Name the app's tests `*.spec.ts`, so that runner skips them as it skips the other frameworks' specs:
 
 ```bash
 ng generate @blotch/angular-lynx:add-testing --test-file-suffix spec
@@ -30,6 +30,14 @@ ng generate @blotch/angular-lynx:add-testing --test-file-suffix spec
 
 - **The tsconfigs follow.** `tsconfig.app.json` excludes `src/**/*.spec.ts`, and `tsconfig.spec.json` includes it.
 - **`ng test` needs nothing.** It runs `*.spec.ts` and `*.test.ts` files either way.
+- **The other runner must leave `*.spec.*` out.** The suffix alone doesn't do it: `bun test` runs `*.spec.*` and `*_spec.*` files as well as `*.test.*` and `*_test.*`. Tell Bun to ignore specs in the `bunfig.toml` at the repo's root, or with `bun test --path-ignore-patterns '**/*.spec.*'`:
+
+  ```toml title="bunfig.toml"
+  [test]
+  pathIgnorePatterns = ["**/*.spec.*"]
+  ```
+
+  Ignoring the app's folder instead (`"apps/mobile/**"`) keeps its tests out whatever they're named, but also skips any test there that's meant for Bun.
 
 To install the library by hand instead:
 

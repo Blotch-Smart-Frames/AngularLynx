@@ -182,6 +182,7 @@ File: src/styles.css:6:3
 
 - A shadow color's modifier (`shadow-brand/20`) stays without its opacity even with the twin, since Tailwind mixes it again with a variable, so the build doesn't ask for one.
 - A component stylesheet that `@reference`s your styles sees their twins, so its `@apply bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)` too, though Tailwind writes none of your styles' rules into it.
+- A modifier that sets a custom property (`from-brand/50`, `ring-brand/50`) takes the color's value from `:root` when `:root` sets it, as the build does for any variable inside a function there, which Lynx can't resolve. It then draws at its opacity with or without the twin, but keeps that value where you set the color again (`page.dark`). Set the color on `page` to keep it following the theme.
 
 ### Run the lowering yourself
 

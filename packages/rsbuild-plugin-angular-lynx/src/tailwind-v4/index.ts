@@ -10,7 +10,7 @@ import postcss, {
   type Rule,
 } from 'postcss';
 
-import { isTranslucent } from './colors.js';
+import { isTranslucent, lowerColors } from './colors.js';
 import {
   lowerDeclarations,
   lowerTransformVariables,
@@ -194,6 +194,8 @@ export const lowerForLynx = (
     ...colorChannelVariables(root),
     ...importedChannelVariables,
   ]);
+  // Reported once the variables are resolved, which can lower the mix.
+  const missing: Array<[string, Declaration, Rule]> = [];
   root.walkRules((rule) => {
     const inKeyframes =
       rule.parent?.type === 'atrule' && /keyframes$/i.test(rule.parent.name);
@@ -207,7 +209,7 @@ export const lowerForLynx = (
       onDrop,
       (variable, declaration) => {
         if (!fallbackHasOpacity(declaration, rule)) {
-          onMissingChannels(variable, declaration, rule);
+          missing.push([variable, declaration, rule]);
         }
       },
     );
@@ -219,8 +221,19 @@ export const lowerForLynx = (
       }
     }
   });
-  unwrapLoweredColorMixSupports(root);
   resolveNestedVariables(root, registrations);
+  // Resolving can leave a mix of a literal color where there was a mix of a
+  // variable (`--tw-gradient-from` of `from-black/50`), which only now can
+  // be lowered.
+  root.walkDecls(/^--/, (declaration) => {
+    declaration.value = lowerColors(declaration.value, channelVariables);
+  });
+  unwrapLoweredColorMixSupports(root);
+  for (const [variable, declaration, rule] of missing) {
+    if (declaration.value.includes('color-mix(')) {
+      onMissingChannels(variable, declaration, rule);
+    }
+  }
   lowerTransformVariables(root);
   completeKeyframes(root);
   removeEmptyContainers(root);

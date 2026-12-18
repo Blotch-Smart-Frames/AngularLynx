@@ -239,7 +239,9 @@ describe('tailwindForLynx', () => {
     );
 
     // Each modifier of --ds-color-brand but the shadow's, whose outer mix
-    // with its alpha variable would stay with the channels too.
+    // with its alpha variable would stay with the channels too, and those
+    // that set a custom property (from-, ring-): resolving the variable
+    // there gives the mix :root's literal color, which is then lowered.
     expect(
       messages
         .filter(({ type }) => type === MISSING_COLOR_CHANNELS)
@@ -249,12 +251,7 @@ describe('tailwindForLynx', () => {
           return { plugin, variable, selector };
         }),
     ).toEqual(
-      [
-        '.bg-brand\\/50',
-        '.from-brand\\/50',
-        '.text-brand\\/30',
-        '.ring-brand\\/50',
-      ].map((selector) => ({
+      ['.bg-brand\\/50', '.text-brand\\/30'].map((selector) => ({
         plugin: 'angular-lynx-tailwind',
         variable: '--ds-color-brand',
         selector,
@@ -269,6 +266,9 @@ describe('tailwindForLynx', () => {
     expect(declarationsOf(root, '.bg-ruby\\/50')).toEqual([
       'background-color: rgba(225, 29, 72, 0.5)',
     ]);
+    expect(declarationsOf(root, '.from-brand\\/50')).toContainEqual(
+      '--tw-gradient-from: rgba(225, 29, 72, 0.5)',
+    );
   });
 
   // A component stylesheet `@reference`s the global styles for their theme,
@@ -480,6 +480,52 @@ describe('lowerForLynx', () => {
     expect(root.toString()).toBe(
       '@supports (color: color-mix(in lab, red, red));',
     );
+  });
+
+  // resolveNestedVariables() puts a theme value in place of a variable
+  // inside a function, which can turn a mix of a variable into a mix of a
+  // literal, after the colors were lowered.
+  it('lowers a color mix that resolving its variable leaves with a literal color', () => {
+    const supports = '@supports (color: color-mix(in lab, red, red))';
+    const root = postcss.parse(`
+      :root { --color-black: #000; --ds-brand: #e11d48; }
+      .from-black { --tw-gradient-from: rgba(0, 0, 0, 0.5); }
+      ${supports} { .from-black { --tw-gradient-from: color-mix(in oklab, var(--color-black) 50%, transparent); } }
+      .from-brand { --tw-gradient-from: var(--ds-brand); }
+      ${supports} { .from-brand { --tw-gradient-from: color-mix(in oklab, var(--ds-brand) 50%, transparent); } }
+      .from-page { --tw-gradient-from: var(--ds-page); }
+      ${supports} { .from-page { --tw-gradient-from: color-mix(in oklab, var(--ds-page) 50%, transparent); } }
+    `);
+    const missing: string[] = [];
+    lowerForLynx(
+      root,
+      (selector) => postcss.rule({ selector }),
+      () => {},
+      (variable, _declaration, rule) => {
+        missing.push(`${variable} ${rule.selector}`);
+      },
+    );
+
+    const gradients = root.nodes.flatMap((node) =>
+      node.type === 'rule' && node.selector !== ':root'
+        ? [`${node.selector} { ${node.nodes.map(String).join('; ')} }`]
+        : [],
+    );
+    expect(gradients).toEqual([
+      '.from-black { --tw-gradient-from: rgba(0, 0, 0, 0.5) }',
+      '.from-black { --tw-gradient-from: rgba(0, 0, 0, 0.5) }',
+      '.from-brand { --tw-gradient-from: var(--ds-brand) }',
+      '.from-brand { --tw-gradient-from: rgba(225, 29, 72, 0.5) }',
+      '.from-page { --tw-gradient-from: var(--ds-page) }',
+    ]);
+    // Only the mix of a variable the stylesheet's theme doesn't set is left,
+    // in its @supports, and reported.
+    expect(
+      root.nodes.filter((node) => node.type === 'atrule').map(String),
+    ).toEqual([
+      `${supports} { .from-page { --tw-gradient-from: color-mix(in oklab, var(--ds-page) 50%, transparent); } }`,
+    ]);
+    expect(missing).toEqual(['--ds-page .from-page']);
   });
 
   it("reports a modifier's missing channels unless the fallback before its @supports has the opacity", () => {

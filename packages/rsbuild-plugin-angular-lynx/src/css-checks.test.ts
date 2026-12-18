@@ -680,8 +680,10 @@ describe('cssChecksForLynx', () => {
   });
 
   it('finds each color an opacity modifier needs a channel variable for, once a stylesheet, where the stylesheet sets it', async () => {
+    // On page, as the guide sets it: a variable set on :root resolves in a
+    // custom property (the ring's), which then needs no channel variable.
     const css = [
-      ':root {',
+      'page {',
       '  --brand: #e11d48;',
       '  --ok: red;',
       '  --ok-rgb: 255, 0, 0;',

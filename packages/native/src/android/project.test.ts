@@ -2600,6 +2600,42 @@ describe('androidGenerator', () => {
     );
   });
 
+  it('gives the system bars the scheme the page is drawn in', () => {
+    androidGenerator.configure(dir, app(), dir);
+    const activity = readFileSync(
+      path.join(dir, 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt'),
+      'utf8',
+    );
+    // Every scheme Lynx is given goes to the window first, even one Lynx
+    // already has: a reload leaves the window as it was.
+    expect(activity).toMatch(
+      /private fun applyColorScheme\(config: Configuration\) \{\s+val scheme = colorScheme\(config\)\s+updateWindowAppearance\(scheme\)\s+if \(scheme == appliedColorScheme\) return/,
+    );
+    // From before the first frame, in the phone's scheme.
+    expect(activity).toMatch(
+      /updateWindowAppearance\(colorScheme\(resources\.configuration\), launching = true\)\s+(\/\/.*\s+)*super\.onCreate/,
+    );
+    // The icons, and the navigation bar's scrim, from the page's scheme
+    // rather than the phone's, worked out when asked: androidx runs the
+    // first call's setup again on every configuration change.
+    expect(activity).toContain(
+      'val dark = { res: Resources -> colorScheme(res.configuration) == LynxColorScheme.DARK }',
+    );
+    expect(activity).toContain(
+      'statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, dark)',
+    );
+    expect(activity).toContain(
+      'navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM, dark)',
+    );
+    // The background behind the bars with "edgeToEdge": false, too.
+    expect(activity).toContain(
+      'window.setBackgroundDrawable(ColorDrawable(windowBackground(scheme == LynxColorScheme.DARK)))',
+    );
+    // Nothing else sets them from the phone's scheme.
+    const code = activity.replace(/\/\/.*$/gm, '');
+    expect(code.match(/enableEdgeToEdge\(/g)?.length).toBe(1);
+  });
+
   it("keeps Android's focus highlight off the page", () => {
     androidGenerator.configure(dir, app(), dir);
     const activity = readFileSync(

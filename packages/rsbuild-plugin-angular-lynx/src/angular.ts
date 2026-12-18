@@ -455,6 +455,7 @@ export const applyAngularRules = async (
 
   const transformStylesheet = createTransformStylesheet({
     basePath,
+    cacheDir: componentCssCacheDir,
     componentStyleSizes,
   });
 

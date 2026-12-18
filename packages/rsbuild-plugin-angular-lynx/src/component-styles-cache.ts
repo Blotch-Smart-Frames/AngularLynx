@@ -1,5 +1,7 @@
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { rebaseStylesheetPaths } from './component-style-paths.js';
 import type { ComponentStyleSize } from './utils/angular/budgets.js';
 
 /**
@@ -31,11 +33,15 @@ export const forgetComponentStyleSizes = (
  * Builds the `transformStylesheet` callback that Angular's AOT compiler invokes
  * for every component stylesheet (inline `styles: []` and external `styleUrls`).
  *
- * It returns the CSS unchanged, so the compiler embeds it in the component's
- * definition and scopes it for the component's `encapsulation`, as on the web.
+ * It returns the CSS for the compiler to embed in the component's definition
+ * and scope for the component's `encapsulation`, as on the web.
  * extractComponentStyles() (component-styles.ts) then lifts it back out of the
- * compiled code as Lynx CSS. The callback only records each stylesheet's size,
- * for `anyComponentStyle` budgets.
+ * compiled code and writes it to `cacheDir`, which the build compiles it
+ * from. So the callback rebases the relative paths the CSS names
+ * (`@reference "../styles.css"`, `url(./a.png)`) from the `styleUrl` file's
+ * folder, or for inline styles the component's, onto `cacheDir`
+ * (component-style-paths.ts). It also records each stylesheet's size, for
+ * `anyComponentStyle` budgets.
  *
  * For a `styleUrl(s)` file it reads the file itself: Angular's compiler host
  * hands over `''` for one (since @angular/build 22.2.4), as Angular's own
@@ -52,6 +58,11 @@ export const forgetComponentStyleSizes = (
  */
 export const createTransformStylesheet = (params: {
   basePath: string;
+  /**
+   * The folder the build writes the extracted CSS to and compiles it from.
+   * It must exist.
+   */
+  cacheDir: string;
   /**
    * The compiled size of every component stylesheet, for `anyComponentStyle`
    * budgets. Overwritten each time Angular compiles a stylesheet, so watch
@@ -71,6 +82,9 @@ export const createTransformStylesheet = (params: {
   ) => void;
 } => {
   const { basePath, componentStyleSizes } = params;
+  // Where the folder really is: rspack resolves links in the paths of the
+  // files it compiles, so Tailwind and css-loader resolve from there.
+  const cacheDir = realpathSync(params.cacheDir);
 
   const transform = async (
     inline: string,
@@ -100,7 +114,11 @@ export const createTransformStylesheet = (params: {
         size: Buffer.byteLength(data),
       });
     }
-    return data;
+    return rebaseStylesheetPaths(
+      data,
+      path.dirname(stylesheetFile ?? containingFile),
+      cacheDir,
+    );
   };
   return Object.assign(transform, {
     startCompile: (

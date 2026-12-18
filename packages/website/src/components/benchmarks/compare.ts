@@ -70,6 +70,8 @@ export type ComparisonRow = {
   readonly theirsConditions: Conditions;
   /** The session ran AngularLynx as it is now (see {@link CURRENT_SINCE}). */
   readonly current: boolean;
+  /** The phone through every run of the session, both apps', to describe sessions that share AngularLynx's runs. */
+  readonly states: readonly PhoneState[];
 };
 
 export type Comparison = {
@@ -82,7 +84,7 @@ export type Comparison = {
 };
 
 /** The few things each kind of run says about the phone. */
-type PhoneState = {
+export type PhoneState = {
   readonly device: string;
   readonly osBuild: string;
   readonly timestamp: string;
@@ -184,6 +186,7 @@ const rowsOf = <Run extends PhoneState & { readonly app: string }>(
         session.runs.filter((run) => run.app === rival),
       ),
       current: session.date >= CURRENT_SINCE,
+      states: session.runs,
     };
   };
   const rows = RIVAL_ORDER.flatMap((rival) => {
@@ -256,6 +259,57 @@ export const compare = (measure: Measure): Comparison => {
         fullyDrawnAgain,
       );
   }
+};
+
+/**
+ * The other app's time over AngularLynx's from the same session: under 1 it
+ * was sooner (or, scrolling, used less CPU), over 1 later.
+ */
+export const ratioOf = (row: ComparisonRow): number => row.theirs / row.ours;
+
+/**
+ * One measure as one chart: AngularLynx drawn once, and every other app
+ * beside it, in the order they compare with AngularLynx.
+ */
+export type Chart = {
+  /**
+   * AngularLynx's runs that the chart draws: the session that measured the
+   * most of its other apps, the newest of those tied (see
+   * {@link ComparisonRow.oursKey}).
+   */
+  readonly key: string;
+  /** AngularLynx's median in that session. */
+  readonly ours: number;
+  /**
+   * Every other app, the one furthest ahead of AngularLynx first. A row
+   * whose `oursKey` isn't the chart's was measured in another session, with
+   * an AngularLynx of its own: its bar can't be set against the chart's
+   * AngularLynx, only against its `ours`, which the chart marks on it.
+   */
+  readonly rows: readonly ComparisonRow[];
+};
+
+/**
+ * Sessions differ by tens of milliseconds, and their method can too (the
+ * December sessions before the 18th recorded each launch with Instruments,
+ * which slows every app), so one AngularLynx bar can't stand for every
+ * session. The chart draws the one shared by the most apps, and every other
+ * app still compares with AngularLynx from its own session.
+ */
+export const chartOf = (rows: readonly ComparisonRow[]): Chart | undefined => {
+  // Map.groupBy is ES2024, past the website's lib.
+  const groups = new Map<string, ComparisonRow[]>();
+  for (const row of rows)
+    groups.set(row.oursKey, [...(groups.get(row.oursKey) ?? []), row]);
+  const [largest] = [...groups.values()].sort(
+    (a, b) => b.length - a.length || b[0].date.localeCompare(a[0].date),
+  );
+  if (!largest) return undefined;
+  return {
+    key: largest[0].oursKey,
+    ours: largest[0].ours,
+    rows: [...rows].sort((a, b) => ratioOf(a) - ratioOf(b)),
+  };
 };
 
 /** Every launch in the results, each counted once (see {@link runKey}). */

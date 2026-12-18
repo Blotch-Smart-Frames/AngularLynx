@@ -42,33 +42,49 @@
   text-wrap: pretty;
 }
 
-.pairs {
+.charts {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 48px;
   width: 100%;
 }
 
-.pair {
+.chart {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   margin: 0;
 }
 
 .verdict {
-  font-size: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+  font-size: 14px;
   line-height: 1.4;
   color: var(--rp-c-text-2);
 
   strong {
-    display: block;
     font-size: 32px;
     line-height: 1.15;
     font-weight: 600;
     letter-spacing: -0.02em;
     color: var(--home-title-color);
   }
+}
+
+// What's measured, above the headline that says how it came out.
+.kicker {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--rp-c-text-2);
+}
+
+.chart-desc {
+  text-wrap: pretty;
 }
 
 .row {
@@ -90,10 +106,24 @@
 }
 
 .track {
+  position: relative;
   height: 10px;
   border-radius: 5px;
   background: var(--perf-track);
-  overflow: hidden;
+}
+
+// AngularLynx's time in the session of an app measured on another day, on
+// that app's bar: the bar compares with it, not with AngularLynx's bar above.
+// Ringed in the page's background so it shows over the bar too.
+.mark {
+  position: absolute;
+  top: -3px;
+  width: 2px;
+  height: 16px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--perf-ours);
+  box-shadow: 0 0 0 1px var(--rp-c-bg);
 }
 
 .bar-ours,
@@ -134,19 +164,29 @@
   }
 }
 
-.note {
-  margin: 40px 0 0;
-  font-size: 16px;
+.legend {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 32px 0 0;
+  max-width: 60ch;
+  font-size: 14px;
+  line-height: 1.5;
   color: var(--rp-c-text-2);
-  text-align: center;
+  text-wrap: pretty;
+}
 
-  .figure {
-    color: var(--rp-c-text-1);
-  }
+.legend-mark {
+  flex: none;
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--perf-ours);
+  transform: translateY(2px);
 }
 
 .link {
-  margin-top: 20px;
+  margin-top: 28px;
   color: #dd0031;
   font-size: 14px;
   font-weight: 500;
@@ -170,7 +210,7 @@
 }
 
 @media (max-width: 760px) {
-  .pairs {
+  .charts {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
     max-width: 420px;

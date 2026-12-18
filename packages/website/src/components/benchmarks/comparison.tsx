@@ -1,12 +1,15 @@
 import { useLocation } from '@rspress/core/runtime';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
+  chartOf,
   type Comparison as ComparisonData,
   type ComparisonRow,
   compare,
   type Conditions,
+  conditionsOf,
   type Measure,
   MOUNT_COUNT,
+  ratioOf,
 } from './compare';
 import { APPS } from './data';
 import styles from './comparison.module.scss';
@@ -52,7 +55,7 @@ const MEASURES: Record<
  * the other app, and it names AngularLynx, so it reads right on its own.
  */
 const verdict = (row: ComparisonRow, measure: Measure): string => {
-  const ratio = row.theirs / row.ours;
+  const ratio = ratioOf(row);
   const scroll = measure === 'scroll';
   if (Math.abs(ratio - 1) < 0.05)
     return scroll
@@ -72,7 +75,8 @@ const format = (value: number, unit: string) =>
   `${Math.round(value).toLocaleString('en-US')} ${unit}`;
 
 /**
- * "16 Dec 2026 · battery 100%, not plugged in · phone warm".
+ * "16 Dec 2026 · battery 100%, not plugged in". Heat is said per app (see
+ * {@link Sessions}): in a session of every app, each app's turn can differ.
  */
 const conditionsText = (conditions: Conditions): string =>
   [
@@ -88,45 +92,15 @@ const conditionsText = (conditions: Conditions): string =>
     ]
       .filter(Boolean)
       .join(', '),
-    conditions.warm ? 'phone warm' : '',
   ]
     .filter(Boolean)
     .join(' · ');
-
-const Bar = ({
-  app,
-  value,
-  max,
-  unit,
-}: {
-  readonly app: string;
-  readonly value: number;
-  readonly max: number;
-  readonly unit: string;
-}) => (
-  <div className={styles['bar-row']}>
-    <span className={styles['bar-label']}>{label(app)}</span>
-    <span className={styles['track']}>
-      <span className={styles['area']}>
-        <span
-          className={
-            app === 'angular-lynx'
-              ? `${styles['bar']} ${styles['ours']}`
-              : styles['bar']
-          }
-          style={{ width: `${Math.max((value / max) * 100, 1)}%` }}
-        />
-      </span>
-      <span className={styles['value']}>{format(value, unit)}</span>
-    </span>
-  </div>
-);
 
 /**
  * Whether the other app comes out ahead of AngularLynx, behind it, or level.
  */
 const standing = (row: ComparisonRow): 'ahead' | 'behind' | 'level' => {
-  const ratio = row.theirs / row.ours;
+  const ratio = ratioOf(row);
   return Math.abs(ratio - 1) < 0.05 ? 'level' : ratio < 1 ? 'ahead' : 'behind';
 };
 
@@ -175,18 +149,59 @@ const Headline = ({
 };
 
 /**
- * One other app: its bar beside AngularLynx's from the same session.
+ * One app's bar on the chart's scale, its value at the end. `mark` is
+ * AngularLynx's time in the app's own session, drawn on the bar when that
+ * session isn't the one the chart's AngularLynx comes from.
+ */
+const Bar = ({
+  app,
+  value,
+  max,
+  unit,
+  mark,
+}: {
+  readonly app: string;
+  readonly value: number;
+  readonly max: number;
+  readonly unit: string;
+  readonly mark?: number;
+}) => (
+  <span className={styles['track']}>
+    <span className={styles['area']}>
+      <span
+        className={
+          app === 'angular-lynx'
+            ? `${styles['bar']} ${styles['ours']}`
+            : styles['bar']
+        }
+        style={{ width: `${Math.max((value / max) * 100, 1)}%` }}
+      />
+      {mark !== undefined && (
+        <span
+          className={styles['mark']}
+          style={{ left: `${(mark / max) * 100}%` }}
+          aria-hidden="true"
+        />
+      )}
+    </span>
+    <span className={styles['value']}>{format(value, unit)}</span>
+  </span>
+);
+
+/**
+ * One app's row: its name and how it compares with AngularLynx, then its bar.
+ * An app from another session says when, and what AngularLynx took there.
  */
 const Row = ({
   row,
   measure,
   max,
-  shared,
+  apart,
 }: {
   readonly row: ComparisonRow;
   readonly measure: Measure;
   readonly max: number;
-  readonly shared: boolean;
+  readonly apart: boolean;
 }) => {
   const { unit } = MEASURES[measure];
   return (
@@ -195,32 +210,87 @@ const Row = ({
         <span className={styles['name']}>{label(row.rival)}</span>
         <span className={styles['verdict']}>{verdict(row, measure)}</span>
       </div>
-      {!shared && (
-        <Bar app="angular-lynx" value={row.ours} max={max} unit={unit} />
+      <Bar
+        app={row.rival}
+        value={row.theirs}
+        max={max}
+        unit={unit}
+        mark={apart ? row.ours : undefined}
+      />
+      {apart && (
+        <p className={styles['meta']}>
+          Measured on {row.conditions.date}, when AngularLynx took{' '}
+          {format(row.ours, unit)} (the mark)
+        </p>
       )}
-      <Bar app={row.rival} value={row.theirs} max={max} unit={unit} />
-      <p className={styles['meta']}>
-        {conditionsText(shared ? row.theirsConditions : row.conditions)}
-      </p>
     </li>
   );
 };
 
 /**
- * One measure across every app, each beside AngularLynx from its own
- * session: two short bars and a verdict per app, the phone's conditions
- * under them. When one session measured every app, AngularLynx is drawn
- * once at the top. Sessions that ran an older AngularLynx come last, under
- * their own heading.
+ * Who ran in each session, and how the phone was: one line per session,
+ * the chart's own AngularLynx first.
+ */
+const Sessions = ({
+  rows,
+  chartKey,
+}: {
+  readonly rows: readonly ComparisonRow[];
+  readonly chartKey: string;
+}) => {
+  const keys = [
+    chartKey,
+    ...new Set(rows.map((row) => row.oursKey).filter((k) => k !== chartKey)),
+  ];
+  return (
+    <ul className={styles['sessions']}>
+      {keys.map((key) => {
+        const session = rows.filter((row) => row.oursKey === key);
+        const apps = ['angular-lynx', ...session.map((row) => row.rival)].map(
+          label,
+        );
+        // A session of every app is one CSV per other app, each with
+        // AngularLynx's runs: together they are the whole session.
+        const conditions = conditionsOf(session.flatMap((row) => row.states));
+        const warm = [
+          ...(session[0].oursConditions.warm ? ['angular-lynx'] : []),
+          ...session
+            .filter((row) => row.theirsConditions.warm)
+            .map((row) => row.rival),
+        ].map(label);
+        return (
+          <li key={key}>
+            <strong>{list(apps)}:</strong> {conditionsText(conditions)}
+            {warm.length > 0 &&
+              `. The phone was warm for ${warm.length === apps.length ? 'every app' : list(warm)}`}
+            .
+          </li>
+        );
+      })}
+    </ul>
+  );
+};
+
+/**
+ * One measure across every app, as one chart: AngularLynx's bar once at the
+ * top, then a bar per other app, the one furthest ahead of AngularLynx first.
+ * Each verdict compares an app with AngularLynx from its own session; an app
+ * measured in another session than the chart's AngularLynx has that session's
+ * AngularLynx marked on its bar. Sessions that ran an older AngularLynx come
+ * last, under their own heading.
  */
 const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
   const data = compare(measure);
-  if (data.rows.length === 0) return null;
+  const chart = chartOf(data.rows);
+  if (!chart) return null;
   const { unit, caption } = MEASURES[measure];
-  const max = Math.max(...data.rows.flatMap((row) => [row.ours, row.theirs]));
-  const current = data.rows.filter((row) => row.current);
-  const older = data.rows.filter((row) => !row.current);
-  const [first] = data.rows;
+  const max = Math.max(
+    chart.ours,
+    ...data.rows.flatMap((row) => [row.ours, row.theirs]),
+  );
+  const current = chart.rows.filter((row) => row.current);
+  const older = chart.rows.filter((row) => !row.current);
+  const marked = chart.rows.some((row) => row.oursKey !== chart.key);
   const devices = [
     ...new Set(
       data.rows.map(
@@ -236,34 +306,47 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
           row={row}
           measure={measure}
           max={max}
-          shared={data.shared}
+          apart={row.oursKey !== chart.key}
         />
       ))}
     </ol>
   );
+  const reference = data.rows.find((row) => row.oursKey === chart.key)!;
   return (
     <figure className={styles['comparison']}>
       <Headline data={data} measure={measure} />
-      {data.shared && (
+      <div className={styles['chart']}>
         <div className={`${styles['row']} ${styles['reference']}`}>
-          <Bar app="angular-lynx" value={first.ours} max={max} unit={unit} />
-          <p className={styles['meta']}>
-            {conditionsText(first.oursConditions)}
-          </p>
+          <div className={styles['row-head']}>
+            <span className={styles['name']}>AngularLynx</span>
+            <span className={styles['verdict']}>
+              {reference.oursConditions.date}
+            </span>
+          </div>
+          <Bar app="angular-lynx" value={chart.ours} max={max} unit={unit} />
         </div>
-      )}
-      {rows(current)}
-      {older.length > 0 && (
-        <>
-          <p className={styles['older']}>
-            Measured in November, against an older AngularLynx that built
-            screens up to three times slower:
+        {rows(current)}
+        {older.length > 0 && (
+          <>
+            <p className={styles['older']}>
+              Measured in November, against an older AngularLynx that built
+              screens up to three times slower:
+            </p>
+            {rows(older)}
+          </>
+        )}
+        {marked && (
+          <p className={styles['legend']}>
+            <span className={styles['legend-mark']} aria-hidden="true" />
+            AngularLynx in the app&rsquo;s own session, for an app measured on
+            another day. Each verdict compares an app with AngularLynx from its
+            own session.
           </p>
-          {rows(older)}
-        </>
-      )}
+        )}
+      </div>
       <figcaption className={styles['caption']}>
         {caption} {devices.join('; ')}.
+        <Sessions rows={data.rows} chartKey={chart.key} />
       </figcaption>
     </figure>
   );

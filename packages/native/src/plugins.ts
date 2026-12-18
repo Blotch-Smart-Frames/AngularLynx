@@ -201,7 +201,7 @@ const TAG = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
  *
  * - The runtime's `LYNX_ELEMENT_TAGS` (`packages/runtime/src/lib/lynx-document/element-tags.ts`),
  *   which a test keeps this copy of.
- * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.1.0 AAR) that the
+ * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.3.0 AAR) that the
  *   runtime doesn't create: `component`, `list-container`, `inline-text`,
  *   `inline-image` and `bounce-view`.
  * - XElement's `animax-view`, which the shells leave out but the name is

@@ -18,13 +18,15 @@
 # (build-angle-ios-frameworks.sh).
 set -euo pipefail
 
-LYNX_VERSION=4.1.0
-# Counts rebuilds of one Lynx version whose frameworks changed (2 added
-# XElement, 3 ANGLE, 4 SDWebImage's signed build). It goes into the zip's name, and so into the release
-# tag and the builder's cache folder; bump it with LYNX_IOS.build in
-# src/ios/frameworks.ts, and reset it to 1 for a new Lynx version.
-BUILD=4
-PRIMJS_VERSION=4.1.1
+LYNX_VERSION=4.3.0
+# Counts rebuilds of one Lynx version whose frameworks changed (on 4.1.0, 2
+# added XElement, 3 ANGLE, 4 SDWebImage's signed build). It goes into the
+# zip's name, and so into the release tag and the builder's cache folder; bump
+# it with LYNX_IOS.build in src/ios/frameworks.ts, and reset it to 1 for a new
+# Lynx version.
+BUILD=1
+# The version Lynx's podspec pins PrimJS/quickjs to.
+PRIMJS_VERSION=4.3.0
 # SDWebImage is on Apple's list of commonly used third-party SDKs, so App
 # Store Connect rejects an app whose copy has no privacy manifest (ITMS-91061)
 # or isn't signed by its publisher (ITMS-91065). A framework compiled from the

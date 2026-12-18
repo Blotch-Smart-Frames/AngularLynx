@@ -233,18 +233,42 @@ export const resolveIndexPath = (
  * `{ base, browser, ... }` object. Recent `ng new` omits it; returning
  * `undefined` then keeps rspeedy's own `dist` directory (see
  * `applyAngularConfig`) rather than crashing on `path.join(root, undefined)`.
+ * Resolved, not joined, as `@angular/build` does: an absolute path such as
+ * `--output-path /tmp/out` stays where it points instead of landing under the
+ * workspace.
  */
 export const resolveOutputPath = (
   outputPath: unknown,
   workspaceRoot: string,
 ): string | undefined => {
   if (typeof outputPath === 'string') {
-    return path.join(workspaceRoot, outputPath);
+    return checkedOutputPath(
+      path.resolve(workspaceRoot, outputPath),
+      workspaceRoot,
+    );
   }
   if (outputPath && typeof outputPath === 'object') {
-    return path.join(workspaceRoot, (outputPath as { base: string }).base);
+    return checkedOutputPath(
+      path.resolve(workspaceRoot, (outputPath as { base: string }).base),
+      workspaceRoot,
+    );
   }
   return undefined;
+};
+
+/**
+ * Every build empties its output folder, so one that is the workspace or holds
+ * it, such as `.`, `..` or the home folder, would delete the project. Angular
+ * refuses the workspace itself; this also refuses the folders around it.
+ */
+const checkedOutputPath = (output: string, workspaceRoot: string): string => {
+  const fromOutput = path.relative(output, path.resolve(workspaceRoot));
+  if (!fromOutput.startsWith('..') && !path.isAbsolute(fromOutput)) {
+    throw new Error(
+      `outputPath "${output}" is the workspace or a folder that holds it. The build empties its output folder, so point outputPath at a folder of its own, e.g. "dist/app".`,
+    );
+  }
+  return output;
 };
 
 /**

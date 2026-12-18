@@ -209,7 +209,7 @@ ng serve
 ng serve --platform ios        # also opens the real app on a simulator, loading from the server
 ng serve --platform android --device emulator-5554
 
-# Production build
+# Production build (into dist/, or outputPath: relative to the workspace, or absolute; never the workspace or a folder holding it, as each build empties it)
 ng build
 
 # Rebuild on every change

@@ -267,7 +267,7 @@ describe('resolveIndexPath', () => {
 describe('resolveOutputPath', () => {
   const root = '/workspace';
 
-  it('joins a string outputPath with the workspace root', () => {
+  it('resolves a string outputPath against the workspace root', () => {
     expect(resolveOutputPath('dist/app', root)).toBe(
       nodePath.join(root, 'dist/app'),
     );
@@ -276,6 +276,30 @@ describe('resolveOutputPath', () => {
   it('uses the base of an object outputPath', () => {
     expect(resolveOutputPath({ base: 'dist/app', browser: '' }, root)).toBe(
       nodePath.join(root, 'dist/app'),
+    );
+  });
+
+  it('keeps an absolute outputPath where it points, as Angular does', () => {
+    const out = nodePath.resolve('/elsewhere/out');
+    expect(resolveOutputPath(out, root)).toBe(out);
+    expect(resolveOutputPath({ base: out, browser: '' }, root)).toBe(out);
+  });
+
+  it.each(['.', '', '..', '/'])(
+    'refuses %j, which the build would empty with the workspace in it',
+    (outputPath) => {
+      expect(() => resolveOutputPath(outputPath, root)).toThrow(
+        /is the workspace or a folder that holds it/,
+      );
+      expect(() =>
+        resolveOutputPath({ base: outputPath, browser: '' }, root),
+      ).toThrow(/is the workspace or a folder that holds it/);
+    },
+  );
+
+  it('takes a folder beside the workspace whose name starts with its own', () => {
+    expect(resolveOutputPath('../workspace-out', root)).toBe(
+      nodePath.resolve('/workspace-out'),
     );
   });
 

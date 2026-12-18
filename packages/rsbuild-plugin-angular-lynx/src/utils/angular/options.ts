@@ -261,11 +261,16 @@ export const resolveOutputPath = (
  * Every build empties its output folder, so one that is the workspace or holds
  * it, such as `.`, `..` or the home folder, would delete the project. Angular
  * refuses the workspace itself; this also refuses the folders around it.
- * Compared as real paths, so a symlink to a folder that holds the workspace is
- * refused too.
+ * Compared both as written and as real paths: a symlink to a folder that holds
+ * the workspace is refused, and so is a folder that holds a workspace reached
+ * through a symlink.
  */
 const checkedOutputPath = (output: string, workspaceRoot: string): string => {
-  if (holds(realPath(output), realPath(path.resolve(workspaceRoot)))) {
+  const workspace = path.resolve(workspaceRoot);
+  if (
+    holds(output, workspace) ||
+    holds(realPath(output), realPath(workspace))
+  ) {
     throw new Error(
       `outputPath "${output}" is the workspace or a folder that holds it. The build empties its output folder, so point outputPath at a folder of its own, e.g. "dist/app".`,
     );

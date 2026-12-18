@@ -330,6 +330,23 @@ describe('resolveOutputPath', () => {
       ).toThrow(/is the workspace or a folder that holds it/);
     });
 
+    it('refuses the folder that holds a symlink to the workspace', () => {
+      fs.mkdirSync(nodePath.join(dir, 'actual', 'workspace'), {
+        recursive: true,
+      });
+      fs.mkdirSync(nodePath.join(dir, 'home'));
+      fs.symlinkSync(
+        nodePath.join(dir, 'actual', 'workspace'),
+        nodePath.join(dir, 'home', 'app'),
+      );
+      expect(() =>
+        resolveOutputPath(
+          nodePath.join(dir, 'home'),
+          nodePath.join(dir, 'home', 'app'),
+        ),
+      ).toThrow(/is the workspace or a folder that holds it/);
+    });
+
     it('takes a folder the build has yet to make, under a symlink beside the workspace', () => {
       const workspace = nodePath.join(dir, 'workspace');
       fs.mkdirSync(workspace);

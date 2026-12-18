@@ -7,9 +7,12 @@ import {
   compare,
   type Conditions,
   conditionsOf,
+  isApart,
+  LEFT_OUT,
   type Measure,
   MOUNT_COUNT,
   ratioOf,
+  SAME,
 } from './compare';
 import { APPS } from './data';
 import styles from './comparison.module.scss';
@@ -23,12 +26,23 @@ const MEASURES: Record<
     readonly unit: string;
     /** What the bar shows, under the chart. */
     readonly caption: string;
+    /**
+     * What the app spends, for a measure of what it uses rather than how
+     * long it takes: "less CPU than", "more memory than".
+     */
+    readonly noun?: string;
   }
 > = {
   launch: {
     unit: 'ms',
     caption:
       'Time from tapping the icon to the first page of the list on screen. Median of each app launched again, right after its last launch. Shorter is better.',
+  },
+  memory: {
+    unit: 'MB',
+    caption:
+      "The app's physical footprint, what iOS counts against its memory limit, about seven seconds after launch, with the first page and its images loaded. Median of every launch. Less is better.",
+    noun: 'memory',
   },
   view: {
     unit: 'ms',
@@ -46,6 +60,7 @@ const MEASURES: Record<
     unit: 'ms',
     caption:
       'CPU time the app spends on one fast swipe through new rows, on every thread. Median of every launch. Less is better.',
+    noun: 'CPU',
   },
 };
 
@@ -56,18 +71,18 @@ const MEASURES: Record<
  */
 const verdict = (row: ComparisonRow, measure: Measure): string => {
   const ratio = ratioOf(row);
-  const scroll = measure === 'scroll';
-  if (Math.abs(ratio - 1) < 0.05)
-    return scroll
-      ? 'About the same CPU as AngularLynx'
+  const { noun } = MEASURES[measure];
+  if (Math.abs(ratio - 1) < SAME)
+    return noun
+      ? `About the same ${noun} as AngularLynx`
       : 'About the same as AngularLynx';
   if (ratio >= 2)
-    return scroll
-      ? `${ratio.toFixed(1)}× AngularLynx's CPU`
+    return noun
+      ? `${ratio.toFixed(1)}× AngularLynx's ${noun}`
       : `${ratio.toFixed(1)}× as long as AngularLynx`;
   const percent = `${Math.round(Math.abs(ratio - 1) * 100)}%`;
-  if (scroll)
-    return `${percent} ${ratio > 1 ? 'more' : 'less'} CPU than AngularLynx`;
+  if (noun)
+    return `${percent} ${ratio > 1 ? 'more' : 'less'} ${noun} than AngularLynx`;
   return `${percent} ${ratio > 1 ? 'slower' : 'faster'} than AngularLynx`;
 };
 
@@ -101,7 +116,7 @@ const conditionsText = (conditions: Conditions): string =>
  */
 const standing = (row: ComparisonRow): 'ahead' | 'behind' | 'level' => {
   const ratio = ratioOf(row);
-  return Math.abs(ratio - 1) < 0.05 ? 'level' : ratio < 1 ? 'ahead' : 'behind';
+  return Math.abs(ratio - 1) < SAME ? 'level' : ratio < 1 ? 'ahead' : 'behind';
 };
 
 const list = (names: readonly string[]) =>
@@ -127,12 +142,13 @@ const Headline = ({
   const behind = of('behind');
   const ahead = of('ahead');
   const level = of('level');
-  const better = measure === 'scroll' ? 'less CPU than' : 'sooner than';
-  const worse = measure === 'scroll' ? 'more CPU than' : 'later than';
+  const { noun } = MEASURES[measure];
+  const better = noun ? `less ${noun} than` : 'sooner than';
+  const worse = noun ? `more ${noun} than` : 'later than';
   const good = [
     behind.length > 0 && `${better} ${list(behind)}`,
     level.length > 0 &&
-      `${measure === 'scroll' ? 'about as much CPU as' : 'level with'} ${list(level)}`,
+      `${noun ? `about as much ${noun} as` : 'level with'} ${list(level)}`,
   ].filter((part): part is string => Boolean(part));
   const sentence = [
     good.join(', '),
@@ -143,7 +159,7 @@ const Headline = ({
     .join(', ');
   return (
     <p className={styles['headline']}>
-      AngularLynx {measure === 'scroll' ? 'uses' : 'is'} {sentence}.
+      AngularLynx {noun ? 'uses' : 'is'} {sentence}.
     </p>
   );
 };
@@ -219,8 +235,8 @@ const Row = ({
       />
       {apart && (
         <p className={styles['meta']}>
-          Measured on {row.conditions.date}, when AngularLynx took{' '}
-          {format(row.ours, unit)} (the mark)
+          Measured on {row.conditions.date}. AngularLynx took{' '}
+          {format(row.ours, unit)} that day (red line).
         </p>
       )}
     </li>
@@ -290,7 +306,7 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
   );
   const current = chart.rows.filter((row) => row.current);
   const older = chart.rows.filter((row) => !row.current);
-  const marked = chart.rows.some((row) => row.oursKey !== chart.key);
+  const marked = chart.rows.some((row) => isApart(chart, row));
   const devices = [
     ...new Set(
       data.rows.map(
@@ -306,7 +322,7 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
           row={row}
           measure={measure}
           max={max}
-          apart={row.oursKey !== chart.key}
+          apart={isApart(chart, row)}
         />
       ))}
     </ol>
@@ -338,14 +354,17 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
         {marked && (
           <p className={styles['legend']}>
             <span className={styles['legend-mark']} aria-hidden="true" />
-            AngularLynx in the app&rsquo;s own session, for an app measured on
-            another day. Each verdict compares an app with AngularLynx from its
-            own session.
+            Some apps were measured on another day, when AngularLynx&rsquo;s
+            time was different. Their red line is AngularLynx&rsquo;s time that
+            day, and their verdict compares with it.
           </p>
         )}
       </div>
       <figcaption className={styles['caption']}>
         {caption} {devices.join('; ')}.
+        {Object.entries(LEFT_OUT[measure] ?? {}).map(
+          ([app, why]) => ` ${label(app)} isn't charted: ${why}.`,
+        )}
         <Sessions rows={data.rows} chartKey={chart.key} />
       </figcaption>
     </figure>
@@ -366,7 +385,7 @@ const MOUNT_KINDS = [
 export const Comparison = ({
   measure,
 }: {
-  readonly measure: 'launch' | 'mount' | 'scroll';
+  readonly measure: 'launch' | 'memory' | 'mount' | 'scroll';
 }) => {
   const [kind, setKind] = useState<'view' | 'text' | 'image'>('view');
   if (measure !== 'mount') return <ComparisonChart measure={measure} />;

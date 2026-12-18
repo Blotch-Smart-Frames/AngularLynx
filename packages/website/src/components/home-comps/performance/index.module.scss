@@ -10,7 +10,7 @@
   align-items: center;
   margin: 0 auto 80px;
   padding: 0 20px;
-  max-width: 960px;
+  max-width: 880px;
 }
 
 :global(.dark) .frame {
@@ -44,8 +44,8 @@
 
 .charts {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 48px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px 64px;
   width: 100%;
 }
 
@@ -106,24 +106,10 @@
 }
 
 .track {
-  position: relative;
   height: 10px;
   border-radius: 5px;
   background: var(--perf-track);
-}
-
-// AngularLynx's time in the session of an app measured on another day, on
-// that app's bar: the bar compares with it, not with AngularLynx's bar above.
-// Ringed in the page's background so it shows over the bar too.
-.mark {
-  position: absolute;
-  top: -3px;
-  width: 2px;
-  height: 16px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: var(--perf-ours);
-  box-shadow: 0 0 0 1px var(--rp-c-bg);
+  overflow: hidden;
 }
 
 .bar-ours,
@@ -162,27 +148,6 @@
   to {
     transform: scaleX(1);
   }
-}
-
-.legend {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin: 32px 0 0;
-  max-width: 60ch;
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--rp-c-text-2);
-  text-wrap: pretty;
-}
-
-.legend-mark {
-  flex: none;
-  width: 2px;
-  height: 14px;
-  border-radius: 1px;
-  background: var(--perf-ours);
-  transform: translateY(2px);
 }
 
 .link {

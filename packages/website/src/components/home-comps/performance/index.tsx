@@ -4,8 +4,11 @@ import {
   type ComparisonRow,
   compare,
   dateRange,
+  isApart,
+  LEFT_OUT,
   MOUNT_COUNT,
   ratioOf,
+  SAME,
 } from '../../benchmarks/compare';
 import {
   APP_ORDER,
@@ -35,12 +38,6 @@ const RIVALS = [
 type Bar = {
   readonly app: string;
   readonly value: number;
-  /**
-   * AngularLynx's own value in this app's session, when that isn't the
-   * session the chart's AngularLynx comes from: marked on the bar, since the
-   * bar compares only with it.
-   */
-  readonly mark?: number;
 };
 
 type Chart = {
@@ -66,45 +63,48 @@ type Chart = {
 const times = (ratio: number) => `${Number(ratio.toFixed(1))}×`;
 
 /**
- * "Up to 3.4× faster", from the app AngularLynx is furthest ahead of, each
- * against AngularLynx from its own session. Under twice as fast it says a
- * percentage of the other app's time, as "17% faster" always has here.
+ * "Up to 3.4× faster" or "Up to 49% less memory", from the app AngularLynx is
+ * furthest ahead of, against AngularLynx from that app's own session. Under
+ * twice as fast it says a percentage of the other app's time, as "17%
+ * faster" always has here.
  */
-const fasterBy = (rows: readonly ComparisonRow[]): string | undefined => {
+const headlineOf = (
+  rows: readonly ComparisonRow[],
+  noun?: string,
+): string | undefined => {
   const most = Math.max(...rows.map(ratioOf));
-  if (!(most > 1.05)) return undefined;
-  return most >= 2
-    ? `Up to ${times(most)} faster`
-    : `Up to ${Math.round((1 - 1 / most) * 100)}% faster`;
+  if (!(most > 1 + SAME)) return undefined;
+  const percent = `${Math.round((1 - 1 / most) * 100)}%`;
+  if (noun) return `Up to ${percent} less ${noun}`;
+  return most >= 2 ? `Up to ${times(most)} faster` : `Up to ${percent} faster`;
 };
 
 /**
- * A timed measure as a chart: the home page's apps only, and AngularLynx from
- * the session that measured most of them.
+ * A measured chart: the home page's apps only, AngularLynx from the session
+ * that measured most of them, and only the apps whose bar compares with it
+ * as drawn. An app from a session whose AngularLynx took another time (React
+ * Native 0.88's launch, timed with Instruments, which slows every app) is
+ * left to the Benchmarks page, which can say why.
  */
-const timed = (
-  measure: 'launch' | 'image',
+const measured = (
+  measure: 'launch' | 'image' | 'memory',
   title: string,
   desc: string,
 ): Chart | undefined => {
-  const rows = compare(measure).rows.filter((row) =>
-    RIVALS.includes(row.rival),
-  );
-  const chart = chartOf(rows);
+  const all = compare(measure).rows.filter((row) => RIVALS.includes(row.rival));
+  const chart = chartOf(all);
   if (!chart) return undefined;
+  const rows = chart.rows.filter((row) => !isApart(chart, row));
+  const memory = measure === 'memory';
   return {
     id: measure,
     title,
-    headline: fasterBy(rows),
+    headline: headlineOf(rows, memory ? 'memory' : undefined),
     desc,
-    unit: 'ms',
+    unit: memory ? 'MB' : 'ms',
     ours: chart.ours,
-    bars: chart.rows.map((row) => ({
-      app: row.rival,
-      value: row.theirs,
-      mark: row.oursKey === chart.key ? undefined : row.ours,
-    })),
-    rows: chart.rows,
+    bars: rows.map((row) => ({ app: row.rival, value: row.theirs })),
+    rows,
   };
 };
 
@@ -136,15 +136,20 @@ const download = (): Chart | undefined => {
 };
 
 const CHARTS: readonly Chart[] = [
-  timed(
+  measured(
     'launch',
     'Starting up',
     'From the tap to its first page of data on screen.',
   ),
-  timed(
+  measured(
     'image',
     'Building a big screen',
     `From launch to a screen of ${MOUNT_COUNT.toLocaleString('en-US')} images drawn.`,
+  ),
+  measured(
+    'memory',
+    'Memory',
+    'What the app takes once its first page is on screen.',
   ),
   download(),
 ].filter((chart): chart is Chart => chart !== undefined);
@@ -157,7 +162,6 @@ const format = (value: number, unit: Chart['unit']) =>
 const Row = ({
   app,
   value,
-  mark,
   max,
   unit,
 }: Bar & { readonly max: number; readonly unit: Chart['unit'] }) => (
@@ -173,13 +177,6 @@ const Row = ({
         }
         style={{ width: `${(value / max) * 100}%` }}
       />
-      {mark !== undefined && (
-        <span
-          className={styles['mark']}
-          style={{ left: `${(mark / max) * 100}%` }}
-          title={`AngularLynx in the same session: ${format(mark, unit)}`}
-        />
-      )}
     </div>
   </div>
 );
@@ -188,10 +185,7 @@ const Row = ({
  * One measure: its headline, then AngularLynx's bar and every other app's.
  */
 const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
-  const max = Math.max(
-    chart.ours,
-    ...chart.bars.flatMap((bar) => [bar.value, bar.mark ?? 0]),
-  );
+  const max = Math.max(chart.ours, ...chart.bars.map((bar) => bar.value));
   return (
     <figure className={styles['chart']} aria-labelledby={`perf-${chart.id}`}>
       <figcaption id={`perf-${chart.id}`} className={styles['verdict']}>
@@ -204,30 +198,6 @@ const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
         <Row key={bar.app} {...bar} max={max} unit={chart.unit} />
       ))}
     </figure>
-  );
-};
-
-/**
- * What the marks are: AngularLynx in the session of an app the page measured
- * on another day than the rest, such as React Native 0.88 on 16 December.
- */
-const Legend = () => {
-  const marked = CHARTS.flatMap((chart) =>
-    chart.rows.filter((row) =>
-      chart.bars.some((bar) => bar.app === row.rival && bar.mark !== undefined),
-    ),
-  );
-  if (marked.length === 0) return null;
-  const apps = [...new Set(marked.map((row) => label(row.rival)))];
-  const days = dateRange(
-    marked.flatMap((row) => row.states.map((s) => s.timestamp)),
-  );
-  return (
-    <p className={styles['legend']}>
-      <span className={styles['legend-mark']} aria-hidden="true" />
-      {apps.join(' and ')} ran on {days}, beside AngularLynx: the mark is
-      AngularLynx&rsquo;s time that day.
-    </p>
   );
 };
 
@@ -250,6 +220,11 @@ const Footnote = () => {
       Medians of {fewest === most ? fewest : `${fewest} to ${most}`} launches
       per app, release builds, iOS {builds.join(', ')},{' '}
       {dateRange(states.map((state) => state.timestamp))}.
+      {Object.entries(LEFT_OUT.memory ?? {}).flatMap(([app, why]) =>
+        RIVALS.includes(app)
+          ? [` ${label(app)}'s memory isn't charted: ${why}.`]
+          : [],
+      )}
     </p>
   );
 };
@@ -297,7 +272,6 @@ export const Performance: React.FC = () => {
           <ChartFigure key={chart.id} chart={chart} />
         ))}
       </div>
-      <Legend />
       <a href="/guide/benchmarks" className={styles['link']}>
         All {NUMBER_WORDS[apps] ?? apps} apps, every metric, and how we measured{' '}
         <i className="fa-light fa-arrow-right" aria-hidden="true" />

@@ -5,6 +5,7 @@ import tailwindcss from '@tailwindcss/postcss';
 import postcss, { type AcceptedPlugin, type Rule } from 'postcss';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { styleIndexOf } from '../style-index';
 import { lowerForLynx, tailwindForLynx } from './index';
 
 describe('tailwindForLynx', () => {
@@ -113,6 +114,27 @@ describe('tailwindForLynx', () => {
     expect(declarationsOf(root, ':root')).toContainEqual(
       '--color-red-500: rgb(251, 44, 54)',
     );
+  });
+
+  // `animate-spin` reads its timing from the theme's `--animate-spin`, which
+  // the runtime resolves from the page's variables for animate.enter and
+  // animate.leave (see style-index.ts).
+  it("indexes animate-spin's timing with the theme variable it reads", async () => {
+    const index = styleIndexOf([(await compile(STYLESHEET)).toString()]);
+    expect(index.pageVariables).toEqual({
+      '--animate-spin': [['spin 1s linear infinite', 1000, 0]],
+    });
+    expect(
+      index.animations!.filter(([tokens]) => tokens[0] === 'animate-spin'),
+    ).toContainEqual([
+      ['animate-spin'],
+      [],
+      1,
+      ['var(--animate-spin)', 1],
+      1000,
+      0,
+      expect.any(Number),
+    ]);
   });
 
   it("starts the elements that read Tailwind's variables with the ones they read", async () => {

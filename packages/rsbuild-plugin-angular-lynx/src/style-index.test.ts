@@ -613,7 +613,20 @@ describe('animations (animate.enter and animate.leave)', () => {
     ).toEqual([null]);
     expect(values('.p { .a { animation-duration: 1s } }')).toEqual([null]);
     expect(values('.a:not(.b) { animation-duration: 1s }')).toEqual([null]);
-    expect(values('.a { animation-duration: var(--d) }')).toEqual([null]);
+    expect(
+      values('@media (min-width: 1px) { .a { animation-duration: var(--d) } }'),
+    ).toEqual([null]);
+  });
+
+  it('keeps a var() timing as written, for the runtime to resolve', () => {
+    expect(
+      animations('.a { animation-duration: var(--d); transition: var(--t) }'),
+    ).toEqual([
+      [['a'], [], 1, ['var(--d)'], 1000, 0, 0],
+      [['a'], [], 4, ['var(--t)', 1], 1000, 0, 1],
+      [['a'], [], 5, ['var(--t)', 1], 1000, 0, 2],
+      [['a'], [], 6, ['var(--t)', 1], 1000, 0, 3],
+    ]);
   });
 
   it('leaves out a state’s rule, a pseudo-element’s and a keyframe’s', () => {
@@ -622,6 +635,133 @@ describe('animations (animate.enter and animate.leave)', () => {
         '.a:active { animation-duration: 1s } .a::before { animation-duration: 1s } @keyframes k { from { transition-duration: 1s } }',
       ),
     ).toBeUndefined();
+  });
+});
+
+describe('pageVariables (var() timings)', () => {
+  const pageVariables = (...stylesheets: string[]) =>
+    styleIndexOf(stylesheets).pageVariables;
+
+  it('is left out where no timing uses var()', () => {
+    expect(
+      pageVariables('page { --d: 200ms } .a { animation: fade 300ms }'),
+    ).toBeUndefined();
+    expect(pageVariables('page { --d: 200ms }')).toBeUndefined();
+  });
+
+  // Each entry: the value, its rank (the selector's specificity), the
+  // stylesheet, and the classes the page needs, in stylesheet order.
+  it('lists the values the page and its variants give the variables a timing reads', () => {
+    expect(
+      pageVariables(
+        `page { --ds-duration-quick: 200ms; --ds-ease-enter: ease-out; --unused: 1s }
+        page.platform-android { --ds-duration-quick: 150ms }
+        page.dark { --ds-ease-enter: linear }
+        page.platform-ios.dark { --ds-duration-quick: 250ms !important }
+        .animate-rise { animation: rise var(--ds-duration-quick) var(--ds-ease-enter) both }`,
+        ':root { --ds-duration-quick: 100ms }',
+      ),
+    ).toEqual({
+      '--ds-duration-quick': [
+        ['200ms', 1, 0],
+        ['150ms', 1001, 0, ['platform-android']],
+        ['250ms', 2001 + IMPORTANT_RANK, 0, ['platform-ios', 'dark']],
+        ['100ms', 1000, 1],
+      ],
+      '--ds-ease-enter': [
+        ['ease-out', 1, 0],
+        ['linear', 1001, 0, ['dark']],
+      ],
+    });
+  });
+
+  // `@media (prefers-color-scheme: light)` becomes `page:not(.dark)`.
+  it('marks a class the page must not have', () => {
+    expect(
+      pageVariables(
+        'page:not(.dark) { --d: 1s } .a { animation-duration: var(--d) }',
+      ),
+    ).toEqual({ '--d': [['1s', 1001, 0, ['!dark']]] });
+  });
+
+  it('takes a rule’s last value of a variable, unless an earlier one is !important', () => {
+    expect(
+      pageVariables(
+        'page { --d: 1s; --d: 2s; --e: 1s !important; --e: 2s } .a { animation: var(--d) var(--e) }',
+      ),
+    ).toEqual({
+      '--d': [['2s', 1, 0]],
+      '--e': [['1s', 1 + IMPORTANT_RANK, 0]],
+    });
+  });
+
+  it('follows the variables a variable reads, and a fallback’s', () => {
+    expect(
+      pageVariables(
+        `page { --quick: 200ms; --enter: var(--quick); --slow: 1s; --other: 2s }
+        .a { animation-duration: var(--enter), var(--x, var(--slow)) }`,
+      ),
+    ).toEqual({
+      '--quick': [['200ms', 1, 0]],
+      '--enter': [['var(--quick)', 1, 0]],
+      '--slow': [['1s', 1, 0]],
+    });
+  });
+
+  // An element under `.card` reads its value, which the runtime can't tell
+  // without matching `.card`, so it reads none.
+  it("marks as unknown a variable set where the runtime can't follow it", () => {
+    expect(
+      pageVariables(
+        `page { --a: 1s; --b: 1s; --c: 1s; --d: 1s }
+        .card { --a: 2s }
+        @media (min-width: 600px) { page { --b: 2s } }
+        page > view { --c: 2s }
+        page:active { --d: 2s }
+        .x { animation-duration: var(--a), var(--b), var(--c), var(--d) }`,
+      ),
+    ).toEqual({ '--a': null, '--b': null, '--c': null, '--d': null });
+  });
+
+  it('counts only a page selector it can check all of', () => {
+    const variablesOf = (selector: string) =>
+      pageVariables(
+        `${selector} { --d: 1s } .x { animation-duration: var(--d) }`,
+      )?.['--d'];
+    expect(variablesOf('page/* a comment */.dark')).toEqual([
+      ['1s', 1001, 0, ['dark']],
+    ]);
+    for (const selector of [
+      'page:not(.a, .b)',
+      'page:not()',
+      'page:not(.a.b)',
+      'page:not(view)',
+      'page::before',
+      '.dark',
+    ]) {
+      expect(variablesOf(selector)).toBeNull();
+    }
+    // A selector it can't parse styles nothing.
+    expect(variablesOf('a!b')).toBeUndefined();
+  });
+
+  // Tailwind 4's theme is on `:root`, and its utilities read it.
+  it("reads Tailwind's animate-* utilities from its :root theme", () => {
+    const index = styleIndexOf([
+      ':root { --animate-spin: spin 1s linear infinite; --spacing: 0.25rem } .animate-spin { animation: var(--animate-spin) }',
+    ]);
+    expect(index.pageVariables).toEqual({
+      '--animate-spin': [['spin 1s linear infinite', 1000, 0]],
+    });
+    expect(index.animations![1]).toEqual([
+      ['animate-spin'],
+      [],
+      1,
+      ['var(--animate-spin)', 1],
+      1000,
+      0,
+      1,
+    ]);
   });
 });
 

@@ -50,6 +50,8 @@ describe('unresolvedAnimateClassWarnings', () => {
       '.fade-in { animation: fade 300ms }',
       '@media (min-width: 600px) { .fade-out { animation-duration: 1s } }',
       '.box { transition-duration: var(--d) }',
+      '.fade-in { transition-duration: var(--d) }',
+      'page { --d: 1s }',
     ]);
     const warnings = unresolvedAnimateClassWarnings(classes, index);
     expect(warnings).toHaveLength(1);
@@ -76,6 +78,42 @@ describe('unresolvedAnimateClassWarnings', () => {
       '.fade-in { animation-duration: 300ms }',
     ]);
     expect(unresolvedAnimateClassWarnings(classes, index)).toEqual([]);
+  });
+
+  // The runtime resolves them from the page's values (see
+  // page-variables.ts).
+  it("doesn't warn about a var() timing whose variables the page sets", () => {
+    const index = styleIndexOf([
+      `page { --quick: 200ms; --enter: var(--quick) }
+      page.platform-android { --quick: 150ms }
+      .fade-in { animation: fade var(--enter) both }
+      .fade-out { transition: opacity var(--missing, var(--quick)) }`,
+      ':root { --animate-spin: spin 1s linear infinite } .other { animation: var(--animate-spin) }',
+    ]);
+    expect(unresolvedAnimateClassWarnings(classes, index)).toEqual([]);
+  });
+
+  it('warns about a var() timing whose variable no page rule sets', () => {
+    const index = styleIndexOf([
+      `.card { --set-elsewhere: 1s }
+      page { --cycle: var(--cycle) }
+      .fade-in { animation: fade var(--missing) both }
+      .fade-out { animation-duration: var(--set-elsewhere, 1s) }
+      .other { animation-duration: var(--cycle) }`,
+    ]);
+    const warnings = unresolvedAnimateClassWarnings(classes, index);
+    expect(warnings).toHaveLength(3);
+    expect(warnings[0]).toContain('"fade-in"');
+    expect(warnings[0]).toContain('a variable no page rule sets');
+    expect(warnings[1]).toContain('"fade-out"');
+    expect(warnings[2]).toContain('"other"');
+    // An index with no page variables at all.
+    expect(
+      unresolvedAnimateClassWarnings(
+        classes,
+        styleIndexOf(['.fade-in { animation-duration: var(--d) }']),
+      ),
+    ).toHaveLength(1);
   });
 
   it('warns about nothing without animation rules', () => {

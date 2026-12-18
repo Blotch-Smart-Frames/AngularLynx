@@ -18,6 +18,12 @@
  * so they look as they always have, apart from the inherited `font-size`.
  */
 
+import {
+  type PageVariables,
+  type RawTiming,
+  resolveTiming,
+} from './animation-timing';
+
 /**
  * The text properties an element takes from its parent, as on the web: the
  * list Lynx inherits with `enableCSSInheritance` turned on. The build
@@ -576,19 +582,25 @@ type StyleIndex = {
   /**
    * Each rule's value of a property Angular's `animate.enter` and
    * `animate.leave` read with `getComputedStyle()`, by the property's place
-   * in ANIMATION_TIMING_PROPERTIES (null when the runtime can't tell it),
-   * and its place in the cascade, as in `quotes` (see the build plugin's
+   * in ANIMATION_TIMING_PROPERTIES (null when the runtime can't tell it,
+   * and as written where it holds a `var()`, see RawTiming), and its place
+   * in the cascade, as in `quotes` (see the build plugin's
    * AnimationTimingRule). Left out when there are none.
    */
   readonly animations?: readonly (readonly [
     tokens: readonly string[],
     ancestors: readonly AncestorStep[],
     property: number,
-    value: string | null,
+    value: string | null | RawTiming,
     rank: number,
     sheet: number,
     order: number,
   ])[];
+  /**
+   * The page's values of the variables the `animations` read (see
+   * animation-timing.ts). Left out when no timing holds a `var()`.
+   */
+  readonly pageVariables?: PageVariables;
   /**
    * Each rule that sets `display`, with 1 for `none`, 0 for another value
    * and null where the runtime can't tell it, and its place in the cascade,
@@ -661,7 +673,9 @@ type IndexedVerticalAlign = CascadeRule & {
 type IndexedQuotes = CascadeRule & { readonly value: string | null };
 
 /** A rule's value of an animation timing property, by its first token. */
-type IndexedAnimationTiming = CascadeRule & { readonly value: string | null };
+type IndexedAnimationTiming = CascadeRule & {
+  readonly value: string | null | RawTiming;
+};
 
 /** A `display` rule, by the first token it requires. */
 type IndexedDisplay = CascadeRule & { readonly none: 0 | 1 | null };
@@ -744,6 +758,8 @@ type IndexedRules = {
    * ANIMATION_TIMING_PROPERTIES.
    */
   readonly animations: readonly CascadeRules<IndexedAnimationTiming>[];
+  /** The page's variables the animation timings read. */
+  readonly pageVariables: PageVariables | undefined;
   /** The `display` rules. */
   readonly displays: CascadeRules<IndexedDisplay>;
   /** The `visibility` rules. */
@@ -917,6 +933,7 @@ const readIndex = (): IndexedRules | null => {
   everyElementMayHide = hiding === true;
   return (indexed = {
     animations,
+    pageVariables: index.pageVariables,
     displays,
     visibilities,
     hidingTokens: hiding,
@@ -1265,22 +1282,33 @@ export const matchesVisibilityRule = (
  * Angular's `animate.enter` and `animate.leave` read (see
  * ANIMATION_TIMING_PROPERTIES): undefined where no rule sets it, null where
  * the runtime can't tell it (a rule whose value, selector or condition it
- * can't read, or stylesheets that disagree), and otherwise the value.
+ * can't read, a `var()` the page's variables don't resolve, or stylesheets
+ * that disagree), and otherwise the value. A `var()` reads the page's
+ * variables as the page's classes (`pageHas`) pick them (see
+ * animation-timing.ts).
  */
 export const matchedAnimationTimingFor = (
   property: (typeof ANIMATION_TIMING_PROPERTIES)[number],
   tokens: ReadonlySet<string>,
   ancestorAt: (index: number) => ReadonlySet<string> | undefined,
+  pageHas: (name: string) => boolean = () => false,
 ): string | null | undefined => {
   const index = readIndex();
   if (!index) return undefined;
-  const rules =
-    index.animations[ANIMATION_TIMING_PROPERTIES.indexOf(property)]!;
+  const at = ANIMATION_TIMING_PROPERTIES.indexOf(property);
   let value: string | null | undefined;
-  for (const winner of cascadeWinners(rules, tokens, ancestorAt)) {
-    if (winner.value === null) return null;
-    if (value !== undefined && value !== winner.value) return null;
-    value = winner.value;
+  for (const winner of cascadeWinners(
+    index.animations[at]!,
+    tokens,
+    ancestorAt,
+  )) {
+    const own =
+      typeof winner.value === 'object' && winner.value !== null
+        ? resolveTiming(at, winner.value, index.pageVariables, pageHas)
+        : winner.value;
+    if (own === null) return null;
+    if (value !== undefined && value !== own) return null;
+    value = own;
   }
   return value;
 };

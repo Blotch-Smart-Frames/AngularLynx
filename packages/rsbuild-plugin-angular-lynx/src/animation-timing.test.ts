@@ -1,6 +1,11 @@
+import { readFileSync } from 'node:fs';
 import postcss, { type Rule } from 'postcss';
 import { describe, expect, it } from 'vitest';
-import { animationTimingOf } from './animation-timing.js';
+import {
+  animationTimingOf,
+  longhandsOf,
+  substituteVariables,
+} from './animation-timing.js';
 
 /**
  * What the rule in `css` sets, as plain objects.
@@ -10,7 +15,7 @@ const timing = (css: string) =>
     [...animationTimingOf(postcss.parse(css).first as Rule)].map(
       ([property, { value, important }]) => [
         property,
-        important ? `${value} !important` : value,
+        important ? `${String(value)} !important` : value,
       ],
     ),
   );
@@ -158,8 +163,32 @@ describe('animationTimingOf', () => {
     expect(timing('.a { transition: opacity 1s 2s 3s }')).toEqual({});
   });
 
-  it("can't read a var() or a CSS-wide keyword", () => {
+  // The runtime resolves the variables from the page's (see
+  // page-variables.ts), so it gets the value as written: alone for a
+  // longhand, and with a 1 for a shorthand's, which it expands once it has
+  // resolved them.
+  it('keeps a var() as written, for the runtime to resolve', () => {
     expect(timing('.a { animation-duration: var(--d) }')).toEqual({
+      'animation-duration': ['var(--d)'],
+    });
+    const shorthand = ['rise var(--d) var(--e, ease) both', 1];
+    expect(
+      timing('.a { animation: rise var(--d) var(--e, ease) both }'),
+    ).toEqual({
+      'animation-name': shorthand,
+      'animation-duration': shorthand,
+      'animation-delay': shorthand,
+      'animation-iteration-count': shorthand,
+    });
+    expect(timing('.a { transition: var(--t) }')).toEqual({
+      'transition-property': ['var(--t)', 1],
+      'transition-duration': ['var(--t)', 1],
+      'transition-delay': ['var(--t)', 1],
+    });
+  });
+
+  it("can't read a CSS-wide keyword", () => {
+    expect(timing('.a { animation-duration: inherit }')).toEqual({
       'animation-duration': null,
     });
     expect(timing('.a { transition: inherit }')).toEqual({
@@ -168,4 +197,73 @@ describe('animationTimingOf', () => {
       'transition-delay': null,
     });
   });
+});
+
+describe('longhandsOf', () => {
+  it("gives each longhand's comma list, or null for an invalid layer", () => {
+    expect(
+      longhandsOf('rise 200ms ease-out both, spin 1s infinite', false),
+    ).toEqual(['rise, spin', '200ms, 1s', '0s, 0s', '1, infinite']);
+    expect(longhandsOf('opacity 150ms 20ms', true)).toEqual([
+      'opacity',
+      '150ms',
+      '20ms',
+    ]);
+    expect(longhandsOf('fade slide 1s', false)).toBeNull();
+  });
+});
+
+describe('substituteVariables', () => {
+  const values: Record<string, string | null | undefined> = {
+    '--d': '200ms',
+    '--unknown': null,
+  };
+  const lookup = (name: string) => values[name];
+
+  it('puts each variable’s value in place of its var()', () => {
+    expect(substituteVariables('rise var(--d) VAR( --d ) both', lookup)).toBe(
+      'rise 200ms 200ms both',
+    );
+    expect(substituteVariables('1s', lookup)).toBe('1s');
+  });
+
+  it('takes the fallback of a variable that isn’t set, itself substituted', () => {
+    expect(substituteVariables('var(--x, var(--d))', lookup)).toBe('200ms');
+    expect(
+      substituteVariables('var(--x, cubic-bezier(0, 0, 1, 1))', lookup),
+    ).toBe('cubic-bezier(0, 0, 1, 1)');
+    expect(substituteVariables('a var(--x,) b', lookup)).toBe('a  b');
+  });
+
+  it('is undefined for a variable that isn’t set and has no fallback', () => {
+    expect(substituteVariables('rise var(--x) both', lookup)).toBeUndefined();
+    expect(substituteVariables('var(--x, var(--y))', lookup)).toBeUndefined();
+  });
+
+  it('is null for a variable it can’t tell, whatever its fallback', () => {
+    expect(substituteVariables('var(--unknown, 1s)', lookup)).toBeNull();
+    expect(substituteVariables('var(--x, var(--unknown))', lookup)).toBeNull();
+  });
+
+  it('reads a var() whose parenthesis the value never closes to its end, as CSS does', () => {
+    expect(substituteVariables('rise var(--x, 1s', lookup)).toBe('rise 1s');
+  });
+
+  it('leaves alone a function whose name only ends in var', () => {
+    expect(substituteVariables('_var(--d) my-var(--d)', lookup)).toBe(
+      '_var(--d) my-var(--d)',
+    );
+  });
+});
+
+// The runtime expands a shorthand and substitutes variables once it has
+// the page's values, with a copy of the same code.
+it('parses shorthands and substitutes variables as the runtime does', () => {
+  const region = (path: string): string =>
+    /\/\/ #region shorthands and variables[\s\S]*?\/\/ #endregion/.exec(
+      readFileSync(new URL(path, import.meta.url), 'utf-8'),
+    )![0];
+  expect(region('../../runtime/src/lib/lynx-element/animation-timing.ts')).toBe(
+    region('./animation-timing.ts'),
+  );
 });

@@ -7,6 +7,7 @@ import {
 import {
   ANIMATION_TIMING_PROPERTIES,
   animationTimingOf,
+  type AnimationTimingValue,
 } from './animation-timing.js';
 import {
   ATTRIBUTE_CLASS_PREFIX,
@@ -19,6 +20,7 @@ import {
   isRelativeFontSize,
   OUTRANKING_SPECIFICITY,
 } from './text-inheritance.js';
+import { PageVariableCollector, type PageVariables } from './page-variables.js';
 
 /**
  * The bit for a rule that can change how an element lays its children out:
@@ -246,19 +248,21 @@ export type AttributeSelectorEntry =
  * read with `getComputedStyle()` (see animation-timing.ts): the tokens and
  * ancestors, as in StyleIndexRule, the property, by its place in
  * ANIMATION_TIMING_PROPERTIES, its value as the runtime answers it, and
- * where it stands in the cascade, as in QuotesRule. The value is null where
- * the runtime can't tell what it is or where it applies: a value from a
- * `var()` or a CSS-wide keyword, a selector it can't check all of, or a
- * rule in a `@media` or another at-rule, or nested in another rule. The
- * runtime answers no animation for it, and the build warns about the
- * `animate.enter` and `animate.leave` classes such a rule names (see
- * animate-classes.ts).
+ * where it stands in the cascade, as in QuotesRule. A value that holds a
+ * `var()` is as written, in an array (see AnimationTimingValue), and the
+ * runtime resolves it from the index's `pageVariables`. The value is null
+ * where the runtime can't tell what it is or where it applies: a CSS-wide
+ * keyword, a selector it can't check all of, or a rule in a `@media` or
+ * another at-rule, or nested in another rule. The runtime answers no
+ * animation for it, and the build warns about the `animate.enter` and
+ * `animate.leave` classes such a rule names (see animate-classes.ts), and
+ * those of a `var()` the page's variables don't resolve.
  */
 export type AnimationTimingRule = [
   tokens: string[],
   ancestors: AncestorStep[],
   property: number,
-  value: string | null,
+  value: AnimationTimingValue,
   rank: number,
   sheet: number,
   order: number,
@@ -278,7 +282,9 @@ export type AnimationTimingRule = [
  * the conditions of the attribute selectors the build turned into classes,
  * left out when there are none, as in an app with no attribute selectors or
  * with the rewrite turned off. `displays` and `visibilities` list the rules
- * that set those, each left out when there are none.
+ * that set those, each left out when there are none. `pageVariables` has
+ * the page's values of the variables the `animations` read (see
+ * page-variables.ts), left out when no timing holds a `var()`.
  */
 export type StyleIndex = {
   rules: StyleIndexRule[];
@@ -286,6 +292,7 @@ export type StyleIndex = {
   quotes?: QuotesRule[];
   attributes?: Record<string, AttributeSelectorEntry[]>;
   animations?: AnimationTimingRule[];
+  pageVariables?: PageVariables;
   displays?: DisplayRule[];
   visibilities?: VisibilityRule[];
 };
@@ -505,6 +512,7 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
   const animations: AnimationTimingRule[] = [];
   const displays: DisplayRule[] = [];
   const visibilities: VisibilityRule[] = [];
+  const variables = new PageVariableCollector();
   for (const [sheet, css] of stylesheets.entries()) {
     let root;
     try {
@@ -515,6 +523,7 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
     root.walkRules((rule) => {
       if (inNonSelectorAtRule(rule)) return;
       collectAttributeClasses(rule.selector, attributeClasses);
+      variables.add(rule, sheet, IMPORTANT_RANK);
       const quotesDeclaration = quotesOf(rule);
       if (quotesDeclaration) {
         for (const subject of subjectsOf(rule.selector)) {
@@ -646,7 +655,15 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
     }
     index.attributes = attributes;
   }
-  if (animations.length) index.animations = animations;
+  if (animations.length) {
+    index.animations = animations;
+    const pageVariables = variables.pageVariablesFor(
+      animations.flatMap(([, , , value]) =>
+        Array.isArray(value) ? [value[0]] : [],
+      ),
+    );
+    if (pageVariables) index.pageVariables = pageVariables;
+  }
   if (displays.length) index.displays = displays;
   if (visibilities.length) index.visibilities = visibilities;
   return index;

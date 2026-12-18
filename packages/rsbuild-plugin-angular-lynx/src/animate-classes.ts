@@ -1,4 +1,6 @@
 import path from 'node:path';
+import type { AnimationTimingValue } from './animation-timing.js';
+import { resolvesOnPage } from './page-variables.js';
 import type { StyleIndex } from './style-index.js';
 
 /**
@@ -9,11 +11,12 @@ import type { StyleIndex } from './style-index.js';
  * `getComputedStyle()`. Lynx's main thread has no computed styles, so the
  * runtime answers from the build's index of the app's rules (see
  * animation-timing.ts and style-index.ts), which can't follow every rule: a
- * value from a `var()`, a rule in a `@media`, or a selector the runtime
- * can't check all of. The runtime answers no animation there, so Angular
- * takes an enter class off a frame after adding it, and removes a leaving
- * element at once. The build can see the classes a template names, so it
- * warns about each one such a rule sets a timing for.
+ * `var()` the page's variables don't resolve (see page-variables.ts), a
+ * rule in a `@media`, or a selector the runtime can't check all of. The
+ * runtime answers no animation there, so Angular takes an enter class off a
+ * frame after adding it, and removes a leaving element at once. The build
+ * can see the classes a template names, so it warns about each one such a
+ * rule sets a timing for.
  */
 
 /**
@@ -52,9 +55,10 @@ export const scanCompiledOutputForAnimateClasses = (
 
 /**
  * The tokens of the rules whose timing the runtime can't tell: a rule whose
- * value is unknown (see the top of this file), and rules that require the
- * same of an element, at the same rank, whose stylesheets give a property
- * different values. The runtime can't tell which stylesheet comes later in
+ * value is unknown (see the top of this file) or holds a `var()` that the
+ * page's variables don't resolve (see resolvesOnPage), and rules that
+ * require the same of an element, at the same rank, whose stylesheets give a
+ * property different values. The runtime can't tell which stylesheet comes later in
  * Lynx's, so it takes a value only where their winners agree (its
  * matchedAnimationTimingFor), and the last rule in each stylesheet wins
  * there.
@@ -64,8 +68,11 @@ const unresolvedTokens = (index: StyleIndex): Set<string> => {
   // Each stylesheet's last value, by what its rules require and the property.
   const bySelector = new Map<
     string,
-    { tokens: string[]; values: Map<number, string | null> }
+    { tokens: string[]; values: Map<number, string> }
   >();
+  const unknown = (value: AnimationTimingValue): boolean =>
+    value === null ||
+    (Array.isArray(value) && !resolvesOnPage(value[0], index.pageVariables));
   for (const [
     tokens,
     ancestors,
@@ -74,12 +81,13 @@ const unresolvedTokens = (index: StyleIndex): Set<string> => {
     rank,
     sheet,
   ] of index.animations ?? []) {
-    if (value === null) for (const token of tokens) unresolved.add(token);
+    if (unknown(value)) for (const token of tokens) unresolved.add(token);
     const key = JSON.stringify([tokens, ancestors, property, rank]);
     let entry = bySelector.get(key);
     if (!entry) bySelector.set(key, (entry = { tokens, values: new Map() }));
     // The index lists the rules in order, so a later one replaces it.
-    entry.values.set(sheet, value);
+    // A `var()` as written, which is the same in both where they agree.
+    entry.values.set(sheet, JSON.stringify(value));
   }
   for (const { tokens, values } of bySelector.values()) {
     if (new Set(values.values()).size < 2) continue;
@@ -105,11 +113,13 @@ export const unresolvedAnimateClassWarnings = (
       warnings.push(
         `${path.relative(process.cwd(), file)}: animate.enter or animate.leave ` +
           `uses the class "${name}", whose animation or transition timing ` +
-          "the build can't resolve to one value: a rule for it uses var(), " +
-          'is inside @media or another at-rule, or has a selector the ' +
-          "runtime can't match, or two stylesheets give it different " +
-          'values. On iOS and Android its animation is then ' +
-          'cut short: set its animation or transition in a plain rule for ' +
+          "the build can't resolve to one value: a rule for it uses var() " +
+          'with a variable no page rule sets (page, :root, page.dark, ' +
+          'page.platform-<name>), or one another rule sets too, is inside ' +
+          "@media or another at-rule, or has a selector the runtime can't " +
+          'match, or two stylesheets give it different values. On iOS and ' +
+          'Android its animation is then cut short: set its variables on ' +
+          'the page, or its animation or transition in a plain rule for ' +
           'the class, or use (animate.enter) / (animate.leave) with ' +
           'animationComplete().',
       );

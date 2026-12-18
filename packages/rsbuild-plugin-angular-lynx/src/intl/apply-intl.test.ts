@@ -204,6 +204,54 @@ describe('renderIntlModule', () => {
     );
   });
 
+  it("loads the data a locale's language has when no locale has any the API uses, as FormatJS has no fallback without data", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'en-XA',
+      locales: [],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // Without any, every call throws "Missing locale data". With en's, en-XA
+    // formats in the phone's language, or in en.
+    expect(imports(module.source)).toEqual([
+      './canonical-locales.js',
+      'intl-locale/polyfill.js',
+      'intl-pluralrules/polyfill.js',
+      'intl-pluralrules/locale-data/en.js',
+      'intl-numberformat/polyfill.js',
+      'intl-numberformat/locale-data/en.js',
+    ]);
+    expect(module.missingLocales.get('NumberFormat')).toEqual(['en-XA']);
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'en'],
+        ['NumberFormat', 'en'],
+      ]),
+    );
+  });
+
+  it("falls back, for each API, to the first of the app's locales it has data for", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'az-IR',
+      locales: ['zh-TW', 'en-XA'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // PluralRules uses az's rules for az-IR; NumberFormat has none for it.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'az-IR'],
+        ['NumberFormat', 'zh-TW'],
+      ]),
+    );
+    // en's isn't loaded: the app's other locales give the fallback.
+    expect(imports(module.source)).not.toContain(
+      'intl-numberformat/locale-data/en.js',
+    );
+  });
+
   it('says which packages to install when they are missing', () => {
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'intl-'));
     try {
@@ -450,9 +498,23 @@ describe('applyIntl', () => {
       ]);
     });
 
-    it('has no fallback to name when no locale has data', () => {
+    it("says an API can't format at all when it has no data for any locale", () => {
       expect(warnings(['ListFormat'], 'tlh', [])).toEqual([
-        "Intl.ListFormat: FormatJS has no data for tlh, so it formats tlh in the phone's language, which differs from phone to phone. Set angular.json's i18n.sourceLocale to one it has data for.",
+        "Intl.ListFormat: FormatJS has no data for tlh, nor for any of the app's locales, so it can't format at all on the phone. Set angular.json's i18n.sourceLocale to one it has data for.",
+      ]);
+    });
+
+    it("names the fallback of an API without data for any locale's own tag: the data of its language", () => {
+      expect(warnings(['NumberFormat'], 'en-XA', [])).toEqual([
+        "Intl.PluralRules and Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it('groups APIs only when they fall back to the same locale', () => {
+      expect(warnings(['NumberFormat'], 'az-IR', ['zh-TW', 'en-XA'])).toEqual([
+        "Intl.NumberFormat: FormatJS has no data for az-IR (it doesn't use az's for it), so it formats az-IR in the phone's language, which differs from phone to phone, or in zh-TW when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as az.",
+        "Intl.PluralRules: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in az-IR when the app has no data for that. Leave en-XA out of angular.json's i18n.locales, or list en in its place.",
+        "Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in zh-TW when the app has no data for that. Leave en-XA out of angular.json's i18n.locales, or list en in its place.",
       ]);
     });
 

@@ -54,6 +54,13 @@ export type IntlModule = {
    * which FormatJS doesn't use for them, that form: `en` for `en-XA`.
    */
   readonly unusedDataLocales: ReadonlyMap<string, string>;
+  /**
+   * The locale each API formats in when it has no data for the one asked
+   * for, nor for the phone's language: the first of the app's locales it has
+   * data for, or else the data it loaded for none of them (`en` for an app
+   * whose only locale is `en-XA`). None when it has no data at all.
+   */
+  readonly fallbackLocales: ReadonlyMap<IntlApi, string>;
 };
 
 /**
@@ -137,6 +144,7 @@ export const renderIntlModule = ({
   const unusedDataLocales = new Map<string, string>();
   const localeDataAliases: Partial<Record<IntlApi, Record<string, string>>> =
     {};
+  const fallbackLocales = new Map<IntlApi, string>();
   for (const { api, package: name, ownData, perLanguage } of packages) {
     const dir = dirs.get(name)!;
     imports.push(path.join(dir, 'polyfill.js'));
@@ -152,6 +160,8 @@ export const renderIntlModule = ({
     // none: on a device, the tag resolves to the phone's language instead.
     const match = loadLocaleMatcher(dir);
     const supported = loadSupportedLocales(dir);
+    // The first data FormatJS doesn't use for the tag it was found for.
+    let firstUnused: string | undefined;
     for (const tag of tags) {
       let dataLocale = findDataLocale(
         tag,
@@ -180,6 +190,7 @@ export const renderIntlModule = ({
         } else {
           missingLocales.set(api, [...(missingLocales.get(api) ?? []), tag]);
           if (unused !== undefined) unusedDataLocales.set(tag, unused);
+          firstUnused ??= unused;
           continue;
         }
       }
@@ -191,6 +202,17 @@ export const renderIntlModule = ({
       }
     }
     dataFiles.set(api, files);
+    // FormatJS falls back to the first data it loaded, and without any,
+    // every call throws ("Missing locale data"). So when none of the app's
+    // locales has data it uses, the data of the first one's language loads
+    // anyway, as the fallback: `en`'s for an app whose only locale is `en-XA`.
+    const [served] = files.keys();
+    if (served !== undefined) {
+      fallbackLocales.set(api, served);
+    } else if (firstUnused !== undefined) {
+      imports.push(path.join(dir, 'locale-data', `${firstUnused}.js`));
+      fallbackLocales.set(api, firstUnused);
+    }
   }
 
   const setup: Record<string, unknown> = { sourceLocale: tags[0] };
@@ -213,6 +235,7 @@ export const renderIntlModule = ({
     dataFiles,
     missingLocales,
     unusedDataLocales,
+    fallbackLocales,
   };
 };
 
@@ -228,31 +251,36 @@ const listOf = (items: readonly string[]): string =>
  * A warning for each of the app's locales FormatJS has no data for, with the
  * APIs that lack it. Such a locale doesn't fail: FormatJS formats it in its
  * default locale, the phone's language when the app has data for that (see
- * runtime.ts), so it formats differently on each phone, and the fallback is
- * the first of the app's locales with data, the source locale's first.
+ * runtime.ts), so it formats differently on each phone, and otherwise in the
+ * API's fallback (see {@link IntlModule}'s `fallbackLocales`). APIs whose
+ * fallbacks differ get a warning each. An API with no data at all throws.
  *
  * @param tags - The app's locales, as {@link appLocales} gives them.
  */
 export const missingLocaleWarnings = (
-  { missingLocales, unusedDataLocales }: IntlModule,
+  { missingLocales, unusedDataLocales, fallbackLocales }: IntlModule,
   tags: readonly string[],
 ): string[] =>
   tags.flatMap((tag) => {
-    const apis = [...missingLocales]
-      .filter(([, missing]) => missing.includes(tag))
-      .map(([api]) => api);
-    if (apis.length === 0) return [];
+    const byFallback = new Map<string | undefined, IntlApi[]>();
+    for (const [api, missing] of missingLocales) {
+      if (!missing.includes(tag)) continue;
+      const fallback = fallbackLocales.get(api);
+      byFallback.set(fallback, [...(byFallback.get(fallback) ?? []), api]);
+    }
     const unused = unusedDataLocales.get(tag);
-    const fallback = tags.find((other) =>
-      apis.every((api) => !missingLocales.get(api)!.includes(other)),
-    );
     const fix =
       tag === tags[0]
         ? `Set angular.json's i18n.sourceLocale to one it has data for${unused === undefined ? '' : `, such as ${unused}`}.`
         : `Leave ${tag} out of angular.json's i18n.locales${unused === undefined ? '' : `, or list ${unused} in its place`}.`;
-    return [
-      `${listOf(apis.map((api) => `Intl.${api}`))}: FormatJS has no data for ${tag}${unused === undefined ? '' : ` (it doesn't use ${unused}'s for it)`}, so ${apis.length === 1 ? 'it formats' : 'they format'} ${tag} in the phone's language, which differs from phone to phone${fallback === undefined ? '' : `, or in ${fallback} when the app has no data for that`}. ${fix}`,
-    ];
+    return [...byFallback].map(([fallback, apis]) => {
+      const names = listOf(apis.map((api) => `Intl.${api}`));
+      const it = apis.length === 1 ? 'it' : 'they';
+      const missing = `FormatJS has no data for ${tag}${unused === undefined ? '' : ` (it doesn't use ${unused}'s for it)`}`;
+      return fallback === undefined
+        ? `${names}: ${missing}, nor for any of the app's locales, so ${it} can't format at all on the phone. ${fix}`
+        : `${names}: ${missing}, so ${it} ${apis.length === 1 ? 'formats' : 'format'} ${tag} in the phone's language, which differs from phone to phone, or in ${fallback} when the app has no data for that. ${fix}`;
+    });
   });
 
 /**

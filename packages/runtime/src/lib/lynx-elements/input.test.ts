@@ -341,6 +341,32 @@ describe('LynxInput autocomplete', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  // On the web the attribute is a list of tokens: sections, address scopes
+  // and a trailing webauthn around the field name, which comes last.
+  it.each([
+    'username webauthn',
+    'section-login current-password',
+    'work email',
+    ' Shipping\tEMAIL ',
+  ])(
+    'reads the field name in the token list %j, without a warning',
+    (token) => {
+      field().ngOnChanges({ autocomplete: change(token) });
+
+      expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocomplete', token);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['given-name webauthn', 'webauthn', 'username street-address'])(
+    'warns about the token list %j, whose field name the app builds ignore',
+    (token) => {
+      field().ngOnChanges({ autocomplete: change(token) });
+
+      expect(warn).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('takes the attribute away, without a warning, when it turns undefined', () => {
     field().ngOnChanges({ autocomplete: laterChange('username', undefined) });
 

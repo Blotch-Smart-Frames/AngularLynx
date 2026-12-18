@@ -43,11 +43,17 @@ final class InputUI: LynxUIInput {
   /// `ios-auto-correct` as the app set it, or nil when it didn't.
   private var autoCorrect: Bool?
 
-  /// The content type for an `autocomplete` token, read as the web reads
-  /// it, whatever its case, or nil for none.
-  static func contentType(for token: String?) -> UITextContentType? {
-    guard let token else { return nil }
-    return contentTypes[token.trimmingCharacters(in: .whitespaces).lowercased()]
+  /// The content type for an `autocomplete` token list, or nil for none.
+  /// It reads the field name as the web does: the last token, whatever its
+  /// case, before a trailing `webauthn`. The tokens before it (a
+  /// `section-*`, `shipping` or `billing`, `home` or `work`) have nothing to
+  /// set, so they're skipped.
+  static func contentType(for tokens: String?) -> UITextContentType? {
+    guard let tokens else { return nil }
+    var list = tokens.lowercased().split(whereSeparator: \.isWhitespace)
+    if list.last == "webauthn" { list.removeLast() }
+    guard let name = list.last else { return nil }
+    return contentTypes[String(name)]
   }
 
   /// The attributes this class adds, as Lynx finds a Swift element's: an

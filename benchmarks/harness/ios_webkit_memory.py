@@ -100,7 +100,14 @@ def record(udid, trace, limit):
         started.set()
 
     threading.Thread(target=read, daemon=True).start()
-    if not started.wait(120) or process.poll() is not None:
+    try:
+        ready = started.wait(120) and process.poll() is None
+    except BaseException:
+        # Ctrl-C while xctrace starts: it runs in a session of its own, so
+        # it would keep recording every process on the phone for the hour.
+        os.killpg(process.pid, signal.SIGKILL)
+        raise
+    if not ready:
         os.killpg(process.pid, signal.SIGKILL)
         raise SystemExit(f"xctrace didn't start recording: {''.join(output)[-800:]}")
     return process, output
@@ -151,7 +158,10 @@ def launches(rows, apps, memory_at):
                 theirs = samples[other]
                 if not start <= theirs[0][0] <= end:
                     continue
-                webkit[name[len(WEBKIT):]] = min(theirs, key=lambda s: abs(s[0] - moment))[1]
+                # Summed by name: an app can have two of one kind, such as a
+                # WebContent process for each of two pages.
+                kind = name[len(WEBKIT):]
+                webkit[kind] = webkit.get(kind, 0) + min(theirs, key=lambda s: abs(s[0] - moment))[1]
             found.append((app, pid, start, app_bytes, webkit))
     return found
 
@@ -186,8 +196,8 @@ def main():
     if not trace:
         trace = os.path.join(tempfile.mkdtemp(prefix="ios-webkit-memory-"), "session.trace")
         process, output = record(args.device, trace, 3600)
-        print(f"recording every process into {trace}", flush=True)
         try:
+            print(f"recording every process into {trace}", flush=True)
             extra = args.session[1:] if args.session[:1] == ["--"] else args.session
             subprocess.run(
                 [
@@ -268,10 +278,15 @@ def write(found, started, session_csv, out):
             row["memory_mb"] = f"{own + total:.1f}"
             # The probe's peak is its process's alone.
             row["peak_memory_mb"] = ""
-    with open(out, "w", newline="") as file:
+    # Written beside its name and then moved over it, as ios_session.py's
+    # exporter does, so an interruption leaves an earlier export whole
+    # rather than a partial CSV the website would read.
+    partial = out + ".partial"
+    with open(partial, "w", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         writer.writerows(rows)
+    os.replace(partial, out)
     print(f"wrote {out}", flush=True)
 
 

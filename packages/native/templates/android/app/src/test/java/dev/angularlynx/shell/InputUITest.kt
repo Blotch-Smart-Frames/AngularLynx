@@ -1,6 +1,7 @@
 package dev.angularlynx.shell
 
 import android.text.InputType
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -45,5 +46,37 @@ class InputUITest {
         assertEquals(next or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING, on.imeOptions)
         assertEquals(text, on.inputType)
         assertEquals(next, keyboardSettings(text, on.imeOptions, false).imeOptions)
+    }
+
+    @Test
+    fun hintsEachAutocompleteTokenForAutofill() {
+        val expected = mapOf(
+            "username" to View.AUTOFILL_HINT_USERNAME,
+            "email" to View.AUTOFILL_HINT_EMAIL_ADDRESS,
+            "current-password" to View.AUTOFILL_HINT_PASSWORD,
+            "new-password" to "newPassword",
+            "one-time-code" to "smsOTPCode",
+        )
+        for ((token, hint) in expected) {
+            assertEquals(Autofill(listOf(hint), View.IMPORTANT_FOR_AUTOFILL_YES), autofill(token))
+        }
+    }
+
+    @Test
+    fun readsTokensAsTheWebDoesWhateverTheirCase() {
+        assertEquals(autofill("current-password"), autofill(" Current-Password "))
+    }
+
+    @Test
+    fun keepsAutofillAwayForOff() {
+        assertEquals(Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_NO), autofill("off"))
+    }
+
+    @Test
+    fun leavesItToAndroidForOnNoneOrATokenItDoesNotKnow() {
+        val auto = Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_AUTO)
+        for (token in listOf("on", null, "", "street-address")) {
+            assertEquals(auto, autofill(token))
+        }
     }
 }

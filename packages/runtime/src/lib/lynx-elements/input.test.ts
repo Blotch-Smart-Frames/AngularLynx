@@ -11,7 +11,15 @@ import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { By } from '@angular/platform-browser';
 import { LynxInput, LynxTextarea } from './input';
 
@@ -279,5 +287,91 @@ describe.each([
     const { field, element } = render(`[${name}]="on"`);
     expect(field[name]).toBeUndefined();
     expect(element.hasAttribute(name)).toBe(false);
+  });
+});
+
+describe('LynxInput autocomplete', () => {
+  let fakeEl: {
+    setAttribute: ReturnType<typeof vi.fn>;
+    removeAttribute: ReturnType<typeof vi.fn>;
+    setProperty: ReturnType<typeof vi.fn>;
+  };
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    fakeEl = {
+      setAttribute: vi.fn(),
+      removeAttribute: vi.fn(),
+      setProperty: vi.fn(),
+    };
+    TestBed.configureTestingModule({
+      providers: [{ provide: ElementRef, useValue: { nativeElement: fakeEl } }],
+    });
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  const field = () => TestBed.runInInjectionContext(() => new LynxInput());
+
+  it.each([
+    'on',
+    'off',
+    'username',
+    'email',
+    'current-password',
+    'new-password',
+    'one-time-code',
+  ])('hands %s to the field as its attribute, without a warning', (token) => {
+    field().ngOnChanges({ autocomplete: change(token) });
+
+    // The shells' InputUI read it on Android and iOS, and the web preview's
+    // <x-input> passes it to its <input>.
+    expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocomplete', token);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('reads a token as the web does, whatever its case and spaces', () => {
+    field().ngOnChanges({ autocomplete: change(' Current-Password ') });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('takes the attribute away, without a warning, when it turns undefined', () => {
+    field().ngOnChanges({ autocomplete: laterChange('username', undefined) });
+
+    expect(fakeEl.removeAttribute).toHaveBeenCalledWith('autocomplete');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('warns in development about a token the app builds ignore, and still sets it', () => {
+    field().ngOnChanges({ autocomplete: change('street-address') });
+
+    // The web preview's browser may still read it.
+    expect(fakeEl.setAttribute).toHaveBeenCalledWith(
+      'autocomplete',
+      'street-address',
+    );
+    expect(warn).toHaveBeenCalledTimes(1);
+    const [message] = warn.mock.calls[0] as [string];
+    expect(message).toContain('"street-address"');
+    expect(message).toContain('current-password');
+    expect(message).toContain('one-time-code');
+  });
+
+  it('says nothing about an unknown token in a production build', () => {
+    vi.stubGlobal('ngDevMode', false);
+
+    field().ngOnChanges({ autocomplete: change('street-address') });
+
+    expect(fakeEl.setAttribute).toHaveBeenCalledWith(
+      'autocomplete',
+      'street-address',
+    );
+    expect(warn).not.toHaveBeenCalled();
   });
 });

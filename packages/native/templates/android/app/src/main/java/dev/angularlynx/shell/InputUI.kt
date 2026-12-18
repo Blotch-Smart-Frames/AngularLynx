@@ -1,7 +1,9 @@
 package dev.angularlynx.shell
 
 import android.content.Context
+import android.os.Build
 import android.text.InputType
+import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import com.lynx.tasm.behavior.Behavior
@@ -26,6 +28,12 @@ import com.lynx.xelement.input.LynxUIInput
  *   an address. XElement already turns suggestions off for any typed input;
  *   nothing turned learning off. iOS's `ios-auto-correct` and
  *   `ios-spell-check` are its counterparts there.
+ * - `autocomplete`, with the web's tokens, tells autofill services and
+ *   password managers what the field holds (`setAutofillHints`): a saved
+ *   sign-in's username and password, a new password to generate, a code
+ *   from a text message. XElement sets no hints, so a password manager had
+ *   to guess from the input type, and couldn't tell a new password from
+ *   the current one. iOS's `InputUI.swift` reads the same tokens.
  *
  * XElement's `type` setter is final, so the input type is corrected after
  * each update's props, in onPropsUpdated, rather than in place of it.
@@ -36,6 +44,20 @@ class InputUI(context: LynxContext) : LynxUIInput(context) {
     @LynxProp(name = "android-incognito", defaultBoolean = false)
     fun setIncognito(value: Boolean) {
         incognito = value
+    }
+
+    /**
+     * Lynx passes null when the attribute is taken away, which leaves
+     * autofill to Android again. Hints need Android 8 (API 26), where
+     * autofill came in: earlier, there's nothing to tell.
+     */
+    @LynxProp(name = "autocomplete")
+    fun setAutocomplete(value: String?) {
+        val view = mView ?: return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val wanted = autofill(value)
+        view.setAutofillHints(*wanted.hints.toTypedArray())
+        view.importantForAutofill = wanted.importance
     }
 
     override fun onPropsUpdated() {
@@ -98,4 +120,39 @@ internal fun keyboardSettings(inputType: Int, imeOptions: Int, incognito: Boolea
         imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING.inv()
     }
     return KeyboardSettings(type, options)
+}
+
+/**
+ * What a field tells Android's autofill: its hints, and whether autofill
+ * should look at it (`View.IMPORTANT_FOR_AUTOFILL_*`).
+ */
+internal data class Autofill(val hints: List<String>, val importance: Int)
+
+/**
+ * The hints for each `autocomplete` token, as the web spells them. The new
+ * password's and the code's are AndroidX autofill's `HintConstants`, written
+ * out rather than adding the library for two strings. The runtime's
+ * `LynxAutocomplete` lists the same tokens.
+ */
+private val AUTOFILL_HINTS = mapOf(
+    "username" to View.AUTOFILL_HINT_USERNAME,
+    "email" to View.AUTOFILL_HINT_EMAIL_ADDRESS,
+    "current-password" to View.AUTOFILL_HINT_PASSWORD,
+    "new-password" to "newPassword",
+    "one-time-code" to "smsOTPCode",
+)
+
+/**
+ * What an `autocomplete` token asks of autofill. A known token gives its
+ * hint and asks autofill to look at the field; `off` asks it not to. `on`,
+ * none, and a token Android has no hint for leave it to Android's own
+ * guess from the input type, as before the attribute (the runtime warns
+ * about an unknown one in development). Tokens are read as the web reads
+ * them, whatever their case.
+ */
+internal fun autofill(token: String?): Autofill {
+    val name = token?.trim()?.lowercase()
+    if (name == "off") return Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_NO)
+    val hint = AUTOFILL_HINTS[name] ?: return Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_AUTO)
+    return Autofill(listOf(hint), View.IMPORTANT_FOR_AUTOFILL_YES)
 }

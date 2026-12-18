@@ -1,49 +1,7 @@
 import type { RsbuildPluginAPI } from '@lynx-js/rspeedy';
 import type { AtRule, Container, PluginCreator } from 'postcss';
 import selectorParser from 'postcss-selector-parser';
-
-/**
- * The tags the runtime creates a Lynx element of the same name for. A copy of
- * `LYNX_ELEMENT_TAGS` in the runtime's lynx-document/element-tags.ts, which
- * this package can't import (it runs in Node, the runtime in Lynx), kept the
- * same by a test.
- */
-export const LYNX_ELEMENT_TAGS: ReadonlySet<string> = new Set([
-  'page',
-  'view',
-  'text',
-  'raw-text',
-  'inline-truncation',
-  'image',
-  'scroll-view',
-  'list',
-  'list-item',
-  'block',
-  'if',
-  'for',
-  'frame',
-  'input',
-  'textarea',
-  'overlay',
-  'svg',
-  'viewpager',
-  'viewpager-item',
-  'refresh',
-  'refresh-header',
-  'title-bar-view',
-  'scroll-coordinator',
-  'scroll-coordinator-header',
-  'scroll-coordinator-toolbar',
-  'scroll-coordinator-slot',
-  'scroll-coordinator-slot-drag',
-  'blur-view',
-  'webview',
-  'video',
-  'cover-view',
-  'canvas',
-  'apple-sign-in-button',
-  'comment',
-]);
+import { LYNX_ELEMENT_TAGS } from './drawn-tags.js';
 
 /**
  * The HTML text tags that share a line with the text beside them, which the

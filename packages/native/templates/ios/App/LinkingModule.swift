@@ -144,8 +144,9 @@ final class LinkingModule: NSObject, LynxModule, SFSafariViewControllerDelegate 
   }
 
   /// Opens Mail at its inbox, through its `message:` scheme, and calls back
-  /// once it's opening. iOS lets an app open no other mail app's inbox: a
-  /// `mailto:` link would start a new message instead. Mail can be deleted,
+  /// once it's opening. iOS has no way to open the default mail app, so this
+  /// opens Apple's Mail; other mail apps open through their own schemes
+  /// with openURL. A `mailto:` link would start a new message instead. Mail can be deleted,
   /// and the Simulator has none, so iOS then opens nothing and this calls
   /// back `failed`. Like openURL, it needs no LSApplicationQueriesSchemes
   /// entry.

@@ -681,9 +681,11 @@ export class LynxLinking {
    * emailed the person a link or a code offers: "Open Mail". It's not
    * {@link openURL} with `mailto:`, which starts a new message.
    *
-   * - **iOS:** Apple's Mail, through `message://`. iOS lets an app open no
-   *   other mail app's inbox: someone who reads mail elsewhere gets Mail, or,
-   *   if they've deleted it, the rejection.
+   * - **iOS:** iOS has no way to open the default mail app, so this opens
+   *   Apple's Mail, through `message://`, or rejects if it's been deleted. To
+   *   open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes`
+   *   (`googlegmail`, `ms-outlook`), then use {@link canOpenURL} and
+   *   {@link openURL} with it (`googlegmail://`).
    * - **Android:** the default mail app, or the chooser when there are
    *   several (an `ACTION_MAIN` intent for `CATEGORY_APP_EMAIL`).
    *

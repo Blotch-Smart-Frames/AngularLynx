@@ -152,7 +152,7 @@ protected async openMail(): Promise<void> {
 }
 ```
 
-On iOS it opens Apple's Mail (`message://`): iOS lets an app open no other mail app's inbox. On Android it opens the default mail app, or the chooser when there are several. It rejects with `failed` when the phone has no mail app, as when the person deleted Mail on iOS.
+iOS has no way to open the default mail app, so on iOS it opens Apple's Mail (`message://`). To open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes` (`googlegmail`, `ms-outlook`, as [above](#check-before-you-link)), then check it with `canOpenURL('googlegmail://')` and open it with `openURL('googlegmail://')`. On Android it opens the default mail app, or the chooser when there are several. It rejects with `failed` when the phone has no mail app, as when the person deleted Mail on iOS.
 
 ## In the web preview, Lynx Explorer and tests
 

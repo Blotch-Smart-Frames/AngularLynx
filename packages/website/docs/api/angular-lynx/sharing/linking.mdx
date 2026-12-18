@@ -1,6 +1,6 @@
 # LynxLinking
 
-Opens links outside the app, in the browser, in another app, or in a browser sheet over the app, opens the app's own page in the phone's Settings, and hears the links that open this one. `import { LynxLinking, LinkingError, type OpenInAppOptions, type LinkingErrorCode, type LynxLinkHandler } from '@blotch/angular-lynx';`
+Opens links outside the app, in the browser, in another app, or in a browser sheet over the app, opens the app's own page in the phone's Settings or the mail app at its inbox, and hears the links that open this one. `import { LynxLinking, LinkingError, type OpenInAppOptions, type LinkingErrorCode, type LynxLinkHandler } from '@blotch/angular-lynx';`
 
 [Open links outside the app](/guide/open-links) and [Open the app from a link](/guide/deep-links) show it in use.
 
@@ -169,7 +169,7 @@ openMailApp(): Promise<void>;
 
 Opens the phone's mail app at its inbox, for a screen that has just emailed the person a sign-in link or a code: "Open Mail". [`openURL('mailto:…')`](#lynxlinkingopenurl) starts a new message instead.
 
-- **iOS:** Apple's Mail, through its `message://` scheme. iOS lets an app open no other mail app's inbox, so someone who reads their mail elsewhere still gets Mail.
+- **iOS:** iOS has no way to open the default mail app, so this opens Apple's Mail, through its `message://` scheme. To open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes` (`googlegmail`, `ms-outlook`), check it with [`canOpenURL('googlegmail://')`](#lynxlinkingcanopenurl) and open it with [`openURL('googlegmail://')`](#lynxlinkingopenurl).
 - **Android:** the default mail app, or the chooser when the person has several and no default (an `ACTION_MAIN` intent for `CATEGORY_APP_EMAIL`).
 
 Resolves once the mail app is opening. Rejects with a [`LinkingError`](#linkingerror): `failed` when the phone has no mail app, as when the person deleted Mail on iOS, and `unavailable` in the web preview and Lynx Explorer, which can't open one.
@@ -254,7 +254,7 @@ class LinkingError extends Error {
 type LinkingErrorCode = 'unavailable' | 'failed';
 ```
 
-| `code`        | When                                                                                                                             |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable` | The host can't open links, or has no Settings page for the app. Only the apps `--platform` builds (`ng build` or `ng serve`) can |
-| `failed`      | Nothing on the device opens the URL, a browser sheet was already open, the browser blocked the new tab, or Settings didn't open  |
+| `code`        | When                                                                                                                                                       |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The host can't open links, has no Settings page for the app, or can't open the mail app. Only the apps `--platform` builds (`ng build` or `ng serve`) can  |
+| `failed`      | Nothing on the device opens the URL, a browser sheet was already open, the browser blocked the new tab, Settings didn't open, or the phone has no mail app |

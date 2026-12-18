@@ -255,16 +255,16 @@ The web preview (the **Preview** link `ng serve` prints, `/__web_preview`) can't
   "dependencies": {
     "@angular/core": "^22.3.0",
     "@angular/router": "^22.3.0",
-    "@blotch/angular-lynx": "22.3.0"
+    "@blotch/angular-lynx": "^22.3.0"
   },
   "devDependencies": {
-    "@blotch/angular-lynx-build": "22.3.0",
+    "@blotch/angular-lynx-build": "^22.3.0",
     "@lynx-js/types": "^4.4.2"
   }
 }
 ```
 
-`ng add` pins `@blotch/angular-lynx` to the exact version it installed, and adds `@blotch/angular-lynx-build` at that version; `add-testing` adds `@blotch/angular-lynx-testing-library` at it too. Every `@blotch` package is released at one version, and the build's rsbuild plugin writes imports of the runtime's own exports, so keep them on the same one and upgrade them together with `ng update @blotch/angular-lynx`.
+`ng add` adds `@blotch/angular-lynx-build` as a `^` range of the release it shipped in, as Angular's `ng add` and `ng new` save Angular's packages, and `add-testing` adds `@blotch/angular-lynx-testing-library` the same way. `@blotch/angular-lynx` stays as the package manager saved it (`^` with npm), and a spec the app already had (`~`, exact, a tag or a tarball) is left alone. Every `@blotch` package is released at one version, and the build's rsbuild plugin writes imports of the runtime's own exports, so the builders, the rsbuild plugin and the testing library each have an exact peer dependency on `@blotch/angular-lynx` at their own version, as `@angular/platform-browser` has on `@angular/core`. npm refuses an install that mixes releases (`ERESOLVE`, unless `legacy-peer-deps` is set or the install is `--force`d); Yarn, and pnpm without `strict-peer-dependencies`, only warn about the peer, so read their warnings. Upgrade them together with `ng update @blotch/angular-lynx`, not one on its own.
 
 `@blotch/angular-lynx-build` is the only build dependency, as `@angular/build` is for a web app. It brings RSpeedy, the QR code plugin, `@blotch/rsbuild-plugin-angular-lynx` and `@blotch/angular-lynx-native` (the iOS and Android app builder) with it. `@lynx-js/types` is `@blotch/angular-lynx`'s peer dependency, since its types import Lynx's (`TouchEvent` and the rest); `ng add` installs it.
 

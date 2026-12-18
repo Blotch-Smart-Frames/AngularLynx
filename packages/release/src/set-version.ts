@@ -49,10 +49,11 @@ for (const pkg of PUBLISHABLE_PACKAGES) {
 }
 
 // `npm version` leaves other packages' dependencies on the one it versions
-// alone, so move each pin and peer floor between published packages here,
-// then bring the lockfile in line with them. A peer floor moves to this
-// release too: the package imports what this release of its peer exports,
-// and an older floor lets npm install it with a peer that lacks them (#774).
+// alone, so move each pin and exact peer dependency between published
+// packages here, then bring the lockfile in line with them. A peer moves to
+// this release too: the package imports what this release of its peer
+// exports, and an older one lets npm install it with a peer that lacks them
+// (#774).
 for (const pkg of PUBLISHABLE_PACKAGES) {
   const pins = readInternalPins(pkg);
   const peers = readInternalPeers(pkg);
@@ -65,7 +66,7 @@ for (const pkg of PUBLISHABLE_PACKAGES) {
     json.dependencies[name] = version;
   }
   for (const { name } of peers) {
-    json.peerDependencies[name] = `^${version}`;
+    json.peerDependencies[name] = version;
   }
   writeFileSync(file, `${JSON.stringify(json, null, 2)}\n`);
 }

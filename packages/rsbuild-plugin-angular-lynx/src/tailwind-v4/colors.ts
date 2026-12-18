@@ -209,22 +209,44 @@ const NAMED_COLORS: Record<string, string> = {
  * Rewrites every color function in a declaration value that it can evaluate
  * statically. A function with `var()`, `calc()` or another dynamic part stays
  * as it is: Lynx drops it, as before.
+ *
+ * @param value - The declaration's value.
+ * @param channelVariables - The colors the stylesheet sets a `-rgb` channel
+ *   variable for, without the suffix (see {@link opacityMix}).
+ * @param onMissingChannels - Hears, once per value, of each color variable
+ *   whose opacity mix stays only for want of its channel variable: one
+ *   whose channels would leave the value no `color-mix()`, which Lynx drops.
+ * @returns The value, rewritten.
  */
 export const lowerColors = (
   value: string,
   channelVariables: ReadonlySet<string> = new Set(),
+  onMissingChannels: (variable: string) => void = () => {},
 ): string => {
   if (![...LOWERED_FUNCTIONS].some((name) => value.includes(`${name}(`))) {
     return value;
   }
   const parsed = valueParser(value);
-  rewriteColorFunctions(parsed.nodes, channelVariables);
-  return parsed.toString();
+  const missing = new Set<string>();
+  rewriteColorFunctions(parsed.nodes, channelVariables, missing);
+  const lowered = parsed.toString();
+  // A shadow color's outer mix, of an alpha variable, would stay with the
+  // channels too: they wouldn't help, so they aren't asked for.
+  if (
+    missing.size > 0 &&
+    !lowerColors(value, new Set([...channelVariables, ...missing])).includes(
+      'color-mix(',
+    )
+  ) {
+    missing.forEach((variable) => onMissingChannels(variable));
+  }
+  return lowered;
 };
 
 const rewriteColorFunctions = (
   nodes: Node[],
   channelVariables: ReadonlySet<string>,
+  missing: Set<string>,
 ): void => {
   for (const node of nodes) {
     if (node.type !== 'function') {
@@ -237,31 +259,34 @@ const rewriteColorFunctions = (
       Object.assign(node, { type: 'word', value: formatRgb(color) });
       continue;
     }
-    rewriteColorFunctions(node.nodes, channelVariables);
-    const mixed =
-      name === 'color-mix'
-        ? mixWithChannels(node.nodes, channelVariables)
-        : undefined;
-    if (mixed) {
-      Object.assign(node, { type: 'word', value: mixed });
+    rewriteColorFunctions(node.nodes, channelVariables, missing);
+    const mix = name === 'color-mix' ? opacityMix(node.nodes) : undefined;
+    if (mix && channelVariables.has(mix.variable)) {
+      Object.assign(node, {
+        type: 'word',
+        value: `rgba(var(${mix.variable}-rgb), ${mix.alpha})`,
+      });
+    } else if (mix) {
+      missing.add(mix.variable);
     }
   }
 };
 
 /**
- * Writes `color-mix(in <space>, var(--x) <p>, transparent)`, Tailwind's
+ * Reads `color-mix(in <space>, var(--x) <p>, transparent)`, Tailwind's
  * opacity modifier on a color that is a variable (`bg-primary/50` with the
- * @blotch/ui theme), as `rgba(var(--x-rgb), <p>)` when the stylesheet sets
- * `--x-rgb`, the color's channels with commas (`--primary-rgb: 24, 24, 27`).
- * Lynx substitutes a variable before it parses the color, so that reads as
- * `rgba(24, 24, 27, 0.5)`. Mixing with `transparent` keeps the color and
- * scales its alpha, in any color space. `channelVariables` holds the names
- * the stylesheet sets, without `-rgb`.
+ * @blotch/ui theme), which the build writes as `rgba(var(--x-rgb), <p>)`
+ * when the stylesheet sets `--x-rgb`, the color's channels with commas
+ * (`--primary-rgb: 24, 24, 27`). Lynx substitutes a variable before it
+ * parses the color, so that reads as `rgba(24, 24, 27, 0.5)`. Mixing with
+ * `transparent` keeps the color and scales its alpha, in any color space.
+ *
+ * @param nodes - The arguments of a `color-mix()`.
+ * @returns The variable and the alpha, or `undefined` for any other mix.
  */
-const mixWithChannels = (
+const opacityMix = (
   nodes: Node[],
-  channelVariables: ReadonlySet<string>,
-): string | undefined => {
+): { variable: string; alpha: number } | undefined => {
   const parts = splitByComma(nodes);
   if (parts.length !== 3) {
     return undefined;
@@ -279,7 +304,6 @@ const mixWithChannels = (
     second.length === 1 && second[0]!.value.toLowerCase() === 'transparent';
   if (
     !name ||
-    !channelVariables.has(name) ||
     variable!.nodes.length !== 1 ||
     !isTransparent ||
     percentage.length > 1 ||
@@ -288,18 +312,66 @@ const mixWithChannels = (
     return undefined;
   }
   const alpha = percentage[0] ? Number(percentage[0].number) / 100 : 0.5;
-  return `rgba(var(${name}-rgb), ${Number(alpha.toFixed(4))})`;
+  return { variable: name, alpha: Number(alpha.toFixed(4)) };
+};
+
+/**
+ * The channels of an opaque color, with commas, as a `-rgb` channel variable
+ * holds them (see {@link opacityMix}): `225, 29, 72` for `#e11d48`.
+ *
+ * @param value - A declaration's value.
+ * @returns The channels, or `undefined` when the value isn't one opaque
+ *   color this can evaluate.
+ */
+export const colorChannels = (value: string): string | undefined => {
+  const color = oneColor(value);
+  return color && clamp01(color.alpha) === 1 ? rgbChannels(color) : undefined;
+};
+
+/**
+ * Whether a value holds one color, alone or in a shorthand
+ * (`1px solid rgba(0, 0, 0, 0.5)`), and it isn't opaque, such as the
+ * `rgba()` an opacity modifier on a color Tailwind knows is lowered to.
+ *
+ * @param value - A declaration's value.
+ * @returns Whether exactly one of its parts is a color this can evaluate,
+ *   with an alpha below 1.
+ */
+export const isTranslucent = (value: string): boolean => {
+  const colors = valueParser(value).nodes.flatMap((node) => {
+    const color = parseColor(node);
+    return color ? [color] : [];
+  });
+  return colors.length === 1 && clamp01(colors[0]!.alpha) < 1;
+};
+
+/**
+ * The color a value is, when it's one color this can evaluate.
+ */
+const oneColor = (value: string): Rgb | undefined => {
+  const { nodes } = valueParser(value.trim());
+  return nodes.length === 1 ? parseColor(nodes[0]!) : undefined;
 };
 
 /**
  * Serializes a color as the comma-separated `rgb()`/`rgba()` Lynx reads.
  */
-const formatRgb = ({ r, g, b, alpha }: Rgb): string => {
-  const channel = (value: number) => Math.round(clamp01(value) * 255);
-  const channels = `${channel(r)}, ${channel(g)}, ${channel(b)}`;
-  const a = Number(clamp01(alpha).toFixed(4));
-  return a === 1 ? `rgb(${channels})` : `rgba(${channels}, ${a})`;
+const formatRgb = (color: Rgb): string => {
+  const channels = rgbChannels(color);
+  const alpha = rgbAlpha(color);
+  return alpha === 1 ? `rgb(${channels})` : `rgba(${channels}, ${alpha})`;
 };
+
+/**
+ * A color's channels as bytes, with commas: `24, 24, 27`.
+ */
+const rgbChannels = ({ r, g, b }: Rgb): string =>
+  [r, g, b].map((value) => Math.round(clamp01(value) * 255)).join(', ');
+
+/**
+ * A color's alpha, as `rgba()` writes it.
+ */
+const rgbAlpha = ({ alpha }: Rgb): number => Number(clamp01(alpha).toFixed(4));
 
 const clamp01 = (value: number) => Math.min(1, Math.max(0, value));
 

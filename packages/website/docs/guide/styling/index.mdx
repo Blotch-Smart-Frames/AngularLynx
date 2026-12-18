@@ -13,7 +13,7 @@ File: src/styles.css:7:3
   ⚠ float isn't a property Lynx has, so the native bundle leaves it out and it does nothing on the phone. The file sets it 2 times, on lines 7 and 16. Lay the elements out with flex instead.
 ```
 
-Tailwind's own Preflight and utilities aren't reported: Tailwind writes a utility for any word in your code that names one, and the build drops the ones Lynx can't use. Set [`cssChecks`](/api/build#build-options) to `"error"` to fail the build instead, or to `"off"` to hide them.
+Tailwind's own Preflight and utilities aren't reported: Tailwind writes a utility for any word in your code that names one, and the build drops the ones Lynx can't use. The exception is a Tailwind 4 opacity modifier on a color that is a variable, such as `bg-brand/50`, which needs a `-rgb` twin of the variable to work on the phone: the build warns about each variable without one (see [Opacity modifiers on a color that is a variable](/guide/tailwindcss#opacity-modifiers-on-a-color-that-is-a-variable)). Set [`cssChecks`](/api/build#build-options) to `"error"` to fail the build instead, or to `"off"` to hide them.
 
 ## At a glance
 

@@ -39,6 +39,7 @@ await linking.openInApp('https://example.com/help');
 await linking.openURL('mailto:support@example.com');
 const hasWhatsApp = await linking.canOpenURL('whatsapp://send');
 await linking.openAppSettings(); // after the person refused a permission
+await linking.openMailApp(); // after emailing them a link or a code
 ```
 
 ## API
@@ -50,13 +51,13 @@ await linking.openAppSettings(); // after the person refused a permission
 class LynxLinking {}
 ```
 
-| Host                                                                          | `openURL()`                | `openInApp()`              | `canOpenURL()`             | `openAppSettings()`                                                     |
-| ----------------------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- | ----------------------------------------------------------------------- |
-| iOS (`ng build --platform ios`)                                               | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` | `UIApplication.openSettingsURLString`                                   |
-| Android (`ng build --platform android`)                                       | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          | `ACTION_APPLICATION_DETAILS_SETTINGS` (App info)                        |
-| Web preview                                                                   | A new tab                  | A new tab                  | `true`                     | Rejects with `unavailable`                                              |
-| Lynx Explorer                                                                 | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    | Rejects with `unavailable`                                              |
-| Unit tests ([testing library](/api/testing-library/fakes/sharing#openedurls)) | Records the URL            | Records the URL            | `true`                     | [Counts the call](/api/testing-library/fakes/sharing#openedappsettings) |
+| Host                                                                          | `openURL()`                | `openInApp()`              | `canOpenURL()`             | `openAppSettings()`                                                     | `openMailApp()`                                                     |
+| ----------------------------------------------------------------------------- | -------------------------- | -------------------------- | -------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| iOS (`ng build --platform ios`)                                               | `UIApplication.open`       | `SFSafariViewController`   | `UIApplication.canOpenURL` | `UIApplication.openSettingsURLString`                                   | Mail, through `message://`                                          |
+| Android (`ng build --platform android`)                                       | An `ACTION_VIEW` intent    | A Custom Tab               | `resolveActivity`          | `ACTION_APPLICATION_DETAILS_SETTINGS` (App info)                        | The default mail app (`CATEGORY_APP_EMAIL`)                         |
+| Web preview                                                                   | A new tab                  | A new tab                  | `true`                     | Rejects with `unavailable`                                              | Rejects with `unavailable`                                          |
+| Lynx Explorer                                                                 | Rejects with `unavailable` | Rejects with `unavailable` | `false`                    | Rejects with `unavailable`                                              | Rejects with `unavailable`                                          |
+| Unit tests ([testing library](/api/testing-library/fakes/sharing#openedurls)) | Records the URL            | Records the URL            | `true`                     | [Counts the call](/api/testing-library/fakes/sharing#openedappsettings) | [Counts the call](/api/testing-library/fakes/sharing#openedmailapp) |
 
 Links to the app arrive only in the apps `--platform` builds (`ng build` or `ng serve`), from a scheme in angular.json's [`deepLinkSchemes`](#set-it-up-in-angularjson), or a domain in its `appLinkDomains`.
 
@@ -156,6 +157,45 @@ export class FindFrame {
   protected async askAgain(): Promise<void> {
     await this.bluetooth.requestPermission();
     this.askedAgain.set(true);
+  }
+}
+```
+
+### `LynxLinking.openMailApp()`
+
+```typescript
+openMailApp(): Promise<void>;
+```
+
+Opens the phone's mail app at its inbox, for a screen that has just emailed the person a sign-in link or a code: "Open Mail". [`openURL('mailto:…')`](#lynxlinkingopenurl) starts a new message instead.
+
+- **iOS:** Apple's Mail, through its `message://` scheme. iOS lets an app open no other mail app's inbox, so someone who reads their mail elsewhere still gets Mail.
+- **Android:** the default mail app, or the chooser when the person has several and no default (an `ACTION_MAIN` intent for `CATEGORY_APP_EMAIL`).
+
+Resolves once the mail app is opening. Rejects with a [`LinkingError`](#linkingerror): `failed` when the phone has no mail app, as when the person deleted Mail on iOS, and `unavailable` in the web preview and Lynx Explorer, which can't open one.
+
+```typescript
+@Component({
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <text>We've sent a sign-in link to {{ email() }}.</text>
+    @if (canOpenMail()) {
+      <view (click)="openMail()"><text>Open Mail</text></view>
+    }
+  `,
+})
+export class CheckYourEmail {
+  readonly email = input.required<string>();
+  readonly #linking = inject(LynxLinking);
+  protected readonly canOpenMail = signal(true);
+
+  protected async openMail(): Promise<void> {
+    try {
+      await this.#linking.openMailApp();
+    } catch {
+      // No mail app here: the person opens their mail themselves.
+      this.canOpenMail.set(false);
+    }
   }
 }
 ```

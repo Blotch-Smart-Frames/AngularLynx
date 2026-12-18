@@ -172,7 +172,12 @@ class LinkingModule(context: Context, param: Any?) : LynxModule(context, param) 
     @LynxMethod
     fun openMailApp(callback: Callback) {
         main.post {
+            // In a task of its own, as the launcher opens it: in the app's
+            // task, the mail app's screens sat on top of the app's, and
+            // Gmail's first-run screen, closed with Back, ended the whole
+            // task, the app's activity with it.
             val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 activity.startActivity(intent)
                 callback.invoke(JavaOnlyMap())

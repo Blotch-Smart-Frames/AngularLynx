@@ -20,13 +20,14 @@ describe("dolan's bin", () => {
     expect(statSync(binPath).isFile()).toBe(true);
   });
 
-  it('is executable', () => {
+  // Windows has no POSIX execute bit to read; git keeps the file's mode there.
+  it.skipIf(process.platform === 'win32')('is executable', () => {
     expect(statSync(binPath).mode & 0o111).toBe(0o111);
   });
 
   it('runs the built CLI', () => {
     const source = readFileSync(binPath, 'utf8');
-    expect(source.startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(source).toMatch(/^#!\/usr\/bin\/env node\r?\n/);
     expect(source).toContain("import '../dist/index.js';");
   });
 });

@@ -1,4 +1,4 @@
-import { Subject } from 'rxjs';
+import { listeners } from '../listeners';
 import type { GlobalData, InitData } from './data-flow.types';
 
 /**
@@ -9,8 +9,8 @@ import type { GlobalData, InitData } from './data-flow.types';
  * copy of this module, fed by that thread's callbacks: the main thread's copy
  * is the one that reaches the screen.
  */
-export const initDataUpdates = new Subject<InitData>();
-export const globalDataUpdates = new Subject<GlobalData>();
+export const initDataUpdates = /*#__PURE__*/ listeners<InitData>();
+export const globalDataUpdates = /*#__PURE__*/ listeners<GlobalData>();
 
 const asRecord = (data: unknown): Record<string, unknown> =>
   typeof data === 'object' && data !== null
@@ -33,7 +33,7 @@ export const applyInitDataUpdate = (
     ...asRecord(data),
   } as InitData;
   host.__initData = next;
-  initDataUpdates.next(next);
+  initDataUpdates.emit(next);
   return next;
 };
 
@@ -46,6 +46,6 @@ export const applyInitDataUpdate = (
 export const applyGlobalDataUpdate = (data: unknown): GlobalData => {
   const next = { ...lynx.__globalProps, ...asRecord(data) } as GlobalData;
   lynx.__globalProps = next as typeof lynx.__globalProps;
-  globalDataUpdates.next(next);
+  globalDataUpdates.emit(next);
   return next;
 };

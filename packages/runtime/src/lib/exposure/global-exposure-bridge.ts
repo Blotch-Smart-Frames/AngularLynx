@@ -1,4 +1,4 @@
-import { Subject } from 'rxjs';
+import { listeners } from '../listeners';
 import type { GlobalExposureEvent } from './exposure.types';
 
 export type GlobalExposureBatch = {
@@ -10,7 +10,8 @@ export type GlobalExposureBatch = {
  * Every batch of global exposure events, on whichever thread this module runs.
  * LynxGlobalExposure subscribes.
  */
-export const globalExposureBatches = new Subject<GlobalExposureBatch>();
+export const globalExposureBatches =
+  /*#__PURE__*/ listeners<GlobalExposureBatch>();
 
 const FORWARD_EVENT = 'AngularLynx.GlobalExposure';
 
@@ -34,7 +35,7 @@ const installGlobalExposureBridge = (): void => {
       (lynx as any)
         .getJSContext?.()
         ?.addEventListener(FORWARD_EVENT, (event: { data: string }) =>
-          globalExposureBatches.next(JSON.parse(event.data)),
+          globalExposureBatches.emit(JSON.parse(event.data)),
         );
       return;
     }
@@ -43,7 +44,7 @@ const installGlobalExposureBridge = (): void => {
     for (const type of ['exposure', 'disexposure'] as const) {
       emitter.addListener(type, (...args: unknown[]) => {
         const batch = { type, events: args[0] as GlobalExposureEvent };
-        globalExposureBatches.next(batch);
+        globalExposureBatches.emit(batch);
         (lynx as any).getCoreContext?.()?.dispatchEvent({
           type: FORWARD_EVENT,
           data: JSON.stringify(batch),

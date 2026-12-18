@@ -52,7 +52,7 @@ class LynxBackButton {
 }
 ```
 
-A press goes to the newest subscription to [`presses`](#lynxbackbuttonpresses). With none, the router goes back a screen, with `Location.back()`, so guards and resolvers run. On the router's first screen, or without [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`, back is Android's: it leaves the app.
+A press goes to the newest subscription to [`presses`](#lynxbackbuttonpresses). With none, the router goes back a screen, with `Location.back()`, so guards and resolvers run. On the router's first screen, or without [`provideRouter()`](/api/angular-lynx/routing/) from `@blotch/angular-lynx`, back is Android's: it leaves the app. From Android 12, an app the home screen opened is moved to the background and comes back where it was; one something else opened (a notification, a link, another app, or a test driver such as Maestro's `launchApp` or `adb shell monkey`) is closed, and opens on its first screen next time. Android decides this from what started the app's task, not the app.
 
 | Host                                                                              | Where presses come from                                                                        |
 | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |

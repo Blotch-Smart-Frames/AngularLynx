@@ -154,7 +154,8 @@ internal fun fieldName(tokens: String): String? {
     return named.lastOrNull()
 }
 
-private val WHITESPACE = Regex("\\s+")
+/** The ASCII whitespace HTML splits token lists on; `\s` adds a vertical tab. */
+private val WHITESPACE = Regex("[\\t\\n\\f\\r ]+")
 
 /**
  * What an `autocomplete` token list asks of autofill. A known field name

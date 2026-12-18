@@ -77,6 +77,15 @@ class InputUITest {
     }
 
     @Test
+    fun splitsATokenListOnlyOnTheAsciiWhitespaceHtmlSplitsOn() {
+        assertEquals(autofill("email"), autofill("section-a\u000Cwork\r\nemail\twebauthn"))
+        val auto = Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_AUTO)
+        for (token in listOf("username\u00A0webauthn", "username\uFEFFwebauthn", "username\u000Bwebauthn")) {
+            assertEquals(auto, autofill(token))
+        }
+    }
+
+    @Test
     fun keepsAutofillAwayForOff() {
         assertEquals(Autofill(emptyList(), View.IMPORTANT_FOR_AUTOFILL_NO), autofill("off"))
     }

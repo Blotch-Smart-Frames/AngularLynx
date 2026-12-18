@@ -128,7 +128,11 @@ declare const ngDevMode: unknown;
  * them.
  */
 const autocompleteFieldName = (value: string): string => {
-  const tokens = value.toLowerCase().split(/\s+/).filter(Boolean);
+  // HTML splits token lists on ASCII whitespace only, which `\s` isn't.
+  const tokens = value
+    .toLowerCase()
+    .split(/[\t\n\f\r ]+/)
+    .filter(Boolean);
   if (tokens.at(-1) === 'webauthn') tokens.pop();
   return tokens.at(-1) ?? '';
 };

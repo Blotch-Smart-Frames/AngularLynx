@@ -31,6 +31,32 @@ describe('lowerDeclarations', () => {
     ).toEqual(['color: rgb(0, 0, 0)', '--tw-shadow-color: rgba(0, 0, 0, 0.5)']);
   });
 
+  it('reports each color variable a mix lacks the channel variable of, with its declaration and rule', () => {
+    const rule = postcss.parse(
+      '.a { color: color-mix(in oklab, var(--brand) 30%, transparent); background-color: color-mix(in oklab, var(--primary) 50%, transparent); }',
+    ).first as Rule;
+    const missing: string[] = [];
+    lowerDeclarations(
+      rule,
+      new Set(['--primary']),
+      undefined,
+      (variable, declaration, parent) => {
+        missing.push(`${variable} ${declaration.prop} ${parent.selector}`);
+      },
+    );
+    expect(missing).toEqual(['--brand color .a']);
+    // Without a listener, the mix stays all the same.
+    expect(
+      declarationsOf(
+        'color: color-mix(in oklab, var(--brand) 30%, transparent)',
+      ),
+    ).toEqual(['color: color-mix(in oklab, var(--brand) 30%, transparent)']);
+    expect(rule.nodes.map(String)).toEqual([
+      'color: color-mix(in oklab, var(--brand) 30%, transparent)',
+      'background-color: rgba(var(--primary-rgb), 0.5)',
+    ]);
+  });
+
   it('turns a percentage opacity into a number', () => {
     expect(declarationsOf('opacity: 50%')).toEqual(['opacity: 0.5']);
     expect(declarationsOf('opacity: 0.8')).toEqual(['opacity: 0.8']);

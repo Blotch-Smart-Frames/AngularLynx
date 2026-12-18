@@ -53,6 +53,16 @@ describe('the ng-add schematic', () => {
     tree.overwrite('package.json', JSON.stringify({ ...pkg, packageManager }));
   };
 
+  /**
+   * A tsconfig's `compilerOptions.types`, which `ng new` writes.
+   */
+  const types = (tsconfig: string) =>
+    (
+      tree.readJson(tsconfig) as {
+        compilerOptions: { types?: string[] };
+      }
+    ).compilerOptions.types;
+
   const ngAdd = async () => {
     tree = await runner.runSchematic('ng-add', { tailwind: false }, tree);
   };
@@ -273,6 +283,34 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
     // The template reads the title, nothing else does, and nothing should
     // reassign it: Angular 22's root component says so.
     expect(tree.readText('src/app/app.ts')).toContain(title);
+  });
+
+  it("names the build package's client types in the app's and the specs' tsconfigs, not in a .d.ts of the app's source", async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+
+    // A file in src/ naming the build package is app source importing a dev
+    // dependency, which a strict lint or dependency check flags.
+    expect(tree.exists('src/rspeedy-env.d.ts')).toBe(false);
+    expect(types('tsconfig.app.json')).toEqual([
+      '@blotch/angular-lynx-build/client',
+    ]);
+    expect(types('tsconfig.spec.json')).toEqual([
+      'vitest/globals',
+      '@blotch/angular-lynx-build/client',
+    ]);
+  });
+
+  it('lists the client types once when run again', async () => {
+    await ngNew('npm@11.6.0');
+
+    await ngAdd();
+    await ngAdd();
+
+    expect(types('tsconfig.app.json')).toEqual([
+      '@blotch/angular-lynx-build/client',
+    ]);
   });
 
   it('writes no spec for an app made without tests', async () => {

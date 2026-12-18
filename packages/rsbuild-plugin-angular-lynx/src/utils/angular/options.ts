@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { access, constants } from 'node:fs/promises';
 import path from 'node:path';
 import type { workspaces } from '@angular-devkit/core';
@@ -260,15 +261,40 @@ export const resolveOutputPath = (
  * Every build empties its output folder, so one that is the workspace or holds
  * it, such as `.`, `..` or the home folder, would delete the project. Angular
  * refuses the workspace itself; this also refuses the folders around it.
+ * Compared as real paths, so a symlink to a folder that holds the workspace is
+ * refused too.
  */
 const checkedOutputPath = (output: string, workspaceRoot: string): string => {
-  const fromOutput = path.relative(output, path.resolve(workspaceRoot));
-  if (!fromOutput.startsWith('..') && !path.isAbsolute(fromOutput)) {
+  if (holds(realPath(output), realPath(path.resolve(workspaceRoot)))) {
     throw new Error(
       `outputPath "${output}" is the workspace or a folder that holds it. The build empties its output folder, so point outputPath at a folder of its own, e.g. "dist/app".`,
     );
   }
   return output;
+};
+
+/**
+ * Whether `inner` is `outer` or inside it.
+ */
+const holds = (outer: string, inner: string): boolean => {
+  const fromOuter = path.relative(outer, inner);
+  return (
+    fromOuter !== '..' &&
+    !fromOuter.startsWith(`..${path.sep}`) &&
+    !path.isAbsolute(fromOuter)
+  );
+};
+
+/**
+ * The path with its symlinks resolved. An output folder the build hasn't made
+ * yet is resolved through the nearest folder above it that exists.
+ */
+const realPath = (target: string): string => {
+  if (fs.existsSync(target)) return fs.realpathSync.native(target);
+  const parent = path.dirname(target);
+  return parent === target
+    ? target
+    : path.join(realPath(parent), path.basename(target));
 };
 
 /**

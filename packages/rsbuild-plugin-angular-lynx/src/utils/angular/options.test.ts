@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import nodePath from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   normalizeBuildOptions,
   normalizeI18nOptions,
@@ -301,6 +301,50 @@ describe('resolveOutputPath', () => {
     expect(resolveOutputPath('../workspace-out', root)).toBe(
       nodePath.resolve('/workspace-out'),
     );
+  });
+
+  describe('on disk', () => {
+    let dir: string;
+    beforeEach(() => {
+      dir = fs.realpathSync(fs.mkdtempSync(nodePath.join(os.tmpdir(), 'out-')));
+    });
+    afterEach(() => {
+      fs.rmSync(dir, { recursive: true, force: true });
+      vi.restoreAllMocks();
+    });
+
+    it('refuses the folder above a workspace whose name starts with two dots', () => {
+      const workspace = nodePath.join(dir, '..workspace');
+      fs.mkdirSync(workspace);
+      expect(() => resolveOutputPath(dir, workspace)).toThrow(
+        /is the workspace or a folder that holds it/,
+      );
+    });
+
+    it('refuses a symlink to a folder that holds the workspace', () => {
+      const workspace = nodePath.join(dir, 'actual', 'workspace');
+      fs.mkdirSync(workspace, { recursive: true });
+      fs.symlinkSync(nodePath.join(dir, 'actual'), nodePath.join(dir, 'alias'));
+      expect(() =>
+        resolveOutputPath(nodePath.join(dir, 'alias'), workspace),
+      ).toThrow(/is the workspace or a folder that holds it/);
+    });
+
+    it('takes a folder the build has yet to make, under a symlink beside the workspace', () => {
+      const workspace = nodePath.join(dir, 'workspace');
+      fs.mkdirSync(workspace);
+      fs.mkdirSync(nodePath.join(dir, 'actual'));
+      fs.symlinkSync(nodePath.join(dir, 'actual'), nodePath.join(dir, 'alias'));
+      const out = nodePath.join(dir, 'alias', 'new', 'out');
+      expect(resolveOutputPath(out, workspace)).toBe(out);
+    });
+
+    it('compares a path on a missing drive as written', () => {
+      vi.spyOn(fs, 'existsSync').mockReturnValue(false);
+      expect(resolveOutputPath('/elsewhere/out', root)).toBe(
+        nodePath.resolve('/elsewhere/out'),
+      );
+    });
   });
 
   it('returns undefined when outputPath is omitted', () => {

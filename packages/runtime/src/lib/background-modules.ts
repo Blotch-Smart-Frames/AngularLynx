@@ -138,12 +138,23 @@ export const afterAppEntryDefines = <T>(
 /**
  * Runs the calls held for the value with `id`, now that this thread has it.
  * `registerWorklet` calls it for each function it registers.
+ *
+ * They run in a microtask, once the code defining the value has run on to its
+ * next `await` or its end. `registerWorklet` runs inside the
+ * `backgroundFn(...)` expression, before the statements below it: a function
+ * that reads a `const` declared further down, or a `MainThreadRef` created
+ * there, would find it uninitialized if it ran now, though a call arriving
+ * after the module loaded finds it.
  */
 export const noteBackgroundValueDefined = (id: string): void => {
-  const waiting = awaitingDefinition.get(id);
-  if (!waiting) return;
-  // Each takes itself out of the set, which a Set's iterator allows.
-  for (const proceed of waiting) proceed();
+  if (!awaitingDefinition.has(id)) return;
+  queueMicrotask(() => {
+    // The timeout or the entry's end may have run them meanwhile.
+    const waiting = awaitingDefinition.get(id);
+    if (!waiting) return;
+    // Each takes itself out of the set, which a Set's iterator allows.
+    for (const proceed of waiting) proceed();
+  });
 };
 
 /**

@@ -381,6 +381,10 @@ describe('afterAppEntryDefines', () => {
     await settle();
     expect(run).not.toHaveBeenCalled();
     noteBackgroundValueDefined('mmmmmmmmmm:0');
+    // Not yet: the code below the definition runs first.
+    expect(run).not.toHaveBeenCalled();
+    // A second definition before they run doesn't run them twice.
+    noteBackgroundValueDefined('mmmmmmmmmm:0');
 
     await expect(first).resolves.toBe('ran');
     await expect(second).resolves.toBe('ran');

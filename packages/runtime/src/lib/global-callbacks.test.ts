@@ -1060,6 +1060,51 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('pong');
     });
 
+    // A held call runs once the code defining the function has run on: the
+    // function may read what the statements below its definition create.
+    it("answers a held call to a function that reads a binding the app's entry declares below it", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      let declare!: () => void;
+      ɵloadBackgroundModules([
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          // The entry never finishes loading: the definition alone runs it.
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+              declare = () => {
+                (globalThis as any).registerWorklet(
+                  'background',
+                  'mmmmmmmmmm:0',
+                  () => settings.value,
+                );
+                const settings = { value: 'pong' };
+              };
+            }),
+          true,
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        'mmmmmmmmmm:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      declare();
+
+      expect((await reply)['returnValue']).toBe('pong');
+    });
+
     it("says a function the app's entry never declares, once the entry has loaded", async () => {
       const fake = makeFakeJSContext();
       await load({

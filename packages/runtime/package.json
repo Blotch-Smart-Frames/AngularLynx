@@ -70,7 +70,8 @@
     "@angular/localize": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
-    "@lynx-js/types": "^4.4.2"
+    "@lynx-js/types": "^4.4.2",
+    "rxjs": "^6.5.3 || ^7.4.0"
   },
   "peerDependenciesMeta": {
     "@angular/forms": {

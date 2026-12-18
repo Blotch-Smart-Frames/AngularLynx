@@ -31,6 +31,7 @@ import {
   WEB_SYSTEM_FONT_STYLESHEET,
   CSS_HOT_UPDATE,
   HTML_TEXT_TAGS_STYLESHEET,
+  ROUTED_PAGE_STYLESHEET,
   getChunks,
   HMR_BACKGROUND_CLIENT,
   HMR_MAIN_THREAD_CLIENT,
@@ -477,12 +478,14 @@ describe('applyEntry', () => {
       TEXT_SCALE_STYLESHEET,
       STACKING_CONTEXTS_STYLESHEET,
       HTML_TEXT_TAGS_STYLESHEET,
+      ROUTED_PAGE_STYLESHEET,
       './src/styles.css',
       './main.ts',
     ]);
     expect(imports('web')).toEqual([
       WEB_SYSTEM_FONT_STYLESHEET,
       HTML_TEXT_TAGS_STYLESHEET,
+      ROUTED_PAGE_STYLESHEET,
       './src/styles.css',
       './main.ts',
     ]);
@@ -518,6 +521,7 @@ describe('applyEntry', () => {
         STACKING_CONTEXTS_STYLESHEET,
         TEXT_DEFAULT_SIZE_STYLESHEET,
         HTML_TEXT_TAGS_STYLESHEET,
+        ROUTED_PAGE_STYLESHEET,
         './main.ts',
       ]);
     }

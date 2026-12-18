@@ -106,6 +106,7 @@ import {
 import { LynxStackPage, setActive, setBottomBarHidden } from './stack-page';
 import { type MeasuredElement, boxInLynxView } from './stack-box';
 import { SwipeTracker } from './swipe-tracker';
+import { putInFrame } from '../routed-page';
 
 /**
  * An element the outlet moves: the renderer's element, which on Lynx is a
@@ -933,7 +934,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     this.#renderer.appendChild(this.#host, frame);
     // The view container puts the component's host beside the outlet; it
     // belongs in its frame.
-    this.#renderer.appendChild(frame, ref.location.nativeElement);
+    putInFrame(this.#renderer, frame, ref.location.nativeElement);
     const bar = signal<PageBar>('root');
     const page: Page = {
       ref,
@@ -1084,7 +1085,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
           environmentInjector: page.environmentInjector,
           onError,
         });
-        this.#renderer.appendChild(page.frame, ref.location.nativeElement);
+        putInFrame(this.#renderer, page.frame, ref.location.nativeElement);
         page.ref = ref;
         if (active) {
           // Only now it's made, as RouterOutlet's activateComponent().
@@ -1122,7 +1123,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     page.ref = built.ref;
     page.failed = built.failed;
     this.#given.set(built.ref, { live: page.live, contexts: page.contexts });
-    this.#renderer.appendChild(page.frame, built.ref.location.nativeElement);
+    putInFrame(this.#renderer, page.frame, built.ref.location.nativeElement);
   }
 
   #styleFrame(frame: FrameElement, classes: string): void {

@@ -373,6 +373,12 @@ const settledTransform = (() => {
   return element.style.transform;
 })();
 
+/**
+ * The routed component's host in a page's frame: the frame's last child, as
+ * the bar a page carries may come before it.
+ */
+const pageHost = (frame: Element): Element => frame.lastElementChild!;
+
 describe('LynxStackOutlet', () => {
   /** The transitions started since the test began, or since cleared. */
   let started: StartedTransition[];
@@ -521,6 +527,8 @@ describe('LynxStackOutlet', () => {
       expect(frame.style.position).toBe('absolute');
       expect(frame.style.backgroundColor).toBe('var(--background, #ffffff)');
       expect(frame.textContent).toBe('page');
+      // The page's host fills the frame (see routed-page.ts).
+      expect(pageHost(frame).classList).toContain('angular-lynx-page');
       expect(started).toEqual([]);
       const outlet = outletOf(fixture);
       expect(outlet.isActivated).toBe(true);
@@ -2404,6 +2412,7 @@ describe('LynxStackOutlet', () => {
       // Only with the error: the router binds the inputs of the page it's
       // on, and builds this one again before it shows it.
       expect(frames()[1]!.textContent).toBe('error : checked');
+      expect(pageHost(frames()[1]!).classList).toContain('angular-lynx-page');
       expect(flaky[0]!.destroyed).toBe(true);
       // The page on top stays as it is, and the router isn't told.
       expect(shown()).toEqual([frames()[2]]);
@@ -2415,6 +2424,7 @@ describe('LynxStackOutlet', () => {
       await settle();
       expect(frames()).toHaveLength(2);
       expect(frames()[1]!.textContent).toBe('flaky');
+      expect(pageHost(frames()[1]!).classList).toContain('angular-lynx-page');
       expect(errorPages[0]!.destroyed).toBe(true);
       expect(outlet.isErrorComponentActive).toBe(false);
       expect(events).toEqual(['-Page', '+Flaky']);
@@ -2448,6 +2458,7 @@ describe('LynxStackOutlet', () => {
       await settle();
       expect(frames()).toHaveLength(2);
       expect(frames()[1]!.textContent).toBe('flaky');
+      expect(pageHost(frames()[1]!).classList).toContain('angular-lynx-page');
       expect(outlet.isErrorComponentActive).toBe(false);
     });
 

@@ -53,10 +53,11 @@ const Caption = () => {
     <p className={styles['caption']}>
       {devices.join(', ')}, iOS {builds.join(', ')},{' '}
       {dateRange(LAUNCHES.map((l) => l.timestamp))}. Launches per app:{' '}
-      {runs.join(', ')}. Each panel is one session, the two apps launched in
-      turn. "Again" is a launch right after the app's own last one, when iOS
-      still has its files in memory; "after the other" follows the other app's
-      launch. Release builds, recorded with Instruments' App Launch template.{' '}
+      {runs.join(', ')}. Each panel is one session, the apps launched in turn.
+      "Again" is a launch right after the app's own last one, when iOS still has
+      its files in memory; "after the other" follows the other app's launch.
+      Release builds, recorded with Instruments' App Launch template, or timed
+      by the app itself in a session of every app.{' '}
       <a href="/guide/benchmarks#method">How we measured</a>
     </p>
   );

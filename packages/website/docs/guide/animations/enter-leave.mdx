@@ -97,7 +97,8 @@ Nested variables and fallbacks work, and so do Tailwind's `animate-*` utilities,
 It can't follow a timing that's:
 
 - set from a variable that no page rule sets, or that another rule sets too (on the element or one of its ancestors), as the element may read that rule's value
-- set with `inherit` or another CSS-wide keyword
+- set from a variable that two stylesheets give different values on the page, as the runtime can't tell which comes later, or that's in a cycle (`--a: var(--b); --b: var(--a)`), even through a fallback
+- set with `inherit` or another CSS-wide keyword, or from a variable set to one
 - inside `@media`, `@supports` or another at-rule, or in a nested rule
 - in a selector with an attribute, `:not()` or another pseudo-class, or a sibling combinator
 - set with an inline `style`

@@ -116,6 +116,107 @@ describe('unresolvedAnimateClassWarnings', () => {
     ).toHaveLength(1);
   });
 
+  // The build resolves a timing as the runtime does (its
+  // animation-timing.ts, the same code), on each state of the page the
+  // variables' rules name, so it warns where the runtime gives no value.
+  describe("warns where the runtime can't resolve a var() timing", () => {
+    const warned = (...stylesheets: string[]) =>
+      unresolvedAnimateClassWarnings(classes, styleIndexOf(stylesheets)).map(
+        (warning) => /"([^"]+)"/.exec(warning)![1],
+      );
+
+    it('where two stylesheets give a variable different values', () => {
+      expect(
+        warned(
+          'page { --d: 1s; --e: 1s } .fade-in { animation: fade var(--d) }',
+          'page { --d: 2s; --e: 1s } .fade-out { animation: fade var(--e) }',
+        ),
+      ).toEqual(['fade-in']);
+    });
+
+    it('where its value is a CSS-wide keyword', () => {
+      expect(
+        warned(
+          `page { --d: inherit }
+          .fade-in { animation-duration: var(--d) }
+          .fade-out { animation-duration: var(--x, inherit) }`,
+        ),
+      ).toEqual(['fade-in', 'fade-out']);
+    });
+
+    it('where no one state of the page sets every variable it reads', () => {
+      expect(
+        warned(
+          `page.dark { --a: 1s; --c: 2s }
+          page:not(.dark) { --b: 1s }
+          page.platform-ios { --d: 1s }
+          .fade-in { animation: fade var(--a) var(--b) }
+          .fade-out { animation: fade var(--a) var(--c) }
+          .other { animation: fade var(--a) var(--d) }`,
+        ),
+      ).toEqual(['fade-in']);
+    });
+
+    it('where a variable is in a cycle, through a fallback or not', () => {
+      expect(
+        warned(
+          `page { --d: var(--d); --a: 200ms; --b: var(--a, var(--b)) }
+          .fade-in { animation-duration: var(--d, 1s) }
+          .fade-out { animation-duration: var(--b) }`,
+        ),
+      ).toEqual(['fade-in', 'fade-out']);
+    });
+
+    it("where a variable's value would run into what follows it", () => {
+      expect(
+        warned(
+          `page { --n: 200; --t: 200ms }
+          .fade-in { animation: fade var(--n)ms both }
+          .fade-out { animation-duration: var(--n)ms }
+          .other { animation: fade var(--t) both }`,
+        ),
+      ).toEqual(['fade-in', 'fade-out']);
+    });
+
+    it('but not where a variable reads another twice', () => {
+      expect(
+        warned(
+          'page { --a: 1s; --b: var(--a) var(--a) } .fade-in { animation: fade var(--b) }',
+        ),
+      ).toEqual([]);
+    });
+
+    it('where the shorthand it makes is invalid', () => {
+      expect(
+        warned(
+          'page { --d: slide 1s } .fade-in { animation: fade var(--d) both }',
+        ),
+      ).toEqual(['fade-in']);
+    });
+
+    // Each variable is resolved once for each state, not once for each
+    // way to reach it: two rules a level, 40 levels deep, would be 2^40.
+    it('in time, however long a chain of variables that never resolves', () => {
+      const chain = Array.from(
+        { length: 40 },
+        (_, i) => `page.dark, page:not(.dark) { --v${i + 1}: var(--v${i}) }`,
+      ).join('\n');
+      expect(
+        warned(`${chain} .fade-in { animation-duration: var(--v40) }`),
+      ).toEqual(['fade-in']);
+    });
+
+    it("where the variables' rules name too many classes to try", () => {
+      const rules = Array.from(
+        { length: 11 },
+        (_, i) => `page.c${i} { --d: 1s }`,
+      ).join(' ');
+      expect(
+        warned(`${rules} .fade-in { animation-duration: var(--d) }`),
+      ).toEqual(['fade-in']);
+    });
+  });
+
   it('warns about nothing without animation rules', () => {
     expect(
       unresolvedAnimateClassWarnings(

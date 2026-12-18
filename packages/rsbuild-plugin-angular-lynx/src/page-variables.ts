@@ -1,6 +1,11 @@
 import type { Rule } from 'postcss';
 import selectorParser from 'postcss-selector-parser';
-import { substituteVariables } from './animation-timing.js';
+import {
+  pageVariableLookup,
+  type RawTiming,
+  timingOnPage,
+  VARIABLE_NAME,
+} from './animation-timing.js';
 import { specificityOf } from './specificity.js';
 
 /**
@@ -47,9 +52,6 @@ export type PageVariableEntry =
  * follow sets it too.
  */
 export type PageVariables = Record<string, PageVariableEntry[] | null>;
-
-/** The name of each variable a value reads. */
-const VARIABLE_NAME = /var\(\s*(--[^\s,)]+)/gi;
 
 /**
  * The classes a selector requires of the page, with a `!` before one it
@@ -172,22 +174,66 @@ export class PageVariableCollector {
 }
 
 /**
- * Whether a timing that holds a `var()` resolves from the page's variables
- * on some page: each variable it reads has a page value that resolves in
- * turn, or a fallback that does, and none is unknown. The build warns about
- * the classes of a timing that doesn't (see animate-classes.ts), which the
- * runtime answers as no animation.
+ * The most page classes whose combinations the build tries for one timing,
+ * 2^10 states. A theme names a few (`dark`, a platform's); past this the
+ * build warns rather than slow down.
  */
-export const resolvesOnPage = (
-  value: string,
-  table: PageVariables | undefined,
-  seen: ReadonlySet<string> = new Set(),
-): boolean =>
-  typeof substituteVariables(value, (name) => {
-    const entries = table?.[name];
-    if (entries === null || seen.has(name)) return null;
-    const inner = new Set(seen).add(name);
-    return entries?.some(([entry]) => resolvesOnPage(entry, table, inner))
-      ? ''
-      : undefined;
-  }) === 'string';
+const MAX_STATE_CLASSES = 10;
+
+/**
+ * Whether a timing that holds a `var()` resolves from the page's variables
+ * on some page: for some combination of the classes their rules name, the
+ * runtime's own resolution (timingOnPage) gives it a value. The build warns
+ * about the classes of a timing that doesn't (see animate-classes.ts),
+ * which the runtime answers as no animation. Each state's variables are
+ * resolved once, for every timing.
+ */
+export const timingResolver = (
+  table: PageVariables = {},
+): ((property: number, timing: RawTiming) => boolean) => {
+  const states = new Map<string, (name: string) => string | null | undefined>();
+  const lookupFor = (present: readonly string[]) => {
+    const key = present.join(' ');
+    let lookup = states.get(key);
+    if (!lookup) {
+      const has = new Set(present);
+      lookup = pageVariableLookup(table, (name) => has.has(name));
+      states.set(key, lookup);
+    }
+    return lookup;
+  };
+  /**
+   * The classes the rules of the variables a value reads name, and of
+   * those their values read in turn.
+   */
+  const classesOf = (raw: string): string[] => {
+    const classes = new Set<string>();
+    const visited = new Set<string>();
+    const values = [raw];
+    for (const value of values) {
+      for (const [, name] of value.matchAll(VARIABLE_NAME)) {
+        if (visited.has(name!)) continue;
+        visited.add(name!);
+        for (const [entry, , , required] of table[name!] ?? []) {
+          values.push(entry);
+          for (const token of required ?? []) {
+            classes.add(token.replace(/^!/, ''));
+          }
+        }
+      }
+    }
+    return [...classes].sort();
+  };
+  return (property, timing) => {
+    const classes = classesOf(timing[0]);
+    if (classes.length > MAX_STATE_CLASSES) return false;
+    for (let state = 0; state < 2 ** classes.length; state++) {
+      // Sorted, so a state has one key whichever timing asks.
+      const present = classes.filter((_, i) => state & (1 << i));
+      if (timingOnPage(property, timing, lookupFor(present)) !== null) {
+        return true;
+      }
+    }
+    return false;
+  };
+};

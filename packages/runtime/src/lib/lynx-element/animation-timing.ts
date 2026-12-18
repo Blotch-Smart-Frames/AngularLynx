@@ -39,17 +39,11 @@ export type PageVariables = Readonly<
   Record<string, readonly PageVariableEntry[] | null>
 >;
 
-/**
- * A timing as written, holding a `var()`: a longhand's own value, or with a
- * 1, its shorthand's whole value (see the build plugin's
- * AnimationTimingValue).
- */
-export type RawTiming = readonly [raw: string, shorthand?: 1];
-
 // #region shorthands and variables
 // The runtime's lynx-element/animation-timing.ts has the same code, kept
 // the same by a test: the runtime expands a shorthand that holds a `var()`
-// once it has the page's values of the variables.
+// once it has the page's values of the variables, and the build resolves
+// them the same way, to warn about a timing the runtime can't resolve.
 
 const TIME = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -226,52 +220,49 @@ export const substituteVariables = (
       substituted = substituteVariables(inner.slice(comma + 1).trim(), lookup);
     }
     if (substituted === null || substituted === undefined) return substituted;
-    result += value.slice(at, start) + substituted;
+    // CSS substitutes tokens, not text: `var(--n)ms` with `--n: 200` is a
+    // number and then a name, not a time. A space keeps them apart, where
+    // the value doesn't already.
+    const before = start > 0 && !/[\s,()]/.test(value[start - 1]!) ? ' ' : '';
+    const after = end < value.length && !/[\s,)]/.test(value[end]!) ? ' ' : '';
+    result += value.slice(at, start) + before + substituted + after;
     at = end;
     start = lower.indexOf('var(', at);
   }
   return result + value.slice(at);
 };
-// #endregion
 
-/** The CSS-wide keywords, which the runtime can't resolve. */
-const CSS_WIDE = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
+/** The name of each variable a value reads, a fallback's too. */
+export const VARIABLE_NAME = /var\(\s*(--[^\s,)]+)/gi;
+
+/** The CSS-wide keywords, which neither the build nor the runtime resolves. */
+export const CSS_WIDE = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
 
 /**
- * What a variable resolves to on the page, as substituteVariables takes it:
- * the value, undefined where it's unset (no rule that applies sets it, or
- * its own value reads a variable that's unset with no fallback), and null
- * where the runtime can't tell (another rule sets it too, the stylesheets
- * disagree, or it's in a cycle).
+ * A timing as written, holding a `var()`: a longhand's own value, or with a
+ * 1, its shorthand's whole value (see the build plugin's
+ * AnimationTimingValue).
  */
-type Resolved = string | null | undefined;
+export type RawTiming = readonly [raw: string, shorthand?: 1];
 
-/** The resolved variables of a table, for each state of the page. */
-type TableCache = {
-  /** The classes the table's rules name: those that make a state. */
-  readonly classes: readonly string[];
-  /** The resolved variables, by the classes of the state the page has. */
-  readonly states: Map<string, Map<string, Resolved>>;
-};
-
-const caches = new WeakMap<PageVariables, TableCache>();
-
-const cacheOf = (variables: PageVariables): TableCache => {
-  let cache = caches.get(variables);
-  if (!cache) {
-    const classes = new Set<string>();
-    for (const name in variables) {
-      for (const [, , , required] of variables[name] ?? []) {
-        for (const token of required ?? []) {
-          classes.add(token.startsWith('!') ? token.slice(1) : token);
-        }
-      }
-    }
-    cache = { classes: [...classes], states: new Map() };
-    caches.set(variables, cache);
-  }
-  return cache;
-};
+/**
+ * The page's variables, as the build gives them (see the build plugin's
+ * PageVariables): by name, each page rule's value, rank, stylesheet and the
+ * classes the page needs (`!` before one it must not have), or null where a
+ * rule the runtime can't follow sets it too.
+ */
+type VariableTable = Readonly<
+  Record<
+    string,
+    | readonly (readonly [
+        value: string,
+        rank: number,
+        sheet: number,
+        classes?: readonly string[],
+      ])[]
+    | null
+  >
+>;
 
 /**
  * The value of the page rule that wins the cascade for a variable on a page
@@ -279,10 +270,10 @@ const cacheOf = (variables: PageVariables): TableCache => {
  * stylesheet. Undefined where none applies, and null where the winners of
  * two stylesheets differ: the runtime can't tell which stylesheet comes
  * later in Lynx's, as for the rules of the index (see cascadeWinners in
- * text-flow.ts).
+ * the runtime's text-flow.ts).
  */
 const winningValue = (
-  entries: readonly PageVariableEntry[],
+  entries: NonNullable<VariableTable[string]>,
   has: (name: string) => boolean,
 ): string | null | undefined => {
   let rank = -1;
@@ -310,57 +301,149 @@ const winningValue = (
 };
 
 /**
- * The value an `animation` or `transition` timing that holds a `var()` has
- * on the page, for the property at `property` in
- * ANIMATION_TIMING_PROPERTIES: the variables substituted from the page's
- * (see PageVariables), as the page's classes (`has`) pick them, and then
- * read as the build reads a value it knows. Null where it can't be told: a
- * variable no page rule sets, with no fallback, one another rule sets too,
- * or a value CSS would find invalid, which leaves the property at its
- * initial value, no animation.
+ * What each variable resolves to on a page with `has`'s classes, as
+ * substituteVariables takes it: its value, undefined where it's unset (no
+ * rule that applies sets it, or its value reads a variable that's unset
+ * with no fallback), and null where it can't be told: another rule sets it
+ * too, the stylesheets disagree, its value is a CSS-wide keyword, which CSS
+ * applies to the variable rather than substituting, or it's in a cycle.
+ * A cycle counts what a fallback reads even where the fallback isn't used,
+ * as CSS does, and CSS would take its variables as unset, but a page that
+ * has one is broken, so it's left unknown and the build warns. Each
+ * variable is resolved once, so `has` must keep its answers.
  */
-export const resolveTiming = (
-  property: number,
-  [raw, shorthand]: RawTiming,
-  variables: PageVariables | undefined,
+export const pageVariableLookup = (
+  variables: VariableTable,
   has: (name: string) => boolean,
-): string | null => {
-  if (!variables) return null;
-  const cache = cacheOf(variables);
-  const key = cache.classes.filter(has).join(' ');
-  let resolved = cache.states.get(key);
-  if (!resolved) cache.states.set(key, (resolved = new Map()));
-  const known = resolved;
-  const lookup = (
-    name: string,
-    seen: ReadonlySet<string>,
-  ): string | null | undefined => {
-    if (known.has(name)) return known.get(name);
-    // A cycle: CSS makes it unset, but a fallback inside it would stand in
-    // for a part of it, which CSS doesn't do. None of it can be told.
-    if (seen.has(name)) return null;
-    const entries = variables[name];
-    let value: Resolved = entries === null ? null : undefined;
-    if (entries) {
-      const winner = winningValue(entries, has);
-      const inner = new Set(seen).add(name);
-      value =
-        typeof winner === 'string'
-          ? substituteVariables(winner, (other) => lookup(other, inner))
-          : winner;
+): ((name: string) => string | null | undefined) => {
+  const winners = new Map<string, string | null | undefined>();
+  const winnerOf = (name: string): string | null | undefined => {
+    if (!winners.has(name)) {
+      const entries = variables[name];
+      winners.set(name, entries ? winningValue(entries, has) : entries);
     }
-    known.set(name, value);
+    return winners.get(name);
+  };
+  /**
+   * Whether a variable's value reads, through the values of those it
+   * reads, the variable again.
+   */
+  const inCycle = (name: string): boolean => {
+    const queue = [name];
+    const visited = new Set(queue);
+    for (const at of queue) {
+      for (const [, next] of (winnerOf(at) ?? '').matchAll(VARIABLE_NAME)) {
+        if (next === name) return true;
+        if (!visited.has(next!)) queue.push(next!);
+        visited.add(next!);
+      }
+    }
+    return false;
+  };
+  const resolved = new Map<string, string | null | undefined>();
+  const lookup = (name: string): string | null | undefined => {
+    if (resolved.has(name)) return resolved.get(name);
+    const winner = winnerOf(name);
+    // A variable outside any cycle reads only others outside one, so this
+    // ends.
+    const value =
+      typeof winner !== 'string'
+        ? winner
+        : CSS_WIDE.test(winner.trim()) || inCycle(name)
+          ? null
+          : substituteVariables(winner, lookup);
+    resolved.set(name, value);
     return value;
   };
-  const substituted = substituteVariables(raw, (name) =>
-    lookup(name, new Set()),
-  );
-  if (typeof substituted !== 'string' || !substituted.trim()) return null;
-  if (CSS_WIDE.test(substituted.trim())) return null;
-  if (!shorthand) return splitTopLevel(substituted, ',').join(', ');
+  return lookup;
+};
+
+/**
+ * The value a timing that holds a `var()` has on the page, for the
+ * property at `property` in ANIMATION_TIMING_PROPERTIES, with the variables
+ * `lookup` gives (see pageVariableLookup), read as the build reads a value
+ * it knows. Null where it can't be told, or where CSS would find it
+ * invalid, which leaves the property at its initial value, no animation.
+ */
+export const timingOnPage = (
+  property: number,
+  [raw, shorthand]: RawTiming,
+  lookup: (name: string) => string | null | undefined,
+): string | null => {
+  const substituted = substituteVariables(raw, lookup)?.trim();
+  if (!substituted || CSS_WIDE.test(substituted)) return null;
+  if (!shorthand) {
+    // Each longhand's layer is one token, so two (`200 ms`) are invalid.
+    const layers = splitTopLevel(substituted, ',');
+    return layers.some((layer) => splitTopLevel(layer, ' ').length > 1)
+      ? null
+      : layers.join(', ');
+  }
   const transition = property >= 4;
   return (
     longhandsOf(substituted, transition)?.[property - (transition ? 4 : 0)] ??
     null
   );
+};
+// #endregion
+
+/** The variables of a table, for each state of the page. */
+type TableCache = {
+  /** The classes the table's rules name: those that make a state. */
+  readonly classes: readonly string[];
+  /** Each state's variables (see pageVariableLookup), by its classes. */
+  readonly states: Map<string, (name: string) => string | null | undefined>;
+};
+
+const caches = new WeakMap<PageVariables, TableCache>();
+
+const cacheOf = (variables: PageVariables): TableCache => {
+  let cache = caches.get(variables);
+  if (!cache) {
+    const classes = new Set<string>();
+    for (const name in variables) {
+      for (const [, , , required] of variables[name] ?? []) {
+        for (const token of required ?? []) {
+          classes.add(token.startsWith('!') ? token.slice(1) : token);
+        }
+      }
+    }
+    cache = { classes: [...classes], states: new Map() };
+    caches.set(variables, cache);
+  }
+  return cache;
+};
+
+/** The table of an index that has none: no timing's variable is set. */
+const NO_VARIABLES: PageVariables = {};
+
+/**
+ * The value an `animation` or `transition` timing that holds a `var()` has
+ * on the page, for the property at `property` in
+ * ANIMATION_TIMING_PROPERTIES: the variables substituted from the page's
+ * (see PageVariables), as the page's classes (`has`) pick them, and then
+ * read as the build reads a value it knows (see timingOnPage). Null where
+ * it can't be told: a variable no page rule sets, with no fallback, one
+ * another rule sets too, or a value CSS would find invalid, which leaves
+ * the property at its initial value, no animation. A table the index
+ * leaves out sets no variable, so a fallback stands in.
+ */
+export const resolveTiming = (
+  property: number,
+  timing: RawTiming,
+  variables: PageVariables = NO_VARIABLES,
+  has: (name: string) => boolean,
+): string | null => {
+  const cache = cacheOf(variables);
+  const present = cache.classes.filter(has);
+  const key = present.join(' ');
+  let lookup = cache.states.get(key);
+  if (!lookup) {
+    // The state as it is now: `has` follows the page, which can change
+    // before a variable kept for this state is read.
+    const state = new Set(present);
+    lookup = pageVariableLookup(variables, (name) => state.has(name));
+    cache.states.set(key, lookup);
+  }
+  return timingOnPage(property, timing, lookup);
 };

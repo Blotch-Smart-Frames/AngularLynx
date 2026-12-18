@@ -29,12 +29,13 @@ const ANIMATION_LONGHANDS = ANIMATION_TIMING_PROPERTIES.slice(0, 4);
 const TRANSITION_LONGHANDS = ANIMATION_TIMING_PROPERTIES.slice(4);
 
 /**
- * A property's value as the style index gives it: a comma list as the
- * runtime answers it, null where the build can't know it (a CSS-wide
- * keyword), or one holding a `var()`, as written, for the runtime to
- * resolve from the page's variables (see page-variables.ts): alone for a
- * longhand's own value, and with a 1 for the shorthand's whole value, which
- * the runtime expands once it has the variables' values (see longhandsOf).
+ * A property's value as a rule gives it: a comma list as the runtime
+ * answers it, null where the build can't know it (a CSS-wide keyword), or
+ * one holding a `var()`, as written, for the runtime to resolve from the
+ * page's variables (see page-variables.ts): alone for a longhand's own
+ * value, and with a 1 for the shorthand's whole value, which the runtime
+ * expands once it has the variables' values (see longhandsOf). The style
+ * index keeps the last apart from the value (see AnimationTimingRule).
  */
 export type AnimationTimingValue =
   | string
@@ -42,16 +43,14 @@ export type AnimationTimingValue =
   | [raw: string]
   | [raw: string, shorthand: 1];
 
-/** The CSS-wide keywords, which the build can't resolve. */
-const CSS_WIDE = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
-
 /** A value with a custom property in it. */
 const VARIABLE = /var\(/i;
 
 // #region shorthands and variables
 // The runtime's lynx-element/animation-timing.ts has the same code, kept
 // the same by a test: the runtime expands a shorthand that holds a `var()`
-// once it has the page's values of the variables.
+// once it has the page's values of the variables, and the build resolves
+// them the same way, to warn about a timing the runtime can't resolve.
 
 const TIME = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
@@ -228,11 +227,170 @@ export const substituteVariables = (
       substituted = substituteVariables(inner.slice(comma + 1).trim(), lookup);
     }
     if (substituted === null || substituted === undefined) return substituted;
-    result += value.slice(at, start) + substituted;
+    // CSS substitutes tokens, not text: `var(--n)ms` with `--n: 200` is a
+    // number and then a name, not a time. A space keeps them apart, where
+    // the value doesn't already.
+    const before = start > 0 && !/[\s,()]/.test(value[start - 1]!) ? ' ' : '';
+    const after = end < value.length && !/[\s,)]/.test(value[end]!) ? ' ' : '';
+    result += value.slice(at, start) + before + substituted + after;
     at = end;
     start = lower.indexOf('var(', at);
   }
   return result + value.slice(at);
+};
+
+/** The name of each variable a value reads, a fallback's too. */
+export const VARIABLE_NAME = /var\(\s*(--[^\s,)]+)/gi;
+
+/** The CSS-wide keywords, which neither the build nor the runtime resolves. */
+export const CSS_WIDE = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
+
+/**
+ * A timing as written, holding a `var()`: a longhand's own value, or with a
+ * 1, its shorthand's whole value (see the build plugin's
+ * AnimationTimingValue).
+ */
+export type RawTiming = readonly [raw: string, shorthand?: 1];
+
+/**
+ * The page's variables, as the build gives them (see the build plugin's
+ * PageVariables): by name, each page rule's value, rank, stylesheet and the
+ * classes the page needs (`!` before one it must not have), or null where a
+ * rule the runtime can't follow sets it too.
+ */
+type VariableTable = Readonly<
+  Record<
+    string,
+    | readonly (readonly [
+        value: string,
+        rank: number,
+        sheet: number,
+        classes?: readonly string[],
+      ])[]
+    | null
+  >
+>;
+
+/**
+ * The value of the page rule that wins the cascade for a variable on a page
+ * with `has`'s classes: the highest rank, and of those the last in each
+ * stylesheet. Undefined where none applies, and null where the winners of
+ * two stylesheets differ: the runtime can't tell which stylesheet comes
+ * later in Lynx's, as for the rules of the index (see cascadeWinners in
+ * the runtime's text-flow.ts).
+ */
+const winningValue = (
+  entries: NonNullable<VariableTable[string]>,
+  has: (name: string) => boolean,
+): string | null | undefined => {
+  let rank = -1;
+  const winners = new Map<number, string>();
+  for (const [value, entryRank, sheet, required] of entries) {
+    if (
+      entryRank < rank ||
+      !(required ?? []).every((token) =>
+        token.startsWith('!') ? !has(token.slice(1)) : has(token),
+      )
+    ) {
+      continue;
+    }
+    if (entryRank > rank) {
+      rank = entryRank;
+      winners.clear();
+    }
+    // In stylesheet order, so a later one replaces it.
+    winners.set(sheet, value);
+  }
+  const values = new Set(winners.values());
+  if (values.size > 1) return null;
+  const [value] = values;
+  return value;
+};
+
+/**
+ * What each variable resolves to on a page with `has`'s classes, as
+ * substituteVariables takes it: its value, undefined where it's unset (no
+ * rule that applies sets it, or its value reads a variable that's unset
+ * with no fallback), and null where it can't be told: another rule sets it
+ * too, the stylesheets disagree, its value is a CSS-wide keyword, which CSS
+ * applies to the variable rather than substituting, or it's in a cycle.
+ * A cycle counts what a fallback reads even where the fallback isn't used,
+ * as CSS does, and CSS would take its variables as unset, but a page that
+ * has one is broken, so it's left unknown and the build warns. Each
+ * variable is resolved once, so `has` must keep its answers.
+ */
+export const pageVariableLookup = (
+  variables: VariableTable,
+  has: (name: string) => boolean,
+): ((name: string) => string | null | undefined) => {
+  const winners = new Map<string, string | null | undefined>();
+  const winnerOf = (name: string): string | null | undefined => {
+    if (!winners.has(name)) {
+      const entries = variables[name];
+      winners.set(name, entries ? winningValue(entries, has) : entries);
+    }
+    return winners.get(name);
+  };
+  /**
+   * Whether a variable's value reads, through the values of those it
+   * reads, the variable again.
+   */
+  const inCycle = (name: string): boolean => {
+    const queue = [name];
+    const visited = new Set(queue);
+    for (const at of queue) {
+      for (const [, next] of (winnerOf(at) ?? '').matchAll(VARIABLE_NAME)) {
+        if (next === name) return true;
+        if (!visited.has(next!)) queue.push(next!);
+        visited.add(next!);
+      }
+    }
+    return false;
+  };
+  const resolved = new Map<string, string | null | undefined>();
+  const lookup = (name: string): string | null | undefined => {
+    if (resolved.has(name)) return resolved.get(name);
+    const winner = winnerOf(name);
+    // A variable outside any cycle reads only others outside one, so this
+    // ends.
+    const value =
+      typeof winner !== 'string'
+        ? winner
+        : CSS_WIDE.test(winner.trim()) || inCycle(name)
+          ? null
+          : substituteVariables(winner, lookup);
+    resolved.set(name, value);
+    return value;
+  };
+  return lookup;
+};
+
+/**
+ * The value a timing that holds a `var()` has on the page, for the
+ * property at `property` in ANIMATION_TIMING_PROPERTIES, with the variables
+ * `lookup` gives (see pageVariableLookup), read as the build reads a value
+ * it knows. Null where it can't be told, or where CSS would find it
+ * invalid, which leaves the property at its initial value, no animation.
+ */
+export const timingOnPage = (
+  property: number,
+  [raw, shorthand]: RawTiming,
+  lookup: (name: string) => string | null | undefined,
+): string | null => {
+  const substituted = substituteVariables(raw, lookup)?.trim();
+  if (!substituted || CSS_WIDE.test(substituted)) return null;
+  if (!shorthand) {
+    // Each longhand's layer is one token, so two (`200 ms`) are invalid.
+    const layers = splitTopLevel(substituted, ',');
+    return layers.some((layer) => splitTopLevel(layer, ' ').length > 1)
+      ? null
+      : layers.join(', ');
+  }
+  const transition = property >= 4;
+  return (
+    longhandsOf(substituted, transition)?.[property - (transition ? 4 : 0)] ??
+    null
+  );
 };
 // #endregion
 

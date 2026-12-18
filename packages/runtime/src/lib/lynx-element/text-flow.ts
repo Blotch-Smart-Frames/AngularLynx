@@ -582,19 +582,21 @@ type StyleIndex = {
   /**
    * Each rule's value of a property Angular's `animate.enter` and
    * `animate.leave` read with `getComputedStyle()`, by the property's place
-   * in ANIMATION_TIMING_PROPERTIES (null when the runtime can't tell it,
-   * and as written where it holds a `var()`, see RawTiming), and its place
-   * in the cascade, as in `quotes` (see the build plugin's
-   * AnimationTimingRule). Left out when there are none.
+   * in ANIMATION_TIMING_PROPERTIES (null when the runtime can't tell it),
+   * its place in the cascade, as in `quotes`, and where the value holds a
+   * `var()`, the value as written (see RawTiming), which stands in for the
+   * null (see the build plugin's AnimationTimingRule). Left out when there
+   * are none.
    */
   readonly animations?: readonly (readonly [
     tokens: readonly string[],
     ancestors: readonly AncestorStep[],
     property: number,
-    value: string | null | RawTiming,
+    value: string | null,
     rank: number,
     sheet: number,
     order: number,
+    raw?: RawTiming,
   ])[];
   /**
    * The page's values of the variables the `animations` read (see
@@ -867,13 +869,13 @@ const readIndex = (): IndexedRules | null => {
       (index.animations ?? [])
         .filter((rule) => rule[2] === property)
         .map(
-          ([tokens, ancestors, , value, specificity, sheet, order]) =>
+          ([tokens, ancestors, , value, specificity, sheet, order, raw]) =>
             [
               tokens,
               {
                 rest: tokens.slice(1),
                 ancestors,
-                value,
+                value: raw ?? value,
                 specificity,
                 sheet,
                 order,

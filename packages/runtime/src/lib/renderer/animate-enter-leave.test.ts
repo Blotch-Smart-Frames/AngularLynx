@@ -204,15 +204,13 @@ const setIndex = (
   (globalThis as Record<string, unknown>)['__angularLynxStyleIndex'] = {
     rules: [],
     pageVariables,
-    animations: rules.map(([token, property, value], order) => [
-      [token],
-      [],
-      property,
-      value,
-      10,
-      0,
-      order,
-    ]),
+    // As the build writes it: a var() timing as written, after a null
+    // value (see its AnimationTimingRule).
+    animations: rules.map(([token, property, value], order) =>
+      Array.isArray(value)
+        ? [[token], [], property, null, 10, 0, order, value]
+        : [[token], [], property, value, 10, 0, order],
+    ),
   };
   resetStyleIndex();
 };

@@ -7,7 +7,7 @@ import {
 import {
   ANIMATION_TIMING_PROPERTIES,
   animationTimingOf,
-  type AnimationTimingValue,
+  type RawTiming,
 } from './animation-timing.js';
 import {
   ATTRIBUTE_CLASS_PREFIX,
@@ -248,25 +248,40 @@ export type AttributeSelectorEntry =
  * read with `getComputedStyle()` (see animation-timing.ts): the tokens and
  * ancestors, as in StyleIndexRule, the property, by its place in
  * ANIMATION_TIMING_PROPERTIES, its value as the runtime answers it, and
- * where it stands in the cascade, as in QuotesRule. A value that holds a
- * `var()` is as written, in an array (see AnimationTimingValue), and the
- * runtime resolves it from the index's `pageVariables`. The value is null
+ * where it stands in the cascade, as in QuotesRule. The value is null
  * where the runtime can't tell what it is or where it applies: a CSS-wide
  * keyword, a selector it can't check all of, or a rule in a `@media` or
  * another at-rule, or nested in another rule. The runtime answers no
  * animation for it, and the build warns about the `animate.enter` and
- * `animate.leave` classes such a rule names (see animate-classes.ts), and
- * those of a `var()` the page's variables don't resolve.
+ * `animate.leave` classes such a rule names (see animate-classes.ts).
+ *
+ * A value that holds a `var()` is null too, and `raw` has it as written
+ * (see AnimationTimingValue), for the runtime to resolve from the index's
+ * `pageVariables`; the build warns about it where they don't resolve it.
+ * It's kept apart from the value so that a runtime from before `raw` reads
+ * it as a value it can't tell, as it always has, rather than an array
+ * where it expects a string.
  */
-export type AnimationTimingRule = [
-  tokens: string[],
-  ancestors: AncestorStep[],
-  property: number,
-  value: AnimationTimingValue,
-  rank: number,
-  sheet: number,
-  order: number,
-];
+export type AnimationTimingRule =
+  | [
+      tokens: string[],
+      ancestors: AncestorStep[],
+      property: number,
+      value: string | null,
+      rank: number,
+      sheet: number,
+      order: number,
+    ]
+  | [
+      tokens: string[],
+      ancestors: AncestorStep[],
+      property: number,
+      value: null,
+      rank: number,
+      sheet: number,
+      order: number,
+      raw: RawTiming,
+    ];
 
 /**
  * What the runtime needs to know about the app's CSS (see the runtime's
@@ -550,15 +565,23 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
           if (subject.inState || subject.pseudoElement) continue;
           const known = subject.exact && rule.parent?.type === 'root';
           for (const [property, { value, important }] of timing) {
-            animations.push([
-              subject.tokens,
-              subject.ancestors,
-              ANIMATION_TIMING_PROPERTIES.indexOf(property),
-              known ? value : null,
-              subject.specificity + (important ? IMPORTANT_RANK : 0),
-              sheet,
-              animations.length,
-            ]);
+            const place = ANIMATION_TIMING_PROPERTIES.indexOf(property);
+            const rank = subject.specificity + (important ? IMPORTANT_RANK : 0);
+            const order = animations.length;
+            const { tokens, ancestors } = subject;
+            animations.push(
+              known && Array.isArray(value)
+                ? [tokens, ancestors, place, null, rank, sheet, order, value]
+                : [
+                    tokens,
+                    ancestors,
+                    place,
+                    known && typeof value === 'string' ? value : null,
+                    rank,
+                    sheet,
+                    order,
+                  ],
+            );
           }
         }
       }
@@ -658,9 +681,7 @@ export const styleIndexOf = (stylesheets: readonly string[]): StyleIndex => {
   if (animations.length) {
     index.animations = animations;
     const pageVariables = variables.pageVariablesFor(
-      animations.flatMap(([, , , value]) =>
-        Array.isArray(value) ? [value[0]] : [],
-      ),
+      animations.flatMap(([, , , , , , , raw]) => (raw ? [raw[0]] : [])),
     );
     if (pageVariables) index.pageVariables = pageVariables;
   }

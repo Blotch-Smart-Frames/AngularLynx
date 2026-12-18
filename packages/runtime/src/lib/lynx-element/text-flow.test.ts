@@ -801,19 +801,21 @@ describe('matchedAnimationTimingFor', () => {
     ).toBeNull();
   });
 
-  // The build keeps a var() as written, with the values the page's rules
-  // give the variables (see the build plugin's page-variables.ts).
+  // The build keeps a var() as written, after a null value, which a
+  // runtime from before reads as a timing it can't tell, with the values
+  // the page's rules give the variables (see the build plugin's
+  // page-variables.ts and AnimationTimingRule).
   it("resolves a var() from the page's variables, by the page's classes", () => {
     (
       globalThis as { __angularLynxStyleIndex?: unknown }
     ).__angularLynxStyleIndex = {
       rules: [],
       animations: [
-        [['rise'], [], 1, ['rise var(--quick) both', 1], 1000, 0, 0],
-        [['fade'], [], 1, ['var(--quick)'], 1000, 0, 1],
-        [['fade'], [], 1, ['var(--quick)'], 1000, 1, 2],
-        [['slow'], [], 1, ['var(--slow)'], 1000, 0, 3],
-        [['slow'], [], 1, ['var(--quick)'], 1000, 1, 4],
+        [['rise'], [], 1, null, 1000, 0, 0, ['rise var(--quick) both', 1]],
+        [['fade'], [], 1, null, 1000, 0, 1, ['var(--quick)']],
+        [['fade'], [], 1, null, 1000, 1, 2, ['var(--quick)']],
+        [['slow'], [], 1, null, 1000, 0, 3, ['var(--slow)']],
+        [['slow'], [], 1, null, 1000, 1, 4, ['var(--quick)']],
       ],
       pageVariables: {
         '--quick': [

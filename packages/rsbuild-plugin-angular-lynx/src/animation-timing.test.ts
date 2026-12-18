@@ -227,6 +227,15 @@ describe('substituteVariables', () => {
     expect(substituteVariables('1s', lookup)).toBe('1s');
   });
 
+  // CSS substitutes tokens, so a value doesn't run into what's next to it.
+  it('keeps a value apart from what’s next to it', () => {
+    expect(substituteVariables('var(--d)ms', lookup)).toBe('200ms ms');
+    expect(substituteVariables('.var(--d)', lookup)).toBe('. 200ms');
+    expect(substituteVariables('f(var(--d),var(--d))', lookup)).toBe(
+      'f(200ms,200ms)',
+    );
+  });
+
   it('takes the fallback of a variable that isn’t set, itself substituted', () => {
     expect(substituteVariables('var(--x, var(--d))', lookup)).toBe('200ms');
     expect(

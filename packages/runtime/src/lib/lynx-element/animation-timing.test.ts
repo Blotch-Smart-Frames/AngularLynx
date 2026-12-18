@@ -188,6 +188,71 @@ describe('resolveTiming', () => {
     expect(resolveTiming(DURATION, ['var(--x)'], undefined, page())).toBeNull();
   });
 
+  // The build leaves the table out when no rule sets a variable a timing
+  // reads, which then has none to read: a fallback stands in.
+  it('reads a fallback where the index has no table', () => {
+    expect(
+      resolveTiming(DURATION, ['var(--unset, 200ms)'], undefined, page()),
+    ).toBe('200ms');
+    const fade = ['fade var(--unset, 200ms) both', 1] as const;
+    expect(resolveTiming(DURATION, fade, undefined, page())).toBe('200ms');
+  });
+
+  // CSS applies a CSS-wide keyword to the variable itself, so `inherit`
+  // never stands in for var(--d).
+  it("can't tell a variable whose value is a CSS-wide keyword", () => {
+    const variables: PageVariables = { '--d': [['inherit', 1, 0]] };
+    expect(
+      resolveTiming(DURATION, ['var(--d), 1s'], variables, page()),
+    ).toBeNull();
+    expect(
+      resolveTiming(DURATION, ['var(--d) 1s', 1], variables, page()),
+    ).toBeNull();
+  });
+
+  // CSS counts what a fallback reads in a cycle, even where the variable
+  // it falls back from is set.
+  it("can't tell a variable in a cycle through a fallback it doesn't use", () => {
+    const variables: PageVariables = {
+      '--a': [['200ms', 1, 0]],
+      '--b': [['var(--a, var(--b))', 1, 0]],
+      '--c': [['var(--a, var(--d))', 1, 0]],
+      '--d': [['var(--c)', 1, 0]],
+      '--loop': [['var(--loop)', 1, 0]],
+      '--e': [['var(--a, var(--loop))', 1, 0]],
+    };
+    const resolve = (value: string) =>
+      resolveTiming(DURATION, [value], variables, page());
+    expect(resolve('var(--b)')).toBeNull();
+    expect(
+      resolveTiming(DURATION, ['fade var(--b) both', 1], variables, page()),
+    ).toBeNull();
+    expect(resolve('var(--c)')).toBeNull();
+    expect(resolve('var(--d)')).toBeNull();
+    // A variable that reads one in a cycle isn't in it.
+    expect(resolve('var(--e)')).toBe('200ms');
+  });
+
+  // CSS substitutes tokens: `var(--n)ms` is a number and a name.
+  it("doesn't run a variable's value into what follows it", () => {
+    const variables: PageVariables = {
+      '--n': [['200', 1, 0]],
+      '--t': [['200ms', 1, 0]],
+    };
+    const resolve = (value: string, shorthand?: 1) =>
+      resolveTiming(
+        DURATION,
+        shorthand ? [value, shorthand] : [value],
+        variables,
+        page(),
+      );
+    expect(resolve('fade var(--n)ms both', 1)).toBeNull();
+    expect(resolve('var(--n)ms')).toBeNull();
+    expect(resolve('var(--n)var(--n)')).toBeNull();
+    expect(resolve('fade var(--t) both', 1)).toBe('200ms');
+    expect(resolve('var(--t),var(--t)')).toBe('200ms, 200ms');
+  });
+
   // The values are kept for each set of the page's classes the table names,
   // so a page that turns dark reads its dark values.
   it('reads the values again when the page’s classes change', () => {
@@ -262,6 +327,13 @@ describe('substituteVariables', () => {
     expect(substituteVariables('rise var(--x, 1s', lookup)).toBe('rise 1s');
     expect(substituteVariables('_var(--d) var(--d)', lookup)).toBe(
       '_var(--d) 1s',
+    );
+    // Apart from what's next to it, as CSS's tokens are.
+    expect(substituteVariables('var(--d)var(--d)', lookup)).toBe('1s 1s');
+    // A `.` and then a number isn't a number either.
+    expect(substituteVariables('.var(--d)', lookup)).toBe('. 1s');
+    expect(substituteVariables('f(var(--d),var(--d))', lookup)).toBe(
+      'f(1s,1s)',
     );
   });
 });

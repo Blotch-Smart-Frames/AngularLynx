@@ -130,10 +130,11 @@ describe('tailwindForLynx', () => {
       ['animate-spin'],
       [],
       1,
-      ['var(--animate-spin)', 1],
+      null,
       1000,
       0,
       expect.any(Number),
+      ['var(--animate-spin)', 1],
     ]);
   });
 

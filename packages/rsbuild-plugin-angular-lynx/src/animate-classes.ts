@@ -1,6 +1,5 @@
 import path from 'node:path';
-import type { AnimationTimingValue } from './animation-timing.js';
-import { resolvesOnPage } from './page-variables.js';
+import { timingResolver } from './page-variables.js';
 import type { StyleIndex } from './style-index.js';
 
 /**
@@ -56,7 +55,7 @@ export const scanCompiledOutputForAnimateClasses = (
 /**
  * The tokens of the rules whose timing the runtime can't tell: a rule whose
  * value is unknown (see the top of this file) or holds a `var()` that the
- * page's variables don't resolve (see resolvesOnPage), and rules that
+ * page's variables don't resolve (see timingResolver), and rules that
  * require the same of an element, at the same rank, whose stylesheets give a
  * property different values. The runtime can't tell which stylesheet comes later in
  * Lynx's, so it takes a value only where their winners agree (its
@@ -70,9 +69,7 @@ const unresolvedTokens = (index: StyleIndex): Set<string> => {
     string,
     { tokens: string[]; values: Map<number, string> }
   >();
-  const unknown = (value: AnimationTimingValue): boolean =>
-    value === null ||
-    (Array.isArray(value) && !resolvesOnPage(value[0], index.pageVariables));
+  const resolves = timingResolver(index.pageVariables);
   for (const [
     tokens,
     ancestors,
@@ -80,14 +77,18 @@ const unresolvedTokens = (index: StyleIndex): Set<string> => {
     value,
     rank,
     sheet,
+    ,
+    raw,
   ] of index.animations ?? []) {
-    if (unknown(value)) for (const token of tokens) unresolved.add(token);
+    if (value === null && !(raw && resolves(property, raw))) {
+      for (const token of tokens) unresolved.add(token);
+    }
     const key = JSON.stringify([tokens, ancestors, property, rank]);
     let entry = bySelector.get(key);
     if (!entry) bySelector.set(key, (entry = { tokens, values: new Map() }));
     // The index lists the rules in order, so a later one replaces it.
     // A `var()` as written, which is the same in both where they agree.
-    entry.values.set(sheet, JSON.stringify(value));
+    entry.values.set(sheet, JSON.stringify(raw ?? value));
   }
   for (const { tokens, values } of bySelector.values()) {
     if (new Set(values.values()).size < 2) continue;

@@ -618,14 +618,16 @@ describe('animations (animate.enter and animate.leave)', () => {
     ).toEqual([null]);
   });
 
+  // After a null value, which a runtime from before reads as a timing it
+  // can't tell, as it always has, rather than an array for a string.
   it('keeps a var() timing as written, for the runtime to resolve', () => {
     expect(
       animations('.a { animation-duration: var(--d); transition: var(--t) }'),
     ).toEqual([
-      [['a'], [], 1, ['var(--d)'], 1000, 0, 0],
-      [['a'], [], 4, ['var(--t)', 1], 1000, 0, 1],
-      [['a'], [], 5, ['var(--t)', 1], 1000, 0, 2],
-      [['a'], [], 6, ['var(--t)', 1], 1000, 0, 3],
+      [['a'], [], 1, null, 1000, 0, 0, ['var(--d)']],
+      [['a'], [], 4, null, 1000, 0, 1, ['var(--t)', 1]],
+      [['a'], [], 5, null, 1000, 0, 2, ['var(--t)', 1]],
+      [['a'], [], 6, null, 1000, 0, 3, ['var(--t)', 1]],
     ]);
   });
 
@@ -757,10 +759,11 @@ describe('pageVariables (var() timings)', () => {
       ['animate-spin'],
       [],
       1,
-      ['var(--animate-spin)', 1],
+      null,
       1000,
       0,
       1,
+      ['var(--animate-spin)', 1],
     ]);
   });
 });

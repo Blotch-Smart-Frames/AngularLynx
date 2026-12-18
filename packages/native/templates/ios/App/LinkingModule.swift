@@ -64,7 +64,8 @@ final class LinkCenter {
 /// its own. `openURL` hands it to iOS, which opens it in Safari, Mail or the
 /// app that claims it, and `openInApp` shows it in SFSafariViewController over
 /// the app. `openAppSettings` opens the app's own page in Settings, where the
-/// person can allow a permission they refused. Each method calls back once:
+/// person can allow a permission they refused, and `openMailApp` opens Mail at
+/// its inbox. Each method calls back once:
 /// with `{}` when it's done, `{ value }` for `canOpenURL`, or
 /// `{ error: "failed", message }`. `takeURLs` calls back with `{ urls }`: the
 /// links to the app that arrived since the last call (see LinkCenter).
@@ -78,6 +79,7 @@ final class LinkingModule: NSObject, LynxModule, SFSafariViewControllerDelegate 
       "canOpenURL": NSStringFromSelector(#selector(canOpenURL(_:callback:))),
       "takeURLs": NSStringFromSelector(#selector(takeURLs(_:))),
       "openAppSettings": NSStringFromSelector(#selector(openAppSettings(_:))),
+      "openMailApp": NSStringFromSelector(#selector(openMailApp(_:))),
     ]
   }
 
@@ -137,6 +139,25 @@ final class LinkingModule: NSObject, LynxModule, SFSafariViewControllerDelegate 
       }
       UIApplication.shared.open(url) { opened in
         callback(opened ? [:] : Self.failed("Settings didn't open."))
+      }
+    }
+  }
+
+  /// Opens Mail at its inbox, through its `message:` scheme, and calls back
+  /// once it's opening. iOS has no way to open the default mail app, so this
+  /// opens Apple's Mail; other mail apps open through their own schemes
+  /// with openURL. A `mailto:` link would start a new message instead. Mail can be deleted,
+  /// and the Simulator has none, so iOS then opens nothing and this calls
+  /// back `failed`. Like openURL, it needs no LSApplicationQueriesSchemes
+  /// entry.
+  @objc func openMailApp(_ callback: @escaping LynxCallbackBlock) {
+    DispatchQueue.main.async {
+      guard let url = URL(string: "message://") else {
+        callback(Self.failed("message:// is not a valid URL."))
+        return
+      }
+      UIApplication.shared.open(url) { opened in
+        callback(opened ? [:] : Self.failed("This phone has no mail app."))
       }
     }
   }

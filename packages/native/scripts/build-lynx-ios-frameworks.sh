@@ -18,13 +18,15 @@
 # (build-angle-ios-frameworks.sh).
 set -euo pipefail
 
-LYNX_VERSION=4.1.0
-# Counts rebuilds of one Lynx version whose frameworks changed (2 added
-# XElement, 3 ANGLE, 4 SDWebImage's signed build). It goes into the zip's name, and so into the release
-# tag and the builder's cache folder; bump it with LYNX_IOS.build in
-# src/ios/frameworks.ts, and reset it to 1 for a new Lynx version.
-BUILD=4
-PRIMJS_VERSION=4.1.1
+LYNX_VERSION=4.3.0
+# Counts rebuilds of one Lynx version whose frameworks changed (on 4.1.0, 2
+# added XElement, 3 ANGLE, 4 SDWebImage's signed build). It goes into the
+# zip's name, and so into the release tag and the builder's cache folder; bump
+# it with LYNX_IOS.build in src/ios/frameworks.ts, and reset it to 1 for a new
+# Lynx version.
+BUILD=1
+# The version Lynx's podspec pins PrimJS/quickjs to.
+PRIMJS_VERSION=4.3.0
 # SDWebImage is on Apple's list of commonly used third-party SDKs, so App
 # Store Connect rejects an app whose copy has no privacy manifest (ITMS-91061)
 # or isn't signed by its publisher (ITMS-91065). A framework compiled from the
@@ -101,7 +103,9 @@ target 'Host' do
   pod 'LynxServiceAPI', :podspec => '$specs/LynxServiceAPI/$LYNX_VERSION/LynxServiceAPI.podspec.json'
   pod 'LynxBase', :podspec => '$specs/LynxBase/$LYNX_VERSION/LynxBase.podspec.json'
   pod 'Lynx', :podspec => '$specs/Lynx/$LYNX_VERSION/Lynx.podspec.json', :subspecs => ['Framework']
-  pod 'PrimJS', '$PRIMJS_VERSION', :subspecs => ['quickjs', 'napi']
+  # From Lynx's Specs, as Lynx's own pods are: PrimJS 4.3.0 isn't on the
+  # CocoaPods trunk, which has only its alphas (4.1.1 was on both).
+  pod 'PrimJS', :podspec => '$specs/PrimJS/$PRIMJS_VERSION/PrimJS.podspec.json', :subspecs => ['quickjs', 'napi']
   pod 'LynxService', :podspec => './LynxService.podspec.json', :subspecs => ['Image', 'Log', 'Http']
   pod 'SDWebImage', '$SDWEBIMAGE_VERSION'
   pod 'SDWebImageWebPCoder', '$SDWEBIMAGE_WEBP_VERSION'
@@ -179,7 +183,11 @@ curl -fsSL "$SDWEBIMAGE_XCFRAMEWORK_URL" -o "$signed/SDWebImage.zip"
 echo "$SDWEBIMAGE_XCFRAMEWORK_SHA256  $signed/SDWebImage.zip" | shasum -a 256 -c -
 ditto -x -k "$signed/SDWebImage.zip" "$signed"
 codesign --verify --strict "$signed/SDWebImage.xcframework"
-codesign -dvv "$signed/SDWebImage.xcframework" 2>&1 | grep -qx "Authority=$SDWEBIMAGE_SIGNER" \
+# Read the details whole before matching: grep -q stops at the first match,
+# and macOS 27 prints more after the Authority line, so with a pipe codesign
+# was killed writing to it and pipefail failed the build.
+signature="$(codesign -dvv "$signed/SDWebImage.xcframework" 2>&1)"
+grep -qx "Authority=$SDWEBIMAGE_SIGNER" <<< "$signature" \
   || { echo "SDWebImage.xcframework isn't signed by $SDWEBIMAGE_SIGNER"; exit 1; }
 for slice in ios-arm64 ios-arm64_x86_64-simulator; do
   [ -f "$signed/SDWebImage.xcframework/$slice/SDWebImage.framework/PrivacyInfo.xcprivacy" ] \

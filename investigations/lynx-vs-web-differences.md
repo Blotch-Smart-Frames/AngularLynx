@@ -216,6 +216,8 @@ The native `<overlay>` element occupies **no space** (`OverlayShadowNode::Measur
 
 ### The fix
 
+The runtime now does this itself: every child of an `<overlay>` goes in a `<view>` of the runtime's, `width: 100%; height: 100%`, which is the overlay's only child (LynxElement's `#overlayContent`). So content is full-screen by default, siblings stack in that view, and an `@if` straight under `<overlay>` works. What follows is the history of the problem.
+
 Make the overlay's first child a **full-size backdrop view** (`class="h-full w-full"`), then position content inside it. This is why `bottom-sheet` (overlay → `h-full w-full` backdrop → `position: absolute; bottom: 0` panel) docks correctly, and the toast did not until wrapped the same way.
 
 An `@if` directly inside the overlay does the same, even with a full-size view in it: Angular inserts a hidden `<view>` to anchor the block and puts the block's content before it, and the overlay still didn't size that content. The alert dialog had its two panels in an `@if` straight under `<overlay>`, and on the iOS 27 Simulator its glass panel drew in the top-left corner. Wrapping the `@if` in an `h-full w-full` view fixed it.
@@ -1402,6 +1404,11 @@ While TalkBack is on, the delegate also calls `setVisibleToUser(false)` on every
 Nothing at runtime: the app can't rebuild what Lynx built. The guide's "Turn TalkBack on first" and the skill say to test with TalkBack on before the app starts, and that `flatten="false"` keeps a `<text>` reachable on a screen built before. The fix is Lynx's: when touch exploration turns on, turn its flattened UIs into views (`updateFlatten`) and give its views their delegates, or build the helper eagerly. `ui-button` gives its label's `<text>` `accessibility-element="false"` while it has an `accessibility-label`, as `ui-tab-bar` and `ui-dock` do, so a labeled button is one stop.
 
 What does take a subtree out on Android is `visibility: hidden` on a `flatten="false"` `<view>`. On an Android 14 emulator with TalkBack on, reading every window with `UiAutomation.getWindows()`, the `<text>`s inside one were gone, and its layout stayed. Opacity doesn't take anything out: `ui-bottom-sheet`'s rows, drawn in an `<overlay>` whose backdrop was at `opacity: 0.01`, were all there, visible to the user and focusable (issue #1160). An `<overlay>` is a window of its own on Android, and TalkBack moves into it as into any other.
+
+`accessibility-exclusive-focus` (what `aria-modal="true"` maps to) keeps a screen reader in the modal differently on each platform, and neither covers every case ([lynx-family/lynx#11909](https://github.com/lynx-family/lynx/issues/11909)):
+
+- **Android doesn't keep TalkBack off native fields.** Lynx keeps TalkBack in the modal through the accessibility delegate its `<view>` and `<text>` install (`LynxAccessibilityHelper`). A native `<input>` or `<textarea>` (an `EditText`) has none, so TalkBack still reached the page's fields behind an open sheet, on a Pixel with Android 17. AngularLynx hides them itself: at the end of a cycle that opened or closed a modal, or put something in the page while one is open, it writes `accessibility-elements-hidden` to each `<input>` and `<textarea>` outside every open modal, a list's items and `*lynxListFor` rows included, and gives each its own value back when no modal covers it (`LynxElement`'s `#hideNativeFieldsBehindModals`). The app's own `aria-hidden` on the field is kept for then.
+- **iOS applies it only if VoiceOver is already running.** `LynxUI.m` sets the prop inside `if (UIAccessibilityIsVoiceOverRunning())`, and then hides every sibling of the modal and of each of its ancestors, native fields included. A modal opened while VoiceOver was off doesn't hide the page once VoiceOver is turned on, and an accessibility snapshot taken with VoiceOver off, such as an iOS UI test's, still shows the page behind the modal.
 
 ---
 
@@ -7094,6 +7101,10 @@ The search field reads `keyboardheightchange` (`packages/ui/src/lib/components/s
 
 `LynxKeyboard` (`packages/runtime/src/lib/keyboard`, issue #1284) gives the height to any part of a screen, in px: every `<input>` and `<textarea>` listens to its own `keyboardheightchange` from creation (Lynx sends a field's events only to a handler), Android's physical pixels are divided by `SystemInfo.pixelRatio`, and the height goes back to 0 when the field that had the keyboard leaves the page. Lynx for Web's fields (`@lynx-js/web-elements`) send no `keyboardheightchange`, so it stays 0 in the web preview.
 
+### Testing it on iOS
+
+While a password field has focus, iOS draws neither its dots nor the keyboard in screen captures (`simctl io screenshot`, XCTest's, so Maestro's). Two reports from Flock came from that, both on Kit's iOS 27.0 simulator with Lynx 4.1.0: a password field that "drew no dots" when typed into (closed once the dots were seen on an iPhone), and a button under an `avoid-keyboard` field whose taps "went missing" after typing, with the page still moved up and the keyboard apparently gone, until a drag of the page. A probe (a `<scroll-view>` page, an `avoid-keyboard` password field near its foot, a button under it, every touch logged) showed the keyboard on screen the whole time in `maestro hierarchy` (y 546 to 874 on an iPhone 18 Pro), with the button's taps landing on its `y` key: the field went from `secret` to `secretyy`. The same flow on a `type="text"` field shows the keyboard in the capture, over the button. A swipe on the page put the keyboard away, the page came back down, and the next tap reached the button's `bindtap`. Lynx's hit test and `avoid-keyboard` were right throughout. Maestro's `hideKeyboard` is the wrong tool for this on iOS: it's a 50 ms swipe from 50% to 47% of the screen, about 26 pt, under Lynx's 45 pt tap slop (`LynxTouchHandler.mm`), so Lynx takes it as a tap in the middle of the screen (`packages/e2e/native/xelement.yaml` records it pressing "Open overlay"). A longer `swipe`, or a tap on an empty part of the page, ends editing (`LynxEventHandler.m`'s `handleFocusOnView`). The tree gave the password field's value as typed, `secretyy`, not masked.
+
 ---
 
 ## `layoutchange` reports `top` and `left` from the page on iOS and from the parent on Android
@@ -7120,7 +7131,7 @@ A non-modal popover is an element above the page, and a `click` listener on `doc
 
 ### What Lynx does
 
-- **An `<overlay>` takes every touch** while it's shown (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
+- **An `<overlay>` takes every touch** while it's shown, unless its `events-pass-through` is on (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
 - **A listener on the page root hears only the touches that bubble up to it**, and a `catch` listener on the way stops them. (The runtime's `document` now hears every touch, through the `global-bind` listeners below: see "Lynx elements have no `ownerDocument`".)
 - **`global-bind` listeners run for a touch on any element** (`global-bindtouchstart`), however it bubbles: Lynx queues them before the touched element's own capture and bubble listeners (`TouchEventHandler::HandleEventInternal` in `core/renderer/events/touch_event_handler.cc`), and web-core runs them in the same dispatch. On the iOS 27 Simulator in Lynx Explorer 4.1, the global listener ran first, then the touched element's.
 - **`capture-bind` listeners didn't run on iOS.** A `capture-bindtouchstart` or `capture-bindtap` on a view or a blur view never ran there in Lynx Explorer 4.1, while a `bindtouchstart` on the same element did. Not traced further.

@@ -310,6 +310,7 @@ const SPECIAL_ATTRIBUTE_NAMES: ReadonlySet<string> = new Set([
   'id',
   'content',
   'accessibility-traits',
+  'events-pass-through',
 ]);
 
 /**
@@ -1161,6 +1162,15 @@ const trimTextEdges = (text: string): string => {
 };
 
 /**
+ * The inline style of the view an `<overlay>` holds its children in (see
+ * LynxElement's #overlayContent): the window's size, which Lynx gives the
+ * overlay's first child. Nothing else, so the children lay out as in any
+ * `<view>`. None while the overlay lets touches through (see
+ * #passesTouches).
+ */
+const OVERLAY_CONTENT_STYLE = 'width: 100%; height: 100%;';
+
+/**
  * Whether the first LynxElement has made layout reads ask for a flush, and
  * animations count as writes waiting for one (see the constructor).
  */
@@ -1595,6 +1605,43 @@ export class LynxElement implements BaseLynxElement {
    * nearly every element gets it when it's inserted anyway.
    */
   #jsParent: LynxElement | null | undefined = null;
+  /**
+   * For an `<overlay>`, the full-size `<view>` it holds its children in,
+   * from its first child on: every insert into the overlay goes in it (see
+   * #overlayContentFor).
+   *
+   * Lynx lays an overlay out at 0×0 and sizes its content only through its
+   * first child, which it measures at the window's size, less the child's
+   * margins, and puts at the top left, whatever the overlay's own `width`,
+   * `height` or `position` say (`LynxUIOverlayShadowNode`'s
+   * `customMeasureLayoutNode` and `customAlignLayoutNode`, `LynxUIOverlay.m`
+   * on iOS, `LynxUIOverlayShadowNode.kt` on Android). A second child, or a
+   * first one positioned absolutely, is laid out against the 0×0 overlay,
+   * so a scrim then a sheet, or a sheet docked with `bottom: 0`, drew
+   * shrunk at the top left, and took taps meant for something else. Lynx
+   * for Web shows only the first child too (`x-overlay-ng > *:not(:first-child)`
+   * is `display: none`). With every child in one view the window's size,
+   * an overlay is full-screen, as an app expects.
+   *
+   * The view is a real element: an `overlay > view` selector, or a query of
+   * the overlay's children, finds it, and `parentNode()` of a child is it.
+   */
+  #overlayContent: LynxElement | null = null;
+  /**
+   * For an `<overlay>`, whether its `events-pass-through` is on: a touch on
+   * its empty area goes to what's under it. Lynx tells the empty area from
+   * the content by what's hit: on iOS, a touch that hits no view of the
+   * content (`LynxOverlayContainer`'s `hitTest:withEvent:`), and on Android
+   * one outside the overlay's direct children (`LynxOverlayView`'s
+   * `needHandleEvent`). A full-size view would be hit everywhere, and take
+   * every touch. So while it's on, the view (see #overlayContent) has no
+   * size of its own, and is as big as what's in it, as the overlay's own
+   * first child was before the runtime added the view. iOS and Android read
+   * `true` and `'true'` as on (`LynxConverter`'s `toBOOL`, Kotlin's
+   * `toBoolean()`); the template's bare attribute is `true` (see
+   * templateAttributeValue).
+   */
+  #passesTouches = false;
   /**
    * flushCount() when LynxDocument made this element's native element (see
    * markUnplaced), or -1 for a wrapper of one made elsewhere (a hydrated
@@ -2183,6 +2230,20 @@ export class LynxElement implements BaseLynxElement {
   static #exclusiveFocus = new Set<LynxElement>();
 
   /**
+   * The `<input>`s and `<textarea>`s hidden from screen readers because a
+   * modal with exclusive focus is open and they aren't in it. Android only:
+   * see #hideNativeFieldsBehindModals.
+   */
+  static #hiddenBehindModal = new Set<LynxElement>();
+
+  /**
+   * Set when what's behind a modal may have changed: a modal came or went,
+   * or something went in the page while one is open. The cycle's end then
+   * works out #hiddenBehindModal again.
+   */
+  static #behindModalChanged = false;
+
+  /**
    * Set when Angular destroys this element, until it's released (see
    * #release) or put back in the tree.
    */
@@ -2694,6 +2755,15 @@ export class LynxElement implements BaseLynxElement {
   }
 
   /**
+   * @internal The `<list-item>`s this element's `*lynxListFor` runs have
+   * built, which aren't among its virtual children either: a list's (see
+   * LynxListElement). None here.
+   */
+  builtSourceItems(): LynxElement[] {
+    return [];
+  }
+
+  /**
    * @internal Whether `child`, one of this element's virtual children, is
    * in the native element already: a list's item native asked for (see
    * LynxListElement). None here.
@@ -3088,6 +3158,12 @@ export class LynxElement implements BaseLynxElement {
     // #setQuoteDepth). It still goes to native below.
     if (name === 'lang') this.#setLang(value);
     if (name === 'enable-new-animator') this.#notePlatformAnimator(value);
+    // An overlay's content is full-screen only while touches stop at it
+    // (see #passesTouches). It still goes to native below.
+    if (name === 'events-pass-through' && this.tagName === 'overlay') {
+      this.#passesTouches = value === true || value === 'true';
+      this.#overlayContent?.setInlineStyles(this.#overlayContentStyle());
+    }
     // An `<a href>` or `<abbr title>` gets the class the build's browser
     // styles for it match, as Lynx can't match `a[href]` (see
     // ATTRIBUTE_STYLED_TAGS). The attribute still goes to native below.
@@ -3316,7 +3392,14 @@ export class LynxElement implements BaseLynxElement {
    */
   #writePlainAttribute(name: string, value: unknown): void {
     this.#removedAttributes?.delete(name);
-    __SetAttribute(this.element, name, value);
+    // A field behind a modal stays hidden; its own value is kept for when
+    // the modal goes (see #hideNativeFieldsBehindModals).
+    if (
+      name !== 'accessibility-elements-hidden' ||
+      !LynxElement.#hiddenBehindModal.has(this)
+    ) {
+      __SetAttribute(this.element, name, value);
+    }
     if (name === 'accessibility-exclusive-focus')
       this.#noteExclusiveFocus(value);
     // Set outside change detection (from a timer, a promise, a gesture), it
@@ -3333,6 +3416,15 @@ export class LynxElement implements BaseLynxElement {
    * first (see #removedAttributes).
    */
   #removePlainAttribute(name: string): void {
+    // Hidden behind a modal, as above: shown with no value of its own once
+    // the modal goes.
+    if (
+      name === 'accessibility-elements-hidden' &&
+      LynxElement.#hiddenBehindModal.has(this)
+    ) {
+      this.#attrs?.delete(name);
+      return;
+    }
     (this.#removedAttributes ??= new Set()).add(name);
     LynxElement.#pendingAttributeRemovals.add(this);
     requestSettleFlush();
@@ -5603,6 +5695,16 @@ export class LynxElement implements BaseLynxElement {
   }
 
   insertBefore(newChild: LynxElement, refChild: LynxElement | null): void {
+    // An overlay's children go in its full-size view (see #overlayContent),
+    // and the view itself as the start of it.
+    if (this.tagName === 'overlay' && newChild !== this.#overlayContent) {
+      const content = this.#overlayContentFor();
+      content.insertBefore(
+        newChild,
+        refChild === content ? content.#firstChild() : refChild,
+      );
+      return;
+    }
     // Inserts and moves ask for no flush themselves (see nativeWriteEpoch).
     this.#wroteChild(newChild);
     if (newChild.isRootPageElement) return;
@@ -5962,6 +6064,11 @@ export class LynxElement implements BaseLynxElement {
   }
 
   appendChild(newChild: LynxElement): void {
+    // An overlay's children go in its full-size view (see #overlayContent).
+    if (this.tagName === 'overlay' && newChild !== this.#overlayContent) {
+      this.#overlayContentFor().appendChild(newChild);
+      return;
+    }
     this.#wroteChild(newChild);
     if (newChild.isRootPageElement) return;
     // The commonest insert there is, `<text>{{ value }}</text>`'s text going
@@ -5989,6 +6096,67 @@ export class LynxElement implements BaseLynxElement {
 
   #append(newChild: LynxElement): void {
     this.#appendPrepared(newChild, newChild.#prepareInsert(this));
+  }
+
+  /**
+   * This overlay's full-size view (see #overlayContent), made and put in it
+   * now if it has none in it. A view that has left it, or whose removal is
+   * waiting for the end of the cycle (`removeChildren()`, say), is never
+   * used again: what goes in it would go with it.
+   */
+  #overlayContentFor(): LynxElement {
+    const current = this.#overlayContent;
+    if (
+      current &&
+      current.#jsParent === this &&
+      !LynxElement.#pendingRemovals.has(current)
+    ) {
+      return current;
+    }
+    const content = LynxElement.made(
+      createNativeRefByTag('view', getPageId()),
+      'view',
+    );
+    content.setInlineStyles(this.#overlayContentStyle());
+    this.#overlayContent = content;
+    // Not taken for a child itself (see appendChild).
+    this.appendChild(content);
+    return content;
+  }
+
+  /**
+   * @internal Takes `ref` as this overlay's full-size view (see
+   * #overlayContent): the one a server render made, which the snapshot
+   * holds in it (see LynxHydrateDocument).
+   */
+  hydrateOverlayContent(ref: ElementRef): void {
+    const content = new LynxElement(ref);
+    content.tagName = 'view';
+    // Kept for a rebuild (see #recreateSubtree), as the view had it.
+    content.setInlineStyles(this.#overlayContentStyle());
+    // Where it is natively, so the overlay's children go in it.
+    content.#jsParent = this;
+    (this.#children ??= []).push(content);
+    this.#overlayContent = content;
+  }
+
+  /**
+   * The inline style of this overlay's full-size view (see #overlayContent):
+   * none while touches pass through it (see #passesTouches).
+   */
+  #overlayContentStyle(): string {
+    return this.#passesTouches ? '' : OVERLAY_CONTENT_STYLE;
+  }
+
+  /**
+   * The first of this element's children as Angular sees them (see
+   * #entering), or null.
+   */
+  #firstChild(): LynxElement | null {
+    const first = __FirstElement(this.element);
+    return first
+      ? LynxElement.#entering(LynxElement.#canonicalFor(first))
+      : null;
   }
 
   /**
@@ -6022,6 +6190,11 @@ export class LynxElement implements BaseLynxElement {
    * has no parent, and pays no native call more for it.
    */
   #prepareInsert(newParent: LynxElement): ElementRef | null {
+    // Something going in the page while a modal is open may be a field
+    // behind it (see #hideNativeFieldsBehindModals).
+    if (LynxElement.#exclusiveFocus.size > 0) {
+      LynxElement.#behindModalChanged = true;
+    }
     // A folded raw-text (see #folded) is no longer its parent's only child
     // once this goes in beside it, nor this one once it moves, nor drawn by
     // an inline text on Android once its <text> goes in another: each takes
@@ -6236,6 +6409,11 @@ export class LynxElement implements BaseLynxElement {
    * as #adoptChild, it passes text styles down to the #webText inside.
    */
   adoptVirtualChild(child: LynxElement): void {
+    // It may be or hold a field behind an open modal, as for any insert
+    // (see #prepareInsert), which a list's items don't go through.
+    if (LynxElement.#exclusiveFocus.size > 0) {
+      LynxElement.#behindModalChanged = true;
+    }
     // An element child is put back in the tree, as #attach puts one back:
     // whoever puts it there still uses it, and one removed in an earlier
     // cycle lost its native elements, so the list gets new ones to show. A
@@ -7084,6 +7262,9 @@ export class LynxElement implements BaseLynxElement {
     }
     LynxElement.#commitPendingReleases();
     LynxElement.#rebuildDeadListItems();
+    if (LynxElement.#behindModalChanged) {
+      LynxElement.#hideNativeFieldsBehindModals();
+    }
     // The cycle has put what it made where it goes (see #settleRegistry).
     LynxElement.#settleRegistry();
     scheduleCollection();
@@ -7457,6 +7638,7 @@ export class LynxElement implements BaseLynxElement {
     for (const el of LynxElement.#exclusiveFocus) {
       if (!el.#isInSubtreeOf(this)) continue;
       LynxElement.#exclusiveFocus.delete(el);
+      LynxElement.#behindModalChanged = true;
       __SetAttribute(el.element, 'accessibility-exclusive-focus', false);
       // On its own, ahead of the removal: Lynx drops the change of an
       // element the same flush removes, and its map kept the element. Not
@@ -7471,10 +7653,97 @@ export class LynxElement implements BaseLynxElement {
    * #liftExclusiveFocus).
    */
   #noteExclusiveFocus(value: unknown): void {
-    if (value === true || value === 'true') {
-      LynxElement.#exclusiveFocus.add(this);
-    } else {
-      LynxElement.#exclusiveFocus.delete(this);
+    const on = value === true || value === 'true';
+    if (on === LynxElement.#exclusiveFocus.has(this)) return;
+    if (on) LynxElement.#exclusiveFocus.add(this);
+    else LynxElement.#exclusiveFocus.delete(this);
+    LynxElement.#behindModalChanged = true;
+  }
+
+  /**
+   * Hides from screen readers, on Android, the `<input>`s and `<textarea>`s
+   * outside every open modal with exclusive focus, and shows again the ones
+   * no modal covers any more.
+   *
+   * Lynx's exclusive focus keeps a screen reader in the modal through an
+   * accessibility delegate that only its `<view>` and `<text>` have. An
+   * input or a text area is a native field without one, so TalkBack still
+   * reached the page's fields behind an open sheet. `accessibility-elements-
+   * hidden` hides a native field itself. It's written straight to native:
+   * the element's own value, which comes back when the modal goes, stays in
+   * its attributes, and a rebuild writes the hiding again (see
+   * #recreateSubtree). So only the fields hidden now are written, not every
+   * one again after each insert while the modal is open, which a sheet of
+   * search results makes with each key. iOS needs none of this: there, Lynx
+   * hides everything beside the modal and its parents.
+   */
+  static #hideNativeFieldsBehindModals(): void {
+    LynxElement.#behindModalChanged = false;
+    if (!isAndroid()) return;
+    const behind = new Set<LynxElement>();
+    const pages = new Set<LynxElement>();
+    for (const modal of LynxElement.#exclusiveFocus) {
+      const page = modal.#containingPage();
+      if (page) pages.add(page);
+    }
+    for (const page of pages) page.#collectFieldsOutsideModals(behind);
+    for (const field of behind) {
+      if (LynxElement.#hiddenBehindModal.has(field)) continue;
+      // Its own value's removal in this cycle would land after this, and
+      // Lynx applies a flush's removals after its sets: it's gone from its
+      // attributes already, so the modal's close shows the field.
+      field.#removedAttributes?.delete('accessibility-elements-hidden');
+      __SetAttribute(field.element, 'accessibility-elements-hidden', true);
+    }
+    for (const field of LynxElement.#hiddenBehindModal) {
+      if (behind.has(field)) continue;
+      __SetAttribute(
+        field.element,
+        'accessibility-elements-hidden',
+        field.#attrs?.get('accessibility-elements-hidden') ?? false,
+      );
+    }
+    LynxElement.#hiddenBehindModal = behind;
+  }
+
+  /**
+   * The page this element is in, through the parents Angular gave it, or
+   * null when it isn't in one (built, but not put in the tree yet).
+   */
+  #containingPage(): LynxElement | null {
+    const top = LynxElement.#topOf(this);
+    return top.isRootPageElement ? top : null;
+  }
+
+  /**
+   * The outermost element above `el`, through the parents Angular gave it,
+   * or `el` itself when it has none.
+   */
+  static #topOf(el: LynxElement): LynxElement {
+    let top = el;
+    for (
+      let parent = top._virtualParent ?? top.#jsParent;
+      parent;
+      parent = top._virtualParent ?? top.#jsParent
+    ) {
+      top = parent;
+    }
+    return top;
+  }
+
+  /**
+   * Adds to `fields` the `<input>`s and `<textarea>`s in this element's
+   * subtree that no element with exclusive focus holds. A list's items are
+   * outside its #children (see virtualChildren), and its `*lynxListFor`
+   * items outside those too (see builtSourceItems).
+   */
+  #collectFieldsOutsideModals(fields: Set<LynxElement>): void {
+    const pending: LynxElement[] = [this];
+    for (let el = pending.pop(); el; el = pending.pop()) {
+      if (LynxElement.#exclusiveFocus.has(el)) continue;
+      if (el.tagName === 'input' || el.tagName === 'textarea') fields.add(el);
+      if (el.#children) pending.push(...el.#children);
+      pending.push(...el.virtualChildren(), ...el.builtSourceItems());
     }
   }
 
@@ -7714,8 +7983,10 @@ export class LynxElement implements BaseLynxElement {
       LynxElement.#exclusiveFocus.size > 0 &&
       LynxElement.#exclusiveFocus.delete(this)
     ) {
+      LynxElement.#behindModalChanged = true;
       __SetAttribute(this.element, 'accessibility-exclusive-focus', false);
     }
+    LynxElement.#hiddenBehindModal.delete(this);
     noteReleased();
     this.deregisterNative();
     if (this.#nativeHandlers) {
@@ -7920,6 +8191,11 @@ export class LynxElement implements BaseLynxElement {
           this.#noteExclusiveFocus(value);
         }
       }
+    }
+    // A field behind an open modal is hidden in its new element too, over
+    // its own value (see #hideNativeFieldsBehindModals).
+    if (LynxElement.#hiddenBehindModal.has(this)) {
+      __SetAttribute(fresh, 'accessibility-elements-hidden', true);
     }
     // Its lone text went with its old element (see #loneText).
     if (typeof this.#loneText === 'string') {

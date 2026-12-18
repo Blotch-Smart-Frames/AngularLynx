@@ -261,7 +261,7 @@ describe('UiContextMenu', () => {
     // Opened from code, there's no press to answer.
     expect(haptics.impact).not.toHaveBeenCalled();
 
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
 
     expect(rendered.host.open()).toBe(false);
     await waitForClose(rendered);

@@ -27,8 +27,8 @@ val releaseSigning = listOf("StoreFile", "StorePassword", "KeyAlias", "KeyPasswo
 val hasReleaseSigning = releaseSigning.values.all { !it.isNullOrEmpty() }
 
 // One place for the Lynx version, so a Lynx upgrade is a one-line change.
-val lynxVersion = "4.1.0"
-val primjsVersion = "4.2.1"
+val lynxVersion = "4.3.0"
+val primjsVersion = "4.3.0"
 // Lynx's image service is written against Fresco 2.3, and Lynx Explorer ships
 // the same version, so stay on it until Lynx moves. Fresco 3 isn't binary
 // compatible with the service (CloseableImage and CloseableBitmap became
@@ -47,7 +47,7 @@ android {
 
     defaultConfig {
         applicationId = appConfig("applicationId")
-        // Lynx 4.1's AARs declare minSdk 16, but Lynx Explorer and Lynx's
+        // Lynx 4.3's AARs declare minSdk 16, but Lynx Explorer and Lynx's
         // integration guide use 24, the oldest version Lynx tests on.
         minSdk = 24
         // Google Play requires new apps and updates to target a recent API

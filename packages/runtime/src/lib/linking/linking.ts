@@ -70,11 +70,11 @@ type BrowserTab = { opener: unknown; readonly closed: boolean };
 /**
  * Why a link didn't open:
  * - `unavailable`: the host can't open links, or has no Settings page for
- *   the app. Only the apps `ng build --platform` makes can; Lynx Explorer
- *   and the web preview can't.
+ *   the app or mail app to open. Only the apps `ng build --platform` makes
+ *   can; Lynx Explorer and the web preview can't.
  * - `failed`: nothing on the device could open the URL, or the platform
  *   wouldn't: a browser sheet was already open, the browser blocked the new
- *   tab, or Settings didn't open.
+ *   tab, Settings didn't open, or the phone has no mail app.
  */
 export type LinkingErrorCode = 'unavailable' | 'failed';
 
@@ -274,7 +274,8 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
  * - **Web:** a new tab for both.
  *
  * {@link openAppSettings} opens the app's own page in the phone's Settings,
- * where the person can allow a permission they refused.
+ * where the person can allow a permission they refused, and
+ * {@link openMailApp} opens the phone's mail app at its inbox.
  *
  * Only the apps `ng build --platform` makes have the native module behind
  * it, `AngularLynxLinking`. In Lynx Explorer, {@link openURL} and
@@ -301,6 +302,7 @@ const untilBack = (window: BrowserWindow, tab: BrowserTab): Promise<void> =>
  * await linking.openInApp('https://example.com/help');
  * await linking.openURL('mailto:support@example.com');
  * await linking.openAppSettings();
+ * await linking.openMailApp();
  * ```
  */
 @Injectable({ providedIn: 'root' })
@@ -672,6 +674,35 @@ export class LynxLinking {
     // A browser has no such page, and leaves nothing to call.
     if (browserWindow()) return Promise.reject(noPage);
     return this.#call('openAppSettings', [], noPage).then(() => undefined);
+  }
+
+  /**
+   * Opens the phone's mail app at its inbox, as a screen that has just
+   * emailed the person a link or a code offers: "Open Mail". It's not
+   * {@link openURL} with `mailto:`, which starts a new message.
+   *
+   * - **iOS:** iOS has no way to open the default mail app, so this opens
+   *   Apple's Mail, through `message://`, or rejects if it's been deleted. To
+   *   open Gmail or Outlook instead, add its scheme to `canOpenURLSchemes`
+   *   (`googlegmail`, `ms-outlook`), then use {@link canOpenURL} and
+   *   {@link openURL} with it (`googlegmail://`).
+   * - **Android:** the default mail app, or the chooser when there are
+   *   several (an `ACTION_MAIN` intent for `CATEGORY_APP_EMAIL`).
+   *
+   * Resolves once the mail app is opening. Rejects with a
+   * {@link LinkingError}: `failed` when the phone has no mail app, as the
+   * iOS Simulator has none, and `unavailable` in the web preview and Lynx
+   * Explorer, which can't open one. Under the testing library it resolves,
+   * and `openedMailApp()` counts the calls.
+   */
+  openMailApp(): Promise<void> {
+    const noMailApp = new LinkingError(
+      'unavailable',
+      "This host can't open the mail app. Only the apps `ng build --platform` makes can.",
+    );
+    // A browser can only start a new message, with mailto:.
+    if (browserWindow()) return Promise.reject(noMailApp);
+    return this.#call('openMailApp', [], noMailApp).then(() => undefined);
   }
 
   /**

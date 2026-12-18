@@ -1377,7 +1377,7 @@ describe('checkIosResources', () => {
 describe('RESERVED_TAGS', () => {
   // A Lynx element the runtime creates that a plugin could register under
   // its tag would replace it on Android without a word.
-  it("has every tag of the runtime's LYNX_ELEMENT_TAGS", () => {
+  it("is the runtime's LYNX_ELEMENT_TAGS, with Lynx's Android elements and XElement's", () => {
     const source = readFileSync(
       path.join(
         import.meta.dirname,
@@ -1388,15 +1388,32 @@ describe('RESERVED_TAGS', () => {
     const list = /LYNX_ELEMENT_TAGS[^=]*= new Set\(\[([^\]]*)\]/.exec(
       source,
     )![1]!;
-    // Read as text, as the build plugin's copy is checked: this package
+    // Read as text, as the build plugin's list is checked: this package
     // doesn't depend on the runtime. The tags it found are counted so a
     // change of quote style there fails here, instead of checking none.
-    const tags = [...list.matchAll(/'([^']+)'/g)].map(([, tag]) => tag);
+    const tags = [...list.matchAll(/'([^']+)'/g)].map(([, tag]) => tag!);
     expect(tags.length).toBe(list.split(',').filter((t) => t.trim()).length);
     expect(tags).toContain('view');
-    for (const tag of tags) {
-      expect(RESERVED_TAGS).toContain(tag);
-    }
+    expect([...RESERVED_TAGS].sort()).toEqual(
+      [
+        ...tags,
+        'component',
+        'list-container',
+        'inline-text',
+        'inline-image',
+        'bounce-view',
+        'animax-view',
+      ].sort(),
+    );
+  });
+
+  // RESERVED_TAGS reads a copy of the runtime's drawn-tags.json, which
+  // this package ships. Refresh it with
+  // `npm run generate:drawn-tags -w packages/native`.
+  it("reads a copy of the runtime's drawn-tags.json that isn't stale", () => {
+    const read = (file: string) =>
+      readFileSync(path.join(import.meta.dirname, file), 'utf-8');
+    expect(read('drawn-tags.json')).toBe(read('../../runtime/drawn-tags.json'));
   });
 });
 

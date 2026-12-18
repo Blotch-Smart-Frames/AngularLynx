@@ -24,5 +24,10 @@ class AppStartupModule : Module() {
     Function("reportMountEnd") {
       Log.i("LaunchPerf", "MountEnd")
     }
+
+    // The rows screen's steps, which only the iOS harness reads (from the probe's report).
+    Function("reportBench") { report: String ->
+      Log.i("LaunchPerf", "Report $report")
+    }
   }
 }

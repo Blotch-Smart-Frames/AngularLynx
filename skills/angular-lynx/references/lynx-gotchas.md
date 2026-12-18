@@ -42,7 +42,7 @@ Only `<scroll-view>` and `<list>` can scroll. `overflow` only supports `visible`
 
 ### `position: fixed` = absolute relative to root
 
-Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch").
+Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch, unless `events-pass-through` is on").
 
 ### `position: sticky` only works in `<scroll-view>`
 
@@ -208,6 +208,8 @@ Use DOM ordering (earlier siblings = lower z-order, later = higher).
 
 Write `xmlns="http://www.w3.org/2000/svg"` on the root of an `<svg content>` string. The phone draws it either way, but the web preview shows `content` as an SVG image, which a browser leaves blank without the namespace. SVG copied from an HTML page often leaves it out. `<ui-icon [svg]>`, and the `[svg]` of the tab bar's, dock's, menu's and toolbar's items and the empty state, add it for you.
 
+`currentColor` in the markup is the `<svg>`'s `current-color` attribute. Without one, Lynx 4.3 and later use the element's CSS `color`, which older Lynx ignores.
+
 ### No `<input type="file">`
 
 Pick photos with `LynxImagePicker`, which opens the phone's picker, or its camera with `source: 'camera'` (needs `permissions.camera`), and resolves with a `Blob`. Show it with `<image [src]>` and `URL.createObjectURL()`. See [http-requests.md](http-requests.md#pick-a-photo-to-upload). For any other file (a PDF, a CSV) use `LynxFilePicker`, which also saves a file where the person chooses, as a download does; it needs `"filePicker": true` in angular.json. See [http-requests.md](http-requests.md#pick-a-document-or-save-a-file).
@@ -237,7 +239,7 @@ Or add ready-made controls with `npx @blotch/dolan add <name>`: `checkbox`, `rad
 
 ### No `window.open`, `location` or `<a href>`
 
-Open links with `LynxLinking`: `openURL()` for the browser, mail or another app, `openInApp()` for a browser sheet over the app, `canOpenURL()` to check first (declare other apps' schemes in `canOpenURLSchemes`), `openAppSettings()` for the app's own page in Settings once the system no longer asks for a permission. Only the `--platform` apps (`ng build` and `ng serve`) have its native module; Lynx Explorer rejects with `unavailable`. See [http-requests.md](http-requests.md).
+Open links with `LynxLinking`: `openURL()` for the browser, mail or another app, `openInApp()` for a browser sheet over the app, `canOpenURL()` to check first (declare other apps' schemes in `canOpenURLSchemes`), `openAppSettings()` for the app's own page in Settings once the system no longer asks for a permission, `openMailApp()` for the mail app's inbox. Only the `--platform` apps (`ng build` and `ng serve`) have its native module; Lynx Explorer rejects with `unavailable`. See [http-requests.md](http-requests.md).
 
 ### HTTP needs absolute URLs
 
@@ -619,9 +621,9 @@ If both are registered, `longpress` takes priority — `tap` won't fire on long 
 
 `width` and `height` agree everywhere, but `top` and `left` are measured from the page on iOS and from the parent on Android. Read only the size from `(bindlayoutchange)`, and measure a position with `boundingClientRect` (see `SelectorQuery` below).
 
-### `<overlay>` takes every touch
+### `<overlay>` takes every touch, unless `events-pass-through` is on
 
-While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
+While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. With `events-pass-through` on, only its content takes touches, and a touch anywhere else reaches what's under it (see [lynx-elements.md](lynx-elements.md)). Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
 
 ### Android dims the whole page after a key press (ejected projects)
 

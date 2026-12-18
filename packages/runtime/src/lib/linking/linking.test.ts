@@ -22,6 +22,7 @@ const stubModule = (result: Result = {}) => {
     ),
     canOpenURL: vi.fn((_url: string, done: Done) => done(result)),
     openAppSettings: vi.fn((done: Done) => done(result)),
+    openMailApp: vi.fn((done: Done) => done(result)),
   };
   vi.stubGlobal('NativeModules', { AngularLynxLinking: module });
   return module;
@@ -154,6 +155,24 @@ describe('LynxLinking', () => {
       ).resolves.toEqual({ code: 'failed', message: 'Settings did not open.' });
     });
 
+    it('opens the mail app at its inbox', async () => {
+      const module = stubModule();
+
+      await expect(createLinking().openMailApp()).resolves.toBeUndefined();
+      expect(module.openMailApp).toHaveBeenCalledWith(expect.any(Function));
+      // Not a new message, as openURL('mailto:') opens.
+      expect(module.openURL).not.toHaveBeenCalled();
+    });
+
+    it("rejects with failed when there's no mail app, with the module's message", async () => {
+      stubModule({ error: 'failed', message: 'This phone has no mail app.' });
+
+      await expect(rejection(createLinking().openMailApp())).resolves.toEqual({
+        code: 'failed',
+        message: 'This phone has no mail app.',
+      });
+    });
+
     it('treats a module that answers nothing as done', async () => {
       vi.stubGlobal('NativeModules', {
         AngularLynxLinking: {
@@ -187,6 +206,13 @@ describe('LynxLinking', () => {
       );
       expect(code).toBe('unavailable');
       expect(message).toContain('Settings');
+      expect(message).toContain('ng build --platform');
+    });
+
+    it('rejects openMailApp with unavailable, saying only app builds open the mail app', async () => {
+      const { code, message } = await rejection(createLinking().openMailApp());
+      expect(code).toBe('unavailable');
+      expect(message).toContain('mail app');
       expect(message).toContain('ng build --platform');
     });
 
@@ -371,6 +397,18 @@ describe('LynxLinking', () => {
       ).resolves.toMatchObject({ code: 'unavailable' });
       expect(open).not.toHaveBeenCalled();
       expect(module.openAppSettings).not.toHaveBeenCalled();
+    });
+
+    it("rejects openMailApp with unavailable, since a browser can't open the mail app's inbox", async () => {
+      const { open } = stubBrowser({ opener: null, closed: false });
+      const module = stubModule();
+
+      await expect(
+        rejection(createLinking().openMailApp()),
+      ).resolves.toMatchObject({ code: 'unavailable' });
+      // A mailto: tab would start a new message, not show the inbox.
+      expect(open).not.toHaveBeenCalled();
+      expect(module.openMailApp).not.toHaveBeenCalled();
     });
 
     it('uses the native module where the page has no window.open', async () => {

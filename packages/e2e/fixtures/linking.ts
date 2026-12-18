@@ -67,6 +67,12 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
  * the page shows and the app comes back. Lynx Explorer has no module:
  * `unavailable`.
  *
+ * "Mail", beside "Settings", opens the phone's mail app at its inbox with
+ * openMailApp(): "opened" once the shell's module has handed it over, or the
+ * error's code. The iOS Simulator has no Mail app, so open-mail-app.yaml
+ * expects `failed` there. The web preview and Lynx Explorer can't open one:
+ * `unavailable`.
+ *
  * "Location", beside "Returns" on a row of its own, since the page's lines
  * fill the Android emulator's screen, finds the phone once with
  * LynxGeolocation (issue #916), which
@@ -119,6 +125,9 @@ const UNDECLARED_URL = 'angularlynx-e2e-undeclared://x';
         (bindtap)="openSettings()"
         >Settings: {{ settings() }}</text
       >
+      <text flatten="false" style="margin-left: 16px;" (bindtap)="openMail()"
+        >Mail: {{ mail() }}</text
+      >
     </view>
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readWifi()"
       >Wi-Fi: {{ wifi() }}</text
@@ -137,6 +146,7 @@ export class LinkingRoute implements OnInit {
   readonly #geolocation = inject(LynxGeolocation);
   readonly location = signal('tap');
   readonly settings = signal('tap');
+  readonly mail = signal('tap');
 
   constructor() {
     const appState = inject(LynxAppState);
@@ -203,6 +213,14 @@ export class LinkingRoute implements OnInit {
     this.#linking.openAppSettings().then(
       () => this.settings.set('opened'),
       (error: LinkingError) => this.settings.set(error.code),
+    );
+  }
+
+  openMail(): void {
+    this.mail.set('…');
+    this.#linking.openMailApp().then(
+      () => this.mail.set('opened'),
+      (error: LinkingError) => this.mail.set(error.code),
     );
   }
 

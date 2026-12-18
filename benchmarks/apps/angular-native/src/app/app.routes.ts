@@ -4,6 +4,7 @@ import { FavoritesPage } from './pages/favorites.ts';
 import { Mount } from './pages/mount.ts';
 import { Pokedex } from './pages/pokedex.ts';
 import { PokemonSheet } from './pages/pokemon-sheet.ts';
+import { Rows } from './pages/rows.ts';
 import { Tabs } from './pages/tabs.ts';
 
 /**
@@ -34,4 +35,5 @@ export const routes: Routes = [
       },
   { path: 'pokemon/:id', component: PokemonSheet },
   { path: 'bench/mount', component: Mount },
+  { path: 'bench/rows', component: Rows },
 ];

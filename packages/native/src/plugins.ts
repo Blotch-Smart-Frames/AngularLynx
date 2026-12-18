@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 
+import drawnTags from './drawn-tags.json' with { type: 'json' };
 import { type ListedFile, listFiles } from './files.ts';
 import { NativeConfigError, type NativePluginOptions } from './options.ts';
 
@@ -196,12 +197,26 @@ const MOVING_VERSION = /^latest\./;
 const TAG = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
 
 /**
+ * The tags the runtime creates a Lynx element of the same name for (its
+ * `LYNX_ELEMENT_TAGS`): the tags in its `drawn-tags.json` that are drawn as
+ * their own element. The HTML tags there (`div`, drawn as a `<view>`) aren't
+ * Lynx's, and have no hyphen, which {@link TAG} refuses first anyway.
+ *
+ * `drawn-tags.json` is a copy of `@blotch/angular-lynx/drawn-tags.json`:
+ * this package doesn't depend on the runtime, and tsc ships the copy in
+ * dist. Run `npm run generate:drawn-tags -w packages/native` after the
+ * runtime's changes; plugins.test.ts fails while it's stale.
+ */
+const LYNX_ELEMENT_TAGS: readonly string[] = Object.entries(drawnTags)
+  .filter(([tag, element]) => tag === element)
+  .map(([tag]) => tag);
+
+/**
  * The tags something else already draws, which a plugin's element would
  * replace without a word: a behavior added later wins on Android.
  *
- * - The runtime's `LYNX_ELEMENT_TAGS` (`packages/runtime/src/lib/lynx-document/element-tags.ts`),
- *   which a test keeps this copy of.
- * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.1.0 AAR) that the
+ * - The runtime's own Lynx elements ({@link LYNX_ELEMENT_TAGS}).
+ * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.3.0 AAR) that the
  *   runtime doesn't create: `component`, `list-container`, `inline-text`,
  *   `inline-image` and `bounce-view`.
  * - XElement's `animax-view`, which the shells leave out but the name is
@@ -210,41 +225,7 @@ const TAG = /^[a-z][a-z0-9-]*-[a-z0-9-]*$/;
  * Tags starting with {@link RESERVED_TAG_PREFIXES} are refused too.
  */
 export const RESERVED_TAGS: ReadonlySet<string> = new Set([
-  // The runtime's LYNX_ELEMENT_TAGS, in its order.
-  'page',
-  'view',
-  'text',
-  'raw-text',
-  'inline-truncation',
-  'image',
-  'scroll-view',
-  'list',
-  'list-item',
-  'block',
-  'if',
-  'for',
-  'frame',
-  'input',
-  'textarea',
-  'overlay',
-  'svg',
-  'viewpager',
-  'viewpager-item',
-  'refresh',
-  'refresh-header',
-  'title-bar-view',
-  'scroll-coordinator',
-  'scroll-coordinator-header',
-  'scroll-coordinator-toolbar',
-  'scroll-coordinator-slot',
-  'scroll-coordinator-slot-drag',
-  'blur-view',
-  'webview',
-  'video',
-  'cover-view',
-  'canvas',
-  'apple-sign-in-button',
-  'comment',
+  ...LYNX_ELEMENT_TAGS,
   // Lynx's on Android, besides those.
   'component',
   'list-container',

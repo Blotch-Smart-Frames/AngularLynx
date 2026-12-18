@@ -240,6 +240,38 @@ describe('runtime bootstrapApplication', () => {
       expect(resolved).toBe(true);
       expect(mockNgBootstrap).toHaveBeenCalled();
     });
+
+    // The app's first frame is built inside renderPage's turn: Angular's
+    // bootstrap starts in the microtask renderPage queues, before anything
+    // the test queues after it, and long before a timer.
+    it("starts Angular's bootstrap in the microtask after renderPage", async () => {
+      class App {}
+      const promise = bootstrapApplication(App);
+      await Promise.resolve();
+
+      (globalThis as any).renderPage();
+      expect(mockNgBootstrap).not.toHaveBeenCalled();
+      await Promise.resolve();
+
+      expect(mockNgBootstrap).toHaveBeenCalledTimes(1);
+      await promise;
+    });
+
+    it('bootstraps with the InitData renderPage was given', async () => {
+      class App {}
+      const lynx = (globalThis as any).lynx as Record<string, unknown>;
+      let seen: unknown;
+      mockNgBootstrap.mockImplementationOnce(async () => {
+        seen = lynx['__initData'];
+        return mockAppRef;
+      });
+
+      const promise = bootstrapApplication(App);
+      (globalThis as any).renderPage({ userId: 'abc' });
+      await promise;
+
+      expect(seen).toEqual({ userId: 'abc' });
+    });
   });
 
   // A hot update that no component can take in place re-runs the app's
@@ -263,6 +295,21 @@ describe('runtime bootstrapApplication', () => {
       expect(mockAppRef.destroy).toHaveBeenCalled();
       expect(mockNgBootstrap).toHaveBeenCalledTimes(2);
       expect((globalThis as any).__LYNX_ANGULAR_APP_REF__).toBe(next);
+    });
+
+    // The page is already there: the hot update's app starts as soon as the
+    // old one is gone, without waiting for a timer.
+    it("starts the second bootstrap's Angular bootstrap within a microtask", async () => {
+      class App {}
+      await boot(App);
+      secondAppRef();
+
+      const promise = bootstrapApplication(App);
+      expect(mockNgBootstrap).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+
+      expect(mockNgBootstrap).toHaveBeenCalledTimes(2);
+      await promise;
     });
 
     it('bootstraps after a first bootstrap that failed', async () => {

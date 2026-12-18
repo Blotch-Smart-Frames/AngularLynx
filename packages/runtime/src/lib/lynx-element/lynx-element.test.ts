@@ -1109,6 +1109,10 @@ describe('LynxElement', () => {
     });
 
     it("gives the testing library an iOS field's name without its states", () => {
+      // An element no wrapper stands for has no name to give.
+      ɵforgetElements();
+      expect(ɵtextFieldNameOf({})).toBeUndefined();
+
       element = new LynxElement(fakeRef);
       element.tagName = 'input';
       expect(ɵtextFieldNameOf(fakeRef)).toBeUndefined();

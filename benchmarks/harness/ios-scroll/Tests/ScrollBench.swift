@@ -111,6 +111,41 @@ final class ScrollBench: XCTestCase {
     app.terminate()
   }
 
+  /// Swipes the app the way testScroll does, with no metrics, while
+  /// Instruments records it (`ios_frame_check.py`, README step 9): XCTest's
+  /// performance metrics and an Instruments recording can't run together.
+  /// It doesn't launch the app either: `xctrace record --launch` does, so the
+  /// trace has the app from its start.
+  ///
+  /// - `BENCH_BUNDLE_ID`: the app (required)
+  /// - `BENCH_SWIPES`: how many swipes (default 3)
+  /// - `BENCH_SETTLE`: seconds to wait once the app is in front (default 4)
+  func testSwipe() throws {
+    let environment = ProcessInfo.processInfo.environment
+    let bundleID = try XCTUnwrap(environment["BENCH_BUNDLE_ID"], "BENCH_BUNDLE_ID isn't set")
+    let swipes = Int(environment["BENCH_SWIPES"] ?? "") ?? 3
+    let settle = Double(environment["BENCH_SETTLE"] ?? "") ?? 4
+    let app = XCUIApplication(bundleIdentifier: bundleID)
+    // Closed first, so the app it waits for is the one xctrace launches,
+    // not one still open from before.
+    if app.state != .notRunning { app.terminate() }
+    // The harness starts xctrace once this line is out.
+    print("BENCH_SWIPE_READY")
+    let deadline = Date().addingTimeInterval(90)
+    // The run loop, not Thread.sleep: XCTest learns of the app's launch on
+    // the main run loop, so a blocked one would report it not running.
+    while app.state != .runningForeground {
+      if Date() > deadline { return XCTFail("\(bundleID) never came to the front") }
+      RunLoop.current.run(until: Date().addingTimeInterval(0.01))
+    }
+    RunLoop.current.run(until: Date().addingTimeInterval(settle))
+    for _ in 0..<swipes {
+      // As testScroll swipes: up, fast, and 4 s for the list to come to rest.
+      app.swipeUp(velocity: .fast)
+      RunLoop.current.run(until: Date().addingTimeInterval(4))
+    }
+  }
+
   /// A screenshot in the result bundle, to check a run by eye: the list on
   /// screen before the swipes, and how far they got.
   /// `xcrun xcresulttool export attachments` saves them.

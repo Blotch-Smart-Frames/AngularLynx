@@ -103,7 +103,9 @@ target 'Host' do
   pod 'LynxServiceAPI', :podspec => '$specs/LynxServiceAPI/$LYNX_VERSION/LynxServiceAPI.podspec.json'
   pod 'LynxBase', :podspec => '$specs/LynxBase/$LYNX_VERSION/LynxBase.podspec.json'
   pod 'Lynx', :podspec => '$specs/Lynx/$LYNX_VERSION/Lynx.podspec.json', :subspecs => ['Framework']
-  pod 'PrimJS', '$PRIMJS_VERSION', :subspecs => ['quickjs', 'napi']
+  # From Lynx's Specs, as Lynx's own pods are: PrimJS 4.3.0 isn't on the
+  # CocoaPods trunk, which has only its alphas (4.1.1 was on both).
+  pod 'PrimJS', :podspec => '$specs/PrimJS/$PRIMJS_VERSION/PrimJS.podspec.json', :subspecs => ['quickjs', 'napi']
   pod 'LynxService', :podspec => './LynxService.podspec.json', :subspecs => ['Image', 'Log', 'Http']
   pod 'SDWebImage', '$SDWEBIMAGE_VERSION'
   pod 'SDWebImageWebPCoder', '$SDWEBIMAGE_WEBP_VERSION'

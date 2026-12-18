@@ -81,6 +81,11 @@ export type AriaContext = {
    * traits, so their states are given as text.
    */
   readonly android: boolean;
+  /**
+   * Whether the element is a text field, an `<input>` or a `<textarea>`,
+   * whose value iOS reads as the text in it (see accessibilityFromAria).
+   */
+  readonly textField: boolean;
   /** The words of the states and roles given as text (see aria-words.ts). */
   readonly words: AccessibilityWords;
 };
@@ -287,24 +292,21 @@ const stateTexts = (
 };
 
 /**
- * The element's `accessibility-value`: its `aria-valuetext`, which replaces
- * everything else, or the words of its states (see stateTexts). On Android,
- * which drops the `selected` and `disabled` traits, those states are words
- * too, after the others: a disabled checked checkbox is "Checked, Disabled".
+ * The words of the element's states (see stateTexts). On Android, which
+ * drops the `selected` and `disabled` traits, those states are words too,
+ * after the others: a disabled checked checkbox is "Checked, Disabled".
  */
-const valueOf = (
+const statesOf = (
   aria: ReadonlyMap<string, string>,
   role: Role | undefined,
   { android, words }: AriaContext,
-): string | undefined => {
-  const valueText = aria.get('aria-valuetext');
-  if (valueText !== undefined) return valueText;
+): string[] => {
   const texts = stateTexts(aria, role, words);
   if (android) {
     if (isTrue(aria.get('aria-selected'))) texts.push(words.selected);
     if (isTrue(aria.get('aria-disabled'))) texts.push(words.disabled);
   }
-  return texts.length > 0 ? texts.join(', ') : undefined;
+  return texts;
 };
 
 /**
@@ -312,24 +314,45 @@ const valueOf = (
  * those they set. The label is the text the `aria-labelledby` names
  * (LABELED_BY_TEXT, unless it's empty), or else the `aria-label`, or else an
  * `<img>`'s `alt`, in the order a browser computes an accessible name.
+ *
+ * The value is the `aria-valuetext`, which replaces everything else, or the
+ * words of the element's states, except on an iOS text field. There
+ * `accessibilityValue` is the text in the field, which VoiceOver reads after
+ * its label, and a value Lynx sets replaces it: a refused email field would
+ * read "Email, Invalid" and no longer say what was typed. So its states'
+ * words follow its label instead ("Email, Invalid", then the text), or its
+ * placeholder, which VoiceOver reads for a field with no label. Android's
+ * state description is read beside an `EditText`'s text, so a field there
+ * keeps them in its value.
  */
 export const accessibilityFromAria = (
   aria: ReadonlyMap<string, string>,
   context: AriaContext,
 ): Map<AriaTarget, unknown> => {
   const lynx = new Map<AriaTarget, unknown>();
+  const role = roleOf(aria.get('role'));
   const labeledBy = aria.get(LABELED_BY_TEXT) || undefined;
-  const label = labeledBy ?? aria.get('aria-label') ?? aria.get('alt');
+  const name = labeledBy ?? aria.get('aria-label') ?? aria.get('alt');
+  const valueText = aria.get('aria-valuetext');
+  const states = valueText === undefined ? statesOf(aria, role, context) : [];
+  const statesInLabel =
+    context.textField && !context.android && states.length > 0;
+  const label = statesInLabel
+    ? [name || aria.get('placeholder'), ...states]
+        .filter((text) => text !== undefined && text !== '')
+        .join(', ')
+    : name;
   if (label !== undefined) lynx.set('accessibility-label', label);
+  const value =
+    valueText ??
+    (states.length > 0 && !statesInLabel ? states.join(', ') : undefined);
+  if (value !== undefined) lynx.set('accessibility-value', value);
   if (isTrue(aria.get('aria-hidden'))) {
     lynx.set('accessibility-elements-hidden', true);
   }
   if (isTrue(aria.get('aria-modal'))) {
     lynx.set('accessibility-exclusive-focus', true);
   }
-  const role = roleOf(aria.get('role'));
-  const value = valueOf(aria, role, context);
-  if (value !== undefined) lynx.set('accessibility-value', value);
   if (role?.element !== undefined) {
     lynx.set('accessibility-element', role.element);
   }

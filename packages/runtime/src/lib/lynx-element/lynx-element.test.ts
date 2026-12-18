@@ -1025,6 +1025,61 @@ describe('LynxElement', () => {
       expect(native()).not.toHaveProperty('accessibility-value');
     });
 
+    it("says an iOS field's states after its label, keeping its text as its value", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('aria-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-label']).toBe('Email, Invalid');
+      expect(native()).not.toHaveProperty('accessibility-value');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(native()['accessibility-label']).toBe('Email');
+    });
+
+    it("says an iOS field's states after its placeholder when it has no label, and still shows the placeholder", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'textarea';
+      element.setAttribute('placeholder', 'Message');
+      expect(native()).toEqual({ placeholder: 'Message' });
+
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toMatchObject({
+        placeholder: 'Message',
+        'accessibility-label': 'Message, Invalid',
+      });
+
+      element.setAttribute('placeholder', 'Note');
+      expect(native()['accessibility-label']).toBe('Note, Invalid');
+
+      element.removeAttribute('aria-invalid');
+      expect(native()).toEqual({ placeholder: 'Note' });
+    });
+
+    it("keeps a view's placeholder attribute out of its label", () => {
+      element = new LynxElement(fakeRef);
+      element.tagName = 'view';
+      element.setAttribute('placeholder', 'Not a field');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toEqual({
+        placeholder: 'Not a field',
+        'aria-invalid': 'true',
+        'accessibility-value': 'Invalid',
+      });
+    });
+
+    it("says an Android field's states as its value, which TalkBack reads beside its text", () => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      element = new LynxElement(fakeRef);
+      element.tagName = 'input';
+      element.setAttribute('aria-label', 'Email');
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()).toMatchObject({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Invalid',
+      });
+    });
+
     it("keeps the app's own accessibility-value over a state's", () => {
       element = new LynxElement(fakeRef);
       element.setAttribute('accessibility-value', 'Own');

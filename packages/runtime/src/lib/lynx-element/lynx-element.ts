@@ -2963,7 +2963,12 @@ export class LynxElement implements BaseLynxElement {
       // #writePlainAttribute's: each call is one more for each attribute of
       // each element mounted.
       const kind = attributeKinds.get(name) ?? attributeKind(name);
-      if (kind !== SPECIAL_ATTRIBUTE) {
+      // A text field's `placeholder` isn't an image's URL: it's one of the
+      // ARIA attributes' sources (see isAria below), so it goes the long way.
+      if (
+        kind === PLAIN_ATTRIBUTE ||
+        (kind === URL_ATTRIBUTE && !TEXT_FIELDS.has(this.tagName))
+      ) {
         // An object URL (`URL.createObjectURL(blob)`) names a Blob that
         // only this thread holds (network/blob.ts), which the native <image>
         // can't load: it gets the Blob's bytes as a data: URL instead. The
@@ -3050,7 +3055,14 @@ export class LynxElement implements BaseLynxElement {
     // aria.ts), give the Lynx attributes iOS and Android read. They still go
     // to native below, where getAttribute() reads them. Lynx for Web's
     // elements are DOM elements, whose ARIA the browser reads already.
-    const isAria = !__WEB__ && ARIA_ATTRIBUTES.has(name);
+    //
+    // A text field's `placeholder` is one of their sources too, natively:
+    // on iOS, its states' words follow it when it has no label (see
+    // accessibilityFromAria). It still goes to native, which shows it.
+    const isAria =
+      !__WEB__ &&
+      (ARIA_ATTRIBUTES.has(name) ||
+        (name === 'placeholder' && TEXT_FIELDS.has(this.tagName)));
     if (isAria) this.#noteAria(name, value);
     // HTML's `lang`, whose language a <q> in it draws the marks of (see
     // #setQuoteDepth). It still goes to native below.
@@ -3662,6 +3674,7 @@ export class LynxElement implements BaseLynxElement {
     const aria = this.#aria!;
     const next = accessibilityFromAria(aria, {
       android: isAndroid(),
+      textField: TEXT_FIELDS.has(this.tagName),
       words: accessibilityWords(),
     });
     for (const name of ARIA_TARGETS) {

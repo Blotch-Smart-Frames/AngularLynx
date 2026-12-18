@@ -11,9 +11,13 @@ import { ENGLISH_ACCESSIBILITY_WORDS } from './aria-words';
 
 const IOS: AriaContext = {
   android: false,
+  textField: false,
   words: ENGLISH_ACCESSIBILITY_WORDS,
 };
 const ANDROID: AriaContext = { ...IOS, android: true };
+/** An `<input>` or a `<textarea>`, on iOS and on Android. */
+const IOS_FIELD: AriaContext = { ...IOS, textField: true };
+const ANDROID_FIELD: AriaContext = { ...ANDROID, textField: true };
 
 /**
  * What `attributes` give, as an object, on iOS unless told otherwise.
@@ -204,6 +208,83 @@ describe('accessibilityFromAria', () => {
           { ...IOS, words: { ...IOS.words, invalid: 'Non valide' } },
         ),
       ).toBe('Non valide');
+    });
+  });
+
+  describe("an iOS text field's states", () => {
+    it('follow its label, as its value is the text in it', () => {
+      expect(
+        lynxOf({ 'aria-label': 'Email', 'aria-invalid': 'true' }, IOS_FIELD),
+      ).toEqual({ 'accessibility-label': 'Email, Invalid' });
+      expect(
+        lynxOf(
+          { [LABELED_BY_TEXT]: 'Password', 'aria-busy': 'true' },
+          IOS_FIELD,
+        ),
+      ).toEqual({ 'accessibility-label': 'Password, Busy' });
+    });
+
+    it('follow its placeholder when it has no label, as VoiceOver reads the placeholder for one', () => {
+      expect(
+        lynxOf({ placeholder: 'Email', 'aria-invalid': 'true' }, IOS_FIELD),
+      ).toEqual({ 'accessibility-label': 'Email, Invalid' });
+      expect(
+        lynxOf(
+          {
+            'aria-label': 'Email address',
+            placeholder: 'you@example.com',
+            'aria-invalid': 'true',
+          },
+          IOS_FIELD,
+        ),
+      ).toEqual({ 'accessibility-label': 'Email address, Invalid' });
+    });
+
+    it('are the label of a field with neither', () => {
+      expect(lynxOf({ 'aria-invalid': 'true' }, IOS_FIELD)).toEqual({
+        'accessibility-label': 'Invalid',
+      });
+      expect(
+        lynxOf({ 'aria-label': '', 'aria-invalid': 'true' }, IOS_FIELD),
+      ).toEqual({ 'accessibility-label': 'Invalid' });
+    });
+
+    it('leave its label and placeholder alone when it has none', () => {
+      expect(lynxOf({ 'aria-label': 'Email' }, IOS_FIELD)).toEqual({
+        'accessibility-label': 'Email',
+      });
+      expect(lynxOf({ placeholder: 'Email' }, IOS_FIELD)).toEqual({});
+      expect(
+        lynxOf({ placeholder: 'Email', 'aria-invalid': 'false' }, IOS_FIELD),
+      ).toEqual({});
+    });
+
+    it("leave an aria-valuetext as the field's value", () => {
+      expect(
+        lynxOf(
+          {
+            'aria-label': 'Email',
+            'aria-invalid': 'true',
+            'aria-valuetext': 'Too long',
+          },
+          IOS_FIELD,
+        ),
+      ).toEqual({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Too long',
+      });
+    });
+
+    it("are its value on Android, whose state description doesn't hide the text", () => {
+      expect(
+        lynxOf(
+          { 'aria-label': 'Email', placeholder: 'x', 'aria-invalid': 'true' },
+          ANDROID_FIELD,
+        ),
+      ).toEqual({
+        'accessibility-label': 'Email',
+        'accessibility-value': 'Invalid',
+      });
     });
   });
 
@@ -406,7 +487,7 @@ describe('accessibilityFromAria', () => {
         checked: 'Coché',
         percent: (percent: number) => `${percent} %`,
       };
-      const context = { android: true, words };
+      const context = { android: true, textField: false, words };
 
       expect(lynxOf({ role: 'tab' }, context)).toMatchObject({
         'accessibility-role-description': 'Onglet',

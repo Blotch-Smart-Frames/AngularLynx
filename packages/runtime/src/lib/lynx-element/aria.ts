@@ -19,6 +19,8 @@
  * | `aria-expanded`            | and `aria-pressed` the `selected` trait (iOS) |
  * | `aria-valuenow`, `-min`,   | `accessibility-value`: a percentage of the    |
  * | `-max`                     | range, or the number                          |
+ * | `aria-invalid="true"`      | `accessibility-value`: "Invalid", after the   |
+ * |                            | other states                                  |
  * | `aria-busy="true"`         | `accessibility-value`: "Busy", after the      |
  * |                            | other states                                  |
  * | `aria-selected`            | the `selected` trait (iOS), a state word      |
@@ -29,9 +31,9 @@
  * |                            | Android `accessibility-heading` or a role     |
  * |                            | description                                   |
  *
- * Lynx 4.1 has no checked, pressed, expanded, busy or range state on either
- * platform, no toggle-button trait, and on Android no selected or disabled
- * state either, so those are text, in the words of aria-words.ts, which an
+ * Lynx 4.1 has no checked, pressed, expanded, invalid, busy or range state
+ * on either platform, no toggle-button trait, and on Android no selected or
+ * disabled state either, so those are text, in the words of aria-words.ts, which an
  * app can translate, joined with ", ". An `aria-valuetext` replaces them
  * all, and the app's own Lynx attribute wins over ARIA (see LynxElement's
  * #applyAria).
@@ -56,6 +58,7 @@ export const ARIA_ATTRIBUTES: ReadonlySet<string> = new Set([
   'aria-pressed',
   'aria-expanded',
   'aria-busy',
+  'aria-invalid',
   'aria-valuenow',
   'aria-valuemin',
   'aria-valuemax',
@@ -206,6 +209,16 @@ const roleOf = (value: string | undefined): Role | undefined => {
 const isTrue = (value: string | undefined): boolean => value === 'true';
 
 /**
+ * Whether an `aria-invalid` says the value was refused. ARIA's other values,
+ * `"grammar"` and `"spelling"`, are kinds of refusal, and it has a value it
+ * doesn't know count as `"true"`; only `"false"`, the empty string and no
+ * attribute say the value is fine. A phone's reader has no grammar or
+ * spelling error to say, so all of them are the one word.
+ */
+const isInvalid = (value: string | undefined): boolean =>
+  value !== undefined && value !== '' && value !== 'false';
+
+/**
  * A number an ARIA attribute holds, or undefined for one that holds none,
  * as a browser ignores it.
  */
@@ -236,12 +249,13 @@ const rangeText = (
 
 /**
  * The words the element's `aria-checked`, `aria-pressed`, `aria-expanded`,
- * `aria-valuenow` and `aria-busy` say, in that order. A switch is on or off,
- * and has no mixed state (ARIA's `switch` has none).
+ * `aria-valuenow`, `aria-invalid` and `aria-busy` say, in that order. A
+ * switch is on or off, and has no mixed state (ARIA's `switch` has none).
  *
- * Busy comes last, after what the control is, as it's what changes while
- * its action runs: a button that is saving reads "Busy", a progress bar that
- * is still loading "40%, Busy". iOS has no busy trait and Android no busy
+ * Invalid and busy come last, after what the control is, as they're what
+ * changes when it's checked or while its action runs: a refused field reads
+ * "Invalid", a button that is saving "Busy", a progress bar that is still
+ * loading "40%, Busy". iOS has no invalid or busy trait and Android no busy
  * state, but both read `accessibility-value` (iOS's `accessibilityValue`,
  * Android's state description), as they do the other states' words.
  */
@@ -267,6 +281,7 @@ const stateTexts = (
   else if (expanded === 'false') texts.push(words.collapsed);
   const range = rangeText(aria, role, words);
   if (range !== undefined) texts.push(range);
+  if (isInvalid(aria.get('aria-invalid'))) texts.push(words.invalid);
   if (isTrue(aria.get('aria-busy'))) texts.push(words.busy);
   return texts;
 };

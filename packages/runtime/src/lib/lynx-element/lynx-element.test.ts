@@ -1012,6 +1012,19 @@ describe('LynxElement', () => {
       expect(native()).not.toHaveProperty('accessibility-value');
     });
 
+    it('says a refused field is invalid while it is, and only then', () => {
+      element = new LynxElement(fakeRef);
+      element.setAttribute('aria-invalid', 'true');
+      expect(native()['accessibility-value']).toBe('Invalid');
+
+      element.setAttribute('aria-invalid', 'false');
+      expect(native()).not.toHaveProperty('accessibility-value');
+
+      element.setAttribute('aria-invalid', 'true');
+      element.removeAttribute('aria-invalid');
+      expect(native()).not.toHaveProperty('accessibility-value');
+    });
+
     it("keeps the app's own accessibility-value over a state's", () => {
       element = new LynxElement(fakeRef);
       element.setAttribute('accessibility-value', 'Own');

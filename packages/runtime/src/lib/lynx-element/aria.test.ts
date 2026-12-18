@@ -1,4 +1,4 @@
-// cspell:words Onglet Coché Occupé
+// cspell:words Onglet Coché Occupé valide
 import { describe, expect, it } from 'vitest';
 import {
   accessibilityFromAria,
@@ -156,6 +156,54 @@ describe('accessibilityFromAria', () => {
           { ...IOS, words: { ...IOS.words, busy: 'Occupé' } },
         ),
       ).toBe('Occupé');
+    });
+  });
+
+  describe('aria-invalid', () => {
+    it('says the element is invalid, on iOS and Android', () => {
+      expect(valueOf({ 'aria-invalid': 'true' })).toBe('Invalid');
+      expect(valueOf({ 'aria-invalid': 'true' }, ANDROID)).toBe('Invalid');
+    });
+
+    it('says a spelling or grammar error is invalid too, as is a value ARIA does not know', () => {
+      expect(valueOf({ 'aria-invalid': 'spelling' })).toBe('Invalid');
+      expect(valueOf({ 'aria-invalid': 'grammar' })).toBe('Invalid');
+      expect(valueOf({ 'aria-invalid': 'yes' })).toBe('Invalid');
+    });
+
+    it('says nothing when it is not invalid', () => {
+      expect(valueOf({ 'aria-invalid': 'false' })).toBeUndefined();
+      expect(valueOf({ 'aria-invalid': '' })).toBeUndefined();
+      expect(valueOf({ role: 'textbox' })).toBeUndefined();
+    });
+
+    it("comes after the other states, before busy and Android's selected and disabled", () => {
+      expect(
+        valueOf({
+          role: 'checkbox',
+          'aria-checked': 'false',
+          'aria-invalid': 'true',
+          'aria-busy': 'true',
+        }),
+      ).toBe('Unchecked, Invalid, Busy');
+      expect(
+        valueOf({ 'aria-invalid': 'true', 'aria-disabled': 'true' }, ANDROID),
+      ).toBe('Invalid, Disabled');
+    });
+
+    it('gives way to aria-valuetext', () => {
+      expect(
+        valueOf({ 'aria-invalid': 'true', 'aria-valuetext': 'Too long' }),
+      ).toBe('Too long');
+    });
+
+    it("is said in the app's words", () => {
+      expect(
+        valueOf(
+          { 'aria-invalid': 'true' },
+          { ...IOS, words: { ...IOS.words, invalid: 'Non valide' } },
+        ),
+      ).toBe('Non valide');
     });
   });
 

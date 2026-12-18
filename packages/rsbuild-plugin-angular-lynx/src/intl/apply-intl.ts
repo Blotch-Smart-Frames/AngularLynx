@@ -22,7 +22,7 @@ import {
   loadSupportedLocales,
   usesData,
 } from './locales.js';
-import type { LocaleDataAliases } from './runtime.js';
+import { type LocaleDataAliases, pickLocale } from './runtime.js';
 
 export type IntlModuleOptions = {
   /** The APIs the app asked for, in the `intl` option. */
@@ -56,9 +56,13 @@ export type IntlModule = {
   readonly unusedDataLocales: ReadonlyMap<string, string>;
   /**
    * The locale each API formats in when it has no data for the one asked
-   * for, nor for the phone's language: the first of the app's locales it has
-   * data for, or else the data it loaded for none of them (`en` for an app
-   * whose only locale is `en-XA`). None when it has no data at all.
+   * for, nor for the phone's language, named by the app's locale whose data
+   * it is. For NumberFormat, DateTimeFormat and PluralRules, whose default
+   * the setup picks, the source locale's shortest form with data, as
+   * runtime.ts's `pickLocale` finds it; otherwise, and for the others, the
+   * first locale whose data loaded. That's the data loaded for none of the
+   * app's locales (`en` for an app whose only locale is `en-XA`) when it has
+   * no other. None when it has no data at all.
    */
   readonly fallbackLocales: ReadonlyMap<IntlApi, string>;
 };
@@ -145,7 +149,13 @@ export const renderIntlModule = ({
   const localeDataAliases: Partial<Record<IntlApi, Record<string, string>>> =
     {};
   const fallbackLocales = new Map<IntlApi, string>();
-  for (const { api, package: name, ownData, perLanguage } of packages) {
+  for (const {
+    api,
+    package: name,
+    ownData,
+    perLanguage,
+    settableDefault,
+  } of packages) {
     const dir = dirs.get(name)!;
     imports.push(path.join(dir, 'polyfill.js'));
     // Its data is in the polyfill, every locale's: there's none to pick.
@@ -162,6 +172,19 @@ export const renderIntlModule = ({
     const supported = loadSupportedLocales(dir);
     // The first data FormatJS doesn't use for the tag it was found for.
     let firstUnused: string | undefined;
+    // Each locale FormatJS will have data under, in the order it registers
+    // them, with the app's locale whose data it is: a data file's own, its
+    // shorter forms unless they have data of their own (FormatJS registers
+    // `ar-EG`'s as `ar`'s too), and the tags the setup registers data under.
+    const registered = new Map<string, string>();
+    const register = (dataLocale: string, tag: string): void => {
+      registered.set(dataLocale, tag);
+      const parts = dataLocale.split('-');
+      for (let end = parts.length - 1; end > 0; end--) {
+        const shorter = parts.slice(0, end).join('-');
+        if (!registered.has(shorter)) registered.set(shorter, tag);
+      }
+    };
     for (const tag of tags) {
       let dataLocale = findDataLocale(
         tag,
@@ -187,6 +210,7 @@ export const renderIntlModule = ({
             ...localeDataAliases[api],
             [tag]: unused,
           };
+          registered.set(tag, tag);
         } else {
           missingLocales.set(api, [...(missingLocales.get(api) ?? []), tag]);
           if (unused !== undefined) unusedDataLocales.set(tag, unused);
@@ -199,6 +223,7 @@ export const renderIntlModule = ({
       if (!loaded.has(file)) {
         loaded.add(file);
         imports.push(file);
+        register(dataLocale, tag);
       }
     }
     dataFiles.set(api, files);
@@ -206,12 +231,24 @@ export const renderIntlModule = ({
     // every call throws ("Missing locale data"). So when none of the app's
     // locales has data it uses, the data of the first one's language loads
     // anyway, as the fallback: `en`'s for an app whose only locale is `en-XA`.
-    const [served] = files.keys();
-    if (served !== undefined) {
-      fallbackLocales.set(api, served);
-    } else if (firstUnused !== undefined) {
+    if (files.size === 0 && firstUnused !== undefined) {
       imports.push(path.join(dir, 'locale-data', `${firstUnused}.js`));
-      fallbackLocales.set(api, firstUnused);
+      register(firstUnused, firstUnused);
+    }
+    if (registered.size > 0) {
+      const [first] = registered.values();
+      fallbackLocales.set(
+        api,
+        settableDefault
+          ? registered.get(
+              pickLocale(
+                registered.keys(),
+                [tags[0]],
+                (tag) => Intl.getCanonicalLocales(tag)[0]!,
+              ),
+            )!
+          : first!,
+      );
     }
   }
 

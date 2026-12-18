@@ -252,6 +252,44 @@ describe('renderIntlModule', () => {
     );
   });
 
+  it("falls back, for the APIs whose default the setup picks, to the source locale's language when the app has its data", () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat', 'ListFormat'],
+      sourceLocale: 'en-XA',
+      locales: ['fr', 'en'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // The setup makes NumberFormat's and PluralRules' default the phone's
+    // language or else the source locale's shortest form with data
+    // (runtime.ts's pickLocale): en. ListFormat keeps the first it loaded.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'en'],
+        ['NumberFormat', 'en'],
+        ['ListFormat', 'fr'],
+      ]),
+    );
+  });
+
+  it('counts the shorter forms FormatJS registers data under, naming the locale whose data it is', () => {
+    const module = renderIntlModule({
+      apis: ['NumberFormat'],
+      sourceLocale: 'ar-XB',
+      locales: ['fr', 'ar-EG'],
+      rootPath,
+      runtimePath: '/runtime.js',
+    });
+    // ar-EG's NumberFormat data is registered as ar too, which ar-XB's
+    // shortest form finds; plural rules have ar's own.
+    expect(module.fallbackLocales).toEqual(
+      new Map([
+        ['PluralRules', 'ar-EG'],
+        ['NumberFormat', 'ar-EG'],
+      ]),
+    );
+  });
+
   it('says which packages to install when they are missing', () => {
     const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'intl-'));
     try {
@@ -507,6 +545,15 @@ describe('applyIntl', () => {
     it("names the fallback of an API without data for any locale's own tag: the data of its language", () => {
       expect(warnings(['NumberFormat'], 'en-XA', [])).toEqual([
         "Intl.PluralRules and Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it('names the source locale’s language as the fallback of the APIs whose default the setup picks', () => {
+      expect(
+        warnings(['NumberFormat', 'ListFormat'], 'en-XA', ['fr', 'en']),
+      ).toEqual([
+        "Intl.PluralRules and Intl.NumberFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so they format en-XA in the phone's language, which differs from phone to phone, or in en when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+        "Intl.ListFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in fr when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
       ]);
     });
 

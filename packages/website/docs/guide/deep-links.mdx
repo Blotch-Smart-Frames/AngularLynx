@@ -109,6 +109,29 @@ To try one, install the app and open the link from Notes or Messages on an iPhon
 adb shell am start -a android.intent.action.VIEW -d 'https://tickets.example.com/events/jazz-night'
 ```
 
+## Share sign-ins with your website
+
+The phone's password manager (iCloud Keychain, Google Password Manager, 1Password and the like) keeps a sign-in for the website it was saved on. To have it offer your site's saved password in the app's [`autocomplete`](/api/elements/input) fields, and save a sign-in made in the app for the site, list the site in `webCredentialDomains`:
+
+```json title="angular.json"
+"options": {
+  "appId": "com.example.tickets",
+  "appLinkDomains": ["tickets.example.com"],
+  "webCredentialDomains": ["tickets.example.com"],
+  "ios": { "teamId": "ABCDE12345" }
+}
+```
+
+- **iOS** gets a `webcredentials:` Associated Domain, beside `appLinkDomains`' `applinks:` ones. Apple also ties saving a sign-in in the app, and offering a strong password on a `new-password` field, to this link. Like app links, it needs a paid team.
+- **Android** gets `asset_statements` in its manifest, which points at each site's `assetlinks.json`. Autofill services and Credential Manager read it.
+- **Host names only**, without `*.`: Android doesn't share a site's sign-ins with its subdomains. List each host people sign in on.
+
+It's separate from `appLinkDomains`, so a site can open the app without sharing its passwords, or share them without opening the app. A domain can be in both.
+
+The site has to agree, in the same files as app links. The build adds what each site grants to the file it writes beside the app: a `webcredentials` section to `apple-app-site-association`, and the `delegate_permission/common.get_login_creds` relation to `assetlinks.json`. Serve them as above.
+
+When every site grants the same, the build writes one file for all of them, at the path in the table above. When they differ, as with a site that only opens the app, each site gets its own, at `dist/<platform>/<site>/.well-known/`, so a site doesn't grant what you didn't list it for.
+
 ## Send a link somewhere else
 
 To change where links lead, provide a function that gets each one and returns the route to go to, or `null` to stay where the app is. It's Expo Router's `redirectSystemPath`:

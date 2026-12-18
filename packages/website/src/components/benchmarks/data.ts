@@ -302,22 +302,54 @@ export type Session = {
   readonly launches: readonly Launch[];
 };
 
-export const SESSIONS: readonly Session[] = [
-  ...new Set(LAUNCHES.map((launch) => launch.session)),
-]
-  .map((id) => {
-    const launches = LAUNCHES.filter((launch) => launch.session === id);
-    const rival =
-      launches.find((launch) => launch.app !== 'angular-lynx')?.app ?? '';
-    return { id, rival, launches };
-  })
-  // In the apps' order, and an app's newest session first: its ids start
-  // with their date.
-  .sort(
-    (a, b) =>
-      APP_ORDER.indexOf(a.rival) - APP_ORDER.indexOf(b.rival) ||
-      b.id.localeCompare(a.id),
-  );
+/**
+ * Launches grouped into their sessions, in the apps' order.
+ */
+const sessionsOf = (launches: readonly Launch[]): Session[] =>
+  [...new Set(launches.map((launch) => launch.session))]
+    .map((id) => {
+      const runs = launches.filter((launch) => launch.session === id);
+      const rival =
+        runs.find((launch) => launch.app !== 'angular-lynx')?.app ?? '';
+      return { id, rival, launches: runs };
+    })
+    // In the apps' order, and an app's newest session first: its ids start
+    // with their date.
+    .sort(
+      (a, b) =>
+        APP_ORDER.indexOf(a.rival) - APP_ORDER.indexOf(b.rival) ||
+        b.id.localeCompare(a.id),
+    );
+
+export const SESSIONS: readonly Session[] = sessionsOf(LAUNCHES);
+
+/**
+ * Every CSV of memory read with WebKit's processes counted
+ * (`harness/ios_webkit_memory.py`), in the launch CSVs' columns.
+ */
+const memoryFiles = import.meta.webpackContext(
+  '../../../../../benchmarks/results/ios',
+  { recursive: false, regExp: /^\.\/memory-.*\.csv$/ },
+);
+
+/**
+ * Sessions whose `memory_mb` adds, to the app's own process, the WebKit
+ * processes it's responsible for: a WKWebView runs and draws its page in
+ * those, which iOS starts for the app, so a web view app's own process is
+ * only part of what it takes (Ionic Angular's alone took 15 MB). On the
+ * memory chart, an app's session here takes the place of its launch session.
+ * AngularLynx starts no WebKit process, so its readings are its app's.
+ */
+export const MEMORY_SESSIONS: readonly Session[] = sessionsOf(
+  memoryFiles
+    .keys()
+    .flatMap((file) =>
+      readLaunches(
+        memoryFiles(file) as string,
+        file.replace(/^\.\/memory-|\.csv$/g, ''),
+      ),
+    ),
+);
 
 /** Every CSV of the scroll benchmark (`harness/ios_scroll.py`). */
 const scrollFiles = import.meta.webpackContext(

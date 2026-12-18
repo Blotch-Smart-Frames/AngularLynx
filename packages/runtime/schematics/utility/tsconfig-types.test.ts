@@ -288,7 +288,9 @@ describe('addTsconfigTypes', () => {
       expect(warnings[0]).toContain('@tsconfig/strictest');
     });
 
-    it("warns about an exports map it can't follow", async () => {
+    // TypeScript resolves an `extends` as a CommonJS lookup: `require`,
+    // `types`, `node` and `default` match.
+    it('follows an exports map by the conditions TypeScript matches', async () => {
       json('node_modules/@org/tsconfig/package.json', {
         exports: { '.': { require: './tsconfig.json' } },
       });
@@ -296,6 +298,72 @@ describe('addTsconfigTypes', () => {
         compilerOptions: { types: ['vitest/globals'] },
       });
       json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['vitest/globals', ENTRY]);
+      expect(warnings).toEqual([]);
+    });
+
+    it("passes over a condition TypeScript leaves out, in the map's order", async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: {
+          './base': { import: './esm.json', default: './base.json' },
+        },
+      });
+      json('node_modules/@org/tsconfig/esm.json', {
+        compilerOptions: { types: ['esm'] },
+      });
+      json('node_modules/@org/tsconfig/base.json', {
+        compilerOptions: { types: ['base'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig/base' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['base', ENTRY]);
+    });
+
+    // Conditions straight under `exports` are the package's `.`; an array
+    // gives its first entry that resolves.
+    it('follows conditions given for the whole package, and arrays', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: { node: [{ import: './esm.json' }, './tsconfig.json'] },
+      });
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['node'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['node', ENTRY]);
+    });
+
+    it('follows a pattern whose target has conditions', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: { './*': { types: './configs/*.json' } },
+      });
+      json('node_modules/@org/tsconfig/configs/lib.json', {
+        compilerOptions: { types: ['lib'] },
+      });
+      json('tsconfig.spec.json', { extends: '@org/tsconfig/lib' });
+
+      await add('tsconfig.spec.json');
+
+      expect(typesOf('tsconfig.spec.json')).toEqual(['lib', ENTRY]);
+    });
+
+    it('warns about an exports map that gives the config no path', async () => {
+      json('node_modules/@org/tsconfig/package.json', {
+        exports: { '.': { import: './tsconfig.json' }, './x': null },
+      });
+      json('node_modules/@org/tsconfig/tsconfig.json', {
+        compilerOptions: { types: ['vitest/globals'] },
+      });
+      json('tsconfig.spec.json', {
+        extends: ['@org/tsconfig', '@org/tsconfig/x'],
+      });
 
       await add('tsconfig.spec.json');
 

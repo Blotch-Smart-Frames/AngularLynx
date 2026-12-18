@@ -136,11 +136,11 @@ const resolveBase = (
  * The tree path of a package config, from the `node_modules` nearest the
  * extending config's directory up to the workspace root, as TypeScript's
  * `nodeNextJsonConfigResolver` finds it: through the package's `exports` if it
- * has them, else the file named (with `.json` added if it lacks it), else the
- * package's `tsconfig` field or its `tsconfig.json`. An `exports` map is
- * followed only where it maps the subpath straight to a file; one needing
- * conditions, and a package not installed in the workspace (or hoisted above
- * it), can't be read.
+ * has them (see exportsTarget), else the file named (with `.json` added if it
+ * lacks it), else the package's `tsconfig` field or its `tsconfig.json`. A
+ * package not installed in the workspace (or hoisted above it), or whose
+ * `exports` give the config no path under TypeScript's conditions, can't be
+ * read.
  */
 const resolvePackageBase = (
   tree: Tree,
@@ -209,34 +209,74 @@ const readManifest = (tree: Tree, path: string) => {
 };
 
 /**
- * The file an `exports` map gives a subpath, where it names one plainly: the
- * map as a string, an exact key, or a key with one `*` whose target has one.
+ * The conditions TypeScript matches in a package's `exports` when it resolves
+ * a tsconfig's `extends` (`nodeNextJsonConfigResolver`: a CommonJS lookup
+ * under NodeNext), plus `default`, which always matches.
+ */
+const EXTENDS_CONDITIONS = new Set(['require', 'types', 'node', 'default']);
+
+/**
+ * The file an `exports` map gives a subpath, as TypeScript reads it for an
+ * `extends`: the map as a target, an exact key, or a key with one `*`, each
+ * target a path, a conditions object (the first of its keys in
+ * EXTENDS_CONDITIONS, in the map's order, that gives a path) or an array
+ * (its first entry that gives one).
  */
 const exportsTarget = (exports: unknown, subpath: string) => {
   const key = subpath === '' ? '.' : `./${subpath}`;
-  if (typeof exports === 'string') return key === '.' ? exports : undefined;
-  if (typeof exports !== 'object' || exports === null) return undefined;
-  const map = exports as Record<string, unknown>;
-  const exact = map[key];
-  if (exact !== undefined) {
-    return typeof exact === 'string' ? exact : undefined;
+  if (
+    typeof exports !== 'object' ||
+    exports === null ||
+    isConditions(exports)
+  ) {
+    return key === '.' ? exportTarget(exports) : undefined;
   }
+  const map = exports as Record<string, unknown>;
+  if (key in map) return exportTarget(map[key]);
   for (const [pattern, target] of Object.entries(map)) {
     const [prefix, suffix, ...rest] = pattern.split('*');
     if (
       suffix === undefined ||
       rest.length > 0 ||
-      typeof target !== 'string' ||
       !key.startsWith(prefix) ||
       !key.endsWith(suffix) ||
       key.length < prefix.length + suffix.length
     ) {
       continue;
     }
-    return target.replaceAll(
+    return exportTarget(target)?.replaceAll(
       '*',
       key.slice(prefix.length, key.length - suffix.length),
     );
+  }
+  return undefined;
+};
+
+/**
+ * Whether an `exports` object is conditions rather than subpaths: its keys
+ * don't start with `.` (Node's rule; a map mixing the two is invalid).
+ */
+const isConditions = (exports: object) =>
+  !Array.isArray(exports) &&
+  Object.keys(exports).every((key) => !key.startsWith('.'));
+
+/**
+ * The path one `exports` target gives under EXTENDS_CONDITIONS, if any.
+ */
+const exportTarget = (target: unknown): string | undefined => {
+  if (typeof target === 'string') return target;
+  if (Array.isArray(target)) {
+    for (const entry of target) {
+      const path = exportTarget(entry);
+      if (path !== undefined) return path;
+    }
+    return undefined;
+  }
+  if (typeof target !== 'object' || target === null) return undefined;
+  for (const [condition, value] of Object.entries(target)) {
+    if (!EXTENDS_CONDITIONS.has(condition)) continue;
+    const path = exportTarget(value);
+    if (path !== undefined) return path;
   }
   return undefined;
 };

@@ -7068,6 +7068,10 @@ The search field reads `keyboardheightchange` (`packages/ui/src/lib/components/s
 
 `LynxKeyboard` (`packages/runtime/src/lib/keyboard`, issue #1284) gives the height to any part of a screen, in px: every `<input>` and `<textarea>` listens to its own `keyboardheightchange` from creation (Lynx sends a field's events only to a handler), Android's physical pixels are divided by `SystemInfo.pixelRatio`, and the height goes back to 0 when the field that had the keyboard leaves the page. Lynx for Web's fields (`@lynx-js/web-elements`) send no `keyboardheightchange`, so it stays 0 in the web preview.
 
+### Testing it on iOS
+
+While a password field has focus, iOS draws neither its dots nor the keyboard in screen captures (`simctl io screenshot`, XCTest's, so Maestro's). Two reports from Flock came from that, both on Kit's iOS 27.0 simulator with Lynx 4.1.0: a password field that "drew no dots" when typed into (closed once the dots were seen on an iPhone), and a button under an `avoid-keyboard` field whose taps "went missing" after typing, with the page still moved up and the keyboard apparently gone, until a drag of the page. A probe (a `<scroll-view>` page, an `avoid-keyboard` password field near its foot, a button under it, every touch logged) showed the keyboard on screen the whole time in `maestro hierarchy` (y 546 to 874 on an iPhone 18 Pro), with the button's taps landing on its `y` key: the field went from `secret` to `secretyy`. The same flow on a `type="text"` field shows the keyboard in the capture, over the button. A swipe on the page put the keyboard away, the page came back down, and the next tap reached the button's `bindtap`. Lynx's hit test and `avoid-keyboard` were right throughout.
+
 ---
 
 ## `layoutchange` reports `top` and `left` from the page on iOS and from the parent on Android

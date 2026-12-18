@@ -9,7 +9,9 @@ import {
   resolveScriptChecksAllow,
   scriptCheckMessages,
   ScriptChecksPlugin,
+  staleAllowEntries,
   unusedAllowMessage,
+  type ScriptChecksAllowEntry,
 } from './script-checks.js';
 
 /**
@@ -372,7 +374,7 @@ const runPlugin = (
     level = 'warning' as 'warning' | 'error',
     cache = undefined as unknown,
     collector = createScriptProblemCollector(),
-    allow = [] as readonly string[],
+    allow = [] as readonly ScriptChecksAllowEntry[],
   } = {},
 ) => {
   let finishModules: ((modules: Module[]) => void) | undefined;
@@ -396,9 +398,12 @@ const runPlugin = (
       },
     },
   };
-  new ScriptChecksPlugin({ collector, level, rootPath: '/app', allow }).apply(
-    compiler as never,
-  );
+  new ScriptChecksPlugin({
+    collector,
+    level,
+    rootPath: '/app',
+    allow: resolveScriptChecksAllow(allow, undefined),
+  }).apply(compiler as never);
   finishModules?.(modules);
   return compilation;
 };
@@ -470,7 +475,7 @@ describe('applyScriptChecks', () => {
       {
         level: 'warning',
         collector: createScriptProblemCollector(),
-        allow: ['zod/v4/core/regexes.js'],
+        allow: [{ module: 'zod/v4/core/regexes.js', optional: true }],
       },
     );
     const use = vi.fn();
@@ -482,7 +487,7 @@ describe('applyScriptChecks', () => {
       expect.objectContaining({
         level: 'warning',
         rootPath: '/app',
-        allow: ['zod/v4/core/regexes.js'],
+        allow: [{ module: 'zod/v4/core/regexes.js', optional: true }],
       }),
     ]);
   });
@@ -1044,9 +1049,10 @@ describe('resolveScriptChecksAllow', () => {
     const resolved = resolveScriptChecksAllow(undefined, {
       scriptChecksAllow: zod,
     });
-    // A copy of what it checked.
-    expect(resolved).toEqual(zod);
-    expect(resolved).not.toBe(zod);
+    // What it checked, as entries.
+    expect(resolved).toEqual([
+      { module: 'zod/v4/core/regexes.js', optional: false },
+    ]);
     expect(resolveScriptChecksAllow([], { scriptChecksAllow: zod })).toEqual(
       [],
     );
@@ -1074,6 +1080,155 @@ describe('resolveScriptChecksAllow', () => {
     expect(() =>
       resolveScriptChecksAllow(undefined, { scriptChecksAllow: null }),
     ).toThrow('not null.');
+  });
+});
+
+describe('resolveScriptChecksAllow, with an entry object', () => {
+  it('takes { module, optional } beside a path, optional only when it says so', () => {
+    expect(
+      resolveScriptChecksAllow(
+        [
+          'src/app/slug.ts',
+          { module: 'zod/v4/core/regexes.js', optional: true },
+          { module: 'src/words.ts' },
+          { module: 'src/other.ts', optional: false },
+        ],
+        undefined,
+      ),
+    ).toEqual([
+      { module: 'src/app/slug.ts', optional: false },
+      { module: 'zod/v4/core/regexes.js', optional: true },
+      { module: 'src/words.ts', optional: false },
+      { module: 'src/other.ts', optional: false },
+    ]);
+    // From angular.json too.
+    expect(
+      resolveScriptChecksAllow(undefined, {
+        scriptChecksAllow: [
+          { module: 'zod/v4/core/regexes.js', optional: true },
+        ],
+      }),
+    ).toEqual([{ module: 'zod/v4/core/regexes.js', optional: true }]);
+  });
+
+  it('names a key an entry doesn’t take', () => {
+    // cspell:ignore optinal
+    expect(() =>
+      resolveScriptChecksAllow(
+        [
+          'src/app/slug.ts',
+          { module: 'zod/v4/core/regexes.js', optinal: true },
+        ] as never,
+        undefined,
+      ),
+    ).toThrow(
+      `pluginAngularLynx(): scriptChecksAllow[1] has "optinal", which an entry doesn't take: an entry is a module's path, or an object with "module" and, optionally, "optional", such as { module: 'zod/v4/core/regexes.js', optional: true }.`,
+    );
+  });
+
+  it('needs a module, as a path with text', () => {
+    for (const entry of [
+      { optional: true },
+      { module: '' },
+      { module: '  ', optional: true },
+      { module: 1 },
+    ]) {
+      expect(() =>
+        resolveScriptChecksAllow([entry] as never, undefined),
+      ).toThrow(
+        `pluginAngularLynx(): scriptChecksAllow[0] needs "module", the path of a file or its end, such as { module: 'zod/v4/core/regexes.js', optional: true }, not ${JSON.stringify(entry)}.`,
+      );
+    }
+  });
+
+  it('takes optional as true or false only', () => {
+    expect(() =>
+      resolveScriptChecksAllow(
+        [{ module: 'zod/v4/core/regexes.js', optional: 'yes' }] as never,
+        undefined,
+      ),
+    ).toThrow(
+      `pluginAngularLynx(): scriptChecksAllow[0] has "optional": "yes", which must be true or false.`,
+    );
+  });
+
+  it('refuses an array or null as an entry, as before', () => {
+    for (const value of [[['a.js']], [null]]) {
+      expect(() => resolveScriptChecksAllow(value as never, undefined)).toThrow(
+        'scriptChecksAllow must be an array of module paths',
+      );
+    }
+  });
+});
+
+describe('staleAllowEntries', () => {
+  const zod = '/app/node_modules/zod/v4/core/regexes.js';
+  const entries = (values: readonly ScriptChecksAllowEntry[]) =>
+    resolveScriptChecksAllow(values, undefined);
+
+  it('keeps a plain entry that accepted nothing, whether its module is in the build or not', () => {
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regexes.js', 'src/gone.ts'],
+        entries(['zod/v4/core/regexes.js', 'src/gone.ts']),
+        [zod],
+        '/',
+      ),
+    ).toEqual([
+      { module: 'zod/v4/core/regexes.js', inBuild: true },
+      { module: 'src/gone.ts', inBuild: false },
+    ]);
+  });
+
+  it('leaves out an optional entry whose module isn’t in the build, and keeps one whose module is', () => {
+    const optional = entries([
+      { module: 'zod/v4/core/regexes.js', optional: true },
+    ]);
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regexes.js'],
+        optional,
+        ['/app/src/main.ts'],
+        '/',
+      ),
+    ).toEqual([]);
+    expect(
+      staleAllowEntries(['zod/v4/core/regexes.js'], optional, [zod], '/'),
+    ).toEqual([{ module: 'zod/v4/core/regexes.js', inBuild: true }]);
+    // Named the way an entry names a file: its end, after a /.
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regexes.js'],
+        optional,
+        ['/app/node_modules/not-zod/v4/core/regexes.js'],
+        '/',
+      ),
+    ).toEqual([]);
+    expect(
+      staleAllowEntries(
+        ['zod/v4/core/regexes.js'],
+        optional,
+        [String.raw`C:\app\node_modules\zod\v4\core\regexes.js`],
+        '\\',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('lets a plain listing of the same module win over an optional one', () => {
+    expect(
+      staleAllowEntries(
+        ['src/gone.ts'],
+        entries([{ module: 'src/gone.ts', optional: true }, 'src/gone.ts']),
+        [],
+        '/',
+      ),
+    ).toEqual([{ module: 'src/gone.ts', inBuild: false }]);
+  });
+
+  it('uses the host’s separator by default', () => {
+    expect(
+      staleAllowEntries(['src/gone.ts'], entries(['src/gone.ts']), []),
+    ).toEqual([{ module: 'src/gone.ts', inBuild: false }]);
   });
 });
 
@@ -1192,8 +1347,11 @@ export function unknown(flags) { return new RegExp('\\p{L}', flags); }`;
 });
 
 describe('unusedAllowMessage', () => {
+  const inBuild = (...modules: string[]) =>
+    modules.map((module) => ({ module, inBuild: true }));
+
   it('names the entries, what one is, and what to do', () => {
-    const one = unusedAllowMessage(['zod/v4/core']);
+    const one = unusedAllowMessage(inBuild('zod/v4/core'));
     expect(one).toContain(
       '"scriptChecksAllow" lists "zod/v4/core", which accepted no pattern in this build of the Lynx bundle.',
     );
@@ -1206,10 +1364,30 @@ describe('unusedAllowMessage', () => {
     expect(one).toContain(
       'Remove it, or correct the path if it names the wrong file.',
     );
-    const two = unusedAllowMessage(['a.js', 'b.js']);
+    const two = unusedAllowMessage(inBuild('a.js', 'b.js'));
     expect(two).toContain('lists "a.js", "b.js", which accepted no pattern');
     expect(two).toContain(
       'Remove them, or correct the path of any that names the wrong file.',
+    );
+    // Every module is in the build, so optional wouldn't quiet them.
+    expect(one).not.toContain('optional');
+    expect(two).not.toContain('optional');
+  });
+
+  it('says how to set an entry ahead of its module, for one whose module isn’t in the build', () => {
+    const absent = unusedAllowMessage([
+      { module: 'zod/v4/core/regexes.js', inBuild: false },
+    ]);
+    expect(absent).toContain(
+      `If the path is right but the app doesn't bundle that module yet, write the entry as { "module": "zod/v4/core/regexes.js", "optional": true }, which warns only once its module is in the build and accepts nothing.`,
+    );
+    const some = unusedAllowMessage([
+      { module: 'a.js', inBuild: true },
+      { module: 'b.js', inBuild: false },
+      { module: 'c.js', inBuild: false },
+    ]);
+    expect(some).toContain(
+      `If the path of "b.js" or "c.js" is right but the app doesn't bundle that module yet, write its entry as { "module": "b.js", "optional": true }, which warns only once its module is in the build and accepts nothing.`,
     );
   });
 });
@@ -1286,6 +1464,56 @@ describe('ScriptChecksPlugin, with scriptChecksAllow', () => {
     expect(errors[0]?.message).toContain(
       String.raw`src/legacy.ts passes \p{N} to RegExp in a string on the main thread`,
     );
+  });
+
+  it('says nothing about an optional entry whose module isn’t in the build', () => {
+    const { warnings, errors } = runPlugin([module('/app/src/main.ts')], {
+      collector,
+      level: 'error',
+      allow: [{ module: 'zod/v4/core/regexes.js', optional: true }],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('accepts with an optional entry as with a path', () => {
+    const { warnings, errors } = runPlugin([module(zod)], {
+      collector,
+      allow: [{ module: 'zod/v4/core/regexes.js', optional: true }],
+    });
+    expect(warnings).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  it('warns about an optional entry whose module is in the build and accepted nothing', () => {
+    const { warnings, errors } = runPlugin(modules, {
+      collector,
+      level: 'error',
+      allow: [
+        'zod/v4/core/regexes.js',
+        { module: 'src/legacy.ts', optional: true },
+        { module: 'src/main.ts', optional: true },
+      ],
+    });
+    // legacy.ts's load-time pattern still fails; its call-time one is
+    // accepted, so only main.ts, which isn't bundled, stays quiet.
+    expect(errors).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    const present = runPlugin([...modules, module('/app/src/plain.ts')], {
+      collector,
+      allow: [
+        'zod/v4/core/regexes.js',
+        { module: 'src/plain.ts', optional: true },
+      ],
+    });
+    const stale = present.warnings.filter(({ message }) =>
+      message.includes('"scriptChecksAllow" lists'),
+    );
+    expect(stale).toHaveLength(1);
+    expect(stale[0]?.message).toContain(
+      '"scriptChecksAllow" lists "src/plain.ts", which accepted no pattern',
+    );
+    expect(stale[0]?.message).not.toContain('"optional": true');
   });
 
   it('warns once about entries that accepted nothing, even at error', () => {

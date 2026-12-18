@@ -103,11 +103,32 @@
     "scriptChecksAllow": {
       "type": "array",
       "items": {
-        "type": "string",
-        "minLength": 1
+        "oneOf": [
+          {
+            "type": "string",
+            "minLength": 1
+          },
+          {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The path of a file or its end, as a string entry is."
+              },
+              "optional": {
+                "type": "boolean",
+                "default": false,
+                "description": "Whether the module may be absent from the build: the entry then warns that it accepted nothing only when its module is in the build, so it can be set ahead of a package the app will take on. A mistyped path is then never reported."
+              }
+            },
+            "required": ["module"],
+            "additionalProperties": false
+          }
+        ]
       },
       "default": [],
-      "description": "Modules whose scriptChecks patterns built inside a function the app accepts, because it never calls that function on Lynx: each the path of a file or its end, matched after a /, such as zod/v4/core/regexes.js (Zod's emoji()) or src/app/slug.ts. Not a folder or a glob. Such a pattern there is then not reported; one the module builds as it loads, or a string it exports, still is. So is one whose flags the check can't read, such as new RegExp('\\\\p{L}', flags) in function f(flags), as the entry may not have been written for it. An entry that accepts nothing in a build is a warning, unless scriptChecks is off: so is one for a module whose only such patterns have flags the check can't read."
+      "description": "Modules whose scriptChecks patterns built inside a function the app accepts, because it never calls that function on Lynx: each the path of a file or its end, matched after a /, such as zod/v4/core/regexes.js (Zod's emoji()) or src/app/slug.ts. Not a folder or a glob. Such a pattern there is then not reported; one the module builds as it loads, or a string it exports, still is. So is one whose flags the check can't read, such as new RegExp('\\\\p{L}', flags) in function f(flags), as the entry may not have been written for it. An entry that accepts nothing in a build is a warning, unless scriptChecks is off: so is one for a module whose only such patterns have flags the check can't read. An entry written { \"module\": \"zod/v4/core/regexes.js\", \"optional\": true } warns only once its module is in the build, so it can be set ahead of the package; a mistyped path in it is then never reported."
     },
     "deviceFeatureChecks": {
       "type": "string",

@@ -146,6 +146,8 @@ export class AppearanceSetting {
 
 - **`'system'`** (the default) follows the phone. **`'light'`** and **`'dark'`** keep to one whatever the phone says.
 - **The choice lasts until the app closes.** Store it, such as with [`LynxLocalStorage`](/guide/persistent-storage), and set it again when the app starts.
+- **The system bars follow it.** In the apps `ng build --platform` makes, the status bar's icons and Android's navigation bar are dark over a light app and light over a dark one, whatever the phone says. They follow the phone again with `'system'`.
+- **On iOS, everything the system draws follows it too:** alerts, pickers, the share sheet and the keyboard. The app's window takes the chosen appearance.
 
 ## Keep to one appearance
 

@@ -73,8 +73,9 @@ export default (options: Schema): Rule =>
       // (which `ng add` already sets up; this covers projects set up before
       // it). It sets up the testing library's Lynx environment itself when
       // the package is installed, so the project needs no Vitest config or
-      // setup file of its own.
-      useLynxTestBuilder(projectName),
+      // setup file of its own. The library runs only under Vitest, so a
+      // Karma runner moves to it.
+      useLynxTestBuilder(projectName, 'vitest'),
       listTestFiles(project, suffix),
       options.testFileSuffix
         ? recordTestFileSuffix(projectName, options.testFileSuffix)
@@ -122,7 +123,10 @@ const warnWithoutSpecTsconfig =
 const warnIfTestTargetLeavesOut =
   (project: workspaces.ProjectDefinition, suffix: TestFileSuffix): Rule =>
   (_tree: Tree, context: SchematicContext) => {
-    const test = lynxTestTarget(project.targets.get('test'));
+    const { target: test } = lynxTestTarget(
+      project.targets.get('test'),
+      'vitest',
+    );
     const finds = (entry: unknown) =>
       typeof entry === 'string' &&
       (entry.includes(`.${suffix}.`) || !/\.(test|spec)\./.test(entry));

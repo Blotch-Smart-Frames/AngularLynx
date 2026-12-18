@@ -352,6 +352,40 @@ describe('the add-testing schematic with a test file suffix', () => {
         }
       ).projects.app.architect.test;
 
+    const buildTarget = () =>
+      (
+        tree.readJson('angular.json') as {
+          projects: {
+            app: { architect: { build: Record<string, unknown> } };
+          };
+        }
+      ).projects.app.architect.build;
+
+    const setBuildConfigurations = (
+      configurations: Record<string, unknown>,
+    ) => {
+      const angularJson = tree.readJson('angular.json') as {
+        projects: {
+          app: { architect: { build: Record<string, unknown> } };
+        };
+      };
+      angularJson.projects.app.architect.build['configurations'] =
+        configurations;
+      tree.overwrite('angular.json', JSON.stringify(angularJson));
+    };
+
+    const devDependencies = () =>
+      (
+        tree.readJson('package.json') as {
+          devDependencies: Record<string, string>;
+        }
+      ).devDependencies;
+
+    const VITEST_NOTE =
+      'The specs now run with Vitest. ' +
+      "`ng g @schematics/angular:refactor-jasmine-vitest` converts Jasmine's " +
+      'APIs.';
+
     const warnings: string[] = [];
     let logging: { unsubscribe: () => void } | undefined;
 
@@ -369,9 +403,11 @@ describe('the add-testing schematic with a test file suffix', () => {
 
     // An app from an older `ng new` tests with Karma. What the Lynx builder
     // takes under the same meaning carries over, its coverage under the
-    // names Angular's own Karma-to-Vitest migration gives it.
-    it("keeps a Karma target's options the Lynx builder takes, and names the rest", async () => {
+    // names Angular's own Karma-to-Vitest migration gives it, and its build
+    // options move to build configurations the test target builds with.
+    it("keeps a Karma target's options the Lynx builder takes, moves its build options, and names the rest", async () => {
       tree.create('tsconfig.test.json', JSON.stringify({ include: [] }));
+      setBuildConfigurations({ development: { optimization: false } });
       setTestTarget({
         builder: '@angular/build:karma',
         options: {
@@ -381,7 +417,12 @@ describe('the add-testing schematic with a test file suffix', () => {
           karmaConfig: 'karma.conf.js',
           inlineStyleLanguage: 'scss',
           assets: ['src/favicon.ico'],
-          styles: ['src/styles.scss'],
+          fileReplacements: [
+            {
+              replace: 'src/environments/environment.ts',
+              with: 'src/environments/environment.test.ts',
+            },
+          ],
           scripts: [],
           include: ['src/**/*.test.ts'],
           exclude: ['src/legacy/**'],
@@ -394,6 +435,7 @@ describe('the add-testing schematic with a test file suffix', () => {
             progress: false,
             browsers: 'ChromeHeadless',
             reporters: ['progress', 'kjhtml'],
+            styles: ['src/ci.css'],
           },
           debug: { sourceMap: true },
         },
@@ -410,22 +452,153 @@ describe('the add-testing schematic with a test file suffix', () => {
           exclude: ['src/legacy/**'],
           coverage: true,
           coverageExclude: ['src/generated/**'],
+          buildTarget: 'app:build:development,testing',
         },
         configurations: {
-          ci: { watch: false, progress: false },
+          ci: {
+            watch: false,
+            progress: false,
+            buildTarget: 'app:build:development,testing,testing-ci',
+          },
           // Kept empty, so `ng test -c debug` still finds it.
           debug: {},
         },
         defaultConfiguration: 'ci',
       });
+      // An empty list means nothing, and isn't moved.
+      expect(buildTarget()['configurations']).toEqual({
+        development: { optimization: false },
+        testing: {
+          inlineStyleLanguage: 'scss',
+          assets: ['src/favicon.ico'],
+          fileReplacements: [
+            {
+              replace: 'src/environments/environment.ts',
+              with: 'src/environments/environment.test.ts',
+            },
+          ],
+        },
+        'testing-ci': { styles: ['src/ci.css'] },
+      });
       expect(warnings).toEqual([
-        "The test target's main, polyfills, karmaConfig, " +
-          'inlineStyleLanguage, assets, styles, scripts, browsers, ' +
+        "The test target's main, polyfills, karmaConfig, browsers, " +
           'reporters, sourceMap (options of @angular/build:karma) ' +
           "don't apply to the AngularLynx unit-test builder, so they were " +
-          "left out. The tests build with the build target's polyfills, " +
-          "styles and assets, and run in Node with Vitest. Set what's " +
-          "still needed with the builder's own options (`ng test --help`).",
+          "left out. The tests load the build target's polyfills.",
+        "The test target's inlineStyleLanguage, assets, fileReplacements, " +
+          'styles are build options, so they moved to the build ' +
+          "target's testing, testing-ci configurations, which the test " +
+          "target's `buildTarget` names.",
+        VITEST_NOTE,
+      ]);
+      // Vitest's runner checks for these before it runs a test, and for a
+      // coverage provider when coverage is on.
+      expect(devDependencies()).toMatchObject({
+        vitest: expect.any(String),
+        jsdom: expect.any(String),
+        '@vitest/coverage-v8': expect.any(String),
+      });
+    });
+
+    it('adds no coverage provider when the app has one, or coverage is off', async () => {
+      tree.overwrite(
+        'package.json',
+        JSON.stringify({
+          devDependencies: { '@vitest/coverage-istanbul': '^5.0.0' },
+        }),
+      );
+      setTestTarget({
+        builder: '@angular/build:karma',
+        configurations: { ci: { codeCoverage: true } },
+      });
+
+      await addTesting();
+
+      expect(devDependencies()['@vitest/coverage-v8']).toBeUndefined();
+    });
+
+    it("swaps Jasmine's types for Vitest's in the specs' tsconfig", async () => {
+      tree.overwrite(
+        'tsconfig.spec.json',
+        JSON.stringify({ compilerOptions: { types: ['jasmine'] } }),
+      );
+      setTestTarget({ builder: '@angular-devkit/build-angular:karma' });
+
+      await addTesting();
+
+      expect(
+        (
+          tree.readJson('tsconfig.spec.json') as {
+            compilerOptions: { types: string[] };
+          }
+        ).compilerOptions.types,
+      ).toEqual([
+        'vitest/globals',
+        '@blotch/angular-lynx-testing-library/setup',
+      ]);
+    });
+
+    // Angular 21+ writes a Karma target as the unit-test builder with
+    // `runner: "karma"`. The testing library runs only under Vitest.
+    it("moves an Angular unit-test target's Karma runner to Vitest", async () => {
+      setTestTarget({
+        builder: '@angular/build:unit-test',
+        options: {
+          runner: 'karma',
+          runnerConfig: 'karma.conf.js',
+          browsers: ['ChromeHeadless'],
+          coverage: true,
+        },
+        configurations: {
+          ci: { reporters: ['progress'], watch: false },
+          vitest: { runner: 'vitest', reporters: ['dots'] },
+        },
+      });
+
+      await addTesting();
+
+      expect(testTarget()).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { coverage: true },
+        configurations: {
+          ci: { watch: false },
+          // A configuration that runs Vitest keeps its Vitest options.
+          vitest: { runner: 'vitest', reporters: ['dots'] },
+        },
+      });
+      expect(warnings).toEqual([
+        "The test target's runner, runnerConfig, browsers, reporters " +
+          '(options of @angular/build:unit-test) ' +
+          "don't apply to the AngularLynx unit-test builder, so they were " +
+          'left out.',
+        VITEST_NOTE,
+      ]);
+      expect(devDependencies()['@vitest/coverage-v8']).toEqual(
+        expect.any(String),
+      );
+    });
+
+    // `ng add` keeps a Karma runner; the testing library still needs Vitest.
+    it('moves a Lynx target that runs Karma in a configuration to Vitest', async () => {
+      setTestTarget({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { watch: false },
+        configurations: { karma: { runner: 'karma', browsers: ['Chrome'] } },
+      });
+
+      await addTesting();
+
+      expect(testTarget()).toEqual({
+        builder: '@blotch/angular-lynx-build:unit-test',
+        options: { watch: false },
+        configurations: { karma: {} },
+      });
+      expect(warnings).toEqual([
+        "The test target's runner, browsers (options of " +
+          '@blotch/angular-lynx-build:unit-test) ' +
+          "don't apply to the AngularLynx unit-test builder, so they were " +
+          'left out.',
+        VITEST_NOTE,
       ]);
     });
 
@@ -506,11 +679,11 @@ describe('the add-testing schematic with a test file suffix', () => {
 
       await addTesting();
 
-      expect(warnings).toEqual([
+      expect(warnings).toContain(
         'The test target\'s include (src/**/*.spec.ts) names no "*.test.ts" ' +
           "files, so `ng test` won't run the tests `ng generate component` " +
           'now writes. Add "**/*.test.ts" to it.',
-      ]);
+      );
     });
   });
 

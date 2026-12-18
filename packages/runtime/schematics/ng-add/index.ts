@@ -99,7 +99,10 @@ export default (options: Schema): Rule =>
       useLynxBuilders(projectName),
       // Angular's unit-test builder's options carry over as they are, and
       // what an older test builder (Karma) shares with it; the rest are named.
-      useLynxTestBuilder(projectName),
+      // A Karma runner on the unit-test builder stays: TestBed specs run
+      // under it on Lynx too (the app spec replaceAppSpec writes avoids
+      // Vitest's `assert` for it). add-testing moves it to Vitest.
+      useLynxTestBuilder(projectName, 'keep'),
       useLynxSchematics(),
       updatePackageScripts(),
       ignoreDevLogs(),

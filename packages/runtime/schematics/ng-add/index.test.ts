@@ -341,6 +341,26 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
       });
     });
 
+    // `ng new --test-runner karma` writes the unit-test builder with Karma's
+    // runner. TestBed specs run under it on Lynx, so `ng add` keeps it (the
+    // spec it writes avoids Vitest's \`assert\` for that); add-testing, whose
+    // library runs only under Vitest, moves it.
+    it("keeps the Karma runner of ng new's unit-test target", async () => {
+      await ngNew('npm@11.6.0');
+      const karma = {
+        builder: '@angular/build:unit-test',
+        options: { runner: 'karma', browsers: ['ChromeHeadless'] },
+      };
+      setTestTarget(karma);
+
+      await ngAdd();
+
+      expect(angularJson().projects['my-app'].architect['test']).toEqual({
+        ...karma,
+        builder: '@blotch/angular-lynx-build:unit-test',
+      });
+    });
+
     // An app from an older `ng new` tests with Karma, maybe with its own
     // tsconfig: the specs keep compiling with it.
     it('keeps the options a Karma target shares with the Lynx builder, and gives its tsconfig the client types', async () => {
@@ -349,6 +369,13 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
         'tsconfig.test.json',
         JSON.stringify({ compilerOptions: { types: ['jasmine'] } }),
       );
+      // A Karma app has neither.
+      const pkg = tree.readJson('package.json') as {
+        devDependencies: Record<string, string>;
+      };
+      delete pkg.devDependencies['vitest'];
+      delete pkg.devDependencies['jsdom'];
+      tree.overwrite('package.json', JSON.stringify(pkg));
       setTestTarget({
         builder: '@angular-devkit/build-angular:karma',
         options: {
@@ -373,10 +400,19 @@ bootstrapApplication(App, appConfig).catch((err) => console.error(err));
         options: { tsConfig: 'tsconfig.test.json' },
         configurations: { ci: { watch: false } },
       });
+      // The specs now run with Vitest, as Angular's Karma-to-Vitest
+      // migration leaves them, and Vitest's runner needs its packages.
       expect(types('tsconfig.test.json')).toEqual([
-        'jasmine',
+        'vitest/globals',
         '@blotch/angular-lynx-build/client',
       ]);
+      expect(
+        (tree.readJson('package.json') as { devDependencies: object })
+          .devDependencies,
+      ).toMatchObject({
+        vitest: expect.any(String),
+        jsdom: expect.any(String),
+      });
       expect(warnings).toContainEqual(
         expect.stringMatching(
           /^The test target's polyfills, karmaConfig, browsers \(options of @angular-devkit\/build-angular:karma\) don't apply/,

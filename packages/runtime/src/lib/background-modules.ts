@@ -31,6 +31,12 @@ type ModuleState = {
   file: string;
   /** Set once the module failed to load. */
   error?: unknown;
+  /**
+   * Set for the app's own entry until it finishes loading, which one that
+   * awaits its bootstrap never does: see {@link afterAppEntryDefines}. It
+   * runs each call held for one of its values.
+   */
+  loading?: Set<() => void>;
 };
 
 /** Each loaded module's state, by key. */
@@ -57,12 +63,98 @@ let entryBootstrapped: (() => void) | undefined;
  * An entry that awaits it at top level (`await bootstrapApplication(...)`)
  * never finishes loading there, so calls that waited for it would wait
  * forever. By this call its imports have run, and so has its top-level code
- * above the bootstrap, which is where its background functions register; the
- * code below it never runs on this thread. So the wait for the entry ends
- * here.
+ * above the bootstrap, which is where its background functions usually
+ * register; below an awaited bootstrap, the code never runs on this thread.
+ * So the wait for the entry ends here. An entry that doesn't await it may
+ * still define a function further down, after awaiting something else: a call
+ * to one it hasn't defined yet waits for it (see
+ * {@link afterAppEntryDefines}).
  */
 export const markAppEntryBootstrapped = (): void => {
   entryBootstrapped?.();
+};
+
+/**
+ * How long a call to a value the app's entry hasn't defined yet waits for it,
+ * once the entry has bootstrapped: see {@link afterAppEntryDefines}.
+ */
+export const APP_ENTRY_DEFINE_TIMEOUT_MS = 10_000;
+
+/** The calls held for each value the app's entry hasn't defined yet, by ID. */
+const awaitingDefinition = new Map<string, Set<() => void>>();
+
+/**
+ * Runs `run` once the value with `id` is defined, when the app's entry, which
+ * defines it, is still loading past its `bootstrapApplication()` call;
+ * otherwise at once.
+ *
+ * Calls stop waiting for the entry when it bootstraps (see
+ * {@link markAppEntryBootstrapped}), as one that awaits its bootstrap never
+ * finishes loading here. One that doesn't await it, then awaits something else
+ * and only then defines a background function, still defines it (issue #1494):
+ * a call that arrives in that gap waits for it rather than failing to find it.
+ *
+ * It waits until the value is defined, the entry finishes loading, or
+ * {@link APP_ENTRY_DEFINE_TIMEOUT_MS} passes, then runs. A value that never
+ * gets defined, such as one below an awaited bootstrap, which never runs here,
+ * still fails, and the error explains why (see
+ * {@link describeBackgroundModuleOf}).
+ *
+ * @param id - The value's cross-thread ID.
+ * @param isDefined - Whether this thread has the value now.
+ * @param run - Runs the call.
+ */
+export const afterAppEntryDefines = <T>(
+  id: string,
+  isDefined: () => boolean,
+  run: () => T,
+): T | Promise<T> => {
+  const loading = stateOf(id)?.loading;
+  if (!loading || isDefined()) return run();
+  return new Promise<T>((resolve, reject) => {
+    const proceed = (): void => {
+      clearTimeout(timer);
+      loading.delete(proceed);
+      const waiting = awaitingDefinition.get(id);
+      waiting?.delete(proceed);
+      if (waiting?.size === 0) awaitingDefinition.delete(id);
+      try {
+        resolve(run());
+      } catch (error) {
+        reject(error);
+      }
+    };
+    const timer = setTimeout(proceed, APP_ENTRY_DEFINE_TIMEOUT_MS);
+    loading.add(proceed);
+    let waiting = awaitingDefinition.get(id);
+    if (!waiting) {
+      waiting = new Set();
+      awaitingDefinition.set(id, waiting);
+    }
+    waiting.add(proceed);
+  });
+};
+
+/**
+ * Runs the calls held for the value with `id`, now that this thread has it.
+ * `registerWorklet` calls it for each function it registers.
+ *
+ * They run in a microtask, once the code defining the value has run on to its
+ * next `await` or its end. `registerWorklet` runs inside the
+ * `backgroundFn(...)` expression, before the statements below it: a function
+ * that reads a `const` declared further down, or a `MainThreadRef` created
+ * there, would find it uninitialized if it ran now, though a call arriving
+ * after the module loaded finds it.
+ */
+export const noteBackgroundValueDefined = (id: string): void => {
+  if (!awaitingDefinition.has(id)) return;
+  queueMicrotask(() => {
+    // The timeout or the entry's end may have run them meanwhile.
+    const waiting = awaitingDefinition.get(id);
+    if (!waiting) return;
+    // Each takes itself out of the set, which a Set's iterator allows.
+    for (const proceed of waiting) proceed();
+  });
 };
 
 /**
@@ -88,19 +180,29 @@ export const ɵloadBackgroundModules = (
     entryBootstrapped = resolve;
   });
   const loads = list.map(([key, file, load, appEntry]) => {
-    const state: ModuleState = { file };
+    const state: ModuleState = appEntry
+      ? { file, loading: new Set() }
+      : { file };
     // A hot update runs the entry again, and a module that failed may load
     // now: the newest attempt is the one to report.
     modules.set(key, state);
-    const loaded = load().catch((error: unknown) => {
-      state.error = error;
-      try {
-        reportFailedModule(file, error);
-      } catch {
-        // A reporter that throws must not reject the round: calls wait on it
-        // (afterBackgroundModulesLoad), and would all fail with its error.
-      }
-    });
+    const loaded = load()
+      .catch((error: unknown) => {
+        state.error = error;
+        try {
+          reportFailedModule(file, error);
+        } catch {
+          // A reporter that throws must not reject the round: calls wait on it
+          // (afterBackgroundModulesLoad), and would all fail with its error.
+        }
+      })
+      .then(() => {
+        // Whatever the entry defines is there now: the calls still held for
+        // one of its values run, and find it or fail.
+        const held = state.loading;
+        delete state.loading;
+        for (const proceed of held ?? []) proceed();
+      });
     return appEntry ? Promise.race([loaded, bootstrapped]) : loaded;
   });
   const current = Promise.all(loads).then(() => {
@@ -148,6 +250,15 @@ const reportFailedModule = (file: string, error: unknown): void => {
   }
 };
 
+/**
+ * The state of the module that defines the value with `id`, if the entry
+ * loaded it. The runtime's own fallback IDs ('__angular_bg_0') have no key.
+ */
+const stateOf = (id: string): ModuleState | undefined => {
+  const colon = id.indexOf(':');
+  return colon < 0 ? undefined : modules.get(id.slice(0, colon));
+};
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
@@ -158,11 +269,22 @@ const describeError = (error: unknown): string =>
  * the build didn't give, or one from the main thread's own worklets.
  */
 export const describeBackgroundModuleOf = (id: string): string => {
-  const colon = id.indexOf(':');
-  // The runtime's own fallback IDs ('__angular_bg_0') have no key.
-  if (colon < 0) return '';
-  const state = modules.get(id.slice(0, colon));
+  const state = stateOf(id);
   if (!state) return '';
+  if (state.loading) {
+    // The call waited for it (afterAppEntryDefines) until it timed out. The
+    // wait starts once the call may run (afterBackgroundModulesLoad), which
+    // can be later than its arrival, so the text doesn't count from that.
+    return (
+      ` It's defined in ${state.file}, which hadn't defined it on the ` +
+      `background thread after the call waited ` +
+      `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it: it has called ` +
+      `bootstrapApplication() but not ` +
+      `finished loading there. Code below an awaited bootstrapApplication() ` +
+      `never runs on that thread, where its promise never settles: define ` +
+      `background functions above the bootstrapApplication() call.`
+    );
+  }
   if ('error' in state) {
     return (
       ` It's defined in ${state.file}, which failed to load on the ` +

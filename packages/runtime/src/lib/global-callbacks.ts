@@ -1,7 +1,9 @@
 import { ReplaySubject } from 'rxjs';
 import {
+  afterAppEntryDefines,
   afterBackgroundModulesLoad,
   describeBackgroundModuleOf,
+  noteBackgroundValueDefined,
 } from './background-modules';
 import {
   applyGlobalDataUpdate,
@@ -201,6 +203,8 @@ globalThis.registerWorklet = (
   fn: Function,
 ): void => {
   __workletMap[id] = fn;
+  // A call may be waiting for it: see afterAppEntryDefines.
+  noteBackgroundValueDefined(id);
 };
 
 globalThis.__workletRefMap = __mainThreadRefMap;
@@ -338,15 +342,19 @@ const listenForCalls = (context: ThreadContext): void => {
     // is the main thread's again by the time an async function settles.
     // After the background entry's modules load (background-modules.ts):
     // the function, and any MainThreadRef among the arguments, may be defined
-    // in one that hasn't run yet.
+    // in one that hasn't run yet. The app's entry counts as loaded once it
+    // bootstraps, so a function it defines further down may still be on its
+    // way (issue #1494): the call waits for it too.
+    const id: string = worklet._wkltId;
     answerCall(
       resolveId,
       () =>
         afterBackgroundModulesLoad(() =>
-          callWorklet(
-            worklet._wkltId,
-            params.map(restoreRefs),
-            'Background function',
+          afterAppEntryDefines(
+            id,
+            () => id in __workletMap,
+            () =>
+              callWorklet(id, params.map(restoreRefs), 'Background function'),
           ),
         ),
       (data) => context.dispatchEvent({ type: RETURN_EVENT, data }),

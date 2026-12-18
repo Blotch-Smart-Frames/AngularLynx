@@ -72,7 +72,8 @@ export const bootstrapApplication = async (
   if (!__MAIN_THREAD__) {
     // The app's entry got this far, so the background functions it defines
     // above this call have registered, and calls that waited for the entry to
-    // load can run: an entry that awaits this never finishes loading here.
+    // load can run: an entry that awaits this never finishes loading here. A
+    // call to one it defines further down waits for it (issue #1494).
     markAppEntryBootstrapped();
     // A pending promise rather than a rejected one: main.ts usually ends in
     // `.catch(console.error)`, which would log an error on every launch.

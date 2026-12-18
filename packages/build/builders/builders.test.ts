@@ -568,6 +568,41 @@ describe('application builder', () => {
       expect(result).toEqual({ success: true });
     });
 
+    // An ejected platform's device build no longer reads nativePlugins (the
+    // eject keeps the entries, and the plugin's folder may be gone), so with
+    // both ejected nothing reads them.
+    it('leaves the entries alone once both platforms are ejected', async () => {
+      for (const platform of ['android', 'ios']) {
+        mkdirSync(path.join(root, platform), { recursive: true });
+        writeFileSync(path.join(root, platform, '.angular-lynx-ejected'), '');
+      }
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { nativePlugins: [{ path: 'native/missing' }] },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      expect(result).toEqual({ success: true });
+    });
+
+    it('still checks them while a platform is generated', async () => {
+      mkdirSync(path.join(root, 'android'), { recursive: true });
+      writeFileSync(path.join(root, 'android', '.angular-lynx-ejected'), '');
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { nativePlugins: [{ path: 'native/missing' }] },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      expect(result).toMatchObject({ success: false });
+    });
+
     it("doesn't load the native builder for a build without entries", async () => {
       const { rspeedy } = fakeRspeedy({});
       const load = vi.fn();

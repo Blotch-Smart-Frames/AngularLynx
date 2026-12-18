@@ -3,6 +3,7 @@ import {
   type BuilderOutput,
   createBuilder,
 } from '@angular-devkit/architect';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 
 import {
@@ -86,12 +87,18 @@ export const runApplication = async function* (
   // messages, a web-only build (a repo's verify step) catches an entry a
   // device build would fail on: a folder that's gone, a key an entry doesn't
   // take. It needs no native project, only a few stats, and a build without
-  // entries doesn't load the native builder at all.
+  // entries doesn't load the native builder at all. An ejected platform's
+  // device build doesn't read them (the eject keeps the entries, and the
+  // plugin's folder may be gone since), so once both are ejected nothing
+  // would fail on them.
   const nativePlugins = platforms.length === 0 ? options.nativePlugins : [];
   if (nativePlugins && nativePlugins.length > 0) {
     try {
       const native = await deps.importNative();
-      native.readNativePlugins(nativePlugins, projectRoot);
+      const ejected = (['android', 'ios'] as const).every((platform) =>
+        existsSync(path.join(projectRoot, platform, native.EJECT_MARKER)),
+      );
+      if (!ejected) native.readNativePlugins(nativePlugins, projectRoot);
     } catch (error) {
       yield errorOutput(error);
       return;

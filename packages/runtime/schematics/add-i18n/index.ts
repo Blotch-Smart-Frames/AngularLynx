@@ -19,6 +19,7 @@ import {
   jsonMessagesOptions,
   useLynxExtractI18n,
 } from '../utility/extract-i18n-target';
+import { addTsconfigTypes } from '../utility/tsconfig-types';
 import type { Schema } from './schema';
 
 /**
@@ -126,25 +127,11 @@ const addExtractI18nTarget = (projectName: string, sourceRoot: string): Rule =>
     );
   });
 
-const addLocalizeTypes = (projectRoot: string): Rule => {
-  return (tree: Tree) => {
-    const tsconfigPath = `${projectRoot ? projectRoot + '/' : ''}tsconfig.app.json`;
-    if (!tree.exists(tsconfigPath)) {
-      return;
-    }
-
-    const tsconfig = new JSONFile(tree, tsconfigPath);
-    const types =
-      (tsconfig.get(['compilerOptions', 'types']) as string[]) ?? [];
-
-    if (!types.includes('@angular/localize')) {
-      tsconfig.modify(
-        ['compilerOptions', 'types'],
-        [...types, '@angular/localize'],
-      );
-    }
-  };
-};
+const addLocalizeTypes = (projectRoot: string): Rule =>
+  addTsconfigTypes(
+    `${projectRoot ? projectRoot + '/' : ''}tsconfig.app.json`,
+    '@angular/localize',
+  );
 
 const updateAppConfig = (sourceRoot: string): Rule => {
   return (tree: Tree) => {

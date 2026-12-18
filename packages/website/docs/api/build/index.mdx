@@ -262,15 +262,15 @@ To run RSpeedy yourself, install `@blotch/rsbuild-plugin-angular-lynx` and impor
 
 ## Exports
 
-| Export                                         | Kind           | Description                                                                                                      |
-| ---------------------------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `pluginAngularLynx`                            | Function       | Creates the AngularLynx plugin. Takes the [plugin options](#plugin-options)                                      |
-| `PluginAngularLynxOptions`                     | Type           | The plugin options                                                                                               |
-| `PreferredFps`                                 | Type           | The values of the `preferredFps` option                                                                          |
-| `defineConfig`                                 | Function       | RSpeedy's config helper, for `lynx.config.ts`                                                                    |
-| `Config`                                       | Type           | RSpeedy's config type                                                                                            |
-| `pluginAngularCliContext`, `AngularCliContext` | Function, type | How the builders pass `angular.json`'s options to the plugin. Apps don't need them                               |
-| `/client`                                      | Types          | Types for asset and CSS module imports and `import.meta.env`. `ng add` references them in `src/rspeedy-env.d.ts` |
+| Export                                         | Kind           | Description                                                                                                 |
+| ---------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `pluginAngularLynx`                            | Function       | Creates the AngularLynx plugin. Takes the [plugin options](#plugin-options)                                 |
+| `PluginAngularLynxOptions`                     | Type           | The plugin options                                                                                          |
+| `PreferredFps`                                 | Type           | The values of the `preferredFps` option                                                                     |
+| `defineConfig`                                 | Function       | RSpeedy's config helper, for `lynx.config.ts`                                                               |
+| `Config`                                       | Type           | RSpeedy's config type                                                                                       |
+| `pluginAngularCliContext`, `AngularCliContext` | Function, type | How the builders pass `angular.json`'s options to the plugin. Apps don't need them                          |
+| `/client`                                      | Types          | Types for asset and CSS module imports and `import.meta.env`. `ng add` lists them in the tsconfigs' `types` |
 
 ## Related
 

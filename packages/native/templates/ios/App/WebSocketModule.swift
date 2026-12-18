@@ -94,8 +94,11 @@ final class WebSocketModule: NSObject, LynxContextModule {
   private final class Socket {
     let connection: NWConnection
     var opened = false
-    /// The limit on connecting and the opening handshake, until it opens.
-    var openTimer: DispatchSourceTimer?
+    /// The limit on what the socket waits for: connecting and the opening
+    /// handshake until it opens, then the server's answer to a close().
+    /// Canceled as the socket opens or ends, so an ended socket leaves no
+    /// timer waiting; the timer holds the socket weakly either way.
+    var deadline: DispatchSourceTimer?
     var queued = 0
     var closing = false
     var closeWritten = false
@@ -142,7 +145,11 @@ final class WebSocketModule: NSObject, LynxContextModule {
   func destroy() {
     lock.lock()
     let open = sockets.values.map { (connection: $0.connection, opened: $0.opened) }
-    sockets.values.forEach { $0.ended = true }
+    sockets.values.forEach {
+      $0.ended = true
+      $0.deadline?.cancel()
+      $0.deadline = nil
+    }
     sockets.removeAll()
     lock.unlock()
     for (connection, opened) in open {
@@ -184,17 +191,12 @@ final class WebSocketModule: NSObject, LynxContextModule {
     parameters.defaultProtocolStack.applicationProtocols.insert(options, at: 0)
     let connection = NWConnection(to: .url(target), using: parameters)
     let socket = Socket(connection: connection)
-    lock.lock()
-    sockets[id] = socket
-    lock.unlock()
-    connection.stateUpdateHandler = { [weak self] state in
-      self?.changed(id, socket, state)
-    }
     // On the connection's queue, as its state changes are: a socket that has
-    // opened by then is left alone (and its open cancels the timer). Started
-    // before the connection, so the open finds it.
-    socket.openTimer = after(Self.openWait) { [weak self] in
-      guard let self else { return }
+    // opened by then is left alone (and its open cancels the timer, as its
+    // end does). Started before the connection, so the open finds it, and
+    // set before the socket is added, under the lock that reads it.
+    socket.deadline = after(Self.openWait) { [weak self, weak socket] in
+      guard let self, let socket else { return }
       self.lock.lock()
       let opened = socket.opened
       self.lock.unlock()
@@ -202,6 +204,12 @@ final class WebSocketModule: NSObject, LynxContextModule {
       self.end(id, socket) {
         $0.fail(id, "The opening handshake didn't finish in \(Int(Self.openWait)) seconds.")
       }
+    }
+    lock.lock()
+    sockets[id] = socket
+    lock.unlock()
+    connection.stateUpdateHandler = { [weak self] state in
+      self?.changed(id, socket, state)
     }
     connection.start(queue: queue)
   }
@@ -211,7 +219,6 @@ final class WebSocketModule: NSObject, LynxContextModule {
   /// the delay late (measured: 264 s for 240), which would put the open and
   /// close limits well past Chromium's. The handler holds the timer until it
   /// is canceled, as it fires or before, which lets it go.
-  @discardableResult
   private func after(_ delay: TimeInterval, _ work: @escaping () -> Void) -> DispatchSourceTimer {
     let timer = DispatchSource.makeTimerSource(queue: queue)
     timer.schedule(deadline: .now() + delay, leeway: .seconds(1))
@@ -316,8 +323,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
         self.end(id, socket, serverClose)
       }
     }
-    after(Self.closeWait) { [weak self] in
-      self?.end(id, socket) {
+    socket.deadline = after(Self.closeWait) { [weak self, weak socket] in
+      guard let self, let socket else { return }
+      self.end(id, socket) {
         $0.fail(id, "The server didn't answer the close in \(Int(Self.closeWait)) seconds.")
       }
     }
@@ -377,8 +385,8 @@ final class WebSocketModule: NSObject, LynxContextModule {
         return
       }
       socket.opened = true
-      socket.openTimer?.cancel()
-      socket.openTimer = nil
+      socket.deadline?.cancel()
+      socket.deadline = nil
       lock.unlock()
       let metadata =
         socket.connection.metadata(definition: NWProtocolWebSocket.definition)
@@ -518,6 +526,9 @@ final class WebSocketModule: NSObject, LynxContextModule {
     if sockets[id] === socket {
       sockets.removeValue(forKey: id)
     }
+    // Nothing is left for its timer to do: it goes now, not when it fires.
+    socket.deadline?.cancel()
+    socket.deadline = nil
     lock.unlock()
     socket.connection.stateUpdateHandler = nil
     socket.connection.cancel()

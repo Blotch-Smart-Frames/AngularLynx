@@ -1,5 +1,7 @@
 package dev.angularlynx.shell
 
+import android.os.Handler
+import android.os.Looper
 import com.lynx.jsbridge.LynxContextModule
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.react.bridge.JavaOnlyArray
@@ -38,8 +40,8 @@ import java.util.concurrent.TimeUnit
  * without the closing handshake, with an `error` and a `close` of 1006, as
  * the iOS module does and the standard says of a socket whose buffer is
  * full, rather than OkHttp's own close with 1001. A socket that hasn't
- * connected and finished its opening handshake in 240 seconds fails the
- * same way, as on iOS and in Chromium.
+ * connected and finished its opening handshake 240 seconds after
+ * `connect` fails the same way, as on iOS and in Chromium.
  *
  * Only an app whose code names `WebSocket` has it: the generator deletes
  * this file, and the lines between MainActivity's `// angular-lynx:websocket`
@@ -51,9 +53,13 @@ class WebSocketModule : LynxContextModule {
     constructor(context: LynxContext) : super(context)
     constructor(context: LynxContext, param: Any?) : super(context, param)
 
-    /** A socket, and whether it has opened. */
+    /**
+     * A socket, whether it has opened, and its deadline for opening, which
+     * fails it (see failUnopened) until it opens or ends.
+     */
     private class Socket(val webSocket: WebSocket) {
         @Volatile var opened = false
+        var deadline: Runnable? = null
     }
 
     private val sockets = ConcurrentHashMap<Int, Socket>()
@@ -69,22 +75,35 @@ class WebSocketModule : LynxContextModule {
     /** Lets go of the socket `id` names, if it's still `webSocket`. */
     private fun remove(id: Int, webSocket: WebSocket): Boolean {
         val socket = live(id, webSocket) ?: return false
-        return sockets.remove(id, socket)
+        return forget(id, socket)
     }
 
-    // No read timeout: a socket may stay quiet for as long as it likes. But
-    // connecting and the opening handshake get 240 seconds, as Chromium
-    // gives them, so a server that never answers the upgrade fails the
-    // socket (error, then close 1006) rather than leaving it connecting for
-    // good. OkHttp stops the call timeout once the socket opens. No
+    /**
+     * Lets go of `socket`, if `id` still names it, and of its deadline,
+     * which would otherwise hold it for the rest of the 240 seconds.
+     */
+    private fun forget(id: Int, socket: Socket): Boolean {
+        if (!sockets.remove(id, socket)) return false
+        socket.deadline?.let(deadlines::removeCallbacks)
+        return true
+    }
+
+    // No read timeout: a socket may stay quiet for as long as it likes. No
     // redirects: the standard fails a handshake answered with anything but
     // 101, where OkHttp would follow a 3xx and open the socket elsewhere.
+    // No call timeout for the opening handshake's limit (see
+    // OPEN_WAIT_SECONDS): OkHttp starts it only once its dispatcher runs
+    // the call, and an open socket keeps its call running, so past the
+    // dispatcher's 64 (maxRequests) a new socket would wait in its queue
+    // with no limit at all.
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(240, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .followRedirects(false)
         .build()
+
+    // Runs the sockets' deadlines; a removed one lets go of its socket.
+    private val deadlines = Handler(Looper.getMainLooper())
 
     @LynxMethod
     fun connect(socketID: Double, url: String, protocols: ReadableArray?) {
@@ -104,7 +123,13 @@ class WebSocketModule : LynxContextModule {
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 val socket = live(id, webSocket) ?: return
-                socket.opened = true
+                // Against the deadline, which may have failed the socket
+                // since: one or the other, never an open after the failure.
+                synchronized(socket) {
+                    if (sockets[id] !== socket) return
+                    socket.opened = true
+                }
+                socket.deadline?.let(deadlines::removeCallbacks)
                 emit(
                     JavaOnlyMap().apply {
                         putString("type", "open")
@@ -159,9 +184,35 @@ class WebSocketModule : LynxContextModule {
                 emitFailure(id, t.message ?: t.toString())
             }
         }
+        // Connecting and the opening handshake get 240 seconds from here, as
+        // Chromium gives them, so a server that never answers the upgrade, or
+        // a socket the dispatcher never gets to, fails (error, then close
+        // 1006) rather than connecting for good. Set before OkHttp can call
+        // the listener, so an open finds it to cancel.
         synchronized(adding) {
-            sockets[id] = Socket(client.newWebSocket(request, listener))
+            val socket = Socket(client.newWebSocket(request, listener))
+            val deadline = Runnable {
+                failUnopened(id, socket, "The opening handshake didn't finish in $OPEN_WAIT_SECONDS seconds.")
+            }
+            socket.deadline = deadline
+            sockets[id] = socket
+            deadlines.postDelayed(deadline, TimeUnit.SECONDS.toMillis(OPEN_WAIT_SECONDS))
         }
+    }
+
+    /**
+     * Fails a socket that hasn't opened: lets go of it, cancels its
+     * connection, and reports an `error` and a `close` of 1006. False, and
+     * nothing done, when it has opened or ended already.
+     */
+    private fun failUnopened(id: Int, socket: Socket, message: String): Boolean {
+        // Against onOpen, under the same lock: one or the other.
+        val failed = synchronized(socket) { !socket.opened && forget(id, socket) }
+        if (!failed) return false
+        // OkHttp then reports the failure too, which finds the socket gone.
+        socket.webSocket.cancel()
+        emitFailure(id, message)
+        return true
     }
 
     @LynxMethod
@@ -182,7 +233,7 @@ class WebSocketModule : LynxContextModule {
     private fun send(id: Int, size: Long, write: (WebSocket) -> Boolean) {
         val socket = sockets[id] ?: return
         if (socket.webSocket.queueSize() + size > MAX_QUEUE) {
-            if (sockets.remove(id, socket)) {
+            if (forget(id, socket)) {
                 socket.webSocket.cancel()
                 emitFailure(id, "The socket's send queue is full: more than 16 MiB waits to be written.")
             }
@@ -200,11 +251,8 @@ class WebSocketModule : LynxContextModule {
     fun close(socketID: Double, code: Double, reason: String) {
         val id = socketID.toInt()
         val socket = sockets[id] ?: return
-        if (socket.opened) {
+        if (!failUnopened(id, socket, "The connection was closed before it opened.") && socket.opened) {
             socket.webSocket.close(code.toInt(), reason.ifEmpty { null })
-        } else if (sockets.remove(id, socket)) {
-            socket.webSocket.cancel()
-            emitFailure(id, "The connection was closed before it opened.")
         }
     }
 
@@ -215,6 +263,7 @@ class WebSocketModule : LynxContextModule {
 
     // The page went: its sockets go with it.
     override fun destroy() {
+        deadlines.removeCallbacksAndMessages(null)
         sockets.values.forEach { it.webSocket.close(GOING_AWAY, null) }
         sockets.clear()
         super.destroy()
@@ -254,6 +303,11 @@ class WebSocketModule : LynxContextModule {
 
         // OkHttp's limit on what one socket queues (RealWebSocket's MAX_QUEUE_SIZE).
         private const val MAX_QUEUE = 16L * 1024 * 1024
+
+        // How long a socket has to connect and finish its opening handshake,
+        // from connect(): the 240 seconds Chromium gives them, as on iOS.
+        private const val OPEN_WAIT_SECONDS = 240L
+
         private const val NORMAL_CLOSURE = 1000
         private const val GOING_AWAY = 1001
         private const val ABNORMAL_CLOSURE = 1006

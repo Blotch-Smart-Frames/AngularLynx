@@ -1,4 +1,4 @@
-// cspell:words ɵɵdefineComponent ɵɵelement ɵɵelementStart ɵɵdomElement ɵɵdomElementStart
+// cspell:words ɵɵdefineComponent ɵɵelement ɵɵelementStart ɵɵdomElement ɵɵdomElementStart Таблица
 import * as ts from 'typescript';
 import {
   block,
@@ -51,10 +51,11 @@ const SelectorFlags = {
  * A component definition's selectors, as the compiler writes them:
  * `ɵɵdefineComponent({ type: Card, selectors: [["card"], ["", "card", ""]]`.
  * Matched as text, so a file is parsed only when one of its elements needs
- * matching (see tagsWithoutComponent).
+ * matching (see tagsWithoutComponent). The class's name is any JavaScript
+ * identifier, which Angular keeps as it is (`type: Таблица`).
  */
 const COMPONENT_SELECTORS =
-  /ɵɵdefineComponent\(\{\s*type:\s*[\w$]+,\s*selectors:\s*(\[(?:\s*\[[^\]]*\]\s*,?)*\])/g;
+  /ɵɵdefineComponent\(\{\s*type:\s*[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*,\s*selectors:\s*(\[(?:\s*\[[^\]]*\]\s*,?)*\])/gu;
 
 /**
  * The selectors of the components a compiled module defines (`["table",

@@ -136,9 +136,12 @@ const collectElementTags = (code: string): Set<string> => {
     /ɵɵ(?:element|domElement)(?:Start)?\([^)]*\)(?:\([^)]*\))*/g;
   // Tags keep the case the template wrote them in: Angular passes an SVG
   // child such as `linearGradient` or `clipPath` to the renderer as it is.
-  const tagExtractor = /\(\d+,\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']/g;
+  // A tag is whatever follows its first letter up to the quote: Angular's
+  // lexer takes `<dialog_box>`, `<my.tag>` and `<a$b>`, and the runtime draws
+  // each as a plain view.
+  const tagExtractor = /\(\d+,\s*["']([a-zA-Z][^"']*)["']/g;
   const repeaterPattern =
-    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']/g;
+    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-zA-Z][^"']*)["']/g;
 
   const tags = new Set<string>();
   let match: RegExpExecArray | null;

@@ -60,6 +60,27 @@ describe('scanCompiledOutputForHtmlElements', () => {
     expect(result[1]!.message).toContain('Use <text> instead');
   });
 
+  it('detects a tag with characters besides letters, digits and hyphens', () => {
+    // Under NO_ERRORS_SCHEMA, Angular 22 compiles <dialog_box>, <my.tag> and
+    // <a$b> as they are, and the runtime draws each as a plain view.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/app.ts',
+        `i0.ɵɵdomElement(0, "dialog_box")(1, "my.tag")(2, "a$b");
+        i0.ɵɵrepeaterCreate(3, App_For_4_Template, 1, 0, "list_row", null, i0.ɵɵrepeaterTrackByIdentity);`,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining('<dialog_box> is not a Lynx element'),
+      expect.stringContaining('<my.tag> is not a Lynx element'),
+      expect.stringContaining('<a$b> is not a Lynx element'),
+      expect.stringContaining('<list_row> is not a Lynx element'),
+    ]);
+  });
+
   it('detects HTML elements in the DOM-only instructions of a component without imports', () => {
     const fileCache = new Map<string, string>();
     fileCache.set(

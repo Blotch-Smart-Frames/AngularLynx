@@ -1,4 +1,4 @@
-// cspell:words appgrid ɵɵdefineComponent ɵɵelement ɵɵelementStart ɵɵelementEnd ɵɵdomElement ɵɵconditionalCreate
+// cspell:words appgrid ɵɵdefineComponent ɵɵelement ɵɵelementStart ɵɵelementEnd ɵɵdomElement ɵɵconditionalCreate Таблица
 import * as compiler from '@angular/compiler';
 import { describe, expect, it } from 'vitest';
 import {
@@ -16,6 +16,15 @@ describe('componentSelectorsOf', () => {
         static ɵcmp = i0.ɵɵdefineComponent({ type: B, selectors: [["card"]], decls: 1 });`,
       ),
     ).toEqual([['table', 'appTable', ''], ['grid', 8, 'wide'], ['card']]);
+  });
+
+  it("reads the selectors of a component whose name isn't ASCII", () => {
+    // Angular 22 keeps a class's name as it is: `type: Таблица`.
+    expect(
+      componentSelectorsOf(
+        'static ɵcmp = i0.ɵɵdefineComponent({ type: Таблица, selectors: [["table", "appTable", ""]], decls: 1 });',
+      ),
+    ).toEqual([['table', 'appTable', '']]);
   });
 
   it("leaves out a component's selectors it can't read", () => {

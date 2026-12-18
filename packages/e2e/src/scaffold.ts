@@ -28,7 +28,8 @@ export type ScaffoldOptions = {
   /**
    * Set when the packages are a release from the public registry rather
    * than this checkout's, packed: such a release can be from before a change
-   * the checks expect (see {@link pinsOwnVersion}).
+   * the checks expect (see {@link pinsOwnVersion} and
+   * {@link listsClientTypes}).
    */
   readonly published?: boolean;
   /**
@@ -111,6 +112,7 @@ export const scaffoldApp = async (
     options.version,
     options.packageManager,
     pinsOwnVersion(options),
+    listsClientTypes(options),
   );
   if (options.tailwind) {
     checkTailwindSetup(appDir, options.tailwindVersion ?? '4');
@@ -736,6 +738,17 @@ const readJson = <T>(file: string) =>
   JSON.parse(readFileSync(file, 'utf8')) as T;
 
 /**
+ * Whether `version`, or a prerelease of it, comes after `release`.
+ */
+const isAfter = (version: string, release: readonly number[]) => {
+  const parts = version.split('-')[0]!.split('.').map(Number);
+  const newer = release.findIndex(
+    (part, index) => (parts[index] ?? 0) !== part,
+  );
+  return newer !== -1 && (parts[newer] ?? 0) > release[newer]!;
+};
+
+/**
  * The last release whose schematics saved our packages as a `^` range of
  * themselves, before `ng add` pinned them. A run against it (`--registry
  * public` before the next release is out) checks for what it wrote.
@@ -750,14 +763,30 @@ const lastRangedRelease = [22, 3, 10] as const;
 const pinsOwnVersion = ({
   version,
   published,
-}: Pick<ScaffoldOptions, 'version' | 'published'>) => {
-  if (!published) return true;
-  const parts = version.split('-')[0]!.split('.').map(Number);
-  const newer = lastRangedRelease.findIndex(
-    (part, index) => (parts[index] ?? 0) !== part,
-  );
-  return newer !== -1 && (parts[newer] ?? 0) > lastRangedRelease[newer]!;
-};
+}: Pick<ScaffoldOptions, 'version' | 'published'>) =>
+  !published || isAfter(version, lastRangedRelease);
+
+/**
+ * The last release whose `ng add` wrote the build's client types to
+ * `src/rspeedy-env.d.ts`, before it listed them in tsconfig.app.json's
+ * `types`: npm's newest version and the newest tag when the change was made.
+ * It happens to equal {@link lastRangedRelease}, but the two changes are
+ * separate, so each keeps its own cutoff.
+ */
+const lastEnvFileRelease = [22, 3, 10] as const;
+
+/**
+ * Whether the packages under test list the client types in tsconfig.app.json:
+ * this checkout's always do, and so does a published release after
+ * {@link lastEnvFileRelease} (or a prerelease of one). A run on an older
+ * release (`--registry public --version 22.3.10`) checks for the
+ * declaration file it writes instead.
+ */
+const listsClientTypes = ({
+  version,
+  published,
+}: Pick<ScaffoldOptions, 'version' | 'published'>) =>
+  !published || isAfter(version, lastEnvFileRelease);
 
 /**
  * Checks that a schematic added one of our packages at exactly the release it
@@ -838,15 +867,23 @@ const checkGeneratedProject = (
   version: string,
   packageManager: PackageManager,
   pinned: boolean,
+  clientTypesInTsconfig: boolean,
 ) => {
-  // ng new's tsconfigs open with a comment, so this reads the text rather
-  // than parsing it as JSON.
-  check(
-    readFileSync(path.join(appDir, 'tsconfig.app.json'), 'utf8').includes(
-      '"@blotch/angular-lynx-build/client"',
-    ),
-    '`ng add` didn\'t add the build package\'s client types to tsconfig.app.json. If it printed "does not provide any `ng add` actions", the schematics failed to load.',
-  );
+  if (clientTypesInTsconfig) {
+    // ng new's tsconfigs open with a comment, so this reads the text rather
+    // than parsing it as JSON.
+    check(
+      readFileSync(path.join(appDir, 'tsconfig.app.json'), 'utf8').includes(
+        '"@blotch/angular-lynx-build/client"',
+      ),
+      '`ng add` didn\'t add the build package\'s client types to tsconfig.app.json. If it printed "does not provide any `ng add` actions", the schematics failed to load.',
+    );
+  } else {
+    check(
+      existsSync(path.join(appDir, 'src/rspeedy-env.d.ts')),
+      '`ng add` didn\'t create src/rspeedy-env.d.ts. If it printed "does not provide any `ng add` actions", the schematics failed to load.',
+    );
+  }
   // angular.json holds the build config; lynx.config.ts is only for
   // customizing rspeedy.
   check(

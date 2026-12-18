@@ -65,6 +65,7 @@ src/
   background-globals.ts                # Warns about a module the background thread loads that names an element function (__CreateView…) at module level
   css-checks.ts                        # The `cssChecks` option: warns about CSS Lynx leaves out of the native bundle, at the line the app or a package wrote it
   lynx-diagnostics.ts                  # Template diagnostics; the `htmlElementChecks` option: reports the tags the runtime draws as a plain <view>, from the app's @blotch/angular-lynx/drawn-tags.json
+  component-hosts.ts                   # Which compiled template elements a component's selector matches (Angular's selector matching over the consts), which htmlElementChecks leaves out
   device-feature-checks.ts             # The `deviceFeatureChecks` option: warns about a device API the app's code uses whose angular.json setting is missing (LynxNfc without permissions.nfc)
   hot-updates.ts                       # Hot update accept code for entries and component modules
   client/                              # Hot update clients the dev bundles run (see Hot Updates)

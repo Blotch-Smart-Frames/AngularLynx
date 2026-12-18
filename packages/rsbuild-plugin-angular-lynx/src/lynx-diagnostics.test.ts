@@ -256,49 +256,145 @@ describe('scanCompiledOutputForHtmlElements', () => {
     `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Cmp, selectors: ${selectors}, decls: 1, vars: 0, template: function Cmp_Template(rf, ctx) {} });`;
 
   /**
-   * The tags reported for a template's tags, beside a component.
+   * A file defining a component whose template makes these elements (its
+   * creation instructions, as Angular compiles them), with these consts.
+   */
+  const appWith = (elements: string, consts: string): string =>
+    `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: App, selectors: [["app-root"]], decls: 9, vars: 0, consts: ${consts}, template: function App_Template(rf, ctx) { if (rf & 1) {
+            ${elements}
+        } }, dependencies: [Cmp] });`;
+
+  /**
+   * The tags reported for a template's elements, beside a component.
    */
   const reportedBeside = (
     selectors: string,
-    tags: readonly string[],
+    elements: string,
+    consts = '[]',
   ): string[] =>
     scanCompiledOutputForHtmlElements(
       new Map([
         ['/src/app/cmp.ts', componentWith(selectors)],
-        [
-          '/src/app/app.ts',
-          tags.map((tag, i) => `i0.ɵɵelement(${i}, "${tag}");`).join(' '),
-        ],
+        ['/src/app/app.ts', appWith(elements, consts)],
       ]),
     ).map((d) => /<(\w+)>/.exec(d.message)![1]!);
 
   it('reports a bare tag a component selects only with other constraints', () => {
     // `table[appTable]` matches <table appTable>, not a bare <table>, which
-    // still falls back to a plain view. The scan doesn't know which <table>
-    // has the attribute, so it reports the tag.
-    expect(reportedBeside('[["table", "appTable", ""]]', ['table'])).toEqual([
-      'table',
-    ]);
-    // A class (`grid.wide`) and a :not (`grid:not([wide])`) constrain it too.
-    expect(reportedBeside('[["grid", 8, "wide"]]', ['grid'])).toEqual(['grid']);
-    expect(reportedBeside('[["grid", 3, "wide", ""]]', ['grid'])).toEqual([
-      'grid',
-    ]);
+    // still falls back to a plain view.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table");',
+      ),
+    ).toEqual(['table']);
+    // A class (`grid.wide`) constrains it too.
+    expect(
+      reportedBeside('[["grid", 8, "wide"]]', 'i0.ɵɵelement(0, "grid");'),
+    ).toEqual(['grid']);
+  });
+
+  it("doesn't report an element a component's selector matches by its attributes", () => {
+    // <table appTable>, which Angular makes the component's host.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual([]);
+    // <table [appTable]="x">: a binding's name matches an attribute too.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["title", "t", 3, "appTable"]]',
+      ),
+    ).toEqual([]);
+    // A selector without a tag (`[appTable]`) matches it as well.
+    expect(
+      reportedBeside(
+        '[["", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual([]);
+  });
+
+  it("doesn't report an element a component's selector matches by its classes", () => {
+    // <grid class="wide">, selected by `grid.wide`.
+    expect(
+      reportedBeside(
+        '[["grid", 8, "wide"]]',
+        'i0.ɵɵelement(0, "grid", 0);',
+        '[[1, "wide"]]',
+      ),
+    ).toEqual([]);
+  });
+
+  it("matches a component's :not() as Angular does", () => {
+    // `grid:not([wide])` selects a <grid> without the attribute, not one with.
+    expect(
+      reportedBeside('[["grid", 3, "wide", ""]]', 'i0.ɵɵelement(0, "grid");'),
+    ).toEqual([]);
+    expect(
+      reportedBeside(
+        '[["grid", 3, "wide", ""]]',
+        'i0.ɵɵelement(0, "grid", 0);',
+        '[["wide", ""]]',
+      ),
+    ).toEqual(['grid']);
+  });
+
+  it("reports a tag once some element of it isn't a component's host", () => {
+    // <table appTable> and a bare <table>, in one template.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0)(1, "table");',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual(['table']);
+  });
+
+  it("doesn't report an element whose attributes can't be read, when a component selects its tag", () => {
+    // Consts the scan can't read: it errs towards a missed warning, never a
+    // build `'error'` fails for a valid template.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        'makeConsts()',
+      ),
+    ).toEqual([]);
+    // An element outside any component definition the scan reads.
+    expect(
+      scanCompiledOutputForHtmlElements(
+        new Map([
+          ['/src/app/cmp.ts', componentWith('[["table", "appTable", ""]]')],
+          ['/src/app/app.ts', 'i0.ɵɵelement(0, "table", 0);'],
+        ]),
+      ),
+    ).toEqual([]);
   });
 
   it("doesn't report a tag a component selects bare", () => {
-    expect(reportedBeside('[["card"]]', ['card'])).toEqual([]);
+    expect(reportedBeside('[["card"]]', 'i0.ɵɵelement(0, "card");')).toEqual(
+      [],
+    );
     // Angular keeps a selector's case, as it does a template's tag.
-    expect(reportedBeside('[["appGrid"]]', ['appGrid'])).toEqual([]);
+    expect(
+      reportedBeside('[["appGrid"]]', 'i0.ɵɵelement(0, "appGrid");'),
+    ).toEqual([]);
   });
 
   it("doesn't report a tag one of a component's selectors selects bare", () => {
     // `table[appTable], grid`: only grid is a bare tag.
     expect(
-      reportedBeside('[["table", "appTable", ""], ["grid"]]', [
-        'table',
-        'grid',
-      ]),
+      reportedBeside(
+        '[["table", "appTable", ""], ["grid"]]',
+        'i0.ɵɵelement(0, "table")(1, "grid");',
+      ),
     ).toEqual(['table']);
   });
 

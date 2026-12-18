@@ -2,6 +2,11 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import {
+  componentSelectorsOf,
+  couldSelectTag,
+  tagsWithoutComponent,
+} from './component-hosts.js';
 
 /**
  * How the build reports the tags in templates that the runtime draws as a
@@ -172,34 +177,6 @@ export type LynxDiagnostic = {
   excusedByStylesheet?: (css: string) => boolean;
 };
 
-/**
- * A component's selectors, as the compiler writes them in its definition:
- * `ɵɵdefineComponent({ type: Card, selectors: [["card"], ["", "card", ""]]`.
- * Each is an array whose first string is its tag, empty for one without,
- * followed by its attributes as name and value pairs, and by a number that
- * starts its classes or a `:not` (`["table", "appTable", ""]`,
- * `["card", 8, "wide"]`).
- */
-const COMPONENT_SELECTORS =
-  /ɵɵdefineComponent\(\{\s*type:\s*[\w$]+,\s*selectors:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\]/g;
-/** A selector that is a tag alone, such as `["card"]` or `["appGrid"]`. */
-const BARE_TAG_SELECTOR = /\[\s*["']([a-zA-Z][a-zA-Z0-9-]*)["']\s*\]/g;
-
-/**
- * The tags the components the files define select bare, whose every
- * element is the component's host. A tag a component selects only with an
- * attribute, a class or a `:not` (`table[appTable]`) isn't one: a template's
- * `<table>` without the attribute is a table, drawn as a plain view.
- */
-const componentTagsOf = (codes: readonly string[]): Set<string> =>
-  new Set(
-    codes.flatMap((code) =>
-      [...code.matchAll(COMPONENT_SELECTORS)].flatMap(([, selectors]) =>
-        [...selectors!.matchAll(BARE_TAG_SELECTOR)].map(([, tag]) => tag!),
-      ),
-    ),
-  );
-
 const codeOf = (contents: string | Uint8Array): string =>
   typeof contents === 'string' ? contents : Buffer.from(contents).toString();
 
@@ -215,11 +192,12 @@ const codeOf = (contents: string | Uint8Array): string =>
  * Angular's compiler emits ɵɵelementStart(idx, "tag") and ɵɵelement(idx, "tag")
  * for every template element, a `templateUrl`'s included, which this
  * regex-matches. Not reported: a tag with a hyphen (a component's host, a
- * custom element, a Lynx element such as `scroll-view`), and a component's
- * tag without one (`card`), whose host is meant to be a view, when the
- * compiled files define a component that selects the tag alone (not
- * `card[wide]`). `<ng-container>` and `<ng-template>` are compiled to other
- * instructions, and make no element.
+ * custom element, a Lynx element such as `scroll-view`), and an element a
+ * component the compiled files define selects, by its tag, attributes and
+ * classes as Angular matches them (component-hosts.ts): a component's host
+ * is meant to be a view. So `table[appTable]` keeps `<table appTable>` from
+ * being reported, not a bare `<table>`. `<ng-container>` and `<ng-template>`
+ * are compiled to other instructions, and make no element.
  *
  * @param fileCache - The compiled files.
  * @param drawnTags - The tags the runtime draws, from readLynxDrawnTags.
@@ -234,14 +212,19 @@ export const scanCompiledOutputForHtmlElements = (
       .filter(([file]) => !file.includes('node_modules'))
       .map(([file, contents]) => [file, codeOf(contents)]),
   );
-  const componentTags = componentTagsOf([...codes.values()]);
+  const selectors = [...codes.values()].flatMap(componentSelectorsOf);
 
   for (const [file, code] of codes) {
     const fileName = path.relative(process.cwd(), file);
+    // Parsed only for a tag a component might select.
+    let withoutComponent: Set<string> | undefined;
 
     for (const tag of collectElementTags(code)) {
-      if (tag.includes('-') || drawnTags.has(tag) || componentTags.has(tag)) {
-        continue;
+      if (tag.includes('-') || drawnTags.has(tag)) continue;
+      if (selectors.some((selector) => couldSelectTag(selector, tag))) {
+        withoutComponent ??= tagsWithoutComponent(code, file, selectors);
+        // Every element with the tag is a component's host.
+        if (!withoutComponent.has(tag)) continue;
       }
       // HTML's tags ignore case, but the runtime looks a tag up as the
       // template wrote it: a <DIV> is no <div>.

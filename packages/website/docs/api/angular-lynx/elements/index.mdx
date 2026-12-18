@@ -62,7 +62,7 @@ The build reports each of these tags, with its file:
 ```
 
 - **They're warnings,** and the build passes. The [`htmlElementChecks` build option](/api/build/#build-options) changes that: `"error"` fails the build, and `"off"` leaves them out.
-- **Not reported:** a tag with a hyphen (a component's host, `<router-outlet>`, a native element of your own), and the tag of a component your app defines with that tag alone as its selector (`selector: 'card'`), whose host is meant to be a view. A selector that adds an attribute, a class or a `:not` (`table[appTable]`) leaves the tag reported: a `<table>` without the attribute is still a plain `<view>`.
+- **Not reported:** a tag with a hyphen (a component's host, `<router-outlet>`, a native element of your own), and an element a component your app defines selects, whose host is meant to be a view. The build matches the element's tag, attributes (bound ones too) and classes against the component's selector as Angular does: with `selector: 'table[appTable]'`, `<table appTable>` and `<table [appTable]="kind">` aren't reported, while a `<table>` without the attribute is, since it's still a plain `<view>`.
 - **The build reads which tags the runtime draws from `@blotch/angular-lynx`,** the copy your app builds with. If it can't, it warns and reports none of them.
 
 `LYNX_DRAWN_TAGS` lists the tags the runtime draws, and `lynxElementOf(tag)` says which element it draws one as, or `undefined` for a tag it draws as a plain `<view>`:

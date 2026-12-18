@@ -240,7 +240,8 @@ const byNewest = <Session extends { readonly date: string }>(
  * What a measure counts for some apps beyond their own process, each a
  * clause for the page's sentence. A WKWebView runs and draws its page in
  * WebKit's own processes, so Ionic Angular's memory adds those to its app's
- * (see `MEMORY_SESSIONS`).
+ * (see `MEMORY_SESSIONS`). An app listed for memory is charted only from a
+ * memory session: its launch sessions' reading is its app's process alone.
  */
 export const ALSO_COUNTED: Partial<
   Record<Measure, Readonly<Record<string, string>>>
@@ -272,6 +273,10 @@ export const compare = (measure: Measure): Comparison => {
             ...MEMORY_SESSIONS,
             ...SESSIONS.filter(
               (session) =>
+                // Its own process is a third of what a web view app takes
+                // (Ionic Angular's alone is 15 MB), so without a memory
+                // session it isn't charted rather than shown as a total.
+                !(session.rival in (ALSO_COUNTED.memory ?? {})) &&
                 !MEMORY_SESSIONS.some((other) => other.rival === session.rival),
             ),
           ].map((session) => ({

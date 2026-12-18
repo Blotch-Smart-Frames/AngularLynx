@@ -362,9 +362,10 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
       </div>
       <figcaption className={styles['caption']}>
         {caption} {devices.join('; ')}.
-        {Object.entries(ALSO_COUNTED[measure] ?? {}).map(
-          ([app, what]) => ` For ${label(app)}, ${what}.`,
-        )}
+        {/* Only for an app on the chart: one without a memory session isn't. */}
+        {Object.entries(ALSO_COUNTED[measure] ?? {})
+          .filter(([app]) => data.rows.some((row) => row.rival === app))
+          .map(([app, what]) => ` For ${label(app)}, ${what}.`)}
         <Sessions rows={data.rows} chartKey={chart.key} />
       </figcaption>
     </figure>

@@ -220,8 +220,13 @@ const Footnote = () => {
       Medians of {fewest === most ? fewest : `${fewest} to ${most}`} launches
       per app, release builds, iOS {builds.join(', ')},{' '}
       {dateRange(states.map((state) => state.timestamp))}.
+      {/* Only for an app the memory chart has: one without a memory
+          session isn't on it. */}
       {Object.entries(ALSO_COUNTED.memory ?? {}).flatMap(([app, what]) =>
-        RIVALS.includes(app) ? [` For ${label(app)}'s memory, ${what}.`] : [],
+        RIVALS.includes(app) &&
+        compare('memory').rows.some((row) => row.rival === app)
+          ? [` For ${label(app)}'s memory, ${what}.`]
+          : [],
       )}
     </p>
   );

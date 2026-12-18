@@ -5,7 +5,7 @@ import {
   compare,
   dateRange,
   isApart,
-  LEFT_OUT,
+  ALSO_COUNTED,
   MOUNT_COUNT,
   ratioOf,
   SAME,
@@ -220,9 +220,12 @@ const Footnote = () => {
       Medians of {fewest === most ? fewest : `${fewest} to ${most}`} launches
       per app, release builds, iOS {builds.join(', ')},{' '}
       {dateRange(states.map((state) => state.timestamp))}.
-      {Object.entries(LEFT_OUT.memory ?? {}).flatMap(([app, why]) =>
-        RIVALS.includes(app)
-          ? [` ${label(app)}'s memory isn't charted: ${why}.`]
+      {/* Only for an app the memory chart has: one without a memory
+          session isn't on it. */}
+      {Object.entries(ALSO_COUNTED.memory ?? {}).flatMap(([app, what]) =>
+        RIVALS.includes(app) &&
+        compare('memory').rows.some((row) => row.rival === app)
+          ? [` For ${label(app)}'s memory, ${what}.`]
           : [],
       )}
     </p>

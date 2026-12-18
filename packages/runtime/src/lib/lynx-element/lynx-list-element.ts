@@ -96,6 +96,11 @@ export type LynxListItemSource = {
    * leaves to forget (see detachItemSource).
    */
   elementIds(): Iterable<number>;
+  /**
+   * The `<list-item>`s this run has built, shown or not, for a walk of the
+   * page to reach (see LynxListElement.builtSourceItems).
+   */
+  builtItems(): Iterable<LynxElement>;
 };
 
 /**
@@ -427,6 +432,17 @@ export class LynxListElement extends LynxElement {
    */
   override holdsInNativeList(child: LynxElement): boolean {
     return this.isAppendedToNativeList(child.uniqueId);
+  }
+
+  /**
+   * @internal The `<list-item>`s this list's `*lynxListFor` runs have built,
+   * shown or not. They aren't in the list's own linked list (see
+   * appendChild), and a walk of the page reaches them through here: a field
+   * in one hides behind an open modal too (see LynxElement's
+   * #hideNativeFieldsBehindModals).
+   */
+  override builtSourceItems(): LynxElement[] {
+    return this.#sources.flatMap(({ source }) => [...source.builtItems()]);
   }
 
   override virtualChildren(): LynxElement[] {

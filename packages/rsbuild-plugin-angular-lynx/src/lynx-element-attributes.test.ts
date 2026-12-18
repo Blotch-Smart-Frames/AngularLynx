@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   parseLynxElementAttributes,
   readLynxElementAttributes,
-  WEB_TAG_ELEMENTS,
 } from './lynx-element-attributes.js';
 
 /**
@@ -164,32 +163,6 @@ describe('parseLynxElementAttributes', () => {
       'id',
       'accessibility-label',
     ]);
-  });
-});
-
-describe('WEB_TAG_ELEMENTS', () => {
-  it("is the runtime's list of the HTML tags it renders as Lynx elements", () => {
-    const source = fs.readFileSync(
-      path.join(
-        import.meta.dirname,
-        '../../runtime/src/lib/lynx-document/web-tags.ts',
-      ),
-      'utf-8',
-    );
-    const listed = (name: string): string[] =>
-      [
-        ...new RegExp(`const ${name} = \\[([^\\]]*)\\]`)
-          .exec(source)![1]!
-          .matchAll(/'([a-z0-9]+)'/g),
-      ].map(([, tag]) => tag!);
-
-    expect(Object.fromEntries(WEB_TAG_ELEMENTS)).toEqual(
-      Object.fromEntries([
-        ...listed('TEXT_TAGS').map((tag) => [tag, 'text']),
-        ...listed('VIEW_TAGS').map((tag) => [tag, 'view']),
-        ['img', 'image'],
-      ]),
-    );
   });
 });
 

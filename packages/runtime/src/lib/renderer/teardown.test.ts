@@ -52,13 +52,22 @@ import {
   signal,
   ViewContainerRef,
   ViewEncapsulation,
+  type WritableSignal,
 } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import {
   type BaseLynxElement,
   LynxElement,
@@ -2552,6 +2561,337 @@ describe('renderer teardown', () => {
         'flush modal',
         'remove frame',
       ]);
+    });
+  });
+
+  describe('hiding the fields behind an open modal on Android', () => {
+    // What reached native: each write of accessibility-elements-hidden, by
+    // the field's id. Lynx keeps a screen reader in a modal only for its
+    // <view>s and <text>s: TalkBack still reached a page's <input>s behind
+    // an open sheet.
+    let writes: string[];
+    // Destroyed after each test: a modal left open would hide the next
+    // test's fields.
+    let fixtures: ComponentFixture<{
+      readonly open: WritableSignal<boolean>;
+    }>[];
+    beforeEach(() => {
+      fixtures = [];
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      writes = [];
+      const g = globalThis as unknown as FakeNativeGlobal<FakeEl>;
+      const set = g.__SetAttribute;
+      g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
+        if (name === 'accessibility-elements-hidden') {
+          writes.push(`${String(n.attrs.get('id'))} hidden: ${String(value)}`);
+        }
+        set(n, name, value);
+      };
+    });
+    afterEach(async () => {
+      for (const fixture of fixtures) {
+        fixture.componentInstance.open.set(false);
+        fixture.detectChanges();
+        await flush();
+        fixture.destroy();
+      }
+      vi.unstubAllGlobals();
+      vi.stubGlobal('__MAIN_THREAD__', true);
+    });
+
+    /**
+     * A log in page, with a sheet over it whose own field stays reachable.
+     */
+    @Component({
+      selector: 'sheet-host',
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      encapsulation: ViewEncapsulation.None,
+      template: `
+        <input id="email" />
+        <textarea id="note" [attr.aria-hidden]="noteHidden()"></textarea>
+        @if (later()) {
+          <input id="later" />
+        }
+        @if (open()) {
+          <view class="scrim">
+            <view accessibility-exclusive-focus="true">
+              <input id="code" />
+            </view>
+          </view>
+        }
+      `,
+    })
+    class SheetHost {
+      readonly open = signal(false);
+      readonly later = signal(false);
+      readonly noteHidden = signal<string | null>(null);
+    }
+
+    const opened = async () => {
+      const fixture = TestBed.createComponent(SheetHost);
+      fixtures.push(fixture);
+      fixture.detectChanges();
+      await flush();
+      writes.length = 0;
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await flush();
+      return fixture;
+    };
+
+    it("hides the page's fields while it's open, not its own, and shows them once it's gone", async () => {
+      const fixture = await opened();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: true',
+        'note hidden: true',
+      ]);
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: false',
+        'note hidden: false',
+      ]);
+    });
+
+    it('hides a field that goes in the page while the modal is open', async () => {
+      const fixture = await opened();
+      writes.length = 0;
+
+      fixture.componentInstance.later.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      // The fields hidden already aren't written again.
+      expect(writes).toEqual(['later hidden: true']);
+    });
+
+    it('hides a field again that comes back rebuilt while the modal is open', async () => {
+      /**
+       * A log in form, which the test takes out of the page and puts back,
+       * as the router does with a route it keeps.
+       */
+      @Component({
+        selector: 'kept-form',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `<input id="email" />`,
+      })
+      class KeptForm {}
+      /**
+       * An outlet for the form, and a sheet.
+       */
+      @Component({
+        selector: 'kept-form-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        imports: [OutletAnchor],
+        template: `
+          <ng-container outletAnchor />
+          @if (open()) {
+            <view accessibility-exclusive-focus="true"></view>
+          }
+        `,
+      })
+      class KeptFormHost {
+        readonly open = signal(false);
+      }
+      const fixture = TestBed.createComponent(KeptFormHost);
+      fixtures.push(fixture);
+      fixture.detectChanges();
+      const outlet = lastOutletVcr;
+      outlet.createComponent(KeptForm);
+      fixture.detectChanges();
+      await flush();
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await flush();
+      const kept = outlet.detach()!;
+      fixture.detectChanges();
+      await flush();
+      writes.length = 0;
+
+      // Out of the page for a flush, so it comes back in a new native
+      // element, which has none of the old one's attributes.
+      outlet.insert(kept);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual(['email hidden: true']);
+    });
+
+    it('hides a field in an item that moves into a <list> while the modal is open', () => {
+      const document = TestBed.inject(LYNX_DOCUMENT) as LynxDocument;
+      const page = document.createRootElement();
+      const modal = document.createElement('view');
+      modal.setAttribute('accessibility-exclusive-focus', 'true');
+      page.appendChild(modal);
+      const list = document.createElement('list');
+      page.appendChild(list);
+      // Built out of the page, as a portal's content is.
+      const item = document.createElement('list-item');
+      const field = document.createElement('input');
+      field.setAttribute('id', 'moved');
+      item.appendChild(field);
+      processPendingRemovals();
+
+      try {
+        list.appendChild(item);
+        processPendingRemovals();
+
+        expect(writes).toEqual(['moved hidden: true']);
+      } finally {
+        modal.setAttribute('accessibility-exclusive-focus', 'false');
+        processPendingRemovals();
+      }
+    });
+
+    it("hides a field in a <list>'s item, which isn't in the list's children", async () => {
+      /**
+       * A list with a search field in its header item, and a sheet.
+       */
+      @Component({
+        selector: 'list-sheet-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `
+          <list>
+            <list-item item-key="header"><input id="search" /></list-item>
+            @if (later()) {
+              <list-item item-key="later"><input id="later" /></list-item>
+            }
+          </list>
+          @if (open()) {
+            <view accessibility-exclusive-focus="true"></view>
+          }
+        `,
+      })
+      class ListSheetHost {
+        readonly open = signal(false);
+        readonly later = signal(false);
+      }
+      const fixture = TestBed.createComponent(ListSheetHost);
+      fixtures.push(fixture);
+      fixture.detectChanges();
+      await flush();
+
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual(['search hidden: true']);
+      writes.length = 0;
+
+      // An item that goes in the list while the sheet is open.
+      fixture.componentInstance.later.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual(['later hidden: true']);
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.sort()).toEqual([
+        'later hidden: false',
+        'search hidden: false',
+      ]);
+    });
+
+    it("keeps a field hidden that the app hides itself, and gives it back the app's own value", async () => {
+      const fixture = TestBed.createComponent(SheetHost);
+      fixtures.push(fixture);
+      fixture.componentInstance.noteHidden.set('true');
+      fixture.detectChanges();
+      await flush();
+      writes.length = 0;
+
+      // The app shows the field in the cycle the modal opens, as an error
+      // handler that ends a busy state and opens a sheet does: its removal
+      // waits for the end of the cycle, after the modal hid the field, and
+      // Lynx applies a flush's removals after its sets.
+      fixture.componentInstance.noteHidden.set(null);
+      fixture.componentInstance.open.set(true);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.filter((write) => write.startsWith('note'))).toEqual([
+        'note hidden: true',
+      ]);
+
+      // The app's own value, kept while the modal hides the field.
+      fixture.componentInstance.noteHidden.set('true');
+      fixture.detectChanges();
+      await flush();
+      fixture.componentInstance.noteHidden.set(null);
+      fixture.detectChanges();
+      await flush();
+      fixture.componentInstance.noteHidden.set('true');
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.filter((write) => write.startsWith('note'))).toEqual([
+        'note hidden: true',
+      ]);
+      writes.length = 0;
+
+      fixture.componentInstance.open.set(false);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes.sort()).toEqual([
+        'email hidden: false',
+        'note hidden: true',
+      ]);
+    });
+
+    it('hides nothing for a modal that is not in the page', async () => {
+      /**
+       * A frame that shows what it's given only when open.
+       */
+      @Component({
+        selector: 'closed-frame',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        template: `@if (open()) {
+          <view><ng-content /></view>
+        }`,
+      })
+      class ClosedFrame {
+        readonly open = signal(false);
+      }
+      /**
+       * A field, and a modal its frame doesn't show yet.
+       */
+      @Component({
+        selector: 'closed-modal-host',
+        schemas: [CUSTOM_ELEMENTS_SCHEMA],
+        encapsulation: ViewEncapsulation.None,
+        imports: [ClosedFrame],
+        template: `<input id="email" /><closed-frame
+            ><view accessibility-exclusive-focus="true"></view
+          ></closed-frame>`,
+      })
+      class ClosedModalHost {}
+      const fixture = TestBed.createComponent(ClosedModalHost);
+      fixture.detectChanges();
+      await flush();
+
+      expect(writes).toEqual([]);
+      fixture.destroy();
+    });
+
+    it('leaves the fields alone on iOS, where Lynx hides what is beside the modal', async () => {
+      vi.stubGlobal('SystemInfo', { platform: 'iOS' });
+      await opened();
+
+      expect(writes).toEqual([]);
     });
   });
 

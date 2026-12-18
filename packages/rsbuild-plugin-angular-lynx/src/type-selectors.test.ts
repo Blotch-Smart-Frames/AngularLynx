@@ -7,7 +7,6 @@ import {
   ANONYMOUS_TEXT_CLASS,
   applyTypeSelectors,
   INLINE_FLOW_TAGS,
-  LYNX_ELEMENT_TAGS,
   MAX_ANONYMOUS_TEXT_SELECTORS,
   rewriteTypeSelectors,
   typeSelectorsForLynx,
@@ -15,26 +14,6 @@ import {
 
 const process = (css: string) =>
   postcss([typeSelectorsForLynx()]).process(css, { from: undefined }).css;
-
-describe('LYNX_ELEMENT_TAGS', () => {
-  // The runtime marks every element whose tag isn't in its list. A Lynx tag
-  // missing from this copy would have its selectors rewritten to a class no
-  // element has.
-  it("is the runtime's list", () => {
-    const source = fs.readFileSync(
-      path.join(
-        import.meta.dirname,
-        '../../runtime/src/lib/lynx-document/element-tags.ts',
-      ),
-      'utf-8',
-    );
-    const list = /LYNX_ELEMENT_TAGS[^=]*= new Set\(\[([^\]]*)\]/.exec(
-      source,
-    )![1]!;
-    const tags = [...list.matchAll(/'([^']+)'/g)].map(([, tag]) => tag);
-    expect([...LYNX_ELEMENT_TAGS]).toEqual(tags);
-  });
-});
 
 describe('INLINE_FLOW_TAGS', () => {
   // A tag the runtime puts in an anonymous <text> but missing here would

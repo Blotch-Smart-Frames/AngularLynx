@@ -183,7 +183,11 @@ curl -fsSL "$SDWEBIMAGE_XCFRAMEWORK_URL" -o "$signed/SDWebImage.zip"
 echo "$SDWEBIMAGE_XCFRAMEWORK_SHA256  $signed/SDWebImage.zip" | shasum -a 256 -c -
 ditto -x -k "$signed/SDWebImage.zip" "$signed"
 codesign --verify --strict "$signed/SDWebImage.xcframework"
-codesign -dvv "$signed/SDWebImage.xcframework" 2>&1 | grep -qx "Authority=$SDWEBIMAGE_SIGNER" \
+# Read the details whole before matching: grep -q stops at the first match,
+# and macOS 27 prints more after the Authority line, so with a pipe codesign
+# was killed writing to it and pipefail failed the build.
+signature="$(codesign -dvv "$signed/SDWebImage.xcframework" 2>&1)"
+grep -qx "Authority=$SDWEBIMAGE_SIGNER" <<< "$signature" \
   || { echo "SDWebImage.xcframework isn't signed by $SDWEBIMAGE_SIGNER"; exit 1; }
 for slice in ios-arm64 ios-arm64_x86_64-simulator; do
   [ -f "$signed/SDWebImage.xcframework/$slice/SDWebImage.framework/PrivacyInfo.xcprivacy" ] \

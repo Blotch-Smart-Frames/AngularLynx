@@ -126,6 +126,13 @@ POKEDEX = "pokedex"
 # share its renderer's model have a screen for (benchmarks/SPEC.md, "Rows").
 ROWS = "rows"
 ROWS_APPS = ["angular-lynx", "angular-native"]
+# The rows screen's steps, in the order both apps run them (STEPS in each
+# app's rows.ts). A launch counts only if its report has each of them once,
+# in this order. Both apps' instruments keep one step open at a time: a step
+# whose commit hasn't come when the next one starts is replaced by it, so the
+# report leaves it out and gives its time to the next, and a step whose commit
+# hasn't come when the screen reports is left out too.
+ROWS_STEPS = ["mount", "replace", "update10th", "select", "label1", "swap", "remove", "append", "clear"]
 # The rows screen's CSV: a row per step of each launch, with what the app
 # measured (the step's time to its commit, and the part of it spent in the
 # native calls), and the launch's own marks.
@@ -375,6 +382,17 @@ def report_values(report, token, memory, partial=False, app_report=False):
     if app_report:
         values["app_report"] = json.loads(report["app_report"])
     return values
+
+
+def rows_problem(steps):
+    """Why a launch's rows (rows_rows) can't count, or None if they can: the
+    app sent no report, or its steps aren't ROWS_STEPS."""
+    if not steps:
+        return "no report from the app"
+    names = [step["phase"] for step in steps]
+    if names != ROWS_STEPS:
+        return f"the app reported the steps {', '.join(names)}, not {', '.join(ROWS_STEPS)}"
+    return None
 
 
 def rows_rows(values):
@@ -798,9 +816,10 @@ class Session:
         while made < turn:
             row = self.launch_once(measure)
             steps = rows_rows(row) if row is not None else []
-            if not steps:
+            problem = rows_problem(steps)
+            if problem:
                 self.failures += 1
-                print(f"{measure.app} {measure.build}: no report from the app", file=sys.stderr, flush=True)
+                print(f"{measure.app} {measure.build}: {problem}", file=sys.stderr, flush=True)
                 if self.failures >= FAILURES_IN_A_ROW:
                     raise SystemExit(f"{self.failures} launches in a row didn't report: ending the session")
                 continue

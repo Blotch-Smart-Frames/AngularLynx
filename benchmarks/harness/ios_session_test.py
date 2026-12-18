@@ -160,6 +160,17 @@ class ReportTest(unittest.TestCase):
         self.assertEqual((rows[1]["gc_ms"], rows[1]["cloned"], rows[1]["boot_ms"]), (0.0, 4, 30.1))
         self.assertEqual((rows[1]["fully_drawn_ms"], rows[1]["mount_ms"]), ("190.0", "90.0"))
 
+    def test_a_launch_counts_only_with_every_step_once_in_order(self):
+        steps = lambda names: [{"phase": name} for name in names]
+        self.assertIsNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS)))
+        self.assertEqual(ios_session.rows_problem([]), "no report from the app")
+        # A step replaced by the next before its commit, and one the report
+        # came before.
+        without_select = [name for name in ios_session.ROWS_STEPS if name != "select"]
+        self.assertIn("the app reported the steps mount, replace, update10th, label1", ios_session.rows_problem(steps(without_select)))
+        self.assertIsNotNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS[:-1])))
+        self.assertIsNotNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS + ["clear"])))
+
     def test_finds_the_pid_in_devicectl_output(self):
         output = {"info": {"outcome": "success"}, "result": {"process": {"processIdentifier": 4242}}}
         self.assertEqual(ios_session.find_pid(output), 4242)

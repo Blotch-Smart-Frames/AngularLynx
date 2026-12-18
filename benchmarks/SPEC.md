@@ -189,7 +189,10 @@ a `main-thread:bindtap` whose `'main thread'` function sets the boxes' colors
   of each step pays too. The screen marks `MountStart` and fully drawn after
   its first commit, as the mount screens do, both outside the steps, and once
   the last step is done hands its numbers to the probe, which writes them in
-  its report (below, "Timing").
+  its report (below, "Timing"). A launch counts only if that report has every
+  step once, in this order: each instrument keeps one step open, so a step
+  whose commit hadn't come when the next started, or when the screen
+  reported, would be missing, and its time given to the next step.
 
 The **first tap** benchmark uses no screen of its own: it taps the Pokédex's
 first row's heart (accessibility label "Add to favorites" or "Remove from

@@ -216,7 +216,7 @@ const LYNX_ELEMENT_TAGS: readonly string[] = Object.entries(drawnTags)
  * replace without a word: a behavior added later wins on Android.
  *
  * - The runtime's own Lynx elements ({@link LYNX_ELEMENT_TAGS}).
- * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.1.0 AAR) that the
+ * - Lynx's own on Android (`BuiltInUIRegistry` in the 4.3.0 AAR) that the
  *   runtime doesn't create: `component`, `list-container`, `inline-text`,
  *   `inline-image` and `bounce-view`.
  * - XElement's `animax-view`, which the shells leave out but the name is

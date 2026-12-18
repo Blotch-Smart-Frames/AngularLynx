@@ -21,17 +21,17 @@ import { check, run, step } from '../process.ts';
  * (see openUrl in ios.ts) when you do.
  */
 export const EXPLORER = {
-  version: '4.1.0',
+  version: '4.3.0',
   ios: {
     // Apple silicon simulators, which GitHub's macOS runners and current
     // Macs run.
     asset: 'LynxExplorer-arm64.app.tar.gz',
-    sha256: '7b10e34ac2a0b1c3f6cd1003f68243a5565078304ebd4760b363557778ee4968',
+    sha256: '2790669220043354dc2602437c1d7283443e57682fb6d15a9c7dd4d13997049d',
     bundleId: 'com.lynx.LynxExplorer',
   },
   android: {
     asset: 'LynxExplorer-noasan-release.apk',
-    sha256: '6ae29787a2166974c29c2f23d87f3b20a137abcf9a8c17903ad19f3fb7f00cb6',
+    sha256: '67ee3d704ecadb244c3e619b6512853ebd2f7fd01cf458eb998c8bdfae041c62',
     packageName: 'com.lynx.explorer',
   },
 } as const;

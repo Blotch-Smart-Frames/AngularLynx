@@ -450,7 +450,17 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             splash.view.animate()
                 .alpha(0f)
                 .setDuration(SPLASH_FADE_MS)
-                .withEndAction { splash.remove() }
+                .withEndAction {
+                    splash.remove()
+                    // Before Android 13, remove() sets the bars back to the
+                    // theme's windowLightStatusBar and windowLightNavigationBar,
+                    // which follow the phone, so a scheme the app chose while
+                    // the splash was up is lost (core-splashscreen's
+                    // ThemeUtils.Api31). Set them again, whatever the window
+                    // was last given.
+                    windowColorScheme = null
+                    updateWindowAppearance(colorScheme(resources.configuration))
+                }
                 .start()
         }
         splashTimeout.postDelayed({ hideSplashScreen() }, SPLASH_TIMEOUT_MS)

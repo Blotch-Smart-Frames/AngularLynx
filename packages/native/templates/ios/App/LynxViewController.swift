@@ -443,7 +443,23 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
   /// which the override doesn't reach. Before the view is in its window,
   /// there's no override yet, and its own traits are the phone's.
   private var phoneStyle: UIUserInterfaceStyle {
-    (viewIfLoaded?.window?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle
+    (shellWindow?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle
+  }
+
+  /// The window the app is in. A full-screen presentation, such as the
+  /// camera, takes this controller's view out of it until it's dismissed, so
+  /// the window is kept from the last time the view appeared: a scheme
+  /// chosen meanwhile still reaches it (and the camera), and the phone's
+  /// style still comes from its scene.
+  private weak var lastWindow: UIWindow?
+  private var shellWindow: UIWindow? { viewIfLoaded?.window ?? lastWindow }
+
+  /// Keeps the window, and gives it the scheme, which a choice made before
+  /// the view was first in it couldn't reach.
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    lastWindow = view.window
+    applyColorScheme()
   }
 
   /// Gives Lynx the color scheme, only when it changes: Lynx resolves the
@@ -462,7 +478,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     let scheme = colorScheme()
     let style: UIUserInterfaceStyle =
       colorSchemeOverride.map { $0 == .dark ? .dark : .light } ?? .unspecified
-    if let window = viewIfLoaded?.window, window.overrideUserInterfaceStyle != style {
+    if let window = shellWindow, window.overrideUserInterfaceStyle != style {
       window.overrideUserInterfaceStyle = style
     }
     guard scheme != appliedColorScheme else { return }

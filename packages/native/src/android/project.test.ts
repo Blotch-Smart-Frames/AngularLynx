@@ -2611,6 +2611,11 @@ describe('androidGenerator', () => {
     expect(activity).toMatch(
       /private fun applyColorScheme\(config: Configuration\) \{\s+val scheme = colorScheme\(config\)\s+updateWindowAppearance\(scheme\)\s+if \(scheme == appliedColorScheme\) return/,
     );
+    // Again once the splash screen is removed, which before Android 13 sets
+    // the bars back to the theme's, whatever the window was last given.
+    expect(activity).toMatch(
+      /splash\.remove\(\)\s+(\/\/.*\s+)*windowColorScheme = null\s+updateWindowAppearance\(colorScheme\(resources\.configuration\)\)/,
+    );
     // From before the first frame, in the phone's scheme.
     expect(activity).toMatch(
       /updateWindowAppearance\(colorScheme\(resources\.configuration\), launching = true\)\s+(\/\/.*\s+)*super\.onCreate/,

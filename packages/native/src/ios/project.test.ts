@@ -812,9 +812,10 @@ describe('iosGenerator', () => {
     );
     // From the first frame, for the media queries Lynx evaluates itself.
     expect(controller).toContain('builder.colorScheme = self.builtColorScheme');
-    // On every switch, the app's and the phone's, and after a load, which
-    // gives the new engine the scheme the LynxView was built with.
-    expect(controller.match(/applyColorScheme\(\)\n/g)?.length).toBe(3);
+    // On every switch, the app's and the phone's, after a load, which gives
+    // the new engine the scheme the LynxView was built with, and as the view
+    // appears (see the window test).
+    expect(controller.match(/applyColorScheme\(\)\n/g)?.length).toBe(4);
     expect(controller).toContain('appliedColorScheme = builtColorScheme');
     // Lynx's updateColorScheme:, as Swift imports it.
     expect(controller).toContain('lynxView?.update(scheme)');
@@ -847,7 +848,17 @@ describe('iosGenerator', () => {
     // The phone's own scheme, and the theme global prop, come from the
     // window scene, which the override doesn't reach.
     expect(controller).toContain(
-      '(viewIfLoaded?.window?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle',
+      '(shellWindow?.windowScene?.traitCollection ?? traitCollection).userInterfaceStyle',
+    );
+    // The window outlives a full-screen presentation (the camera), which
+    // takes the view out of it: a choice made meanwhile still reaches it, and
+    // it gets the scheme again as the view appears.
+    expect(controller).toContain(
+      'private var shellWindow: UIWindow? { viewIfLoaded?.window ?? lastWindow }',
+    );
+    expect(controller).toContain('if let window = shellWindow,');
+    expect(controller).toMatch(
+      /override func viewDidAppear\(_ animated: Bool\) \{\s+super\.viewDidAppear\(animated\)\s+lastWindow = view\.window\s+applyColorScheme\(\)/,
     );
     expect(controller).toContain('"theme": phoneStyle == .dark');
     expect(controller).not.toContain('traitCollection.userInterfaceStyle ==');

@@ -40,7 +40,7 @@ import {
 } from '@angular/platform-browser/testing';
 import { provideAnimateEnterLeaveDisabled } from '../animation/animate-enter-leave';
 import { installCanvasGlobals } from '../canvas/dom-globals';
-import type { LynxElement } from '../lynx-element';
+import { LynxElement } from '../lynx-element';
 import { installAnimationEventClasses } from '../lynx-element/animation-events';
 import { resetStyleIndex } from '../lynx-element/text-flow';
 import { LynxDocument } from '../lynx-document';
@@ -197,24 +197,27 @@ const frame = (): Promise<void> =>
  * The style index the build would give for these rules (see the build
  * plugin's style-index.ts): [class, property, value].
  */
-const setIndex = (rules: [string, number, string | null][]): void => {
+const setIndex = (
+  rules: [string, number, string | null | [string] | [string, 1]][],
+  pageVariables?: Record<string, unknown[][] | null>,
+): void => {
   (globalThis as Record<string, unknown>)['__angularLynxStyleIndex'] = {
     rules: [],
-    animations: rules.map(([token, property, value], order) => [
-      [token],
-      [],
-      property,
-      value,
-      10,
-      0,
-      order,
-    ]),
+    pageVariables,
+    // As the build writes it: a var() timing as written, after a null
+    // value (see its AnimationTimingRule).
+    animations: rules.map(([token, property, value], order) =>
+      Array.isArray(value)
+        ? [[token], [], property, null, 10, 0, order, value]
+        : [[token], [], property, value, 10, 0, order],
+    ),
   };
   resetStyleIndex();
 };
 
 const show = signal(false);
 const calls: string[] = [];
+let lynxDocument: LynxDocument;
 
 @Component({
   selector: 'test-classes',
@@ -280,7 +283,10 @@ describe('animate.enter and animate.leave', () => {
       animationsEnabled: true,
       providers: [
         provideZonelessChangeDetection(),
-        { provide: LYNX_DOCUMENT, useValue: new LynxDocument() },
+        {
+          provide: LYNX_DOCUMENT,
+          useValue: (lynxDocument = new LynxDocument()),
+        },
         LynxRendererFactory2,
         { provide: RendererFactory2, useExisting: LynxRendererFactory2 },
       ],
@@ -398,6 +404,70 @@ describe('animate.enter and animate.leave', () => {
       expect(attached(box)).toBe(true);
       // Angular's fallback: the duration and 50 ms.
       await new Promise((resolve) => setTimeout(resolve, 100));
+      await fixture.whenStable();
+      expect(attached(box)).toBe(false);
+    });
+
+    // A theme's timing: `animation: fade-out var(--ds-duration-quick) both`,
+    // with the duration on `page`, and its own on `page.dark`.
+    it("keep a leaving element for its timing from the page's variables", async () => {
+      setIndex(
+        [0, 1, 2, 3].map((property) => [
+          'fade-out',
+          property,
+          ['fade-out-kf var(--ds-duration-quick) both', 1],
+        ]),
+        {
+          '--ds-duration-quick': [
+            ['0s', 1, 0],
+            ['20ms', 1001, 0, ['dark']],
+          ],
+        },
+      );
+      const fixture = TestBed.createComponent(TestClasses);
+      show.set(true);
+      await fixture.whenStable();
+      const box = find('box')!;
+      // What Angular reads: the page's value, then page.dark's.
+      const element = LynxElement.byUniqueId(box.id)!;
+      const duration = () =>
+        getComputedStyle(element as unknown as Element).getPropertyValue(
+          'animation-duration',
+        );
+      element.classList.add('fade-out');
+      expect(duration()).toBe('0s');
+      lynxDocument.page.setRuntimeClass('dark', true);
+      expect(duration()).toBe('20ms');
+      element.classList.remove('fade-out');
+
+      show.set(false);
+      await fixture.whenStable();
+      await frame();
+      expect(box.classes).toContain('fade-out');
+      expect(attached(box)).toBe(true);
+
+      fire(box, 'animationend', 'fade-out-kf');
+      await frame();
+      expect(attached(box)).toBe(false);
+    });
+
+    it('remove a leaving element at once when its variable is unset', async () => {
+      setIndex(
+        [0, 1, 2, 3].map((property) => [
+          'fade-out',
+          property,
+          ['fade-out-kf var(--ds-duration-quick) both', 1],
+        ]),
+        { '--ds-duration-quick': [['20ms', 1001, 0, ['dark']]] },
+      );
+      const fixture = TestBed.createComponent(TestClasses);
+      show.set(true);
+      await fixture.whenStable();
+      const box = find('box')!;
+
+      show.set(false);
+      await fixture.whenStable();
+      await frame();
       await fixture.whenStable();
       expect(attached(box)).toBe(false);
     });

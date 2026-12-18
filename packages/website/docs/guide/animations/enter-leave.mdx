@@ -75,9 +75,30 @@ In a browser, Angular reads the element's animation and transition timings with 
 
 So the build writes down each rule's `animation-*` and `transition-*` values. The runtime matches them to the element's classes and ancestors, as it does for text styles.
 
-That covers a rule with plain values, whose selector is made of classes, an id, Lynx tags, and `>` or descendant combinators. It can't follow a timing that's:
+That covers a rule with plain values, whose selector is made of classes, an id, Lynx tags, and `>` or descendant combinators.
 
-- set from a `var()`, or with `inherit` or another CSS-wide keyword
+A timing can read variables, as a theme that times its animations for each platform does. The runtime resolves them from the values the page's own rules give them: `page`, `:root`, and their variants for the classes the runtime puts on the page, `page.dark` and `page.platform-ios` or `page.platform-android`. It picks them by the classes the page has when Angular reads the timing, so dark mode and a platform's own values apply:
+
+```css title="src/styles.css"
+page {
+  --ds-duration-quick: 200ms;
+  --ds-ease-enter: cubic-bezier(0.2, 0, 0, 1);
+}
+page.platform-android {
+  --ds-duration-quick: 150ms;
+}
+.animate-rise {
+  animation: rise var(--ds-duration-quick) var(--ds-ease-enter) both;
+}
+```
+
+Nested variables and fallbacks work, and so do Tailwind's `animate-*` utilities, which read their timings from the theme's variables on `:root`.
+
+It can't follow a timing that's:
+
+- set from a variable that no page rule sets, or that another rule sets too (on the element or one of its ancestors), as the element may read that rule's value
+- set from a variable that two stylesheets give different values on the page, as the runtime can't tell which comes later, or that's in a cycle (`--a: var(--b); --b: var(--a)`), even through a fallback
+- set with `inherit` or another CSS-wide keyword, or from a variable set to one
 - inside `@media`, `@supports` or another at-rule, or in a nested rule
 - in a selector with an attribute, `:not()` or another pseudo-class, or a sibling combinator
 - set with an inline `style`

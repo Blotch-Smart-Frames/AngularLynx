@@ -6,6 +6,9 @@ import {
   externalSchematic,
 } from '@angular-devkit/schematics';
 
+import type { Schema as AngularComponentSchema } from '@schematics/angular/component/schema';
+
+import { DEFAULT_TEST_FILE_SUFFIX } from '../utility/test-files';
 import type { Schema } from './schema';
 
 /**
@@ -20,12 +23,16 @@ import type { Schema } from './schema';
  *      elements to Angular, so the template type-checks in the editor and
  *      under `ng test`, as it does in the app build.
  *   3. **Its test renders it on Lynx** when the project has
- *      @blotch/angular-lynx-testing-library: a `*.test.ts` that renders the
- *      component through the Lynx renderer, in place of Angular's TestBed
- *      spec, which renders it with the DOM renderer. Without the library,
- *      Angular's spec stays: `ng test` runs both.
+ *      @blotch/angular-lynx-testing-library: a `*.test.ts` (`*.spec.ts`
+ *      with `testFileSuffix: spec`) that renders the component through the
+ *      Lynx renderer, in place of Angular's TestBed spec, which renders it
+ *      with the DOM renderer. Without the library, Angular's spec stays:
+ *      `ng test` runs both.
  */
-export default (options: Schema): Rule =>
+export default ({
+  testFileSuffix = DEFAULT_TEST_FILE_SUFFIX,
+  ...options
+}: Schema): Rule =>
   async (tree: Tree) => {
     const before = createdFiles(tree);
     return chain([
@@ -55,9 +62,12 @@ export default (options: Schema): Rule =>
         );
         const specFile = created.find((file) => file.endsWith('.spec.ts'));
         if (specFile && hasTestingLibrary(tree)) {
+          // Named as testFileSuffix says: `*.test.ts` unless the project
+          // keeps `*.spec.ts` (a monorepo that runs another runner over
+          // `*.test.*`, say).
           tree.delete(specFile);
           tree.create(
-            specFile.replace(/\.spec\.ts$/, '.test.ts'),
+            specFile.replace(/\.spec\.ts$/, `.${testFileSuffix}.ts`),
             lynxTest(tree.readText(componentFile), componentFile, options.name),
           );
         }
@@ -72,10 +82,12 @@ export default (options: Schema): Rule =>
  * `ng new --style scss`), then Angular's own, as `ng generate component`
  * does without AngularLynx.
  */
-const withoutUnset = (options: Schema): Schema =>
+const withoutUnset = (
+  options: AngularComponentSchema,
+): AngularComponentSchema =>
   Object.fromEntries(
     Object.entries(options).filter(([, value]) => value !== undefined),
-  ) as Schema;
+  ) as AngularComponentSchema;
 
 /**
  * The files created so far in this run.

@@ -12,6 +12,11 @@
       "$default": {
         "$source": "projectName"
       }
+    },
+    "testFileSuffix": {
+      "type": "string",
+      "enum": ["test", "spec"],
+      "description": "What test file names end in before `.ts`: `test` (`name.test.ts`) or `spec` (`name.spec.ts`). Sets the tsconfigs' test file globs, and is recorded as the default of `@blotch/angular-lynx:component`, which names tests the same way. Left out, the suffix that default already sets applies, else `test`."
     }
   },
   "required": []

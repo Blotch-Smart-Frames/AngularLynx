@@ -106,6 +106,10 @@ export class LynxHydrateDocument implements LynxDocumentBase {
     page.tagName = 'page';
     page.isRootPageElement = true;
     this.#page = page;
+    // As LynxDocument does: the elements under it are the app's, and an
+    // animation timing that reads the page's variables reads them by its
+    // classes, such as `dark` (see LynxElement.animationTiming).
+    LynxElement.usePage(page);
     // Every element made after hydration (a static block's, a recreated
     // one's) names the page's id, as LynxDocument.createRootElement makes
     // sure for a page it creates (see getPageId).

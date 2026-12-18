@@ -147,7 +147,7 @@ export class Details {
 In an app built with `ng build --platform android`, the Android back button goes back a screen.
 
 - **The router handles it like the browser's back button** on the web, so guards such as `canDeactivate` still run.
-- **On the first screen,** it leaves the app.
+- **On the first screen,** it leaves the app. From Android 14, an app opened from the home screen is moved to the background and comes back where it was, and one opened any other way, such as from a notification or a link, is closed and starts on its first screen; Android 12 and 13 move it to the background however it was opened, and Android 11 and earlier close it (see [`LynxBackButton`](/api/angular-lynx/host/back-button)).
 - **A popover or dialog open on top closes first.**
 - **Your own code can take back** with [`LynxBackButton`](/api/angular-lynx/host/back-button).
 

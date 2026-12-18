@@ -2748,7 +2748,9 @@ export class LynxElement implements BaseLynxElement {
    * @internal What the app's rules set a property Angular's `animate.enter`
    * and `animate.leave` read to: undefined where none sets it, null where
    * the runtime can't tell (see matchedAnimationTimingFor). The runtime's
-   * `getComputedStyle()` answers with it (see canvas/dom-globals.ts).
+   * `getComputedStyle()` answers with it (see canvas/dom-globals.ts). A
+   * timing that holds a `var()` reads the page's variables, by the classes
+   * the page has now, such as `dark` (see animation-timing.ts).
    */
   animationTiming(
     property: (typeof ANIMATION_TIMING_PROPERTIES)[number],
@@ -2757,8 +2759,15 @@ export class LynxElement implements BaseLynxElement {
       property,
       this.#ruleTokens(),
       this.#animationAncestorTokens(),
+      LynxElement.#pageHasClass,
     );
   }
+
+  /** Whether the app's page has a class (see animationTiming). */
+  static #pageHasClass = (name: string): boolean => {
+    const page = LynxElement.#page;
+    return page !== null && page.#hasClass(name);
+  };
 
   /**
    * The tokens of this element's ancestors, nearest first, as Lynx matches

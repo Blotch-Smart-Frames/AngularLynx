@@ -352,6 +352,13 @@ Every true/false attribute of `<input>` and `<textarea>` (`readonly`, `disabled`
 
 A typed field (any `type`) gets no keyboard suggestions on Android. For a password or an address, also stop the keyboard learning what's typed: a bare `android-incognito` on Android (app builds only: the shell's `InputUI.kt` adds it, so Lynx Explorer ignores it), and `ios-auto-correct="false"` with `ios-spell-check="false"` on iOS. Keep them on when a Show button switches a password's `type` to `text`. Android's `password` and `email` fields carry the text class autofill services look for (the shell adds the class Lynx leaves out, so in app builds only).
 
+Tell the phone's password manager what a field holds with `autocomplete`, using the web's tokens: `username` and `current-password` on a sign-in screen (the saved sign-in is offered, and filling one fills both), `new-password` on a sign-up screen (a strong password is offered), `one-time-code` for a code sent by text message, `email` for an address that isn't the sign-in, and `off` (Android only). An email address someone signs in with is a `username`, with `type="email"` for its keyboard, as on the web. Android sets the view's autofill hints and iOS its `textContentType`, in app builds only (the shells' `InputUI` reads it, so Lynx Explorer ignores it); the web preview passes it to its `<input>`. Other tokens fail a strict template (the type is `LynxAutocomplete`). iOS offers a strong password, and a site's own sign-in first, only with a `webcredentials:` Associated Domain, which `appLinkDomains` doesn't add.
+
+```html
+<input type="email" autocomplete="username" />
+<input type="password" autocomplete="current-password" />
+```
+
 Call an element's UI methods (`focus`, `setSelectionRange`, `scrollTo`…) with `nativeElement.invoke(method, params)` on its `ElementRef`. Native makes an element's UI when the tree is flushed after change detection, and the call waits for that flush (the build turns on Lynx's pending UI method calls), so focusing a field from `ngAfterViewInit()` or the first screen's `afterNextRender()` works. The method runs, and its result comes back, after the flush: never inside the `invoke()` call. `scrollIntoView` waits a frame longer, until what the app changed has been laid out, so a chat can add a message and scroll the view after it into view in the same handler (or from `afterNextRender()`): it scrolls to the new end, not the old one. On Android it's called again if the scroll view's content changes size within a second of the call, so content that grows just after it (an image loading) keeps the element in view.
 
 ### Forms

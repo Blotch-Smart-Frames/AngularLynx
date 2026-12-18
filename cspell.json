@@ -694,6 +694,8 @@
     "xcrun",
     "XCTCPU",
     "xctrace",
+    "applinks",
+    "webcredentials",
     "xelement",
     "IDFA",
     "dumpsys",

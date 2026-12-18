@@ -1,5 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import tailwindcss from '@tailwindcss/postcss';
+import postcss from 'postcss';
+import { afterAll, describe, expect, it } from 'vitest';
 import { rebaseStylesheetPaths } from './component-style-paths';
 
 describe('rebaseStylesheetPaths', () => {
@@ -27,6 +31,12 @@ describe('rebaseStylesheetPaths', () => {
     ['@plugin "../plugin.js";', '@plugin "../../../src/app/plugin.js";'],
     ['@source "../**/*.html";', '@source "../../../src/app/**/*.html";'],
     ['@source not "./legacy";', '@source not "../../../src/app/card/legacy";'],
+    // Tailwind scans an @source from the stylesheet's folder, never a package.
+    [
+      '@source "components/**/*.html";',
+      '@source "../../../src/app/card/components/**/*.html";',
+    ],
+    ['@source not "legacy";', '@source not "../../../src/app/card/legacy";'],
     [
       '.a { background-image: url("./bg.png"); }',
       '.a { background-image: url("../../../src/app/card/bg.png"); }',
@@ -64,8 +74,11 @@ describe('rebaseStylesheetPaths', () => {
     '@import "tailwindcss";',
     "@reference '@blotch/ui/theme.css';",
     '@plugin "@tailwindcss/typography";',
-    // A bare name in an at-rule's string is a package to Tailwind.
+    // A bare name with no file of that name beside the stylesheet: a package.
     '@import "theme.css";',
+    "@reference 'theme.css';",
+    // An @source that's already absolute.
+    '@source "/app/src/**/*.html";',
     // Tailwind's inline safelist names classes, not files.
     '@source inline("underline");',
     '@source not inline("underline");',
@@ -93,5 +106,55 @@ describe('rebaseStylesheetPaths', () => {
   it('returns CSS that names no file without parsing it', () => {
     const css = '.a { color: red }}}';
     expect(rebase(css)).toBe(css);
+  });
+
+  describe('a bare @import of a file beside the stylesheet', () => {
+    // As esbuild (Angular's web build) and css-loader do, a bare @import
+    // resolves beside the stylesheet first, and from node_modules after.
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'style-paths-'));
+    const card = path.join(project, 'src', 'app', 'card');
+    const cache = path.join(project, 'node_modules', '.cache', 'css');
+    fs.mkdirSync(card, { recursive: true });
+    fs.mkdirSync(cache, { recursive: true });
+    fs.writeFileSync(
+      path.join(card, 'theme.css'),
+      '@theme { --color-brand: #123456; }\n',
+    );
+
+    afterAll(() => {
+      fs.rmSync(project, { recursive: true, force: true });
+    });
+
+    it('rebases it onto the file, for a plain CSS stylesheet', () => {
+      const rebased = rebaseStylesheetPaths(
+        '@import "theme.css";\n@import "tailwindcss";',
+        card,
+        cache,
+      );
+
+      expect(rebased).toBe(
+        '@import "../../../src/app/card/theme.css";\n@import "tailwindcss";',
+      );
+      // css-loader finds it from the cache folder.
+      expect(
+        fs.existsSync(path.resolve(cache, '../../../src/app/card/theme.css')),
+      ).toBe(true);
+    });
+
+    it('lets Tailwind 4, which reads a bare name as a package, import it', async () => {
+      const file = path.join(cache, 'card.css');
+      const css = rebaseStylesheetPaths(
+        '@import "theme.css";\n.a { @apply bg-brand; }',
+        card,
+        cache,
+      );
+      fs.writeFileSync(file, css);
+
+      const { css: compiled } = await postcss([
+        tailwindcss({ base: project }),
+      ]).process(css, { from: file });
+
+      expect(compiled).toContain('background-color: var(--color-brand);');
+    });
   });
 });

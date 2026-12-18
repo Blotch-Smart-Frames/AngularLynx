@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import postcss from 'postcss';
 import valueParser, { type Node } from 'postcss-value-parser';
@@ -42,9 +43,15 @@ const isUrl = (node: valueParser.FunctionNode): boolean =>
  * Tailwind's paths: css-loader resolves `url()` and a plain stylesheet's
  * `@import` from the folder of the file it loads.
  *
- * In an at-rule's string, only a `./` or `../` path is rebased: Tailwind
- * reads a bare name (`@import "tailwindcss"`) as a package. A `url()` is
- * rebased unless it's absolute or has a scheme, as css-loader reads it.
+ * In an at-rule's string, a `./` or `../` path is rebased. So is a bare
+ * `@source` path, which Tailwind scans from the stylesheet's folder, and a
+ * bare `@import` that names a file beside the stylesheet, which esbuild
+ * (Angular's web build) and css-loader look for there before node_modules:
+ * rebased, it works under Tailwind 4 too, which would read the bare name as
+ * a package. Any other bare name (`@import "tailwindcss"`,
+ * `@reference "@blotch/ui/theme.css"`) names a package and is left alone. A
+ * `url()` is rebased unless it's absolute or has a scheme, as css-loader
+ * reads it.
  * CSS PostCSS can't parse comes back unchanged, for the stylesheet's own
  * compile to report.
  */
@@ -70,10 +77,27 @@ export const rebaseStylesheetPaths = (
     return rebased.startsWith('../') ? rebased : `./${rebased}`;
   };
   /**
-   * Rebases an at-rule's `./` or `../` path. Returns whether it changed.
+   * Whether an at-rule's path is relative to the stylesheet (see above).
    */
-  const rebaseString = (node: valueParser.StringNode): boolean => {
-    if (!/^\.\.?\//.test(node.value)) return false;
+  const isRelative = (atRule: string, request: string): boolean => {
+    if (/^\.\.?\//.test(request)) return true;
+    if (path.isAbsolute(request)) return false;
+    if (atRule === 'source') return true;
+    return (
+      atRule === 'import' &&
+      fs
+        .statSync(path.resolve(from, request), { throwIfNoEntry: false })
+        ?.isFile() === true
+    );
+  };
+  /**
+   * Rebases an at-rule's path. Returns whether it changed.
+   */
+  const rebaseString = (
+    atRule: string,
+    node: valueParser.StringNode,
+  ): boolean => {
+    if (!isRelative(atRule, node.value)) return false;
     node.value = rebase(node.value);
     return true;
   };
@@ -89,22 +113,19 @@ export const rebaseStylesheetPaths = (
 
   let changed = false;
   root.walkAtRules((rule) => {
-    if (!PATH_AT_RULES.has(rule.name.toLowerCase())) return;
+    const name = rule.name.toLowerCase();
+    if (!PATH_AT_RULES.has(name)) return;
     const params = valueParser(rule.params);
     // The file comes first, after `@source not`.
     const [first] = params.nodes.filter(
       (node: Node) =>
         node.type !== 'space' &&
         node.type !== 'comment' &&
-        !(
-          rule.name === 'source' &&
-          node.type === 'word' &&
-          node.value === 'not'
-        ),
+        !(name === 'source' && node.type === 'word' && node.value === 'not'),
     );
     const rebased =
       first?.type === 'string'
-        ? rebaseString(first)
+        ? rebaseString(name, first)
         : first?.type === 'function' && isUrl(first) && rebaseUrl(first);
     if (!rebased) return;
     rule.params = params.toString();

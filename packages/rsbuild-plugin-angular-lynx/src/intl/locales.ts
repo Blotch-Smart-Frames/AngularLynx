@@ -69,19 +69,48 @@ export type LocaleMatch = (
 ) => string;
 
 /**
- * The locale matcher the FormatJS package in `dir` resolves locales with, as
- * the app installed it, or `undefined` when it can't be loaded.
+ * An export of `@formatjs/intl-localematcher`, as the FormatJS package in
+ * `dir` resolves it, or `undefined` when there's no such function.
  */
-export const loadLocaleMatcher = (dir: string): LocaleMatch | undefined => {
+const localeMatcherExport = (dir: string, name: string): unknown => {
   try {
-    const { match } = createRequire(path.join(dir, 'package.json'))(
-      '@formatjs/intl-localematcher',
-    ) as { match?: unknown };
-    return typeof match === 'function' ? (match as LocaleMatch) : undefined;
+    const exported = (
+      createRequire(path.join(dir, 'package.json'))(
+        '@formatjs/intl-localematcher',
+      ) as Record<string, unknown>
+    )[name];
+    return typeof exported === 'function' ? exported : undefined;
   } catch {
     return undefined;
   }
 };
+
+/**
+ * The locale matcher the FormatJS package in `dir` resolves locales with, as
+ * the app installed it, or `undefined` when it can't be loaded.
+ */
+export const loadLocaleMatcher = (dir: string): LocaleMatch | undefined =>
+  localeMatcherExport(dir, 'match') as LocaleMatch | undefined;
+
+/**
+ * `FilterLocales()` from `@formatjs/intl-localematcher`, which FormatJS's
+ * `supportedLocalesOf` calls: which of `requested` the `available` data
+ * serves, by the `best fit` matcher.
+ */
+export type SupportedLocales = (
+  available: readonly string[],
+  requested: readonly string[],
+  matcher: 'best fit',
+) => string[];
+
+/**
+ * The `supportedLocalesOf` filter of the FormatJS package in `dir`, or
+ * `undefined` when it can't be loaded.
+ */
+export const loadSupportedLocales = (
+  dir: string,
+): SupportedLocales | undefined =>
+  localeMatcherExport(dir, 'FilterLocales') as SupportedLocales | undefined;
 
 /**
  * Whether FormatJS uses `dataLocale`'s data for `tag`. Its best-fit matcher,
@@ -99,3 +128,19 @@ export const usesData = (
   dataLocale: string,
 ): boolean =>
   match === undefined || match([tag], [dataLocale], 'und') === dataLocale;
+
+/**
+ * Whether FormatJS's `supportedLocalesOf` says `dataLocale`'s data serves
+ * `tag`. Where it does and {@link usesData} says the constructors don't use
+ * it, as for `zh`'s plural rules and `zh-TW`, the two disagree
+ * (formatjs/formatjs#8512); for a pseudo-locale, they agree it doesn't.
+ *
+ * @param supported - FormatJS's filter, or none to claim nothing.
+ */
+export const claimsSupport = (
+  supported: SupportedLocales | undefined,
+  tag: string,
+  dataLocale: string,
+): boolean =>
+  supported !== undefined &&
+  supported([dataLocale], [tag], 'best fit').length > 0;

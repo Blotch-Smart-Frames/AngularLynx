@@ -69,7 +69,16 @@ describe('renderIntlModule', () => {
     expect(module.source).toContain(
       'import { setUpIntl } from "/plugin/dist/intl-runtime.js";',
     );
-    expect(setupOf(module.source)).toEqual({ sourceLocale: 'fr' });
+    // FormatJS's matcher won't use zh's plural rules for zh-TW, though they
+    // are the only ones it has, so the setup registers them under zh-TW too
+    // (formatjs/formatjs#8512). NumberFormat and DateTimeFormat have zh-Hant.
+    expect(setupOf(module.source)).toEqual({
+      sourceLocale: 'fr',
+      localeDataAliases: { PluralRules: { 'zh-TW': 'zh' } },
+    });
+    expect(module.dataFiles.get('PluralRules')?.get('zh-TW')).toBe(
+      path.join(formatJs, 'intl-pluralrules/locale-data/zh.js'),
+    );
     // Intl.getCanonicalLocales from the index intl-locale imports, not
     // the polyfill's own bundle with a second copy of its data.
     expect(module.canonicalLocalesSource).toContain(
@@ -105,6 +114,8 @@ describe('renderIntlModule', () => {
       'intl-pluralrules/polyfill.js',
       'intl-pluralrules/locale-data/en.js',
     ]);
+    // FormatJS uses en's data for both, so there's nothing to register.
+    expect(setupOf(module.source)).toEqual({ sourceLocale: 'en-US' });
   });
 
   it('adds the collation tables for the Collator, which has no package', () => {
@@ -164,11 +175,13 @@ describe('renderIntlModule', () => {
     // On a device, `new Intl.NumberFormat('en-XA')` resolves to the phone's
     // language, not en: FormatJS's best-fit matcher, as ICU's, matches a
     // pseudo-locale only to its own data, and az-IR (Arabic script) not to
-    // az's (Latin).
-    expect(module.missingLocales.get('PluralRules')).toEqual([
-      'en-XA',
-      'az-IR',
-    ]);
+    // az's (Latin). Plural rules go by language alone, so az's serve az-IR,
+    // registered under its tag (formatjs/formatjs#8512); a pseudo-locale
+    // stays without, as FormatJS's supportedLocalesOf says too.
+    expect(module.missingLocales.get('PluralRules')).toEqual(['en-XA']);
+    expect(setupOf(module.source).localeDataAliases).toEqual({
+      PluralRules: { 'az-IR': 'az' },
+    });
     expect(module.missingLocales.get('NumberFormat')).toEqual([
       'en-XA',
       'az-IR',
@@ -185,6 +198,9 @@ describe('renderIntlModule', () => {
     );
     expect(imports(module.source)).not.toContain(
       'intl-numberformat/locale-data/az.js',
+    );
+    expect(imports(module.source)).toContain(
+      'intl-pluralrules/locale-data/az.js',
     );
   });
 
@@ -431,6 +447,12 @@ describe('applyIntl', () => {
     it('asks for another source locale when the source locale has none', () => {
       expect(warnings(['ListFormat'], 'en-XA', ['fr'])).toEqual([
         "Intl.ListFormat: FormatJS has no data for en-XA (it doesn't use en's for it), so it formats en-XA in the phone's language, which differs from phone to phone, or in fr when the app has no data for that. Set angular.json's i18n.sourceLocale to one it has data for, such as en.",
+      ]);
+    });
+
+    it('has no fallback to name when no locale has data', () => {
+      expect(warnings(['ListFormat'], 'tlh', [])).toEqual([
+        "Intl.ListFormat: FormatJS has no data for tlh, so it formats tlh in the phone's language, which differs from phone to phone. Set angular.json's i18n.sourceLocale to one it has data for.",
       ]);
     });
 

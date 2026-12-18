@@ -30,6 +30,12 @@ export type ApplicationBuilderOptions = NativeAppOptions & {
    */
   readonly cssChecks?: 'warning' | 'error' | 'off';
   /**
+   * How the build reports the tags in templates that the runtime draws as a
+   * plain `<view>`, which @blotch/rsbuild-plugin-angular-lynx reads from the
+   * build options it's passed.
+   */
+  readonly htmlElementChecks?: 'warning' | 'error' | 'off';
+  /**
    * Whether touch events carry every finger (Lynx's `enableMultiTouch` page
    * config), which @blotch/rsbuild-plugin-angular-lynx reads from the build
    * options it's passed.

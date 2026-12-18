@@ -66,6 +66,12 @@
       "default": "warning",
       "description": "How the build reports CSS, the app's or a package's, that Lynx leaves out of the native bundle, so it does nothing on the device: a property Lynx doesn't have, such as float, or a keyword its property doesn't take, such as position: static. warning prints each at the file and line it was written at, with how often the file does it and the fix, and the build passes; error fails the build; off leaves them out. Tailwind's own Preflight and utilities aren't reported."
     },
+    "htmlElementChecks": {
+      "type": "string",
+      "enum": ["warning", "error", "off"],
+      "default": "warning",
+      "description": "How the build reports the tags in templates that the runtime draws as a plain <view>, because Lynx has no element for them: an HTML element such as <dialog>, <meter> or <table>, an SVG element's children such as <path>, or a misspelled tag. warning prints each with its file, and the element to use where there's one (<table> is not a Lynx element. Use <view> instead.), and the build passes; error fails the build; off leaves them out. The tags the runtime draws are Lynx's own and the HTML tags it maps (div, p, span, img and the like; @blotch/angular-lynx's LYNX_DRAWN_TAGS). A tag with a hyphen, a component's host, and the tag of a component the app defines aren't reported."
+    },
     "multiTouch": {
       "type": "boolean",
       "default": false,

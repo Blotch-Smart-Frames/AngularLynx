@@ -137,6 +137,7 @@ The build reports code that builds but goes wrong on the phone. Each check print
 ```json title="angular.json"
 "options": {
   "elementChecks": "error",
+  "htmlElementChecks": "error",
   "intlChecks": "error",
   "scriptChecks": "error",
   "cssChecks": "error",
@@ -145,6 +146,7 @@ The build reports code that builds but goes wrong on the phone. Each check print
 ```
 
 - **`elementChecks`**: a component used in a template but left out of `imports`, or a mistyped input. On the phone, these are a blank space or a binding that goes nowhere. See [What the build checks](/api/angular-lynx/elements/#what-the-build-checks).
+- **`htmlElementChecks`**: a tag the runtime draws as a plain `<view>` because Lynx has no element for it, such as `<dialog>`, `<table>` or an `<svg>`'s `<path>`. On the phone, it's an empty box, or text that doesn't show. See [Tags the runtime draws](/api/angular-lynx/elements/#tags-the-runtime-draws).
 - **`intlChecks`**: code that needs an `Intl` API Lynx lacks and the `intl` option doesn't add. See [Use `Intl`](/guide/i18n/intl#the-build-tells-you-whats-missing).
 - **`scriptChecks`**: a Unicode property escape (`\p{L}`) given to `RegExp` in a string, which Lynx's engine rejects. One built inside a function stays a warning, and `scriptChecksAllow` accepts a module's that your app never calls. See [String patterns with `\p{…}`](/guide/concepts/javascript-environment#string-patterns).
 - **`cssChecks`**: CSS, yours or a package's, that Lynx leaves out of the native bundle, so it does nothing on the phone: a property Lynx doesn't have, such as `float`, or a keyword its property doesn't take, such as `position: static`. See [CSS on Lynx](/guide/styling).

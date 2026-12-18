@@ -1,6 +1,6 @@
 // JIT-compiles the test components, which registerHostElement reads the
 // selectors of.
-import '@angular/compiler';
+import { DomElementSchemaRegistry } from '@angular/compiler';
 import { Component } from '@angular/core';
 import {
   type MockInstance,
@@ -27,6 +27,7 @@ import {
   ɵenableList,
   ɵenableVideo,
 } from './enable-elements';
+import { LYNX_DRAWN_TAGS, lynxElementOf } from './drawn-tags';
 import { registerHostElement } from './host-elements';
 import { LynxDocument } from './lynx-document';
 import { registerNativeElement } from './native-elements';
@@ -521,6 +522,46 @@ describe('LynxDocument', () => {
         'Unknown element tag "widget". Falling back to view element.',
       );
       warn.mockRestore();
+    });
+
+    // LYNX_DRAWN_TAGS is what the build plugin reports from, and what tools
+    // read (drawn-tags.json): a tag it leaves out that the runtime draws
+    // would be reported for nothing, and one it lists that falls back would
+    // go unreported.
+    it('draws every tag LYNX_DRAWN_TAGS lists, and falls back to a view for every other HTML, SVG and MathML tag', () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      // The Apple button reads its element's tag: the host's own button.
+      vi.stubGlobal('__GetTag', () => 'apple-sign-in-button');
+      // A <q> looks for its quotes among its children: it has none yet.
+      globalThis.__FirstElement = mock(() => null);
+      const known = new DomElementSchemaRegistry()
+        .allKnownElementNames()
+        // Angular's names for its abstract schema entries, in brackets or
+        // a bare namespace such as `:svg:`, are no tag.
+        .map((name) => name.replace(/^:(?:svg|math):/, ''))
+        .filter((name) => /^[a-z][a-z0-9]*$/.test(name));
+      expect(known).toEqual(expect.arrayContaining(['dialog', 'path', 'div']));
+
+      for (const tag of new Set([...LYNX_DRAWN_TAGS, ...known])) {
+        warn.mockClear();
+        const element = doc.createElement(tag);
+        const drawnAs = lynxElementOf(tag);
+        if (drawnAs) {
+          expect(element.tagName, tag).toBe(drawnAs);
+          // Not the fallback's warning: a <canvas> warns of its own, about
+          // a build without the canvas's code.
+          expect(warn, tag).not.toHaveBeenCalledWith(
+            expect.stringContaining('Unknown element tag'),
+          );
+        } else {
+          expect(element.tagName, tag).toBe(tag);
+          expect(warn, tag).toHaveBeenCalledWith(
+            `Unknown element tag "${tag}". Falling back to view element.`,
+          );
+        }
+      }
+      warn.mockRestore();
+      vi.unstubAllGlobals();
     });
 
     it('makes component and directive hosts views without a warning', () => {

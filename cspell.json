@@ -209,6 +209,7 @@
     "coverage",
     "**/coverage",
     "package-lock.json",
+    "packages/runtime/drawn-tags.json",
     "pnpm-lock.yaml",
     "/cspell.json",
     "**/.gitignore",

@@ -1,15 +1,37 @@
 // cspell:words ɵɵelement ɵɵrepeater ɵɵelementStart ɵɵtext ɵɵdomElement ɵɵdomElementStart ɵɵdomElementEnd
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createLynxDiagnosticsReporter,
   type LynxDiagnostic,
+  readLynxDrawnTags,
   reportLynxDiagnostics,
-  scanCompiledOutputForHtmlElements,
+  resolveHtmlElementChecks,
+  scanCompiledOutputForHtmlElements as scanWith,
   scanCompiledOutputForStructuralIssues,
   scanSourcesForUnsupportedPatterns,
 } from './lynx-diagnostics';
+
+/**
+ * The tags the runtime draws, each with its element: the runtime's own
+ * drawn-tags.json, which the build reads from the runtime the app has.
+ */
+const DRAWN_TAGS: ReadonlyMap<string, string> = new Map(
+  Object.entries(
+    JSON.parse(
+      fs.readFileSync(
+        path.join(import.meta.dirname, '../../runtime/drawn-tags.json'),
+        'utf-8',
+      ),
+    ) as Record<string, string>,
+  ),
+);
+
+const scanCompiledOutputForHtmlElements = (
+  fileCache: Map<string, string | Uint8Array>,
+) => scanWith(fileCache, DRAWN_TAGS);
 
 describe('scanCompiledOutputForHtmlElements', () => {
   it('detects HTML elements in compiled Angular output', () => {
@@ -36,6 +58,27 @@ describe('scanCompiledOutputForHtmlElements', () => {
     expect(result[0]!.category).toBe('html-element');
     expect(result[1]!.message).toContain('<pre>');
     expect(result[1]!.message).toContain('Use <text> instead');
+  });
+
+  it('detects a tag with characters besides letters, digits and hyphens', () => {
+    // Under NO_ERRORS_SCHEMA, Angular 22 compiles <dialog_box>, <my.tag> and
+    // <a$b> as they are, and the runtime draws each as a plain view.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/app.ts',
+        `i0.ɵɵdomElement(0, "dialog_box")(1, "my.tag")(2, "a$b");
+        i0.ɵɵrepeaterCreate(3, App_For_4_Template, 1, 0, "list_row", null, i0.ɵɵrepeaterTrackByIdentity);`,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining('<dialog_box> is not a Lynx element'),
+      expect.stringContaining('<my.tag> is not a Lynx element'),
+      expect.stringContaining('<a$b> is not a Lynx element'),
+      expect.stringContaining('<list_row> is not a Lynx element'),
+    ]);
   });
 
   it('detects HTML elements in the DOM-only instructions of a component without imports', () => {
@@ -79,24 +122,14 @@ describe('scanCompiledOutputForHtmlElements', () => {
     expect(result).toHaveLength(0);
   });
 
-  it('does not warn for the HTML tags the runtime renders as Lynx elements', () => {
-    // The runtime's lists of them (lynx-document/web-tags.ts): a tag there
-    // renders, as a view, text or image, so a warning would be wrong.
-    const source = fs.readFileSync(
-      path.join(
-        import.meta.dirname,
-        '../../runtime/src/lib/lynx-document/web-tags.ts',
-      ),
-      'utf-8',
+  it('does not warn for the tags the runtime draws as Lynx elements', () => {
+    // Lynx's own and the HTML tags it maps (div, span, img…): a tag there
+    // renders, as itself or a view, text or image, so a warning would be
+    // wrong.
+    const tags = [...DRAWN_TAGS.keys()];
+    expect(tags).toEqual(
+      expect.arrayContaining(['div', 'span', 'p', 'button', 'img', 'view']),
     );
-    const lists = [...source.matchAll(/const \w+_TAGS = \[([^\]]*)\]/g)];
-    const tags = [
-      ...lists.flatMap(([, list]) =>
-        [...list!.matchAll(/'([a-z0-9]+)'/g)].map(([, tag]) => tag!),
-      ),
-      'img',
-    ];
-    expect(tags).toEqual(expect.arrayContaining(['div', 'span', 'button']));
     const fileCache = new Map<string, string>([
       [
         '/src/app/app.ts',
@@ -105,6 +138,298 @@ describe('scanCompiledOutputForHtmlElements', () => {
     ]);
 
     expect(scanCompiledOutputForHtmlElements(fileCache)).toEqual([]);
+  });
+
+  // Issue L1 of the Cairn Stack: only the tags with a suggestion were
+  // reported, so a <dialog> or a <meter>, which the runtime draws as a plain
+  // view as it does a <table>, built without a word.
+  it('reports every other tag without a hyphen, which the runtime draws as a plain <view>', () => {
+    const fileCache = new Map<string, string>([
+      [
+        path.join(process.cwd(), 'src/app/app.ts'),
+        `
+        i0.ɵɵelementStart(0, "dialog");
+        i0.ɵɵtext(1, "dialog");
+        i0.ɵɵelementEnd();
+        i0.ɵɵelement(2, "meter", 0);
+        i0.ɵɵelementStart(3, "p");
+        i0.ɵɵtext(4, "para");
+        i0.ɵɵelementEnd();
+        `,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      `${path.join('src', 'app', 'app.ts')}: <dialog> is not a Lynx element: the runtime draws it as a plain <view>.`,
+      `${path.join('src', 'app', 'app.ts')}: <meter> is not a Lynx element: the runtime draws it as a plain <view>.`,
+    ]);
+  });
+
+  it('reports a tag named as an Object property, with no suggestion', () => {
+    const fileCache = new Map<string, string>([
+      ['/src/app/app.ts', 'i0.ɵɵelement(0, "constructor");'],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining(
+        '<constructor> is not a Lynx element: the runtime draws it as a plain <view>.',
+      ),
+    ]);
+  });
+
+  it("reports an SVG element's children, which the runtime draws as plain views", () => {
+    // Angular compiles them as elements after ɵɵnamespaceSVG(); the
+    // renderer creates them as any other tag.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/app.ts',
+        `
+        i0.ɵɵnamespaceSVG();
+        i0.ɵɵelementStart(0, "svg");
+        i0.ɵɵelement(1, "path", 0);
+        i0.ɵɵelementEnd();
+        `,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([expect.stringContaining('<path> is not a Lynx element')]);
+  });
+
+  it("reports an SVG element's camel-case children, whose names Angular keeps", () => {
+    // SVG names are case-sensitive, and the runtime looks a tag up as
+    // Angular passes it, so these fall back to plain views as <path> does.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/app.ts',
+        `
+        i0.ɵɵnamespaceSVG();
+        i0.ɵɵelementStart(0, "svg");
+        i0.ɵɵelementStart(1, "linearGradient")(2, "clipPath");
+        i0.ɵɵelement(3, "foreignObject");
+        i0.ɵɵelementEnd()();
+        i0.ɵɵelementEnd();
+        `,
+      ],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining('<linearGradient> is not a Lynx element'),
+      expect.stringContaining('<clipPath> is not a Lynx element'),
+      expect.stringContaining('<foreignObject> is not a Lynx element'),
+    ]);
+  });
+
+  it('reports an HTML tag written in capitals, which the runtime only draws lowercase', () => {
+    // Angular accepts <DIV> and passes it to the renderer as written, and
+    // the runtime matches tags by case.
+    const fileCache = new Map<string, string>([
+      ['/src/app/app.ts', 'i0.ɵɵelement(0, "DIV"); i0.ɵɵelement(1, "TABLE");'],
+    ]);
+
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([
+      expect.stringContaining(
+        '<DIV> is drawn as a plain <view>: the runtime matches tags by case, so write <div>.',
+      ),
+      expect.stringContaining(
+        '<TABLE> is not a Lynx element. Use <view> instead.',
+      ),
+    ]);
+  });
+
+  it("doesn't report a component's tag, whose host is meant to be a view", () => {
+    // A component whose selector has no hyphen, in another file: Angular
+    // writes its selectors into its definition.
+    const fileCache = new Map<string, string>([
+      [
+        '/src/app/card.ts',
+        `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Card, selectors: [["card"], ["", "card", ""]], decls: 2, vars: 0, template: function Card_Template(rf, ctx) {} });`,
+      ],
+      [
+        '/src/app/app.ts',
+        `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: App, selectors: [["app-root"], ["", "foo", ""]], decls: 2, vars: 0, template: function App_Template(rf, ctx) { if (rf & 1) {
+            i0.ɵɵelement(0, "card");
+            i0.ɵɵelement(1, "dialog");
+        } } });
+        static ɵdir = /*@__PURE__*/ i0.ɵɵdefineDirective({ type: Modal, selectors: [["dialog", "modal", ""]] });`,
+      ],
+    ]);
+
+    // A directive on a tag leaves the tag as it is.
+    expect(
+      scanCompiledOutputForHtmlElements(fileCache).map((d) => d.message),
+    ).toEqual([expect.stringContaining('<dialog> is not a Lynx element')]);
+  });
+
+  /**
+   * A file defining a component with these compiled selectors.
+   */
+  const componentWith = (selectors: string): string =>
+    `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Cmp, selectors: ${selectors}, decls: 1, vars: 0, template: function Cmp_Template(rf, ctx) {} });`;
+
+  /**
+   * A file defining a component whose template makes these elements (its
+   * creation instructions, as Angular compiles them), with these consts.
+   */
+  const appWith = (elements: string, consts: string): string =>
+    `static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: App, selectors: [["app-root"]], decls: 9, vars: 0, consts: ${consts}, template: function App_Template(rf, ctx) { if (rf & 1) {
+            ${elements}
+        } }, dependencies: [Cmp] });`;
+
+  /**
+   * The tags reported for a template's elements, beside a component.
+   */
+  const reportedBeside = (
+    selectors: string,
+    elements: string,
+    consts = '[]',
+  ): string[] =>
+    scanCompiledOutputForHtmlElements(
+      new Map([
+        ['/src/app/cmp.ts', componentWith(selectors)],
+        ['/src/app/app.ts', appWith(elements, consts)],
+      ]),
+    ).map((d) => /<(\w+)>/.exec(d.message)![1]!);
+
+  it('reports a bare tag a component selects only with other constraints', () => {
+    // `table[appTable]` matches <table appTable>, not a bare <table>, which
+    // still falls back to a plain view.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table");',
+      ),
+    ).toEqual(['table']);
+    // A class (`grid.wide`) constrains it too.
+    expect(
+      reportedBeside('[["grid", 8, "wide"]]', 'i0.ɵɵelement(0, "grid");'),
+    ).toEqual(['grid']);
+  });
+
+  it("doesn't report an element a component's selector matches by its attributes", () => {
+    // <table appTable>, which Angular makes the component's host.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual([]);
+    // <table [appTable]="x">: a binding's name matches an attribute too.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["title", "t", 3, "appTable"]]',
+      ),
+    ).toEqual([]);
+    // A selector without a tag (`[appTable]`) matches it as well.
+    expect(
+      reportedBeside(
+        '[["", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual([]);
+  });
+
+  it("doesn't report an element a component's selector matches by its classes", () => {
+    // <grid class="wide">, selected by `grid.wide`.
+    expect(
+      reportedBeside(
+        '[["grid", 8, "wide"]]',
+        'i0.ɵɵelement(0, "grid", 0);',
+        '[[1, "wide"]]',
+      ),
+    ).toEqual([]);
+  });
+
+  it("matches a component's :not() as Angular does", () => {
+    // `grid:not([wide])` selects a <grid> without the attribute, not one with.
+    expect(
+      reportedBeside('[["grid", 3, "wide", ""]]', 'i0.ɵɵelement(0, "grid");'),
+    ).toEqual([]);
+    expect(
+      reportedBeside(
+        '[["grid", 3, "wide", ""]]',
+        'i0.ɵɵelement(0, "grid", 0);',
+        '[["wide", ""]]',
+      ),
+    ).toEqual(['grid']);
+  });
+
+  it("reports a tag once some element of it isn't a component's host", () => {
+    // <table appTable> and a bare <table>, in one template.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0)(1, "table");',
+        '[["appTable", ""]]',
+      ),
+    ).toEqual(['table']);
+  });
+
+  it("doesn't report an element whose attributes can't be read, when a component selects its tag", () => {
+    // Consts the scan can't read: it errs towards a missed warning, never a
+    // build `'error'` fails for a valid template.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""]]',
+        'i0.ɵɵelement(0, "table", 0);',
+        'makeConsts()',
+      ),
+    ).toEqual([]);
+    // An element outside any component definition the scan reads.
+    expect(
+      scanCompiledOutputForHtmlElements(
+        new Map([
+          ['/src/app/cmp.ts', componentWith('[["table", "appTable", ""]]')],
+          ['/src/app/app.ts', 'i0.ɵɵelement(0, "table", 0);'],
+        ]),
+      ),
+    ).toEqual([]);
+  });
+
+  it("doesn't report a tag a component selects bare", () => {
+    expect(reportedBeside('[["card"]]', 'i0.ɵɵelement(0, "card");')).toEqual(
+      [],
+    );
+    // Angular keeps a selector's case, as it does a template's tag.
+    expect(
+      reportedBeside('[["appGrid"]]', 'i0.ɵɵelement(0, "appGrid");'),
+    ).toEqual([]);
+  });
+
+  it("doesn't report a tag one of a component's selectors selects bare", () => {
+    // `table[appTable], grid`: only grid is a bare tag.
+    expect(
+      reportedBeside(
+        '[["table", "appTable", ""], ["grid"]]',
+        'i0.ɵɵelement(0, "table")(1, "grid");',
+      ),
+    ).toEqual(['table']);
+  });
+
+  it('reports from the tags the runtime draws, not from the suggestions', () => {
+    // A runtime that drew <table> itself would need no warning for it.
+    const fileCache = new Map<string, string>([
+      ['/src/app/app.ts', 'i0.ɵɵelement(0, "table"); i0.ɵɵelement(1, "tr");'],
+    ]);
+
+    expect(
+      scanWith(fileCache, new Map([...DRAWN_TAGS, ['table', 'view']])).map(
+        (d) => d.message,
+      ),
+    ).toEqual([expect.stringContaining('<tr> is not a Lynx element')]);
   });
 
   it('does not warn for hyphenated elements (Lynx or Angular components)', () => {
@@ -566,5 +891,170 @@ describe('createLynxDiagnosticsReporter', () => {
     reporter.report(modules('/repo/src/app.ts'));
 
     expect(warnSpy).toHaveBeenCalledTimes(2);
+  });
+
+  describe('with htmlElementChecks', () => {
+    const structural: LynxDiagnostic = {
+      file: '/repo/src/app.ts',
+      message: '/repo/src/app.ts: ViewEncapsulation.ShadowDom is not supported',
+      category: 'structural',
+    };
+
+    it("'warning' prints the tags, and fails nothing", () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const reporter = createLynxDiagnosticsReporter('warning');
+
+      reporter.collect([diagnostic('/repo/src/app.ts')]);
+
+      expect(reporter.report(modules('/repo/src/app.ts'))).toEqual([]);
+      expect(warnSpy).toHaveBeenCalledWith(
+        '[Lynx] HTML elements detected in templates:',
+      );
+    });
+
+    it("'error' returns the tags as the errors that fail the build, and prints the rest", () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const reporter = createLynxDiagnosticsReporter('error');
+
+      reporter.collect([
+        diagnostic('/repo/src/app.ts'),
+        diagnostic('/repo/libs/unbundled.ts'),
+        structural,
+      ]);
+      const errors = reporter.report(modules('/repo/src/app.ts'));
+
+      expect(errors).toEqual([
+        expect.objectContaining({
+          name: 'LynxHtmlElementError',
+          message:
+            '/repo/src/app.ts: <table> is not a Lynx element. Use <view> instead.',
+          hideStack: true,
+        }),
+      ]);
+      expect(errors[0]).toBeInstanceOf(Error);
+      expect(warnSpy.mock.calls.flat()).toEqual([
+        '[Lynx] Structural issues:',
+        '  /repo/src/app.ts: ViewEncapsulation.ShadowDom is not supported',
+      ]);
+    });
+
+    it("'error' fails every build until the next compile, as Angular's errors do", () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const reporter = createLynxDiagnosticsReporter('error');
+
+      reporter.collect([diagnostic('/repo/src/app.ts')]);
+      reporter.report(modules('/repo/src/app.ts'));
+      // A rebuild without an Angular compile, e.g. a global CSS edit.
+      expect(reporter.report(modules('/repo/src/app.ts'))).toHaveLength(1);
+
+      reporter.collect([]);
+      expect(reporter.report(modules('/repo/src/app.ts'))).toEqual([]);
+    });
+
+    it("'off' reports no tag", () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const reporter = createLynxDiagnosticsReporter('off');
+
+      reporter.collect([diagnostic('/repo/src/app.ts'), structural]);
+
+      expect(reporter.report(modules('/repo/src/app.ts'))).toEqual([]);
+      expect(warnSpy.mock.calls.flat()).toEqual([
+        '[Lynx] Structural issues:',
+        '  /repo/src/app.ts: ViewEncapsulation.ShadowDom is not supported',
+      ]);
+    });
+  });
+});
+
+describe('resolveHtmlElementChecks', () => {
+  it("is 'warning' without an option", () => {
+    expect(resolveHtmlElementChecks(undefined, undefined)).toBe('warning');
+    expect(resolveHtmlElementChecks(undefined, {})).toBe('warning');
+  });
+
+  it("takes angular.json's build option, which the plugin's own option replaces", () => {
+    expect(
+      resolveHtmlElementChecks(undefined, { htmlElementChecks: 'error' }),
+    ).toBe('error');
+    expect(
+      resolveHtmlElementChecks('off', { htmlElementChecks: 'error' }),
+    ).toBe('off');
+  });
+
+  it('throws for a level that is none of the three', () => {
+    expect(() =>
+      resolveHtmlElementChecks(undefined, { htmlElementChecks: 'loud' }),
+    ).toThrow(
+      `pluginAngularLynx(): htmlElementChecks must be 'warning', 'error' or 'off', not "loud".`,
+    );
+  });
+});
+
+describe('readLynxDrawnTags', () => {
+  const roots: string[] = [];
+  const makeRoot = (files: Record<string, string>): string => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lynx-drawn-tags-'));
+    roots.push(root);
+    fs.writeFileSync(path.join(root, 'package.json'), '{}');
+    for (const [file, contents] of Object.entries(files)) {
+      const full = path.join(root, 'node_modules/@blotch/angular-lynx', file);
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, contents);
+    }
+    return root;
+  };
+  const manifest = JSON.stringify({
+    name: '@blotch/angular-lynx',
+    exports: {
+      './package.json': './package.json',
+      './drawn-tags.json': './drawn-tags.json',
+    },
+  });
+
+  afterEach(() => {
+    for (const root of roots.splice(0)) {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('reads the drawn tags of the runtime the app resolves, each with its element', () => {
+    const root = makeRoot({
+      'package.json': manifest,
+      'drawn-tags.json': JSON.stringify({ div: 'view', view: 'view' }),
+    });
+
+    expect(readLynxDrawnTags(root)).toEqual(
+      new Map([
+        ['div', 'view'],
+        ['view', 'view'],
+      ]),
+    );
+  });
+
+  it("is undefined when the runtime or its drawn-tags.json can't be read", () => {
+    // No runtime installed.
+    const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'lynx-drawn-tags-'));
+    roots.push(empty);
+    expect(readLynxDrawnTags(empty)).toBeUndefined();
+    // A runtime from before the file.
+    expect(
+      readLynxDrawnTags(
+        makeRoot({
+          'package.json': JSON.stringify({
+            name: '@blotch/angular-lynx',
+            exports: { './package.json': './package.json' },
+          }),
+        }),
+      ),
+    ).toBeUndefined();
+    // A file that isn't an object of tags.
+    for (const contents of ['[]', 'null', '{"div": 1}', '{']) {
+      expect(
+        readLynxDrawnTags(
+          makeRoot({ 'package.json': manifest, 'drawn-tags.json': contents }),
+        ),
+        contents,
+      ).toBeUndefined();
+    }
   });
 });

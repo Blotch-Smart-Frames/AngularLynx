@@ -21,6 +21,7 @@
       "types": "./dist/types/blotch-angular-lynx.d.ts",
       "default": "./dist/fesm2022/blotch-angular-lynx.mjs"
     },
+    "./drawn-tags.json": "./drawn-tags.json",
     "./tailwind.css": {
       "style": "./tailwind.css",
       "default": "./tailwind.css"
@@ -32,6 +33,7 @@
   },
   "scripts": {
     "build:schematics": "tsc -p tsconfig.schematics.json",
+    "generate:drawn-tags": "node scripts/drawn-tags.mts",
     "build": "npm run build:schematics && ng-packagr -p ng-package.json -c tsconfig.lib.prod.json",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

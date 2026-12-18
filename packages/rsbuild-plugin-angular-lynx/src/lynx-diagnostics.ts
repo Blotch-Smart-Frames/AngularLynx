@@ -1,40 +1,125 @@
 // cspell:words ɵɵelement ɵɵrepeater ɵɵelementStart ɵɵdomElement ɵɵdomElementStart
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
+import {
+  componentSelectorsOf,
+  couldSelectTag,
+  tagsWithoutComponent,
+} from './component-hosts.js';
 
 /**
- * HTML tags that don't work on Lynx, which a build warns about.
- * Key: HTML tag name. Value: the Lynx element to use instead (null = none).
+ * How the build reports the tags in templates that the runtime draws as a
+ * plain `<view>`, because Lynx has no element for them (`<dialog>`,
+ * `<table>`, an SVG `<path>`):
  *
- * The common tags aren't here: the runtime renders each as a Lynx element
- * (`div` as a view, `p` as a text, `img` as an image; see its
- * lynx-document/web-tags.ts), so they need no warning. A test keeps the two
- * apart. These render as a plain `<view>`, with a warning at run time too.
+ * - `'warning'`, the default: as warnings, which leave the build passing.
+ * - `'error'`: as errors, which fail it.
+ * - `'off'`: not at all.
+ *
+ * The same levels as `cssChecks`, `elementChecks` and `scriptChecks`.
  */
-const HTML_ELEMENT_SUGGESTIONS: Record<string, string | null> = {
-  // A <details> doesn't open and close on Lynx.
-  details: 'view',
-  summary: 'text',
-  // Text a <view> holds doesn't show, and <pre>'s spaces would collapse.
-  pre: 'text',
-  legend: 'text',
-  caption: 'text',
-  // Table elements → <view> (use flex/grid)
-  table: 'view',
-  thead: 'view',
-  tbody: 'view',
-  tfoot: 'view',
-  tr: 'view',
-  td: 'view',
-  th: 'view',
-  // No Lynx equivalent. (<video> and <canvas> are Lynx elements, and
-  // <canvas> is the runtime's, with WebGL2.)
-  select: null,
-  option: null,
-  audio: null,
-  iframe: null,
-  br: null,
+export type HtmlElementChecks = 'warning' | 'error' | 'off';
+
+/** The values `htmlElementChecks` takes, for checking angular.json's. */
+const LEVELS: readonly HtmlElementChecks[] = ['warning', 'error', 'off'];
+
+/**
+ * The level a build uses: the plugin's own option wins, as `cssChecks`'
+ * does, since a plain rspeedy app has no Angular CLI build options to set it
+ * in. Otherwise angular.json's `htmlElementChecks` build option, and
+ * `'warning'` without either.
+ *
+ * @param option - The plugin's `htmlElementChecks` option.
+ * @param buildOptions - The Angular CLI's build options, under `ng build` or
+ *   `ng serve`.
+ * @returns The level to report at.
+ * @throws When the level is none of the three, which a JavaScript config
+ *   can pass.
+ */
+export const resolveHtmlElementChecks = (
+  option: HtmlElementChecks | undefined,
+  buildOptions: Readonly<Record<string, unknown>> | undefined,
+): HtmlElementChecks => {
+  const value = option ?? buildOptions?.['htmlElementChecks'] ?? 'warning';
+  if (!LEVELS.includes(value as HtmlElementChecks)) {
+    // A plain rspeedy app's lynx.config.ts may be JavaScript, which nothing
+    // type-checks.
+    throw new Error(
+      `pluginAngularLynx(): htmlElementChecks must be 'warning', 'error' or 'off', not ${JSON.stringify(value)}.`,
+    );
+  }
+  return value as HtmlElementChecks;
 };
+
+const RUNTIME = '@blotch/angular-lynx';
+
+/**
+ * Reads the tags the runtime draws as a Lynx element, each with its element
+ * (`div` a `view`, `view` itself), from `@blotch/angular-lynx/drawn-tags.json`
+ * in the copy of the runtime the app at `root` resolves. The runtime writes
+ * the file from its own list (LYNX_DRAWN_TAGS), so the build reports exactly
+ * the tags the runtime it builds with falls back on.
+ *
+ * @param root - The app's directory.
+ * @returns The tags and their elements, or undefined when the runtime or the
+ *   file can't be read, or the file isn't an object of tags.
+ */
+export const readLynxDrawnTags = (
+  root: string,
+): ReadonlyMap<string, string> | undefined => {
+  try {
+    const file = createRequire(path.join(root, 'package.json')).resolve(
+      `${RUNTIME}/drawn-tags.json`,
+    );
+    const tags: unknown = JSON.parse(fs.readFileSync(file, 'utf-8'));
+    if (typeof tags !== 'object' || tags === null || Array.isArray(tags)) {
+      return undefined;
+    }
+    const entries = Object.entries(tags);
+    return entries.every(([, element]) => typeof element === 'string')
+      ? new Map(entries as [string, string][])
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * What to write instead of some of the tags the runtime draws as a plain
+ * `<view>`, each with its message: the Lynx element to use (null when there's
+ * none). Every other such tag gets a message of its own (see
+ * scanCompiledOutputForHtmlElements).
+ *
+ * Which tags are reported comes from the runtime (readLynxDrawnTags), not
+ * from here: a tag the runtime draws needs no message, even if it's here.
+ */
+const HTML_ELEMENT_SUGGESTIONS: ReadonlyMap<string, string | null> = new Map(
+  Object.entries({
+    // A <details> doesn't open and close on Lynx.
+    details: 'view',
+    summary: 'text',
+    // Text a <view> holds doesn't show, and <pre>'s spaces would collapse.
+    pre: 'text',
+    legend: 'text',
+    caption: 'text',
+    // Table elements → <view> (use flex/grid)
+    table: 'view',
+    thead: 'view',
+    tbody: 'view',
+    tfoot: 'view',
+    tr: 'view',
+    td: 'view',
+    th: 'view',
+    // No Lynx equivalent. (<video> and <canvas> are Lynx elements, and
+    // <canvas> is the runtime's, with WebGL2.)
+    select: null,
+    option: null,
+    audio: null,
+    iframe: null,
+    br: null,
+  }),
+);
 
 /**
  * Extracts all element tag names from Angular AOT-compiled JS.
@@ -49,9 +134,14 @@ const HTML_ELEMENT_SUGGESTIONS: Record<string, string | null> = {
 const collectElementTags = (code: string): Set<string> => {
   const chainPattern =
     /ɵɵ(?:element|domElement)(?:Start)?\([^)]*\)(?:\([^)]*\))*/g;
-  const tagExtractor = /\(\d+,\s*["']([a-z][a-z0-9-]*)["']/g;
+  // Tags keep the case the template wrote them in: Angular passes an SVG
+  // child such as `linearGradient` or `clipPath` to the renderer as it is.
+  // A tag is whatever follows its first letter up to the quote: Angular's
+  // lexer takes `<dialog_box>`, `<my.tag>` and `<a$b>`, and the runtime draws
+  // each as a plain view.
+  const tagExtractor = /\(\d+,\s*["']([a-zA-Z][^"']*)["']/g;
   const repeaterPattern =
-    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-z][a-z0-9-]*)["']/g;
+    /ɵɵrepeaterCreate\(\d+,\s*\w+,\s*\d+,\s*\d+,\s*["']([a-zA-Z][^"']*)["']/g;
 
   const tags = new Set<string>();
   let match: RegExpExecArray | null;
@@ -90,37 +180,67 @@ export type LynxDiagnostic = {
   excusedByStylesheet?: (css: string) => boolean;
 };
 
+const codeOf = (contents: string | Uint8Array): string =>
+  typeof contents === 'string' ? contents : Buffer.from(contents).toString();
+
 /**
- * Scans Angular AOT-compiled output for HTML elements used in templates.
+ * Scans Angular AOT-compiled output for the tags the runtime draws as a
+ * plain `<view>` in their place: every tag without a hyphen that isn't one
+ * it draws as a Lynx element (`drawnTags`), such as an HTML element Lynx has
+ * none for (`<dialog>`, `<table>`), an SVG child (`<path>`,
+ * `<linearGradient>`) or a misspelled tag. Tags are matched by case, as the
+ * runtime matches them. The runtime warns about each on the device, as it
+ * creates it.
  *
  * Angular's compiler emits ɵɵelementStart(idx, "tag") and ɵɵelement(idx, "tag")
- * for every template element. We regex-match these to detect the HTML tags
- * that fall back to a plain <view> at runtime (HTML_ELEMENT_SUGGESTIONS).
+ * for every template element, a `templateUrl`'s included, which this
+ * regex-matches. Not reported: a tag with a hyphen (a component's host, a
+ * custom element, a Lynx element such as `scroll-view`), and an element a
+ * component the compiled files define selects, by its tag, attributes and
+ * classes as Angular matches them (component-hosts.ts): a component's host
+ * is meant to be a view. So `table[appTable]` keeps `<table appTable>` from
+ * being reported, not a bare `<table>`. `<ng-container>` and `<ng-template>`
+ * are compiled to other instructions, and make no element.
+ *
+ * @param fileCache - The compiled files.
+ * @param drawnTags - The tags the runtime draws, from readLynxDrawnTags.
  */
 export const scanCompiledOutputForHtmlElements = (
   fileCache: Map<string, string | Uint8Array>,
+  drawnTags: ReadonlyMap<string, string>,
 ): LynxDiagnostic[] => {
   const diagnostics: LynxDiagnostic[] = [];
+  const codes = new Map(
+    [...fileCache]
+      .filter(([file]) => !file.includes('node_modules'))
+      .map(([file, contents]) => [file, codeOf(contents)]),
+  );
+  const selectors = [...codes.values()].flatMap(componentSelectorsOf);
 
-  for (const [file, contents] of fileCache) {
-    if (file.includes('node_modules')) continue;
-
-    const code =
-      typeof contents === 'string'
-        ? contents
-        : Buffer.from(contents).toString();
-
-    const tags = collectElementTags(code);
+  for (const [file, code] of codes) {
     const fileName = path.relative(process.cwd(), file);
+    // Parsed only for a tag a component might select.
+    let withoutComponent: Set<string> | undefined;
 
-    for (const tag of tags) {
-      if (!(tag in HTML_ELEMENT_SUGGESTIONS)) continue;
-
-      const replacement = HTML_ELEMENT_SUGGESTIONS[tag];
+    for (const tag of collectElementTags(code)) {
+      if (tag.includes('-') || drawnTags.has(tag)) continue;
+      if (selectors.some((selector) => couldSelectTag(selector, tag))) {
+        withoutComponent ??= tagsWithoutComponent(code, file, selectors);
+        // Every element with the tag is a component's host.
+        if (!withoutComponent.has(tag)) continue;
+      }
+      // HTML's tags ignore case, but the runtime looks a tag up as the
+      // template wrote it: a <DIV> is no <div>.
+      const lowercase = tag.toLowerCase();
+      const replacement = HTML_ELEMENT_SUGGESTIONS.get(lowercase);
       const message =
-        replacement !== null
-          ? `${fileName}: <${tag}> is not a Lynx element. Use <${replacement}> instead.`
-          : `${fileName}: <${tag}> has no Lynx equivalent and will not render correctly.`;
+        lowercase !== tag && drawnTags.has(lowercase)
+          ? `${fileName}: <${tag}> is drawn as a plain <view>: the runtime matches tags by case, so write <${lowercase}>.`
+          : replacement === undefined
+            ? `${fileName}: <${tag}> is not a Lynx element: the runtime draws it as a plain <view>.`
+            : replacement === null
+              ? `${fileName}: <${tag}> has no Lynx equivalent and will not render correctly.`
+              : `${fileName}: <${tag}> is not a Lynx element. Use <${replacement}> instead.`;
 
       diagnostics.push({ file, message, category: 'html-element' });
     }
@@ -222,6 +342,19 @@ const STYLESHEET = /\.(?:css|scss|sass|less)$/;
 export type BundledModule = { nameForCondition(): string | undefined };
 
 /**
+ * The error rspack reports for a tag the runtime draws as a plain `<view>`,
+ * under `htmlElementChecks: 'error'`. Pushing it into `compilation.errors`
+ * is what fails the build. The stack would point into this plugin.
+ */
+const toHtmlElementError = ({
+  message,
+}: LynxDiagnostic): Error & { hideStack: boolean } =>
+  Object.assign(new Error(message), {
+    name: 'LynxHtmlElementError',
+    hideStack: true,
+  });
+
+/**
  * Holds each Angular compile's Lynx diagnostics until rspack has built the
  * module graph, then reports the ones for files the bundle contains.
  *
@@ -233,25 +366,47 @@ export type BundledModule = { nameForCondition(): string | undefined };
  * the imports left after types are removed, so its module graph is the set of
  * files that actually ship.
  *
- * The diagnostics are reported once per Angular compile, as they were before
+ * The diagnostics are printed once per Angular compile, as they were before
  * this filter: a rebuild that doesn't recompile (e.g. a global CSS edit)
- * doesn't print them again.
+ * doesn't print them again. With `htmlElementChecks: 'error'`, the tags the
+ * runtime draws as a plain view are errors instead, which every build until
+ * the next compile returns, as Angular's own errors stay until then: a
+ * rebuild that doesn't recompile still contains the template.
+ *
+ * @param htmlElementChecks - The level `htmlElementChecks` reports tags at.
  */
-export const createLynxDiagnosticsReporter = () => {
+export const createLynxDiagnosticsReporter = (
+  htmlElementChecks: HtmlElementChecks = 'warning',
+) => {
   let pending: LynxDiagnostic[] | undefined;
+  let latest: LynxDiagnostic[] = [];
+  const isHtmlElement = (diagnostic: LynxDiagnostic): boolean =>
+    diagnostic.category === 'html-element';
   return {
     /** Keeps the diagnostics of the Angular compile that just ran. */
     collect(diagnostics: LynxDiagnostic[]): void {
       pending = diagnostics;
+      latest = diagnostics;
     },
-    /** Reports the kept diagnostics for the files among `modules`. */
-    report(modules: Iterable<BundledModule>): void {
-      if (!pending) return;
+    /**
+     * Prints the kept diagnostics for the files among `modules`, and returns
+     * the errors that fail the build.
+     */
+    report(modules: Iterable<BundledModule>): Error[] {
       const bundledFiles = new Set<string>();
       for (const module of modules) {
         const file = module.nameForCondition();
         if (file) bundledFiles.add(path.normalize(file));
       }
+      const bundled = (diagnostic: LynxDiagnostic): boolean =>
+        bundledFiles.has(path.normalize(diagnostic.file));
+      const errors =
+        htmlElementChecks === 'error'
+          ? latest.filter(
+              (diagnostic) => isHtmlElement(diagnostic) && bundled(diagnostic),
+            )
+          : [];
+      if (!pending) return errors.map(toHtmlElementError);
       // Read only if a diagnostic asks, and then once.
       let stylesheets: string[] | undefined;
       const bundledStylesheets = (): string[] =>
@@ -267,7 +422,8 @@ export const createLynxDiagnosticsReporter = () => {
       reportLynxDiagnostics(
         pending.filter(
           (diagnostic) =>
-            bundledFiles.has(path.normalize(diagnostic.file)) &&
+            bundled(diagnostic) &&
+            !(htmlElementChecks !== 'warning' && isHtmlElement(diagnostic)) &&
             !(
               diagnostic.excusedByStylesheet &&
               bundledStylesheets().some(diagnostic.excusedByStylesheet)
@@ -275,6 +431,7 @@ export const createLynxDiagnosticsReporter = () => {
         ),
       );
       pending = undefined;
+      return errors.map(toHtmlElementError);
     },
   };
 };

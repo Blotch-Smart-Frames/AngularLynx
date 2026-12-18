@@ -25,7 +25,7 @@ export class Dot {
 Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements/)).
 
 :::warning SVG tags in the template draw nothing
-The `<svg>` element draws only its `content` or `src`, and has no children, so `<svg><path d="…" /></svg>` in a template draws no path. Each tag inside it becomes an element of its own: an empty `<view>` for most (`<path>`, `<circle>`, `<g>`), with `Unknown element tag "path". Falling back to view element.` in the log. Put the markup in a string and bind it to `content`, as above.
+The `<svg>` element draws only its `content` or `src`, and has no children, so `<svg><path d="…" /></svg>` in a template draws no path. Each tag inside it becomes an element of its own: an empty `<view>` for most (`<path>`, `<circle>`, `<g>`), with `Unknown element tag "path". Falling back to view element.` in the log, and the build warns about each ([`htmlElementChecks`](/api/build/#build-options)). Put the markup in a string and bind it to `content`, as above.
 :::
 
 :::warning

@@ -89,7 +89,7 @@ const MARKER_CLASSES = 1;
 const MARKER_STYLES = 2;
 
 export const ELEMENT_START = new Set(['ɵɵelementStart', 'ɵɵdomElementStart']);
-const ELEMENT = new Set(['ɵɵelement', 'ɵɵdomElement']);
+export const ELEMENT = new Set(['ɵɵelement', 'ɵɵdomElement']);
 export const ELEMENT_END = new Set(['ɵɵelementEnd', 'ɵɵdomElementEnd']);
 
 /** One instruction call, with a chained call (`ɵɵelementEnd()()`) split out. */
@@ -348,7 +348,11 @@ export const definitionsOf = (
   return found;
 };
 
-const literalSelectors = (
+/**
+ * The selectors a definition's `selectors` holds, or null when it isn't a
+ * literal array of them.
+ */
+export const literalSelectors = (
   expression: ts.Expression | undefined,
 ): readonly Selector[] | null => {
   // A directive with no selector (a host directive's) matches nothing.

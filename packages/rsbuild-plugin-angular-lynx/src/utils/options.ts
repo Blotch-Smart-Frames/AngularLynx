@@ -4,7 +4,7 @@ import type { ElementChecks } from '../element-checks.js';
 import type { HtmlElementChecks } from '../lynx-diagnostics.js';
 import type { IntlApi } from '../intl/apis.js';
 import type { IntlChecks } from '../intl/checks.js';
-import type { ScriptChecks } from '../script-checks.js';
+import type { ScriptChecks, ScriptChecksAllowEntry } from '../script-checks.js';
 
 /** The frame rates Lynx's `preferredFps` page config takes. */
 export type PreferredFps = 'high' | 'auto' | 'low';
@@ -74,11 +74,15 @@ export type PluginAngularLynxOptions = {
    * end, such as `'zod/v4/core/regexes.js'` or `'src/app/slug.ts'`, not a
    * folder or a glob. `scriptChecks` then says nothing about such a pattern
    * there; one the module builds as it loads, or a string it exports, is
-   * still reported. An entry that accepts nothing in a build is a warning.
-   * The same as the `scriptChecksAllow` build option in angular.json, which
-   * this replaces when set.
+   * still reported. An entry that accepts nothing in a build is a warning;
+   * written `{ module: 'zod/v4/core/regexes.js', optional: true }`, only
+   * once its package is in the build, so it can be set ahead of a package
+   * the app will take on (and a mistyped path is quiet while the package
+   * is absent). The same
+   * as the `scriptChecksAllow` build option in angular.json, which this
+   * replaces when set.
    */
-  scriptChecksAllow?: string[] | undefined;
+  scriptChecksAllow?: ScriptChecksAllowEntry[] | undefined;
   /**
    * Make `overflow: visible` the default for every element, as on the web.
    * With `false`, elements clip their children unless they set `overflow`,

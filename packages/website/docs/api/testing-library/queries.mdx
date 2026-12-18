@@ -51,6 +51,7 @@ Testing Library's `*ByRole`, reading Lynx's accessibility attributes as a screen
   - A `<text>` without one is named by its text.
   - A `<view>` isn't named by the text inside it, since iOS doesn't read it.
   - An `accessibility-status` comes first, as iOS and Android read it: `{ name: 'Unread, Inbox' }`.
+  - An `<input>` or `<textarea>` is named without the state words that follow its label on iOS ("Email, Invalid", "Country, Collapsed"): `{ name: 'Email' }`, as a state isn't part of a name on the web. `*ByAccessibilityLabel` matches the whole label.
 - **`selected`** is the `selected` trait: `accessibility-traits="button,selected"`.
   - An active `routerLinkActive` element gets it, and `[lynxAccessibilityTraits]="{ selected: true }"` adds it.
   - iOS reads a comma-separated list, but Android reads only one trait.

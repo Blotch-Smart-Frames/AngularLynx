@@ -9,6 +9,7 @@ import {
   APPS,
   deviceName,
   type Launch,
+  MEMORY_SESSIONS,
   MOUNTS,
   percentile,
   runKey,
@@ -24,8 +25,23 @@ import {
  */
 export const CURRENT_SINCE = '2026-12-15';
 
-/** What the summary compares: launching, a screen of 5,000 elements, or scrolling. */
-export type Measure = 'launch' | 'view' | 'text' | 'image' | 'scroll';
+/**
+ * What the summary compares: launching, memory after launch, a screen of
+ * 5,000 elements, or scrolling.
+ */
+export type Measure =
+  | 'launch'
+  | 'memory'
+  | 'view'
+  | 'text'
+  | 'image'
+  | 'scroll';
+
+/**
+ * Within this fraction of each other, two numbers count as the same: a
+ * verdict says "about the same", and two sessions' AngularLynx agree.
+ */
+export const SAME = 0.05;
 
 /** How many elements the summary's big screens have: the larger of the two sizes. */
 export const MOUNT_COUNT = 5000;
@@ -70,6 +86,8 @@ export type ComparisonRow = {
   readonly theirsConditions: Conditions;
   /** The session ran AngularLynx as it is now (see {@link CURRENT_SINCE}). */
   readonly current: boolean;
+  /** The phone through every run of the session, both apps', to describe sessions that share AngularLynx's runs. */
+  readonly states: readonly PhoneState[];
 };
 
 export type Comparison = {
@@ -82,7 +100,7 @@ export type Comparison = {
 };
 
 /** The few things each kind of run says about the phone. */
-type PhoneState = {
+export type PhoneState = {
   readonly device: string;
   readonly osBuild: string;
   readonly timestamp: string;
@@ -184,6 +202,7 @@ const rowsOf = <Run extends PhoneState & { readonly app: string }>(
         session.runs.filter((run) => run.app === rival),
       ),
       current: session.date >= CURRENT_SINCE,
+      states: session.runs,
     };
   };
   const rows = RIVAL_ORDER.flatMap((rival) => {
@@ -217,6 +236,22 @@ const byNewest = <Session extends { readonly date: string }>(
   sessions: readonly Session[],
 ) => [...sessions].sort((a, b) => b.date.localeCompare(a.date));
 
+/**
+ * What a measure counts for some apps beyond their own process, each a
+ * clause for the page's sentence. A WKWebView runs and draws its page in
+ * WebKit's own processes, so Ionic Angular's memory adds those to its app's
+ * (see `MEMORY_SESSIONS`). An app listed for memory is charted only from a
+ * memory session: its launch sessions' reading is its app's process alone.
+ */
+export const ALSO_COUNTED: Partial<
+  Record<Measure, Readonly<Record<string, string>>>
+> = {
+  memory: {
+    'ionic-angular':
+      'the WebKit processes that run and draw its page are counted with its app',
+  },
+};
+
 /** Each other app's newest result for one measure, beside AngularLynx's. */
 export const compare = (measure: Measure): Comparison => {
   switch (measure) {
@@ -230,6 +265,29 @@ export const compare = (measure: Measure): Comparison => {
           })),
         ),
         fullyDrawnAgain,
+      );
+    case 'memory':
+      return rowsOf(
+        byNewest(
+          [
+            ...MEMORY_SESSIONS,
+            ...SESSIONS.filter(
+              (session) =>
+                // Its own process is a third of what a web view app takes
+                // (Ionic Angular's alone is 15 MB), so without a memory
+                // session it isn't charted rather than shown as a total.
+                !(session.rival in (ALSO_COUNTED.memory ?? {})) &&
+                !MEMORY_SESSIONS.some((other) => other.rival === session.rival),
+            ),
+          ].map((session) => ({
+            rival: session.rival,
+            date: session.id.slice(0, 10),
+            runs: session.launches,
+          })),
+        ),
+        // Every measured launch: memory barely moves with what ran before.
+        (launch: Launch) =>
+          launch.condition === 'first' ? undefined : launch.memoryMb,
       );
     case 'scroll':
       return rowsOf(
@@ -257,6 +315,66 @@ export const compare = (measure: Measure): Comparison => {
       );
   }
 };
+
+/**
+ * The other app's time over AngularLynx's from the same session: under 1 it
+ * was sooner (or, scrolling, used less CPU), over 1 later.
+ */
+export const ratioOf = (row: ComparisonRow): number => row.theirs / row.ours;
+
+/**
+ * One measure as one chart: AngularLynx drawn once, and every other app
+ * beside it, in the order they compare with AngularLynx.
+ */
+export type Chart = {
+  /**
+   * AngularLynx's runs that the chart draws: the session that measured the
+   * most of its other apps, the newest of those tied (see
+   * {@link ComparisonRow.oursKey}).
+   */
+  readonly key: string;
+  /** AngularLynx's median in that session. */
+  readonly ours: number;
+  /**
+   * Every other app, the one furthest ahead of AngularLynx first. A row
+   * whose `oursKey` isn't the chart's was measured in another session, with
+   * an AngularLynx of its own. When that AngularLynx took a different time
+   * ({@link isApart}), the row's bar compares only with its `ours`.
+   */
+  readonly rows: readonly ComparisonRow[];
+};
+
+/**
+ * Sessions differ by tens of milliseconds, and their method can too (the
+ * December sessions before the 18th recorded each launch with Instruments,
+ * which slows every app), so one AngularLynx bar can't stand for every
+ * session. The chart draws the one shared by the most apps, and every other
+ * app still compares with AngularLynx from its own session.
+ */
+export const chartOf = (rows: readonly ComparisonRow[]): Chart | undefined => {
+  // Map.groupBy is ES2024, past the website's lib.
+  const groups = new Map<string, ComparisonRow[]>();
+  for (const row of rows)
+    groups.set(row.oursKey, [...(groups.get(row.oursKey) ?? []), row]);
+  const [largest] = [...groups.values()].sort(
+    (a, b) => b.length - a.length || b[0].date.localeCompare(a[0].date),
+  );
+  if (!largest) return undefined;
+  return {
+    key: largest[0].oursKey,
+    ours: largest[0].ours,
+    rows: [...rows].sort((a, b) => ratioOf(a) - ratioOf(b)),
+  };
+};
+
+/**
+ * Whether a row's bar can't stand beside the chart's AngularLynx: it came
+ * from another session, whose AngularLynx took a different time. Where the
+ * two sessions' AngularLynx agree (as every screen of 5,000 elements and
+ * every memory reading do), the bars compare as they are.
+ */
+export const isApart = (chart: Chart, row: ComparisonRow): boolean =>
+  row.oursKey !== chart.key && Math.abs(row.ours / chart.ours - 1) >= SAME;
 
 /** Every launch in the results, each counted once (see {@link runKey}). */
 export const countRuns = (

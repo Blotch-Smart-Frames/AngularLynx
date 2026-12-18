@@ -17,7 +17,8 @@ import {
 How AngularLynx compares with the same app built in seven other frameworks, on a real iPhone: how fast it starts, builds a big screen and scrolls.
 
 - **Each app** is the same Pokédex app, built for release.
-- **Each comparison** sets an app beside AngularLynx from the same session on the phone, the two launched in turn.
+- **Each chart** has a bar for every app, and one for AngularLynx, from the session that measured the most of them.
+- **Each verdict** compares an app with AngularLynx from its own session on the phone, the apps launched in turn. When an app was measured on another day and AngularLynx's time was different then, a red line on its bar shows AngularLynx's time that day.
 - **Each number** is a median. Its device, date and battery are under it.
 
 Every app, script and raw sample is in the repository's [`benchmarks/`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks) folder.
@@ -29,6 +30,12 @@ Every app, script and raw sample is in the repository's [`benchmarks/`](https://
 How long until the app's first screen, a list of Pokémon, is complete.
 
 <Comparison measure="launch" />
+
+### Memory
+
+How much memory each app takes once its first screen is up.
+
+<Comparison measure="memory" />
 
 ### Building a big screen
 

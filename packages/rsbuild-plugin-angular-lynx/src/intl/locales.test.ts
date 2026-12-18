@@ -1,5 +1,16 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { appLocales, dataLocaleCandidates, findDataLocale } from './locales';
+import {
+  appLocales,
+  claimsSupport,
+  dataLocaleCandidates,
+  findDataLocale,
+  loadLocaleMatcher,
+  loadSupportedLocales,
+  usesData,
+} from './locales';
 
 describe('appLocales', () => {
   it('puts the source locale first, canonicalized, without repeats', () => {
@@ -53,5 +64,44 @@ describe('findDataLocale', () => {
 
   it("is undefined when there's none", () => {
     expect(findDataLocale('tlh', has)).toBeUndefined();
+  });
+});
+
+describe("FormatJS's matcher", () => {
+  // Its packages are this package's dev dependencies, as an app's own.
+  const formatJs = path.resolve(
+    import.meta.dirname,
+    '../../../../node_modules/@formatjs/intl-pluralrules',
+  );
+
+  it("disagrees with its own supportedLocalesOf on a language's only data for another script (formatjs/formatjs#8512)", () => {
+    const match = loadLocaleMatcher(formatJs);
+    const supported = loadSupportedLocales(formatJs);
+    expect(usesData(match, 'zh-TW', 'zh')).toBe(false);
+    expect(claimsSupport(supported, 'zh-TW', 'zh')).toBe(true);
+    // A pseudo-locale, neither.
+    expect(usesData(match, 'en-XA', 'en')).toBe(false);
+    expect(claimsSupport(supported, 'en-XA', 'en')).toBe(false);
+  });
+
+  it('is none where it can’t be loaded, and claims nothing then', () => {
+    const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'matcher-'));
+    try {
+      expect(loadLocaleMatcher(elsewhere)).toBeUndefined();
+      expect(loadSupportedLocales(elsewhere)).toBeUndefined();
+      // A release without the functions.
+      const dir = path.join(
+        elsewhere,
+        'node_modules/@formatjs/intl-localematcher',
+      );
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'index.js'), 'module.exports = {};');
+      expect(loadLocaleMatcher(elsewhere)).toBeUndefined();
+      expect(loadSupportedLocales(elsewhere)).toBeUndefined();
+      expect(usesData(undefined, 'zh-TW', 'zh')).toBe(true);
+      expect(claimsSupport(undefined, 'zh-TW', 'zh')).toBe(false);
+    } finally {
+      fs.rmSync(elsewhere, { recursive: true, force: true });
+    }
   });
 });

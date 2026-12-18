@@ -1,4 +1,3 @@
-import { ReplaySubject } from 'rxjs';
 import {
   afterAppEntryDefines,
   afterBackgroundModulesLoad,
@@ -55,17 +54,24 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown => {
  * `pageReady` is re-exported (bootstrapApplication awaits it).
  */
 
+/** Resolves pageReady; renderPage (below) calls it. */
+let resolvePageReady: () => void;
+
 /**
  * Resolves when the Lynx engine signals the page is ready to render.
- * `renderPage` (below) fires it; bootstrapApplication awaits it on the main
+ * `renderPage` (below) resolves it; bootstrapApplication awaits it on the main
  * thread before handing control to Angular.
  *
- * It replays, because the engine calls renderPage once per page, and a hot
- * update can bootstrap the app again after that. That includes after a first
- * bootstrap that failed, which leaves no app to tell a re-bootstrap from a
- * first boot by.
+ * A promise, because it settles once and stays settled: the engine calls
+ * renderPage once per page, and a hot update can bootstrap the app again
+ * after that. That includes after a first bootstrap that failed, which leaves
+ * no app to tell a re-bootstrap from a first boot by. Its await resumes in the
+ * microtask renderPage queues, so the first frame is still built in
+ * renderPage's turn.
  */
-export const pageReady = new ReplaySubject<void>(1);
+export const pageReady = new Promise<void>((resolve) => {
+  resolvePageReady = resolve;
+});
 
 /**
  * Lynx lifecycle callbacks. The engine calls these globals at specific points:
@@ -91,7 +97,7 @@ globalThis.renderPage = (data?: Record<string, unknown>) => {
   if (typeof lynx !== 'undefined') {
     (lynx as any).__initData = data ?? {};
   }
-  pageReady.next();
+  resolvePageReady();
 };
 
 // The main thread is where the UI is drawn, so its copy of LynxInitData must

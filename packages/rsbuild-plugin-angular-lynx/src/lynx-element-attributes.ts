@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as ts from 'typescript';
+import { WEB_TAG_ELEMENTS } from './drawn-tags.js';
 
 /**
  * What LYNX_ELEMENTS declares, for the template checks of a component that
@@ -29,81 +30,6 @@ const RUNTIME = '@blotch/angular-lynx';
 
 /** A tag on its own, with no attribute, class or pseudo-class. */
 const PLAIN_TAG = /^[a-z][a-z0-9-]*$/;
-
-/**
- * The HTML tags the runtime renders as a Lynx element: a `<div>` is a
- * `<view>`, a `<span>` a `<text>` and an `<img>` an `<image>`. The runtime's
- * `lynx-document/web-tags.ts` has the lists; a test keeps this copy the same.
- * The runtime sets a Lynx attribute on one as it does on the element it
- * renders as, so `<div [accessibility-label]="label">` works, though no
- * directive declares the attribute for the template checker.
- */
-const WEB_TEXT_TAGS = [
-  'span',
-  'p',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'a',
-  'button',
-  'label',
-  'strong',
-  'b',
-  'em',
-  'i',
-  'small',
-  'code',
-  's',
-  'u',
-  'mark',
-  'sub',
-  'sup',
-  'abbr',
-  'cite',
-  'q',
-  'time',
-  'del',
-  'ins',
-  'kbd',
-  'samp',
-  'var',
-  'dfn',
-];
-const WEB_VIEW_TAGS = [
-  'div',
-  'section',
-  'article',
-  'aside',
-  'header',
-  'footer',
-  'main',
-  'nav',
-  'ul',
-  'ol',
-  'li',
-  'dl',
-  'dt',
-  'dd',
-  'form',
-  'fieldset',
-  'figure',
-  'figcaption',
-  'blockquote',
-  'address',
-  'hgroup',
-  'search',
-  'menu',
-  'hr',
-];
-export const WEB_TAG_ELEMENTS: ReadonlyMap<string, 'view' | 'text' | 'image'> =
-  new Map([
-    ...WEB_TEXT_TAGS.map((tag) => [tag, 'text'] as const),
-    ...WEB_VIEW_TAGS.map((tag) => [tag, 'view'] as const),
-    ['img', 'image'],
-  ]);
 
 /** What a directive's type declaration says about it. */
 type DeclaredDirective = {
@@ -261,6 +187,9 @@ export const parseLynxElementAttributes = (
   const common = new Set(
     [...(first ?? [])].filter((name) => rest.every((known) => known.has(name))),
   );
+  // The runtime sets a Lynx attribute on an HTML tag it renders as a Lynx
+  // element as it does on that element, so `<div [accessibility-label]="x">`
+  // works, though no directive declares the attribute for the checker.
   for (const [tag, element] of WEB_TAG_ELEMENTS) {
     const known = attributes.get(element);
     if (known) attributes.set(tag, known);

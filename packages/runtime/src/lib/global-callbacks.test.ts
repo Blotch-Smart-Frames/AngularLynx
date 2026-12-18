@@ -83,26 +83,26 @@ describe('global-callbacks', () => {
       await load({ mainThread: false });
     });
 
-    it('renderPage fires the pageReady subject', async () => {
+    it('renderPage resolves pageReady', async () => {
       const mod = await import('./global-callbacks');
       let fired = false;
-      mod.pageReady.subscribe(() => {
+      void mod.pageReady.then(() => {
         fired = true;
       });
+      await Promise.resolve();
+      expect(fired).toBe(false);
+
       (globalThis as any).renderPage();
+      await Promise.resolve();
       expect(fired).toBe(true);
     });
 
     // The engine calls renderPage once per page; a hot update bootstraps the
     // app again later and must not wait for another.
-    it('pageReady replays to a later subscriber', async () => {
+    it('pageReady stays resolved for a later await', async () => {
       const mod = await import('./global-callbacks');
       (globalThis as any).renderPage();
-      let fired = false;
-      mod.pageReady.subscribe(() => {
-        fired = true;
-      });
-      expect(fired).toBe(true);
+      await expect(mod.pageReady).resolves.toBeUndefined();
     });
 
     it('updatePage does not throw without a lynx global', () => {
@@ -146,11 +146,12 @@ describe('global-callbacks', () => {
       const lynx: Record<string, unknown> = {};
       const mod = await load({ mainThread: true, lynx });
       let seen: unknown;
-      mod.pageReady.subscribe(() => {
+      const ready = mod.pageReady.then(() => {
         seen = lynx['__initData'];
       });
 
       (globalThis as any).renderPage({ userId: 'abc' });
+      await ready;
 
       expect(seen).toEqual({ userId: 'abc' });
     });

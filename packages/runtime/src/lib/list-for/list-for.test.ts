@@ -1978,4 +1978,60 @@ describe('*lynxListFor', () => {
 
     expect(() => show(0)).toThrow(/goes on a <list-item>/);
   });
+
+  it('hides the fields of its items behind an open modal on Android, built before it opened or while it is', async () => {
+    @Component({
+      selector: 'field-rows-host',
+      imports: [LynxListFor],
+      schemas: [CUSTOM_ELEMENTS_SCHEMA],
+      encapsulation: ViewEncapsulation.None,
+      template: `
+        <list>
+          <list-item *lynxListFor="let row of rows"><input /></list-item>
+        </list>
+        @if (open()) {
+          <view accessibility-exclusive-focus="true"></view>
+        }
+      `,
+    })
+    class FieldRowsHost {
+      readonly rows = [];
+      readonly open = signal(false);
+    }
+    vi.stubGlobal('SystemInfo', { platform: 'Android' });
+    const fixture = TestBed.createComponent(FieldRowsHost);
+    fixture.detectChanges();
+    setInputs(directives.at(-1)!, { rows: rowsOf(3) });
+    await update(fixture);
+    /**
+     * What native has of the field in item element `sign`: Lynx keeps a
+     * screen reader in a modal only for its <view>s and <text>s.
+     */
+    const fieldHidden = (sign: number): unknown =>
+      byId(sign).children[0]!.attrs.get('accessibility-elements-hidden');
+    const before = show(0)!;
+
+    try {
+      fixture.componentInstance.open.set(true);
+      await update(fixture);
+      // Built while it's open, in componentAtIndex: its own flush draws it
+      // hidden.
+      const during = show(1)!;
+
+      expect(fieldHidden(before)).toBe(true);
+      expect(fieldHidden(during)).toBe(true);
+
+      fixture.componentInstance.open.set(false);
+      await update(fixture);
+
+      expect(fieldHidden(before)).toBe(false);
+      expect(fieldHidden(during)).toBe(false);
+    } finally {
+      fixture.componentInstance.open.set(false);
+      await update(fixture);
+      fixture.destroy();
+      vi.unstubAllGlobals();
+      vi.stubGlobal('__MAIN_THREAD__', true);
+    }
+  });
 });

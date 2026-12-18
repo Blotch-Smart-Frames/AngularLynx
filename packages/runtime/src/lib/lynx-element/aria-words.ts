@@ -36,6 +36,11 @@ export type AccessibilityWords = {
    * button that is saving.
    */
   readonly busy: string;
+  /**
+   * `aria-invalid="true"` (or `"grammar"`, `"spelling"`): a field whose value
+   * was refused, such as a wrong password.
+   */
+  readonly invalid: string;
   /** `aria-selected="true"`, on Android, which has no selected state. */
   readonly selected: string;
   /** `aria-disabled="true"`, on Android, which has no disabled state. */
@@ -84,6 +89,7 @@ export const ENGLISH_ACCESSIBILITY_WORDS: AccessibilityWords = {
   expanded: 'Expanded',
   collapsed: 'Collapsed',
   busy: 'Busy',
+  invalid: 'Invalid',
   selected: 'Selected',
   disabled: 'Disabled',
   percent: (percent) => `${percent}%`,

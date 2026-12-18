@@ -28,7 +28,7 @@
  *
  * Note a Promise/`await` continuation does NOT escape the nesting: LEPUS
  * drains all pending microtasks before a native→JS call frame unwinds, so even
- * `bootstrapApplication`'s `await firstValueFrom(pageReady)` still executes
+ * `bootstrapApplication`'s `await pageReady` still executes
  * nested inside the original `renderPage()` call, not after it returns. The
  * only genuine escape is a macrotask: `setTimeout` schedules a fresh top-level
  * task that native's message loop invokes only after the current call frame

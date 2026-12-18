@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { Subject } from 'rxjs';
+import { listeners } from '../listeners';
 
 /**
  * What the app draws in: `'system'` follows the device's appearance, and
@@ -29,7 +29,7 @@ const browserDark = signal(false);
  * page, which follows them outside Angular, where no effect can run. Signal
  * readers such as LynxTheme don't need it.
  */
-export const colorSchemeChanges = new Subject<void>();
+export const colorSchemeChanges = /*#__PURE__*/ listeners<void>();
 
 /** The app's choice, as a signal. */
 export const colorSchemePreference = preference.asReadonly();
@@ -38,7 +38,7 @@ export const colorSchemePreference = preference.asReadonly();
 export const setColorSchemePreference = (scheme: LynxColorScheme): void => {
   if (preference() === scheme) return;
   preference.set(scheme);
-  colorSchemeChanges.next();
+  colorSchemeChanges.emit();
 };
 
 let stopWatching: (() => void) | undefined;
@@ -60,7 +60,7 @@ export const watchBrowserColorScheme = (win: Window | undefined): void => {
   if (!query) return;
   const update = () => {
     browserDark.set(query.matches);
-    colorSchemeChanges.next();
+    colorSchemeChanges.emit();
   };
   query.addEventListener('change', update);
   stopWatching = () => query.removeEventListener('change', update);

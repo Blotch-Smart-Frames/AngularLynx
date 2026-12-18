@@ -1040,6 +1040,19 @@ export const FLOWS: readonly Flow[] = [
     deviceFault: anyDeviceFault(stalledMetalCompiler, slowSettingsLaunch),
   },
   {
+    file: 'open-mail-app.yaml',
+    seconds: 15,
+    description:
+      'asks for the mail app, which the iOS Simulator answers with failed: it has none',
+    // Only the app's own builds have the linking module. In Lynx Explorer,
+    // openMailApp() rejects with unavailable. On Android, whether there's a
+    // mail app depends on the emulator's system image, and one that opens
+    // comes to the front over the app.
+    only: { platform: 'ios', host: 'shell' },
+    // Through the canvas page, as linking.yaml.
+    deviceFault: stalledMetalCompiler,
+  },
+  {
     file: 'app-state.yaml',
     seconds: 22,
     description: 'hears the app come back to the front',

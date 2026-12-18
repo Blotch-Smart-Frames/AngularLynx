@@ -1,3 +1,6 @@
+import { createRequire } from 'node:module';
+import path from 'node:path';
+
 /**
  * The locales an app is built for: angular.json's `i18n.sourceLocale` first,
  * then each of `i18n.locales`, canonicalized (`en-us` becomes `en-US`) and
@@ -54,3 +57,45 @@ export const findDataLocale = (
   tag: string,
   has: (candidate: string) => boolean,
 ): string | undefined => dataLocaleCandidates(tag).find(has);
+
+/**
+ * FormatJS's locale matcher, `match()` from `@formatjs/intl-localematcher`:
+ * which of `available` serves `requested`, or `defaultLocale` when none does.
+ */
+export type LocaleMatch = (
+  requested: readonly string[],
+  available: readonly string[],
+  defaultLocale: string,
+) => string;
+
+/**
+ * The locale matcher the FormatJS package in `dir` resolves locales with, as
+ * the app installed it, or `undefined` when it can't be loaded.
+ */
+export const loadLocaleMatcher = (dir: string): LocaleMatch | undefined => {
+  try {
+    const { match } = createRequire(path.join(dir, 'package.json'))(
+      '@formatjs/intl-localematcher',
+    ) as { match?: unknown };
+    return typeof match === 'function' ? (match as LocaleMatch) : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * Whether FormatJS uses `dataLocale`'s data for `tag`. Its best-fit matcher,
+ * the default, measures how far apart two locales are, as ICU's does, so it
+ * doesn't always take a shorter form of the tag: it matches a pseudo-locale
+ * (`en-XA`, `ar-XB`) only to data of its own, and `az-IR` (Arabic script) not
+ * to `az` (Latin). Given no data that serves it, FormatJS uses its default
+ * locale.
+ *
+ * @param match - FormatJS's matcher, or none to take every candidate.
+ */
+export const usesData = (
+  match: LocaleMatch | undefined,
+  tag: string,
+  dataLocale: string,
+): boolean =>
+  match === undefined || match([tag], [dataLocale], 'und') === dataLocale;

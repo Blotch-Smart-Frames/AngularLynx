@@ -14,7 +14,12 @@ import {
   UNICODE_PROPERTY_REGEX_SWC_OPTIONS,
 } from '../unicode-property-regex.js';
 import { collationData } from './collation-data.js';
-import { appLocales, findDataLocale } from './locales.js';
+import {
+  appLocales,
+  findDataLocale,
+  loadLocaleMatcher,
+  usesData,
+} from './locales.js';
 
 export type IntlModuleOptions = {
   /** The APIs the app asked for, in the `intl` option. */
@@ -41,6 +46,11 @@ export type IntlModule = {
   readonly dataFiles: ReadonlyMap<IntlApi, ReadonlyMap<string, string>>;
   /** The app's locales FormatJS has no data for, by API. */
   readonly missingLocales: ReadonlyMap<IntlApi, readonly string[]>;
+  /**
+   * For those of them that have data under a shorter form of their tag,
+   * which FormatJS doesn't use for them, that form: `en` for `en-XA`.
+   */
+  readonly unusedDataLocales: ReadonlyMap<string, string>;
 };
 
 /**
@@ -121,6 +131,7 @@ export const renderIntlModule = ({
   ];
   const dataFiles = new Map<IntlApi, Map<string, string>>();
   const missingLocales = new Map<IntlApi, string[]>();
+  const unusedDataLocales = new Map<string, string>();
   for (const { api, package: name, ownData } of packages) {
     const dir = dirs.get(name)!;
     imports.push(path.join(dir, 'polyfill.js'));
@@ -130,12 +141,20 @@ export const renderIntlModule = ({
     // The source locale's data loads first: FormatJS falls back to the
     // first locale it has data for.
     const loaded = new Set<string>();
+    const hasData = (candidate: string): boolean =>
+      fs.existsSync(path.join(dir, 'locale-data', `${candidate}.js`));
+    // Data the polyfill's own matcher won't use for a tag is as good as
+    // none: on a device, the tag resolves to the phone's language instead.
+    const match = loadLocaleMatcher(dir);
     for (const tag of tags) {
-      const dataLocale = findDataLocale(tag, (candidate) =>
-        fs.existsSync(path.join(dir, 'locale-data', `${candidate}.js`)),
+      const dataLocale = findDataLocale(
+        tag,
+        (candidate) => hasData(candidate) && usesData(match, tag, candidate),
       );
       if (dataLocale === undefined) {
         missingLocales.set(api, [...(missingLocales.get(api) ?? []), tag]);
+        const unused = findDataLocale(tag, hasData);
+        if (unused !== undefined) unusedDataLocales.set(tag, unused);
         continue;
       }
       const file = path.join(dir, 'locale-data', `${dataLocale}.js`);
@@ -164,8 +183,48 @@ export const renderIntlModule = ({
     canonicalLocalesSource,
     dataFiles,
     missingLocales,
+    unusedDataLocales,
   };
 };
+
+/**
+ * `a`, `a and b`, `a, b and c`.
+ */
+const listOf = (items: readonly string[]): string =>
+  items.length < 2
+    ? items.join('')
+    : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]!}`;
+
+/**
+ * A warning for each of the app's locales FormatJS has no data for, with the
+ * APIs that lack it. Such a locale doesn't fail: FormatJS formats it in its
+ * default locale, the phone's language when the app has data for that (see
+ * runtime.ts), so it formats differently on each phone, and the fallback is
+ * the first of the app's locales with data, the source locale's first.
+ *
+ * @param tags - The app's locales, as {@link appLocales} gives them.
+ */
+export const missingLocaleWarnings = (
+  { missingLocales, unusedDataLocales }: IntlModule,
+  tags: readonly string[],
+): string[] =>
+  tags.flatMap((tag) => {
+    const apis = [...missingLocales]
+      .filter(([, missing]) => missing.includes(tag))
+      .map(([api]) => api);
+    if (apis.length === 0) return [];
+    const unused = unusedDataLocales.get(tag);
+    const fallback = tags.find((other) =>
+      apis.every((api) => !missingLocales.get(api)!.includes(other)),
+    );
+    const fix =
+      tag === tags[0]
+        ? `Set angular.json's i18n.sourceLocale to one it has data for${unused === undefined ? '' : `, such as ${unused}`}.`
+        : `Leave ${tag} out of angular.json's i18n.locales${unused === undefined ? '' : `, or list ${unused} in its place`}.`;
+    return [
+      `${listOf(apis.map((api) => `Intl.${api}`))}: FormatJS has no data for ${tag}${unused === undefined ? '' : ` (it doesn't use ${unused}'s for it)`}, so ${apis.length === 1 ? 'it formats' : 'they format'} ${tag} in the phone's language, which differs from phone to phone${fallback === undefined ? '' : `, or in ${fallback} when the app has no data for that`}. ${fix}`,
+    ];
+  });
 
 /**
  * The runtime half, which the plugin's own build emits next to its index
@@ -209,10 +268,9 @@ export const applyIntl = (
   const rootPath = api.context.rootPath;
   const runtimePath = options.runtimePath ?? RUNTIME_PATH;
   const module = renderIntlModule({ ...options, rootPath, runtimePath });
-  for (const [intlApi, tags] of module.missingLocales) {
-    api.logger.warn(
-      `Intl.${intlApi}: FormatJS has no data for ${tags.join(', ')}, so it formats ${tags.length === 1 ? 'it' : 'them'} in the source locale.`,
-    );
+  const tags = appLocales(options.sourceLocale, options.locales);
+  for (const warning of missingLocaleWarnings(module, tags)) {
+    api.logger.warn(warning);
   }
   const dir = path.join(
     rootPath,

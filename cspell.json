@@ -430,6 +430,7 @@
     "livelocked",
     "livelocking",
     "lmdb",
+    "localematcher",
     "logcat",
     "longpress",
     "longtap",

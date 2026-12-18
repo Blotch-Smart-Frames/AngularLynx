@@ -28,8 +28,7 @@ export type ScaffoldOptions = {
   /**
    * Set when the packages are a release from the public registry rather
    * than this checkout's, packed: such a release can be from before a change
-   * the checks expect (see {@link pinsOwnVersion} and
-   * {@link listsClientTypes}).
+   * the checks expect (see {@link listsClientTypes}).
    */
   readonly published?: boolean;
   /**
@@ -111,7 +110,6 @@ export const scaffoldApp = async (
     appDir,
     options.version,
     options.packageManager,
-    pinsOwnVersion(options),
     listsClientTypes(options),
   );
   if (options.tailwind) {
@@ -151,13 +149,7 @@ export const scaffoldApp = async (
   useHelloInApp(appDir);
   if (!options.buildOnly) {
     await buildApp(appDir, pm, registry, context, ['lynx']);
-    await addTestingAndRunTests(
-      appDir,
-      pm,
-      exec,
-      options.version,
-      pinsOwnVersion(options),
-    );
+    await addTestingAndRunTests(appDir, pm, exec, options.version);
     // dolan's theme maps its colors for Tailwind, so it needs Tailwind: on
     // Tailwind 3, the plugin it copies imports it.
     if (options.tailwind) {
@@ -290,7 +282,6 @@ const addTestingAndRunTests = async (
   pm: PackageManagerCommands,
   exec: (command: string, args: string[]) => Promise<{ output: string }>,
   version: string,
-  pinned: boolean,
 ) => {
   step(
     'Layer 2: ng generate @blotch/angular-lynx:add-testing, then run the tests',
@@ -321,12 +312,11 @@ const addTestingAndRunTests = async (
   const { scripts, devDependencies } = readJson<PackageJson>(
     path.join(appDir, 'package.json'),
   );
-  checkOwnVersion(
+  checkOwnRange(
     devDependencies,
     '@blotch/angular-lynx-testing-library',
     version,
     'add-testing',
-    pinned,
   );
   check(
     scripts?.['test'] === 'ng test',
@@ -749,29 +739,9 @@ const isAfter = (version: string, release: readonly number[]) => {
 };
 
 /**
- * The last release whose schematics saved our packages as a `^` range of
- * themselves, before `ng add` pinned them. A run against it (`--registry
- * public` before the next release is out) checks for what it wrote.
- */
-const lastRangedRelease = [22, 3, 10] as const;
-
-/**
- * Whether the packages under test pin themselves: this checkout's always do,
- * and so does a published release after {@link lastRangedRelease} (or a
- * prerelease of one).
- */
-const pinsOwnVersion = ({
-  version,
-  published,
-}: Pick<ScaffoldOptions, 'version' | 'published'>) =>
-  !published || isAfter(version, lastRangedRelease);
-
-/**
  * The last release whose `ng add` wrote the build's client types to
  * `src/rspeedy-env.d.ts`, before it listed them in tsconfig.app.json's
  * `types`: npm's newest version and the newest tag when the change was made.
- * It happens to equal {@link lastRangedRelease}, but the two changes are
- * separate, so each keeps its own cutoff.
  */
 const lastEnvFileRelease = [22, 3, 10] as const;
 
@@ -789,35 +759,24 @@ const listsClientTypes = ({
   !published || isAfter(version, lastEnvFileRelease);
 
 /**
- * Checks that a schematic added one of our packages at exactly the release it
- * shipped in. checkInstalledPackages can't see a stale version or a range:
- * while this release is the newest, `^22.2.1` installs it too. They only go
- * wrong after the next release, when an older `ng add` would install newer
- * builders.
- *
- * A release from before the pin (`pinned` false) is checked for the `^`
- * range it wrote, and the runtime, which `ng add` then left as the package
- * manager saved it, is not checked (`ranged: 'unchecked'`).
+ * Checks that a schematic added one of our packages as a `^` range of the
+ * release it shipped in, as Angular's `ng add` and `ng new` save Angular's
+ * packages. checkInstalledPackages can't see a stale range: while this
+ * release is the newest, `^22.2.1` installs it too. The range only goes wrong
+ * after the next release, when an older `ng add` would install newer
+ * builders. Our packages' exact peers on the runtime (see `readInternalPeers`
+ * in packages/release/src/packages.ts) keep the app on one release, not a pin
+ * here.
  */
-const checkOwnVersion = (
-  dependencies: Record<string, string> | undefined,
+const checkOwnRange = (
+  devDependencies: Record<string, string> | undefined,
   name: string,
   version: string,
   schematic: string,
-  pinned: boolean,
-  {
-    field = 'devDependencies',
-    ranged = 'caret',
-  }: {
-    readonly field?: 'dependencies' | 'devDependencies';
-    readonly ranged?: 'caret' | 'unchecked';
-  } = {},
 ) => {
-  if (!pinned && ranged === 'unchecked') return;
-  const expected = pinned ? version : `^${version}`;
   check(
-    dependencies?.[name] === expected,
-    `${schematic} left ${name}@${dependencies?.[name]} in ${field}, not ${expected}. Our packages must be at exactly the release the schematic shipped in (ownVersion in ng-add/versions.ts).`,
+    devDependencies?.[name] === `^${version}`,
+    `${schematic} added ${name}@${devDependencies?.[name]} to devDependencies, not ^${version}. Our packages must be added at a ^ range of the release the schematic shipped in (ownVersionRange in ng-add/versions.ts), as Angular saves its own.`,
   );
 };
 
@@ -866,7 +825,6 @@ const checkGeneratedProject = (
   appDir: string,
   version: string,
   packageManager: PackageManager,
-  pinned: boolean,
   clientTypesInTsconfig: boolean,
 ) => {
   if (clientTypesInTsconfig) {
@@ -971,22 +929,11 @@ const checkGeneratedProject = (
     Object.values(configurations).every((options) => !('mode' in options)),
     "angular.json's build configurations have a `mode` option, which Angular doesn't know.",
   );
-  checkOwnVersion(
+  checkOwnRange(
     pkg.devDependencies,
     '@blotch/angular-lynx-build',
     version,
     '`ng add`',
-    pinned,
-  );
-  // `ng add` installs the runtime with the package manager's `^`, and
-  // pinOwnVersion pins it, so `npm update` can't move it past the builders.
-  checkOwnVersion(
-    pkg.dependencies,
-    '@blotch/angular-lynx',
-    version,
-    '`ng add`',
-    pinned,
-    { field: 'dependencies', ranged: 'unchecked' },
   );
   // The builders bring rspeedy and its plugins, as @angular/build brings
   // esbuild and Vite.

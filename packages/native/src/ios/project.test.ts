@@ -2142,6 +2142,20 @@ describe('iosGenerator and the file picker', () => {
     expect(infoPlistEntries(app())).not.toContain('UIFileSharingEnabled');
   });
 
+  // Only the opt-out is written, so a project generated before the option
+  // existed, which has no key, sends the cookies as it always did.
+  it("tells the socket module to leave the app's cookies out only with webSocketCookies false", () => {
+    expect(infoPlistEntries(app({ webSocketCookies: false }))).toContain(
+      '<key>AngularLynxWebSocketCookies</key>\n<false/>',
+    );
+    expect(infoPlistEntries(app())).not.toContain(
+      'AngularLynxWebSocketCookies',
+    );
+    expect(infoPlistEntries(app({ webSocketCookies: true }))).not.toContain(
+      'AngularLynxWebSocketCookies',
+    );
+  });
+
   it('plays audio in the background only with backgroundAudio', () => {
     expect(infoPlistEntries(app({ backgroundAudio: true }))).toContain(
       '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n</array>',

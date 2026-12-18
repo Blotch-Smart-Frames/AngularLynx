@@ -27,6 +27,7 @@ describe('resolveAppOptions', () => {
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
+      webSocketCookies: true,
       storeReview: false,
       calendar: false,
       notifications: undefined,
@@ -1163,6 +1164,17 @@ describe('resolveAppOptions', () => {
     },
   );
 
+  // On by default, as a browser's handshake carries the host's cookies:
+  // only false turns them off.
+  it('sends the cookies with a WebSocket handshake unless webSocketCookies is false', () => {
+    const resolve = (value: unknown) =>
+      resolveAppOptions({ webSocketCookies: value } as never, defaults)
+        .webSocketCookies;
+    expect(resolve(undefined)).toBe(true);
+    expect(resolve(true)).toBe(true);
+    expect(resolve(false)).toBe(false);
+  });
+
   // The generators keep the module, or the Info.plist keys, for anything
   // truthy, so "false" would ship them.
   it.each([
@@ -1172,6 +1184,7 @@ describe('resolveAppOptions', () => {
     ['signInWithApple', 'false'],
     ['signInWithApple', {}],
     ['fileSharing', {}],
+    ['webSocketCookies', 'false'],
   ])('rejects %s %j', (name, value) => {
     expect(() =>
       resolveAppOptions({ [name]: value } as never, defaults),

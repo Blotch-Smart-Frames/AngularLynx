@@ -37,10 +37,44 @@ export const REPO_ROOT = path.resolve(
   '../../..',
 );
 
-// Order matters: it is the publish order. Each package is published before
-// anything that installs it, so a failed publish part-way through never leaves
-// a released package pointing at a version of a dependency that doesn't exist.
+// Order matters: it is the publish order. Each package is published after
+// every package its package.json pins or peers on (see readInternalPins and
+// readInternalPeers; findPublishOrderMismatches checks it), so each one's
+// declared dependencies are on the registry before it is. The runtime goes
+// first: the rsbuild plugin, the builders and the testing library each peer
+// on it at exactly their own version, and npm refuses to install one whose
+// runtime isn't on the registry yet.
+//
+// No order makes a release that stops part-way usable, though. The runtime's
+// `ng add` installs `@blotch/angular-lynx-build@^<its version>` and
+// `add-testing` the testing library, which come after it, so until the whole
+// release is out a new runtime's schematics fail with ETARGET. A publish that
+// stops part-way has to be finished (#1528).
 export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
+  {
+    name: '@blotch/angular-lynx',
+    dir: 'packages/runtime',
+    publishDir: 'packages/runtime/dist',
+    hasTypes: true,
+    requiredFiles: [
+      'fesm2022/blotch-angular-lynx.mjs',
+      'types/blotch-angular-lynx.d.ts',
+      'schematics/collection.json',
+      // Marks the tsc-compiled schematics as CommonJS. ng-packagr stamps
+      // `"type": "module"` on the dist package, and without this marker Node
+      // loads them as ESM and Angular CLI reports that the package "does not
+      // provide any `ng add` actions". Every factory in collection.json is
+      // also checked separately, in packages/e2e/src/check-packages.ts.
+      'schematics/package.json',
+      // The preset a library shared with a web app extends, and the types of
+      // Lynx's main thread it names, both through the package's exports.
+      'tsconfig.shared.json',
+      'main-thread-globals.d.ts',
+      // The tags the runtime draws, for the build plugin and tools that
+      // run in Node (scripts/drawn-tags.mts).
+      'drawn-tags.json',
+    ],
+  },
   {
     name: '@blotch/rsbuild-plugin-angular-lynx',
     dir: 'packages/rsbuild-plugin-angular-lynx',
@@ -90,30 +124,6 @@ export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
       'builders/unit-test/lynx-globals.mjs',
       // The app's types for asset and CSS imports.
       'client.d.ts',
-    ],
-  },
-  {
-    name: '@blotch/angular-lynx',
-    dir: 'packages/runtime',
-    publishDir: 'packages/runtime/dist',
-    hasTypes: true,
-    requiredFiles: [
-      'fesm2022/blotch-angular-lynx.mjs',
-      'types/blotch-angular-lynx.d.ts',
-      'schematics/collection.json',
-      // Marks the tsc-compiled schematics as CommonJS. ng-packagr stamps
-      // `"type": "module"` on the dist package, and without this marker Node
-      // loads them as ESM and Angular CLI reports that the package "does not
-      // provide any `ng add` actions". Every factory in collection.json is
-      // also checked separately, in packages/e2e/src/check-packages.ts.
-      'schematics/package.json',
-      // The preset a library shared with a web app extends, and the types of
-      // Lynx's main thread it names, both through the package's exports.
-      'tsconfig.shared.json',
-      'main-thread-globals.d.ts',
-      // The tags the runtime draws, for the build plugin and tools that
-      // run in Node (scripts/drawn-tags.mts).
-      'drawn-tags.json',
     ],
   },
   {
@@ -170,31 +180,57 @@ export const readInternalPins = (pkg: PublishablePackage) =>
     .map(([name, version]) => ({ name, version }));
 
 /**
- * The peer ranges of one publishable package on another (such as
- * @blotch/angular-lynx-testing-library on @blotch/angular-lynx), and the
- * version each starts at: `floor` is the version of a `^x.y.z` range, or the
- * whole range when it isn't one, so a range of another shape never matches a
+ * The peer dependencies of one publishable package on another (such as
+ * @blotch/angular-lynx-build on @blotch/angular-lynx), each at an exact
+ * version, as every Angular package peers on `@angular/core` at its own
  * version.
  *
- * Each range starts at its own release's version. A package imports what its
- * own release of the other one exports, so a floor left on an older release
- * lets npm pair it with a version that lacks those exports, and the ES module
- * then fails to link. A release never moved the testing library's
- * `^22.3.0` floor, while it imported `ɵenableFetch` and others that 22.3.0 and
- * 22.3.1 don't export (#774). `set-version.ts` moves them with the version.
+ * A package imports what its own release of the other one exports (the
+ * rsbuild plugin writes imports of the runtime's exports into the app's
+ * bundle), so it works only with that release. An exact peer makes the
+ * package manager refuse an install that pairs it with another, while the
+ * app keeps the `^` ranges `ng add` saves. A `^` floor left on an older
+ * release let npm pair the testing library with a runtime that lacked
+ * `ɵenableFetch` and others it imported, and the ES module then failed to
+ * link (#774). A range here reads as its whole text, which never matches a
+ * version, so the `consistent-package-versions` lint rule reports it.
+ * `set-version.ts` moves them with the version.
  */
 export const readInternalPeers = (pkg: PublishablePackage) =>
   Object.entries(readPackageJson(pkg).peerDependencies ?? {})
     .filter(([name]) => PUBLISHABLE_NAMES.has(name))
-    .map(([name, range]) => ({
-      name,
-      range,
-      floor: /^\^(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.exec(range)?.[1] ?? range,
-    }));
+    .map(([name, version]) => ({ name, version }));
+
+/**
+ * The pins and peers that point at a package published after the one that
+ * has them in {@link PUBLISHABLE_PACKAGES}, as "<package> → <target>". A
+ * publish that stopped between the two would leave a released package whose
+ * declared dependency isn't on the registry. Exact peers on the runtime were
+ * added once without moving it ahead of the packages that peer on it. The
+ * `consistent-package-versions` lint rule reports them.
+ */
+export const findPublishOrderMismatches = (
+  packages: readonly PublishablePackage[] = PUBLISHABLE_PACKAGES,
+  // Only the names are read, so a caller (a test's made-up order) needn't
+  // give versions.
+  internalDependencies: (
+    pkg: PublishablePackage,
+  ) => readonly { readonly name: string }[] = (pkg) => [
+    ...readInternalPins(pkg),
+    ...readInternalPeers(pkg),
+  ],
+): string[] => {
+  const position = new Map(packages.map((pkg, index) => [pkg.name, index]));
+  return packages.flatMap((pkg, index) =>
+    internalDependencies(pkg)
+      .filter(({ name }) => (position.get(name) ?? -1) > index)
+      .map(({ name }) => `${pkg.name} → ${name}`),
+  );
+};
 
 /**
  * Each publishable package's version, from its source `package.json`, each
- * pin from one to another, and the floor of each peer range from one on
+ * pin from one to another, and each exact peer dependency from one on
  * another. The packages are released in lockstep, so these should all be
  * equal: the `consistent-package-versions` lint rule checks that on every
  * lint run, and `check-version.ts` checks them against the tag before a
@@ -209,7 +245,7 @@ export const readVersions = () =>
     })),
     ...readInternalPeers(pkg).map((peer) => ({
       name: `${pkg.name}'s peer ${peer.name}`,
-      version: peer.floor,
+      version: peer.version,
     })),
   ]);
 

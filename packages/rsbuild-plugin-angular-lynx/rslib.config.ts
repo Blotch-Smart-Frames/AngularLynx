@@ -37,6 +37,13 @@ export default defineConfig({
     },
   },
   output: {
+    // Every dependency and peer stays external, as by default, except the
+    // runtime. The plugin peers on @blotch/angular-lynx at exactly its own
+    // version, but it imports nothing of the runtime's code: only
+    // drawn-tags.json (src/drawn-tags.ts), which must be bundled. Left
+    // external, Node refuses the JSON import, which has no `type: 'json'`
+    // attribute, and every build that loads the plugin fails.
+    autoExternal: { exclude: ['@blotch/angular-lynx'] },
     // typescript must not be bundled into the ESM output — TypeScript's CJS code
     // uses __filename which is unavailable in ES module scope. It is loaded at
     // runtime from the installed package instead.

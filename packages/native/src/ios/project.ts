@@ -1624,6 +1624,14 @@ export const infoPlistEntries = (
     );
   }
 
+  // Read by WebSocketModule, which adds the app's cookies for the host to a
+  // handshake unless the key is false. Only the opt-out is written, so a
+  // project generated before the option existed, without the key, sends
+  // them as it always has.
+  if (!app.webSocketCookies) {
+    lines.push('<key>AngularLynxWebSocketCookies</key>', '<false/>');
+  }
+
   // LynxAudioPlayer playing on in the background and with the phone locked
   // (AudioPlayerModule reads it, and pauses the track when the app leaves
   // the screen without it). Only with `backgroundAudio`: App Review rejects

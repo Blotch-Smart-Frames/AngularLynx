@@ -60,10 +60,10 @@ export type NativeAppOptions = {
    * Whether the iOS app's `WebSocket` handshakes carry the cookies the app
    * has for the socket's host, from the system's cookie store
    * (`HTTPCookieStorage`, which iOS's `fetch()` fills), as a browser's do.
-   * Off by default: a native app sends its credentials itself, such as a
-   * bearer token in the URL or the first message, and a socket on either
-   * platform sends no cookie it wasn't given. iOS only: Android's `fetch()`
-   * and sockets have no cookie store, so there are none to send.
+   * On by default; `false` leaves them out, for an app that sends its
+   * credentials itself, such as a bearer token. iOS only: Android's
+   * `fetch()` and sockets have no cookie store, so a handshake there carries
+   * no cookies either way.
    */
   readonly webSocketCookies?: boolean;
   /**
@@ -1119,11 +1119,14 @@ export const resolveAppOptions = (
     rawOptions.fileSharing,
     "to list the app's Documents folder in the iOS Files app",
   );
-  const webSocketCookies = resolveSwitch(
-    'webSocketCookies',
-    rawOptions.webSocketCookies,
-    "to send the app's cookies with the iOS app's WebSocket handshakes",
-  );
+  // On unless set to false, as a browser's handshake carries the cookies.
+  const webSocketCookies =
+    rawOptions.webSocketCookies === undefined ||
+    resolveSwitch(
+      'webSocketCookies',
+      rawOptions.webSocketCookies,
+      "to send the app's cookies with the iOS app's WebSocket handshakes, as by default",
+    );
 
   // Checked here because the generators keep the module for any truthy
   // value, so a string such as "false" would quietly ship it. Read from the

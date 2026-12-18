@@ -1606,10 +1606,11 @@ export const infoPlistEntries = (
   }
 
   // Read by WebSocketModule, which adds the app's cookies for the host to a
-  // handshake only with it: without the key, a socket sends none, as on
-  // Android.
-  if (app.webSocketCookies) {
-    lines.push('<key>AngularLynxWebSocketCookies</key>', '<true/>');
+  // handshake unless the key is false. Only the opt-out is written, so a
+  // project generated before the option existed, without the key, sends
+  // them as it always has.
+  if (!app.webSocketCookies) {
+    lines.push('<key>AngularLynxWebSocketCookies</key>', '<false/>');
   }
 
   // LynxAudioPlayer playing on in the background and with the phone locked

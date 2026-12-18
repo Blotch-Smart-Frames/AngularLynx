@@ -2113,13 +2113,16 @@ describe('iosGenerator and the file picker', () => {
     expect(infoPlistEntries(app())).not.toContain('UIFileSharingEnabled');
   });
 
-  // A native app sends credentials itself, as Android's sockets do: the
-  // cookie jar rides on a handshake only when the app asks for it.
-  it("tells the socket module to send the app's cookies only with webSocketCookies", () => {
-    expect(infoPlistEntries(app({ webSocketCookies: true }))).toContain(
-      '<key>AngularLynxWebSocketCookies</key>\n<true/>',
+  // Only the opt-out is written, so a project generated before the option
+  // existed, which has no key, sends the cookies as it always did.
+  it("tells the socket module to leave the app's cookies out only with webSocketCookies false", () => {
+    expect(infoPlistEntries(app({ webSocketCookies: false }))).toContain(
+      '<key>AngularLynxWebSocketCookies</key>\n<false/>',
     );
     expect(infoPlistEntries(app())).not.toContain(
+      'AngularLynxWebSocketCookies',
+    );
+    expect(infoPlistEntries(app({ webSocketCookies: true }))).not.toContain(
       'AngularLynxWebSocketCookies',
     );
   });

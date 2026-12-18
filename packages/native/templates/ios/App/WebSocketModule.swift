@@ -39,13 +39,12 @@ import Network
 /// handshake, has the socket end without it, with an `error` and a `close`
 /// of 1006.
 ///
-/// A handshake sends no cookies, as Android's (OkHttp's) doesn't, and as a
-/// native app expects: it sends its credentials itself. With angular.json's
-/// `webSocketCookies`, which the generator writes into Info.plist, it
-/// carries the app's cookies for the socket's host from
-/// `HTTPCookieStorage`, which `fetch()`'s URLSession fills, as a browser's
-/// does. Either way, a `Set-Cookie` the handshake answers with isn't
-/// stored, as URLSession stored it. Nor does a socket go through the
+/// URLSession sent the app's cookies for the socket's host and Network
+/// doesn't, so the handshake carries them from `HTTPCookieStorage`, which
+/// `fetch()`'s URLSession fills, as a browser's does. `"webSocketCookies":
+/// false` in angular.json, which the generator writes into Info.plist,
+/// leaves them out. Either way, a `Set-Cookie` the handshake answers with
+/// isn't stored, as URLSession stored it. Nor does a socket go through the
 /// system's HTTP proxy, or come under App Transport Security, which cover
 /// URLSession: a `ws:` socket to a remote host connects without an
 /// Info.plist exception.
@@ -90,10 +89,11 @@ final class WebSocketModule: NSObject, LynxContextModule {
   /// page has gone (see destroy).
   private static let goneWait: TimeInterval = 1
   /// Whether a handshake carries the app's cookies for its host:
-  /// angular.json's `webSocketCookies`, off by default. A project generated
-  /// before the option existed has no key, and sends none.
+  /// angular.json's `webSocketCookies`, on by default. The generator writes
+  /// the key only when it's false, so a project generated before the option
+  /// existed has none, and sends them.
   private static let sendsCookies =
-    Bundle.main.object(forInfoDictionaryKey: "AngularLynxWebSocketCookies") as? Bool ?? false
+    Bundle.main.object(forInfoDictionaryKey: "AngularLynxWebSocketCookies") as? Bool ?? true
 
   /// A socket: its connection, whether it has opened, the bytes it has sent
   /// that the connection hasn't written yet, whether a close() has started

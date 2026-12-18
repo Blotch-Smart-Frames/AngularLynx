@@ -9,6 +9,7 @@ import {
   APPS,
   deviceName,
   type Launch,
+  MEMORY_SESSIONS,
   MOUNTS,
   percentile,
   runKey,
@@ -236,31 +237,22 @@ const byNewest = <Session extends { readonly date: string }>(
 ) => [...sessions].sort((a, b) => b.date.localeCompare(a.date));
 
 /**
- * Apps a measure leaves out, each with why (a clause, for the page's
- * sentence). Ionic
- * Angular's memory reading is its app's process alone: WKWebView runs and
- * draws its page in WebKit's own processes, which the reading doesn't count,
- * so its 15 MB would set a third of the app beside the whole of the others.
+ * What a measure counts for some apps beyond their own process, each a
+ * clause for the page's sentence. A WKWebView runs and draws its page in
+ * WebKit's own processes, so Ionic Angular's memory adds those to its app's
+ * (see `MEMORY_SESSIONS`).
  */
-export const LEFT_OUT: Partial<
+export const ALSO_COUNTED: Partial<
   Record<Measure, Readonly<Record<string, string>>>
 > = {
   memory: {
     'ionic-angular':
-      "its reading leaves out WebKit's own processes, which run and draw its page",
+      'the WebKit processes that run and draw its page are counted with its app',
   },
 };
 
 /** Each other app's newest result for one measure, beside AngularLynx's. */
 export const compare = (measure: Measure): Comparison => {
-  const data = compareAll(measure);
-  const leftOut = LEFT_OUT[measure];
-  if (!leftOut) return data;
-  const rows = data.rows.filter((row) => !(row.rival in leftOut));
-  return { ...data, rows };
-};
-
-const compareAll = (measure: Measure): Comparison => {
   switch (measure) {
     case 'launch':
       return rowsOf(
@@ -276,7 +268,13 @@ const compareAll = (measure: Measure): Comparison => {
     case 'memory':
       return rowsOf(
         byNewest(
-          SESSIONS.map((session) => ({
+          [
+            ...MEMORY_SESSIONS,
+            ...SESSIONS.filter(
+              (session) =>
+                !MEMORY_SESSIONS.some((other) => other.rival === session.rival),
+            ),
+          ].map((session) => ({
             rival: session.rival,
             date: session.id.slice(0, 10),
             runs: session.launches,

@@ -8,7 +8,7 @@ import {
   type Conditions,
   conditionsOf,
   isApart,
-  LEFT_OUT,
+  ALSO_COUNTED,
   type Measure,
   MOUNT_COUNT,
   ratioOf,
@@ -362,8 +362,8 @@ const ComparisonChart = ({ measure }: { readonly measure: Measure }) => {
       </div>
       <figcaption className={styles['caption']}>
         {caption} {devices.join('; ')}.
-        {Object.entries(LEFT_OUT[measure] ?? {}).map(
-          ([app, why]) => ` ${label(app)} isn't charted: ${why}.`,
+        {Object.entries(ALSO_COUNTED[measure] ?? {}).map(
+          ([app, what]) => ` For ${label(app)}, ${what}.`,
         )}
         <Sessions rows={data.rows} chartKey={chart.key} />
       </figcaption>

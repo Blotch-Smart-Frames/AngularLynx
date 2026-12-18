@@ -801,6 +801,53 @@ describe('matchedAnimationTimingFor', () => {
     ).toBeNull();
   });
 
+  // The build keeps a var() as written, after a null value, which a
+  // runtime from before reads as a timing it can't tell, with the values
+  // the page's rules give the variables (see the build plugin's
+  // page-variables.ts and AnimationTimingRule).
+  it("resolves a var() from the page's variables, by the page's classes", () => {
+    (
+      globalThis as { __angularLynxStyleIndex?: unknown }
+    ).__angularLynxStyleIndex = {
+      rules: [],
+      animations: [
+        [['rise'], [], 1, null, 1000, 0, 0, ['rise var(--quick) both', 1]],
+        [['fade'], [], 1, null, 1000, 0, 1, ['var(--quick)']],
+        [['fade'], [], 1, null, 1000, 1, 2, ['var(--quick)']],
+        [['slow'], [], 1, null, 1000, 0, 3, ['var(--slow)']],
+        [['slow'], [], 1, null, 1000, 1, 4, ['var(--quick)']],
+      ],
+      pageVariables: {
+        '--quick': [
+          ['200ms', 1, 0],
+          ['150ms', 1001, 0, ['platform-android']],
+        ],
+        '--slow': [['1s', 1, 0]],
+      },
+    };
+    resetStyleIndex();
+    const android = (name: string) => name === 'platform-android';
+    expect(
+      matchedAnimationTimingFor('animation-duration', new Set(['rise']), none),
+    ).toBe('200ms');
+    expect(
+      matchedAnimationTimingFor(
+        'animation-duration',
+        new Set(['rise']),
+        none,
+        android,
+      ),
+    ).toBe('150ms');
+    // Two stylesheets whose values agree once resolved.
+    expect(
+      matchedAnimationTimingFor('animation-duration', new Set(['fade']), none),
+    ).toBe('200ms');
+    // And two that don't.
+    expect(
+      matchedAnimationTimingFor('animation-duration', new Set(['slow']), none),
+    ).toBeNull();
+  });
+
   it('reads null where stylesheets disagree, and the value where they agree', () => {
     setAnimations([
       [['a'], 1, '300ms', 1000, 0],

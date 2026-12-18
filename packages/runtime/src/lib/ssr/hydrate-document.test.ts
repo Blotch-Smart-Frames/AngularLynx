@@ -22,6 +22,7 @@ vi.mock('../lynx-document', () => {
 vi.mock('../lynx-element', () => {
   class MockLynxElement {
     static byUniqueId = vi.fn();
+    static usePage = vi.fn();
     static isQuoteMark = vi.fn(() => false);
     element: ElementRef;
     isRootPageElement = false;
@@ -75,6 +76,15 @@ describe('LynxHydrateDocument', () => {
       const root = doc.createRootElement();
 
       expect(doc.createRootElement()).toBe(root);
+    });
+
+    // As LynxDocument's does: the elements under it are the app's, and an
+    // animation timing that reads the page's variables reads them by its
+    // classes, such as `dark` (see LynxElement.animationTiming).
+    it("is the app's page", () => {
+      const root = new LynxHydrateDocument(pageRef, []).createRootElement();
+
+      expect(LynxElement.usePage).toHaveBeenCalledWith(root);
     });
 
     // As LynxDocument's does: env(safe-area-inset-*) reads the shell's

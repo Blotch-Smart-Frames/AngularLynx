@@ -1320,6 +1320,9 @@ describe('UiBottomSheet detents and glass variant', () => {
         visible: sheet.overlay.getAttribute('visible'),
         passThrough: sheet.overlay.getAttribute('events-pass-through'),
         ignoreFocus: sheet.overlay.getAttribute('ignore-focus'),
+        // The runtime's view the backdrop is in: the screen's size, so the
+        // backdrop drawn is the screen's, as an opening's is.
+        screen: style(sheet.backdrop.parentElement!, 'height'),
         transform: style(sheet.panel, 'transform'),
         opacity: style(sheet.panel, 'opacity'),
         height: style(sheet.panel, 'height'),
@@ -1332,7 +1335,7 @@ describe('UiBottomSheet detents and glass variant', () => {
         content: style(sheet.handle.parentElement!, 'visibility'),
       });
 
-      it('draws itself where it opens, in a backdrop faded nearly out, taking no touches, then hides', async () => {
+      it('draws itself where it opens, in a backdrop the size of the screen faded nearly out, taking no focus, then hides', async () => {
         const sheet = await renderDetents(ANDROID);
         await layOut(sheet);
         await after(WARM_UP - 100);
@@ -1350,8 +1353,9 @@ describe('UiBottomSheet detents and glass variant', () => {
 
         expect(drawn).toContainEqual({
           visible: 'true',
-          passThrough: 'true',
+          passThrough: null,
           ignoreFocus: 'true',
+          screen: '100%',
           transform: 'translateY(0px)',
           opacity: '0.8',
           height: `${MEDIUM}px`,
@@ -1364,6 +1368,7 @@ describe('UiBottomSheet detents and glass variant', () => {
           visible: 'false',
           passThrough: null,
           ignoreFocus: null,
+          screen: '100%',
           transform: 'translateY(110%)',
           opacity: '0.8',
           height: '',

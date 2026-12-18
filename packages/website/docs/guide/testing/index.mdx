@@ -206,7 +206,7 @@ UI test tools such as [Maestro](https://maestro.mobile.dev) and Appium find elem
 - **That goes for labeled elements too.** A flattened `<view>` with an `accessibility-label` is missing from the tree with its label.
 - **[`flatten="false"`](/api/elements/view#attributes)** gives the element its own native view, which carries its text or label.
 - **iOS doesn't need it,** and works the same with it.
-- **On iOS, a screenshot hides the keyboard while a password field has focus.** The capture shows neither the field's dots nor the keyboard, though both are there. A tap on a button the capture shows under the field lands on the keyboard and types a letter. Read the accessibility tree (`maestro hierarchy`) to see the keyboard and the field's value, and swipe the page to put the keyboard away before tapping what it covers.
+- **On iOS, a screenshot hides the keyboard while a password field has focus.** The capture shows neither the field's dots nor the keyboard, though both are there. A tap on a button the capture shows under the field lands on the keyboard and types a letter. Read the accessibility tree (`maestro hierarchy`) to see the keyboard and the field's value, and swipe the page to put the keyboard away before tapping what it covers: a Maestro `swipe` that moves more than 45 pt (Lynx on iOS counts a shorter touch as a tap), or a tap on an empty part of the page above the keyboard. Don't use `hideKeyboard`: on iOS it's a swipe of about 3% of the screen, which Lynx takes as a tap in the middle of the screen.
 
 ## Other test runners
 

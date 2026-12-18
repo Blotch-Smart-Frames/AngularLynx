@@ -38,9 +38,37 @@ export const REPO_ROOT = path.resolve(
 );
 
 // Order matters: it is the publish order. Each package is published before
-// anything that installs it, so a failed publish part-way through never leaves
-// a released package pointing at a version of a dependency that doesn't exist.
+// anything that installs it or peers on it, so a failed publish part-way
+// through never leaves a released package pointing at a version of a
+// dependency that doesn't exist. The runtime goes first: the rsbuild plugin,
+// the builders and the testing library each peer on it at exactly their own
+// version (see readInternalPeers), and npm refuses to install one whose
+// runtime isn't on the registry yet.
 export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
+  {
+    name: '@blotch/angular-lynx',
+    dir: 'packages/runtime',
+    publishDir: 'packages/runtime/dist',
+    hasTypes: true,
+    requiredFiles: [
+      'fesm2022/blotch-angular-lynx.mjs',
+      'types/blotch-angular-lynx.d.ts',
+      'schematics/collection.json',
+      // Marks the tsc-compiled schematics as CommonJS. ng-packagr stamps
+      // `"type": "module"` on the dist package, and without this marker Node
+      // loads them as ESM and Angular CLI reports that the package "does not
+      // provide any `ng add` actions". Every factory in collection.json is
+      // also checked separately, in packages/e2e/src/check-packages.ts.
+      'schematics/package.json',
+      // The preset a library shared with a web app extends, and the types of
+      // Lynx's main thread it names, both through the package's exports.
+      'tsconfig.shared.json',
+      'main-thread-globals.d.ts',
+      // The tags the runtime draws, for the build plugin and tools that
+      // run in Node (scripts/drawn-tags.mts).
+      'drawn-tags.json',
+    ],
+  },
   {
     name: '@blotch/rsbuild-plugin-angular-lynx',
     dir: 'packages/rsbuild-plugin-angular-lynx',
@@ -90,30 +118,6 @@ export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
       'builders/unit-test/lynx-globals.mjs',
       // The app's types for asset and CSS imports.
       'client.d.ts',
-    ],
-  },
-  {
-    name: '@blotch/angular-lynx',
-    dir: 'packages/runtime',
-    publishDir: 'packages/runtime/dist',
-    hasTypes: true,
-    requiredFiles: [
-      'fesm2022/blotch-angular-lynx.mjs',
-      'types/blotch-angular-lynx.d.ts',
-      'schematics/collection.json',
-      // Marks the tsc-compiled schematics as CommonJS. ng-packagr stamps
-      // `"type": "module"` on the dist package, and without this marker Node
-      // loads them as ESM and Angular CLI reports that the package "does not
-      // provide any `ng add` actions". Every factory in collection.json is
-      // also checked separately, in packages/e2e/src/check-packages.ts.
-      'schematics/package.json',
-      // The preset a library shared with a web app extends, and the types of
-      // Lynx's main thread it names, both through the package's exports.
-      'tsconfig.shared.json',
-      'main-thread-globals.d.ts',
-      // The tags the runtime draws, for the build plugin and tools that
-      // run in Node (scripts/drawn-tags.mts).
-      'drawn-tags.json',
     ],
   },
   {

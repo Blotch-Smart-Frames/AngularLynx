@@ -427,8 +427,8 @@ describe('afterAppEntryDefines', () => {
 
     await expect(result).resolves.toBe(
       " It's defined in src/main.ts, which hadn't defined it on the " +
-        'background thread 10 seconds after the call arrived: it has called ' +
-        'bootstrapApplication() but not finished loading there. Code below ' +
+        'background thread after the call waited 10 seconds for it: it has ' +
+        'called bootstrapApplication() but not finished loading there. Code below ' +
         'an awaited bootstrapApplication() never runs on that thread, where ' +
         'its promise never settles: define background functions above the ' +
         'bootstrapApplication() call.',

@@ -272,11 +272,14 @@ export const describeBackgroundModuleOf = (id: string): string => {
   const state = stateOf(id);
   if (!state) return '';
   if (state.loading) {
-    // The call waited for it (afterAppEntryDefines) until it timed out.
+    // The call waited for it (afterAppEntryDefines) until it timed out. The
+    // wait starts once the call may run (afterBackgroundModulesLoad), which
+    // can be later than its arrival, so the text doesn't count from that.
     return (
       ` It's defined in ${state.file}, which hadn't defined it on the ` +
-      `background thread ${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds after ` +
-      `the call arrived: it has called bootstrapApplication() but not ` +
+      `background thread after the call waited ` +
+      `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it: it has called ` +
+      `bootstrapApplication() but not ` +
       `finished loading there. Code below an awaited bootstrapApplication() ` +
       `never runs on that thread, where its promise never settles: define ` +
       `background functions above the bootstrapApplication() call.`

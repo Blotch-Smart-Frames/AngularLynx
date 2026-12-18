@@ -707,6 +707,39 @@ describe('cssChecksForLynx', () => {
     ]);
   });
 
+  it('names the class a variant styles, not the page or ancestor it adds, and otherwise the selector', async () => {
+    const mix = 'color-mix(in oklab, var(--brand) 50%, transparent)';
+    const css = [
+      ':root { --brand: #e11d48; }',
+      `page.platform-ios .ios\\:bg-brand\\/50 { background-color: ${mix}; }`,
+      `page.platform-android .android\\:bg-brand\\/50 { background-color: ${mix}; }`,
+      `.ui-active > .parent-ui-active\\:bg-brand\\/50 { background-color: ${mix}; }`,
+      `.a, .b { color: ${mix}; }`,
+      `page.dark view { color: ${mix}; }`,
+      `.c:: { color: ${mix}; }`,
+    ].join('\n');
+    const file = write('src/variants.css', css);
+    expect(
+      await check(css, file, [tailwindForLynx({ assumeTailwind: true })]),
+    ).toEqual([
+      {
+        property: '--brand',
+        reason: 'channels',
+        uses: [
+          'ios:bg-brand/50',
+          'android:bg-brand/50',
+          'parent-ui-active:bg-brand/50',
+          '.a, .b',
+          'page.dark view',
+          '.c::',
+        ],
+        channels: '225, 29, 72',
+        file,
+        start: { line: 1, column: 9 },
+      },
+    ]);
+  });
+
   it('gives a color set to several colors no channels, and one the stylesheet doesn’t set no place', async () => {
     const css = [
       ':root {',
@@ -730,6 +763,7 @@ describe('cssChecksForLynx', () => {
         property: '--a',
         reason: 'channels',
         uses: ['x'],
+        channels: null,
         file,
         start: { line: 2, column: 3 },
       },
@@ -737,6 +771,7 @@ describe('cssChecksForLynx', () => {
         property: '--b',
         reason: 'channels',
         uses: ['x'],
+        channels: null,
         file,
         start: { line: 3, column: 3 },
       },
@@ -1512,7 +1547,6 @@ describe('groupFindings of colors without channels', () => {
         property: '--brand',
         reason: 'channels',
         uses: ['bg-brand/50', 'text-brand/30', 'ring-brand/50'],
-        channels: '225, 29, 72',
         count: 3,
         lines: [],
         start,
@@ -1526,6 +1560,38 @@ describe('groupFindings of colors without channels', () => {
         lines: [],
       },
     ]);
+  });
+
+  it('gives the channels only when every stylesheet that sets the color sets it to them', () => {
+    const at = (
+      property: string,
+      file: string,
+      channels?: string | null,
+    ): CssFinding => ({
+      property,
+      reason: 'channels',
+      uses: [`bg${property}/50`],
+      ...(channels === undefined ? {} : { channels }),
+      file: `/app/src/${file}.css`,
+      ...(channels === undefined ? {} : { start: { line: 1, column: 1 } }),
+    });
+    const channelsOf = (findings: CssFinding[]) =>
+      groupFindings(findings).map(({ channels }) => channels);
+    // Set to several colors in one, and to one in another.
+    expect(
+      channelsOf([at('--a', 'a', null), at('--a', 'b', '225, 29, 72')]),
+    ).toEqual([undefined]);
+    expect(
+      channelsOf([at('--a', 'a', '225, 29, 72'), at('--a', 'b', null)]),
+    ).toEqual([undefined]);
+    // Set to the same color in two, and not set in a third.
+    expect(
+      channelsOf([
+        at('--a', 'a', '225, 29, 72'),
+        at('--a', 'b'),
+        at('--a', 'c', '225, 29, 72'),
+      ]),
+    ).toEqual(['225, 29, 72']);
   });
 });
 

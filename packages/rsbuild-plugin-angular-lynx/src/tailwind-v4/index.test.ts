@@ -353,6 +353,8 @@ describe('lowerForLynx', () => {
       @supports (color: color-mix(in lab, red, red)) { .lowered { color: ${mix}; } }
       .variable { color: var(--x); }
       @supports (color: color-mix(in lab, red, red)) { .variable { color: ${mix}; } }
+      .opaque { color: #000; }
+      @supports (color: color-mix(in lab, red, red)) { .opaque { color: ${mix}; } }
       .other { color: red; }
       @supports (color: color-mix(in lab, red, red)) { .another { color: ${mix}; } }
       @media (min-width: 2px) { @supports (color: color-mix(in lab, red, red)) { .first { color: ${mix}; } } }
@@ -371,6 +373,7 @@ describe('lowerForLynx', () => {
     );
     expect(missing).toEqual([
       '--x color .variable',
+      '--x color .opaque',
       '--x color .another',
       '--x color .first',
       '--x color .media',

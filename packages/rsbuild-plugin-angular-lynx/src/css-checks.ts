@@ -138,10 +138,11 @@ export type CssFinding = {
    */
   readonly uses?: readonly string[];
   /**
-   * For `'channels'`, the channel variable's value, when the stylesheet sets
-   * the color to one opaque color: `225, 29, 72` for `#e11d48`.
+   * For `'channels'`, when the stylesheet sets the color, the channel
+   * variable's value if it sets it to one opaque color (`225, 29, 72` for
+   * `#e11d48`), and otherwise `null`.
    */
-  readonly channels?: string;
+  readonly channels?: string | null;
   /** The stylesheet it was written in. */
   readonly file: string;
   /**
@@ -258,6 +259,35 @@ const selectorNames = (selector: string): string[] | undefined => {
     return undefined;
   }
   return names;
+};
+
+/**
+ * The class a rule styles: the first class of its selector's last compound,
+ * after what a variant adds before it, so `ios:bg-brand/50` for
+ * `page.platform-ios .ios\:bg-brand\/50`.
+ *
+ * @param selector - The rule's selector.
+ * @returns The class, or the selector when it's a list, its last compound
+ *   has no class, or it can't be parsed.
+ */
+const classStyled = (selector: string): string => {
+  let found: string | undefined;
+  try {
+    selectorParser((selectors) => {
+      const nodes = selectors.length === 1 ? selectors.first.nodes : [];
+      const subject = nodes.slice(
+        nodes.reduce(
+          (start, { type }, index) =>
+            type === 'combinator' ? index + 1 : start,
+          0,
+        ),
+      );
+      found = subject.find(({ type }) => type === 'class')?.value;
+    }).processSync(selector);
+  } catch {
+    // A selector postcss-selector-parser can't read names itself.
+  }
+  return found ?? selector;
 };
 
 /**
@@ -803,13 +833,17 @@ const channelsFinding = (
     declarations.push(declaration);
   });
   const values = new Set(declarations.map(({ value }) => colorChannels(value)));
-  const [channels] = values.size === 1 ? values : [];
+  const [channels = null] = values.size === 1 ? values : [];
   const what = { property: variable, reason: 'channels' as const, uses };
   const where = (declarations[0] &&
     whereWritten(declarations[0], undefined, what, context)) ?? {
     file: context.stylesheet,
   };
-  return { ...what, ...(channels === undefined ? {} : { channels }), ...where };
+  return {
+    ...what,
+    ...(declarations.length === 0 ? {} : { channels }),
+    ...where,
+  };
 };
 
 /**
@@ -875,7 +909,7 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
       } else if (message.type === MISSING_COLOR_CHANNELS) {
         const { variable, selector } = message as MissingColorChannelsMessage;
         const uses = mixes.get(variable) ?? new Set<string>();
-        uses.add(selectorNames(selector)?.[0] ?? selector);
+        uses.add(classStyled(selector));
         mixes.set(variable, uses);
       }
     }
@@ -1345,7 +1379,10 @@ export type CssProblem = {
   readonly value?: string;
   /** For `'channels'`, every finding's {@link CssFinding.uses}, once each. */
   readonly uses?: readonly string[];
-  /** For `'channels'`, the first finding's {@link CssFinding.channels}. */
+  /**
+   * For `'channels'`, the findings' {@link CssFinding.channels}, when every
+   * finding that sets the color gives the same ones.
+   */
   readonly channels?: string;
   /** How many times the file declares it. */
   readonly count: number;
@@ -1370,7 +1407,11 @@ export const groupFindings = (
 ): CssProblem[] => {
   const problems = new Map<
     string,
-    { problem: Omit<CssProblem, 'lines'>; lines: Set<number> }
+    {
+      problem: Omit<CssProblem, 'lines'>;
+      lines: Set<number>;
+      colors: Set<string | null>;
+    }
   >();
   for (const finding of findings) {
     const { file, property, reason, value, start } = finding;
@@ -1387,12 +1428,12 @@ export const groupFindings = (
         count: 0,
       },
       lines: new Set<number>(),
+      colors: new Set<string | null>(),
     };
     const first = entry.problem.start;
     const placed =
       start !== undefined &&
       (channels ? !first : !first || start.line < first.line);
-    const color = entry.problem.channels ?? finding.channels;
     entry.problem = {
       ...entry.problem,
       count: entry.problem.count + 1,
@@ -1402,17 +1443,21 @@ export const groupFindings = (
             uses: [
               ...new Set([...(entry.problem.uses ?? []), ...finding.uses!]),
             ],
-            ...(color === undefined ? {} : { channels: color }),
           }
         : {}),
     };
     if (start && !channels) entry.lines.add(start.line);
+    if (finding.channels !== undefined) entry.colors.add(finding.channels);
     problems.set(key, entry);
   }
-  return [...problems.values()].map(({ problem, lines }) => ({
-    ...problem,
-    lines: [...lines].sort((a, b) => a - b),
-  }));
+  return [...problems.values()].map(({ problem, lines, colors }) => {
+    const [channels] = colors.size === 1 ? colors : [];
+    return {
+      ...problem,
+      ...(typeof channels === 'string' ? { channels } : {}),
+      lines: [...lines].sort((a, b) => a - b),
+    };
+  });
 };
 
 /**

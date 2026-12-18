@@ -7,6 +7,7 @@ import type {
   Rule,
 } from 'postcss';
 
+import { isTranslucent } from './colors.js';
 import {
   lowerDeclarations,
   lowerTransformVariables,
@@ -235,8 +236,7 @@ const colorChannelVariables = (root: Root): Set<string> => {
  *
  * @param declaration - The declaration with the mix, already lowered.
  * @param rule - Its rule.
- * @returns Whether the fallback sets the property to a value with no
- *   `var()` or `color-mix()`.
+ * @returns Whether the fallback sets the property to a translucent color.
  */
 const fallbackHasOpacity = (declaration: Declaration, rule: Rule): boolean => {
   const block = rule.parent;
@@ -247,13 +247,13 @@ const fallbackHasOpacity = (declaration: Declaration, rule: Rule): boolean => {
   if (fallback?.type !== 'rule' || fallback.selector !== rule.selector) {
     return false;
   }
-  let lowered = false;
+  let translucent = false;
   fallback.each((node) => {
     if (node.type === 'decl' && node.prop === declaration.prop) {
-      lowered = !/var\(|color-mix\(/i.test(node.value);
+      translucent = isTranslucent(node.value);
     }
   });
-  return lowered;
+  return translucent;
 };
 
 /**

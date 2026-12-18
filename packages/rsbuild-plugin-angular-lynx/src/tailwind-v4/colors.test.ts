@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { colorChannels, lowerColors } from './colors';
+import { colorChannels, isTranslucent, lowerColors } from './colors';
 
 describe('lowerColors', () => {
   it('leaves a value without a color function alone', () => {
@@ -353,6 +353,8 @@ describe('colorChannels', () => {
   it("gives nothing for a translucent color, a variable, or what isn't one color", () => {
     for (const value of [
       'rgba(0, 0, 0, 0.5)',
+      // Translucent, if only just: rgba() would write its alpha as 1.
+      'rgb(0 0 0 / 0.99999)',
       'transparent',
       'var(--primary)',
       'red blue',
@@ -360,5 +362,21 @@ describe('colorChannels', () => {
     ]) {
       expect(colorChannels(value)).toBeUndefined();
     }
+  });
+});
+
+describe('isTranslucent', () => {
+  it('says whether a value is one color with an alpha below 1', () => {
+    expect(
+      [
+        'rgba(0, 0, 0, 0.5)',
+        'rgb(0 0 0 / 0.99999)',
+        'transparent',
+        '#000',
+        'rgb(0, 0, 0)',
+        'var(--x)',
+        'rgba(0, 0, 0, 0.5) rgba(0, 0, 0, 0.5)',
+      ].map((value) => isTranslucent(value)),
+    ).toEqual([true, true, true, false, false, false, false]);
   });
 });

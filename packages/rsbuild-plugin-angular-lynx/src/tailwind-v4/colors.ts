@@ -324,9 +324,28 @@ const opacityMix = (
  *   color this can evaluate.
  */
 export const colorChannels = (value: string): string | undefined => {
+  const color = oneColor(value);
+  return color && clamp01(color.alpha) === 1 ? rgbChannels(color) : undefined;
+};
+
+/**
+ * Whether a value is one color that isn't opaque, such as the `rgba()` an
+ * opacity modifier on a color Tailwind knows is lowered to.
+ *
+ * @param value - A declaration's value.
+ * @returns Whether it's one color this can evaluate, with an alpha below 1.
+ */
+export const isTranslucent = (value: string): boolean => {
+  const color = oneColor(value);
+  return color !== undefined && clamp01(color.alpha) < 1;
+};
+
+/**
+ * The color a value is, when it's one color this can evaluate.
+ */
+const oneColor = (value: string): Rgb | undefined => {
   const { nodes } = valueParser(value.trim());
-  const color = nodes.length === 1 ? parseColor(nodes[0]!) : undefined;
-  return color && rgbAlpha(color) === 1 ? rgbChannels(color) : undefined;
+  return nodes.length === 1 ? parseColor(nodes[0]!) : undefined;
 };
 
 /**

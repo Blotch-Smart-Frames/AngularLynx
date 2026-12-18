@@ -459,8 +459,20 @@ esac`,
       );
       process.env['XCODEBUILD_FAILS'] =
         'error: Cannot create a iOS App Development provisioning profile for "com.example.myapp". Personal development teams, including "Jane Doe", do not support the Associated Domains capability.\nerror: No profiles for \'com.example.myapp\' were found';
+      // Two options add Associated Domains: the message names the one the
+      // app sets, or both when it sets neither.
       await expect(build()).rejects.toThrow(
-        /^Team TEAM is a free Personal Team, which can't sign the Associated Domains capability that appLinkDomains adds\./,
+        /^Team TEAM is a free Personal Team, which can't sign the Associated Domains capability that appLinkDomains or webCredentialDomains adds\. Set ios\.teamId to a team in the paid Apple Developer Program, or leave appLinkDomains and webCredentialDomains out/,
+      );
+      await expect(
+        buildIos({
+          ...options,
+          app: app({ webCredentialDomains: ['example.com'] }),
+          signing: { teamId: 'TEAM' },
+          device,
+        }),
+      ).rejects.toThrow(
+        /^Team TEAM is a free Personal Team, which can't sign the Associated Domains capability that webCredentialDomains adds\. Set ios\.teamId to a team in the paid Apple Developer Program, or leave webCredentialDomains out/,
       );
       process.env['XCODEBUILD_FAILS'] =
         'error: Cannot create a iOS App Development provisioning profile for "com.example.myapp". Personal development teams, including "Jane Doe", do not support the Sign In with Apple capability.\nerror: No profiles for \'com.example.myapp\' were found';

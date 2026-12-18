@@ -9,7 +9,7 @@ import path from 'node:path';
 
 import { androidGenerator } from './android/project.ts';
 import { buildAndroid, resolveAndroidSigning } from './android/build.ts';
-import { writeAppLinkFile } from './app-links.ts';
+import { writeSiteFiles } from './app-links.ts';
 import { startAndroidDevice } from './android/run.ts';
 import { devBuildKey, recordDevBuild, reusableDevBuild } from './dev-build.ts';
 import { readNativeFeatures } from './features.ts';
@@ -270,11 +270,11 @@ export const buildNativeApp = async (
           development: !!devServer,
         });
   if (devKey) recordDevBuild(options.outputDir, devKey, artifacts);
-  // The file the app link domains serve, beside the app. Not for the
+  // The files the app's websites serve, beside the app. Not for the
   // development app: it's the store app's file, and the dev app's debug key
   // isn't the key the store app is signed with.
   if (!devServer) {
-    await writeAppLinkFile({
+    await writeSiteFiles({
       platform,
       app,
       outputDir: options.outputDir,

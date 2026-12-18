@@ -224,7 +224,7 @@ export const buildIos = async ({
       '-allowProvisioningDeviceRegistration',
       `DEVELOPMENT_TEAM=${signing.teamId}`,
     ]).catch((error: Error) => {
-      throw explainDeviceBuildFailure(error, device.name, signing.teamId);
+      throw explainDeviceBuildFailure(error, device.name, signing.teamId, app);
     });
     const deviceApp = path.join(outputDir, `${app.productName}-device.app`);
     rmSync(deviceApp, { recursive: true, force: true });
@@ -299,7 +299,7 @@ export const buildIos = async ({
     ...auth(signing.apiKey),
     `DEVELOPMENT_TEAM=${signing.teamId}`,
   ]).catch((error: Error) => {
-    throw explainSigningFailure(error, signing.teamId);
+    throw explainSigningFailure(error, signing.teamId, app);
   });
 
   const exportOptions = path.join(buildDir, 'ExportOptions.plist');
@@ -462,6 +462,7 @@ const explainDeviceBuildFailure = (
   error: Error,
   deviceName: string,
   teamId: string,
+  app: ResolvedApp,
 ): Error => {
   if (/needs to be unlocked/i.test(error.message)) {
     return new NativeBuildError(
@@ -473,14 +474,18 @@ const explainDeviceBuildFailure = (
       `xcodebuild couldn't reach ${deviceName}. Connect it with a USB cable, or put it on this Mac's Wi-Fi network, unlock it, and build again.\n\n${error.message}`,
     );
   }
-  return explainSigningFailure(error, teamId);
+  return explainSigningFailure(error, teamId, app);
 };
 
 /**
  * Adds what to do to xcodebuild's signing errors, which name the missing
  * account or profile but not where to fix it. Other failures pass through.
  */
-const explainSigningFailure = (error: Error, teamId: string): Error => {
+const explainSigningFailure = (
+  error: Error,
+  teamId: string,
+  app: ResolvedApp,
+): Error => {
   if (/No Accounts?\b|No account for team/i.test(error.message)) {
     return new NativeBuildError(
       `Xcode has no signed-in account for team ${teamId}. Sign in to Xcode with the Apple ID of that team (Xcode → Settings → Accounts), or set ios.signing to an App Store Connect API key, then build again.\n\n${error.message}`,
@@ -497,19 +502,25 @@ const explainSigningFailure = (error: Error, teamId: string): Error => {
   // at the wrong fix.
   // Each option that adds an entitlement names its capability as Xcode
   // does, so the message can say which option a Personal Team can't sign.
+  // Two options can add one capability (appLinkDomains and
+  // webCredentialDomains both add Associated Domains): name those the app
+  // sets, or every one if it somehow sets none.
   const unsupported =
     /Personal development teams.*?do not support the (.+?) (?:capability|capabilities)/is.exec(
       error.message,
     )?.[1];
-  const entitlement =
-    unsupported &&
-    IOS_ENTITLEMENTS.find(
-      ({ capability }) =>
-        capability.toLowerCase() === unsupported.toLowerCase(),
-    );
-  if (entitlement) {
+  const adding = IOS_ENTITLEMENTS.filter(
+    ({ capability }) => capability.toLowerCase() === unsupported?.toLowerCase(),
+  );
+  const setByApp = adding.filter(
+    ({ entitlements }) => Object.keys(entitlements(app)).length > 0,
+  );
+  const options = (setByApp.length > 0 ? setByApp : adding).map(
+    ({ option }) => option,
+  );
+  if (options.length > 0) {
     return new NativeBuildError(
-      `Team ${teamId} is a free Personal Team, which can't sign the ${entitlement.capability} capability that ${entitlement.option} adds. Set ios.teamId to a team in the paid Apple Developer Program, or leave ${entitlement.option} out of the configuration you build for this iPhone.\n\n${error.message}`,
+      `Team ${teamId} is a free Personal Team, which can't sign the ${adding[0]!.capability} capability that ${options.join(' or ')} adds. Set ios.teamId to a team in the paid Apple Developer Program, or leave ${options.join(' and ')} out of the configuration you build for this iPhone.\n\n${error.message}`,
     );
   }
   if (/requires a development team|No profiles for/i.test(error.message)) {

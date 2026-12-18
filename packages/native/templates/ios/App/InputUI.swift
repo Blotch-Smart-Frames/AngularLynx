@@ -21,13 +21,13 @@ import XElement
 /// setting that keeps autofill away. Android's `InputUI.kt` reads the same
 /// tokens, and the runtime's `LynxAutocomplete` lists them.
 ///
-/// `type="email"` and `type="password"` fields also open their keyboard
-/// unshifted, with autocorrect off: an address or a password is taken as
+/// `type="email"` and `type="password"` fields also open their keyboard in
+/// lowercase, with autocorrect off: an address or a password is taken as
 /// typed. XElement sets their keyboard type and secure entry but leaves
-/// UIKit's text defaults, which capitalise the first letter of a sentence,
+/// UIKit's text defaults, which capitalize the first letter of a sentence,
 /// so an email keyboard opened shifted and `grace@` became `Grace@`. An
 /// app's `ios-auto-correct` still wins; any other field keeps UIKit's
-/// defaults. Android's email and password input types don't capitalise.
+/// defaults. Android's email and password input types don't capitalize.
 ///
 /// XElementRegistry registers this class for `input`, and everything else is
 /// LynxUIInput's.

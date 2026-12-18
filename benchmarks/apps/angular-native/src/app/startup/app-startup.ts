@@ -6,6 +6,7 @@ export interface NativeAppStartup {
   reportFullyDrawn(): void;
   reportMountStart(): void;
   reportMountEnd(): void;
+  reportBench(report: string): void;
 }
 
 /**
@@ -45,5 +46,10 @@ export class AppStartup {
 
   reportMountEnd(): void {
     this.#native?.reportMountEnd();
+  }
+
+  /** The rows screen's steps, as JSON, for the benchmark's harness. */
+  reportBench(report: string): void {
+    this.#native?.reportBench(report);
   }
 }

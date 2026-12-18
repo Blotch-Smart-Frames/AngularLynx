@@ -80,6 +80,20 @@ class PlanTest(unittest.TestCase):
     def test_a_builds_screen(self):
         self.assertEqual(ios_session.build_screen("pokedex"), "")
         self.assertEqual(ios_session.build_screen("mount-text-5000"), "mount?kind=text&count=5000")
+        self.assertEqual(ios_session.build_screen("rows"), "rows")
+
+    def test_only_the_apps_with_a_rows_screen_measure_it(self):
+        plans = ios_session.plan(
+            ["angular-lynx", "angular-native", "react-native"],
+            [("view", 1500)],
+            ("launch", "rows"),
+            {"launch": (10, 20), "rows": (10, 20)},
+            {"launch": 5, "rows": 5},
+        )
+        self.assertEqual([m.csv_name for m in plans["angular-lynx"]], ["launch", "rows"])
+        self.assertEqual([m.csv_name for m in plans["angular-native"]], ["launch", "rows"])
+        self.assertEqual([m.csv_name for m in plans["react-native"]], ["launch"])
+        self.assertFalse(ios_session.needs_network("rows"))
 
 
 class ReportTest(unittest.TestCase):
@@ -117,6 +131,45 @@ class ReportTest(unittest.TestCase):
     def test_a_prewarmed_process_is_refused(self):
         with self.assertRaises(ValueError):
             ios_session.report_values({**report(fully_drawn_ns=1_190 * MS), "prewarmed": True}, "t", False)
+
+    def test_waits_for_the_apps_own_report_when_asked(self):
+        drawn = report(first_frame_ns=1_120 * MS, fully_drawn_ns=1_190 * MS, mount_start_ns=1_100 * MS)
+        self.assertIsNone(ios_session.report_values(drawn, "t", False, app_report=True))
+        # Running out of time doesn't excuse it: the steps are the measurement.
+        self.assertIsNone(ios_session.report_values(drawn, "t", False, partial=True, app_report=True))
+        steps = '{"boot_ms": 30.1, "phases": [{"name": "mount", "ms": 421.7, "native_ms": 294.8}]}'
+        values = ios_session.report_values({**drawn, "app_report": steps}, "t", False, app_report=True)
+        self.assertEqual(values["app_report"]["phases"][0]["name"], "mount")
+
+    def test_a_row_per_step(self):
+        values = {
+            "fully_drawn_ms": "190.0",
+            "mount_ms": "90.0",
+            "thermal_state": "Nominal",
+            "app_report": {
+                "boot_ms": 30.1,
+                "phases": [
+                    {"name": "mount", "ms": 421.7, "renderer_ms": 126.9, "native_ms": 294.8, "created": 2003},
+                    {"name": "select", "ms": 3.7, "gc_ms": 0.0, "cloned": 4},
+                ],
+            },
+        }
+        rows = ios_session.rows_rows(values)
+        self.assertEqual([row["phase"] for row in rows], ["mount", "select"])
+        self.assertEqual((rows[0]["phase_ms"], rows[0]["created"], rows[0]["gc_ms"]), (421.7, 2003, ""))
+        self.assertEqual((rows[1]["gc_ms"], rows[1]["cloned"], rows[1]["boot_ms"]), (0.0, 4, 30.1))
+        self.assertEqual((rows[1]["fully_drawn_ms"], rows[1]["mount_ms"]), ("190.0", "90.0"))
+
+    def test_a_launch_counts_only_with_every_step_once_in_order(self):
+        steps = lambda names: [{"phase": name} for name in names]
+        self.assertIsNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS)))
+        self.assertEqual(ios_session.rows_problem([]), "no report from the app")
+        # A step replaced by the next before its commit, and one the report
+        # came before.
+        without_select = [name for name in ios_session.ROWS_STEPS if name != "select"]
+        self.assertIn("the app reported the steps mount, replace, update10th, label1", ios_session.rows_problem(steps(without_select)))
+        self.assertIsNotNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS[:-1])))
+        self.assertIsNotNone(ios_session.rows_problem(steps(ios_session.ROWS_STEPS + ["clear"])))
 
     def test_finds_the_pid_in_devicectl_output(self):
         output = {"info": {"outcome": "success"}, "result": {"process": {"processIdentifier": 4242}}}
@@ -193,6 +246,18 @@ class ResumeTest(unittest.TestCase):
         measure.finish_turn(measure.turn_start(), 0.02)
         self.assertTrue(measure.done)
         self.assertEqual(measure.turn_runs(), 5)
+
+    def test_the_rows_screen_adds_up_the_steps_of_each_launch(self):
+        measure = ios_session.Measure("angular-native", "rows", "rows", 2, 10, 1)
+        rows = [
+            {"app": "angular-native", "run": run, "timestamp": f"t{run}", "phase": phase, "phase_ms": ms}
+            for run, total in (("1", 100), ("2", 300))
+            for phase, ms in (("mount", str(total - 10)), ("clear", "10"))
+        ]
+        ios_session.resume_measure(measure, rows, 0.02)
+        self.assertEqual((measure.runs, measure.samples, measure.done), (2, [100.0, 300.0], False))
+        ios_session.resume_measure(measure, rows[:2] + [{**rows[2], "phase_ms": "90"}, rows[3]], 0.02)
+        self.assertTrue(measure.done)
 
     def test_scrolling_counts_its_last_turn_by_run(self):
         measure = ios_session.Measure("flutter", "scroll", "pokedex", 2, 10, 1)
@@ -289,6 +354,10 @@ class CheckBuildsTest(unittest.TestCase):
     def test_a_build_for_the_platform_passes(self):
         with tempfile.TemporaryDirectory() as root:
             ios_session.check_builds(self.folder(root, "iPhoneSimulator"), ["flutter"], ["pokedex"], True)
+
+    def test_an_app_without_a_rows_screen_needs_no_rows_build(self):
+        with tempfile.TemporaryDirectory() as root:
+            ios_session.check_builds(self.folder(root, "iPhoneSimulator"), ["flutter"], ["pokedex", "rows"], True)
 
     def test_a_phone_build_on_the_simulator_stops_the_session(self):
         with tempfile.TemporaryDirectory() as root:

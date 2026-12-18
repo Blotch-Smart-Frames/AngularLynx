@@ -3,7 +3,7 @@ import { Router, type Routes } from '@angular/router';
 
 /**
  * The tabs, the detail sheet over them, and the benchmark's screens (mount,
- * tap, update and busy). Every screen is loaded lazily.
+ * tap, update, busy and rows). Every screen is loaded lazily.
  */
 export const routes: Routes = [
   {
@@ -32,6 +32,10 @@ export const routes: Routes = [
   {
     path: 'bench/busy',
     loadComponent: () => import('./screens/busy').then((m) => m.Busy),
+  },
+  {
+    path: 'bench/rows',
+    loadComponent: () => import('./screens/rows').then((m) => m.Rows),
   },
   {
     // Shown over whatever the primary outlet shows, as the original's form

@@ -22,6 +22,10 @@ last swipe. An Android scroll CSV (android_scroll.py) has no CPU column and
 adds fast_fps, each launch's median over its swipes. Its launches aren't split by what ran before: each run starts a
 new process and measures only after the list has loaded.
 
+A rows CSV (ios_session.py's rows screen, a row per step of each launch)
+gets a table of its own: each step's median and p90 per app, with the
+medians of its time in the renderer and in the native calls.
+
 Percentiles use linear interpolation between the closest ranks, as numpy's
 default does. Runs where a metric is missing (a failed recording) are left
 out of that metric and counted in the "failed" column.
@@ -82,6 +86,36 @@ def scroll_runs(rows):
         }
 
 
+def rows_table(rows):
+    """Each step of the rows screen, in the order the screen takes them, with
+    each app's median and p90, and the medians of its parts."""
+    apps = list(dict.fromkeys(row["app"] for row in rows))
+    phases = list(dict.fromkeys(row["phase"] for row in rows))
+    values = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        for column in ("phase_ms", "renderer_ms", "native_ms"):
+            if row.get(column):
+                values[(row["app"], row["phase"])][column].append(float(row[column]))
+    header = ["step"] + [f"{app} median / p90 (renderer, native)" for app in apps]
+    print("| " + " | ".join(header) + " |")
+    print("|" + "---|" * len(header))
+    for phase in phases:
+        cells = [phase]
+        for app in apps:
+            step = values[(app, phase)]
+            if not step["phase_ms"]:
+                cells.append("–")
+                continue
+            median = lambda column: f"{percentile(step[column], 0.5):.1f}" if step[column] else "–"
+            cells.append(
+                f"{percentile(step['phase_ms'], 0.5):.1f} / {percentile(step['phase_ms'], 0.9):.1f} "
+                f"({median('renderer_ms')}, {median('native_ms')})"
+            )
+        print("| " + " | ".join(cells) + " |")
+    runs = {app: len({(r["run"], r["timestamp"]) for r in rows if r["app"] == app}) for app in apps}
+    print("\nLaunches: " + ", ".join(f"{app} {count}" for app, count in runs.items()))
+
+
 def table(order, samples, metrics, failed, runs=None):
     """A Markdown table of each app's median and p90 per metric. `runs` counts
     each app's launches; without it, the longest metric's samples do."""
@@ -111,6 +145,9 @@ def main(paths):
     for path in paths:
         with open(path, newline="") as file:
             rows = list(csv.DictReader(file))
+        if rows and "phase" in rows[0]:
+            rows_table(rows)
+            continue
         if rows and "swipe" in rows[0]:
             samples, _, order = scroll
             for app, values in scroll_runs(rows):

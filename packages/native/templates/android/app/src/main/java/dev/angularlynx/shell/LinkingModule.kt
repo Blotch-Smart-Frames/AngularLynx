@@ -29,7 +29,8 @@ import com.lynx.react.bridge.ReadableMap
  * own. `openURL` sends an ACTION_VIEW intent, which the browser, the mail app
  * or the app that claims the URL opens, and `openInApp` shows the page in a
  * Custom Tab over the app. `openAppSettings` opens the app's App info page in
- * Settings, where the person can allow a permission they refused. Each method
+ * Settings, where the person can allow a permission they refused, and
+ * `openMailApp` the default mail app at its inbox. Each method
  * calls back once: with `{}` when it's done, `{ value }` for `canOpenURL`, or
  * `{ error: "failed", message }`, as the iOS module does.
  *
@@ -158,6 +159,25 @@ class LinkingModule(context: Context, param: Any?) : LynxModule(context, param) 
             } catch (_: ActivityNotFoundException) {
                 // Some locked-down devices, such as kiosks, have no Settings.
                 callback.invoke(failed("This device has no Settings page for the app."))
+            }
+        }
+    }
+
+    /**
+     * Opens the default mail app at its inbox, or the chooser when the
+     * person has several and no default, and calls back once it's started.
+     * A `mailto:` link would start a new message instead. Starting it needs
+     * no `<queries>` entry: Android checks for a mail app as it starts one.
+     */
+    @LynxMethod
+    fun openMailApp(callback: Callback) {
+        main.post {
+            val intent = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_EMAIL)
+            try {
+                activity.startActivity(intent)
+                callback.invoke(JavaOnlyMap())
+            } catch (_: ActivityNotFoundException) {
+                callback.invoke(failed("This phone has no mail app."))
             }
         }
     }

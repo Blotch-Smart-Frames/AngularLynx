@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import {
   fireEvent,
   openedAppSettings,
+  openedMailApp,
   openedURLs,
   render,
   screen,
@@ -73,6 +74,23 @@ class BluetoothRefused {
   }
 }
 
+@Component({
+  selector: 'check-your-email',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (click)="openMail()"><text>Open Mail</text></view>
+    <text>{{ status() }}</text>
+  `,
+})
+class CheckYourEmail {
+  readonly #linking = inject(LynxLinking);
+  readonly status = signal('');
+
+  openMail(): void {
+    void this.#linking.openMailApp().then(() => this.status.set('Mail open'));
+  }
+}
+
 describe('LynxLinking under the testing library', () => {
   it('records the URLs a tap opens, and says they can open', async () => {
     await render(HelpLinks);
@@ -124,6 +142,23 @@ describe('LynxLinking under the testing library', () => {
     expect(openedAppSettings()).toBe(0);
   });
 
+  it('counts the times the app opens the mail app, and resolves', async () => {
+    await render(CheckYourEmail);
+    expect(openedMailApp()).toBe(0);
+
+    fireEvent.tap(screen.getByText('Open Mail'));
+    await settle();
+
+    expect(openedMailApp()).toBe(1);
+    expect(screen.getByText('Mail open')).toBeInTheDocument();
+    // The inbox isn't a link: openedURLs() keeps to the URLs.
+    expect(openedURLs()).toEqual([]);
+  });
+
+  it('starts each test with the mail app not opened', () => {
+    expect(openedMailApp()).toBe(0);
+  });
+
   it('keeps the modules the thread already has', () => {
     const bridge = {};
     const globals: { NativeModules?: Record<string, unknown> } = {
@@ -142,6 +177,7 @@ describe('LynxLinking under the testing library', () => {
     try {
       expect(openedURLs()).toEqual([]);
       expect(openedAppSettings()).toBe(0);
+      expect(openedMailApp()).toBe(0);
     } finally {
       (globalThis as any).lynxTestingEnv = env;
     }

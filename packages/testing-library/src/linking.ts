@@ -24,6 +24,8 @@ type FakeLinkingModule = {
   readonly opened: OpenedURL[];
   /** How many times the app has opened its page in Settings, in this test. */
   settingsOpened: number;
+  /** How many times the app has opened the mail app, in this test. */
+  mailOpened: number;
   /** The links to the app {@link openLink} sent that aren't taken yet. */
   readonly waiting: string[];
   openURL(url: string, done: Done): void;
@@ -31,6 +33,7 @@ type FakeLinkingModule = {
   canOpenURL(url: string, done: Done): void;
   takeURLs(done: (result: { urls: string[] }) => void): void;
   openAppSettings(done: Done): void;
+  openMailApp(done: Done): void;
 };
 
 type BackgroundGlobals = {
@@ -53,12 +56,13 @@ type TestingEnvironment = {
  * than opening it, and keeps the links to the app {@link openLink} sends
  * until `LynxLinking` takes them. `LynxLinking` reaches it through the
  * background thread, as it reaches the shells' module, so specs see the
- * runtime's own behavior: `openURL()`, `openInApp()` and `openAppSettings()`
- * resolve, and `canOpenURL()` resolves `true`.
+ * runtime's own behavior: `openURL()`, `openInApp()`, `openAppSettings()` and
+ * `openMailApp()` resolve, and `canOpenURL()` resolves `true`.
  *
  * It runs each time the environment injects the background thread's globals:
  * when it's created, and on the reset after each test, so each test starts
- * with no URLs recorded, Settings not opened and no link waiting. Only
+ * with no URLs recorded, Settings and the mail app not opened and no link
+ * waiting. Only
  * `NativeModules.AngularLynxLinking` is added:
  * every other module stays missing, as in Lynx Explorer.
  */
@@ -71,6 +75,7 @@ export const installLinkingModule = (threadGlobals: {
     opened,
     waiting,
     settingsOpened: 0,
+    mailOpened: 0,
     openURL: (url, done) => {
       opened.push({ url, inApp: false });
       done({});
@@ -83,6 +88,10 @@ export const installLinkingModule = (threadGlobals: {
     takeURLs: (done) => done({ urls: waiting.splice(0) }),
     openAppSettings(done) {
       this.settingsOpened++;
+      done({});
+    },
+    openMailApp(done) {
+      this.mailOpened++;
       done({});
     },
   };
@@ -132,6 +141,27 @@ export const openedAppSettings = (): number => {
   const module = (globalThis as any).lynxTestingEnv?.backgroundThread.globalThis
     .NativeModules?.[MODULE] as FakeLinkingModule | undefined;
   return module?.settingsOpened ?? 0;
+};
+
+/**
+ * How many times the app has opened the phone's mail app with
+ * `LynxLinking.openMailApp()` in this test, so a spec can check that a
+ * "check your email" screen's button leads there. Each test starts at 0.
+ * Nothing opens, and `openedURLs()` doesn't list it: the inbox isn't a link.
+ *
+ * @example
+ * ```ts
+ * fireEvent.tap(screen.getByText('Open Mail'));
+ * await waitForUpdate();
+ * expect(openedMailApp()).toBe(1);
+ * ```
+ */
+export const openedMailApp = (): number => {
+  // Read through the environment rather than kept here: under `ng test`, the
+  // setup file and the specs can load different copies of this module.
+  const module = (globalThis as any).lynxTestingEnv?.backgroundThread.globalThis
+    .NativeModules?.[MODULE] as FakeLinkingModule | undefined;
+  return module?.mailOpened ?? 0;
 };
 
 /**

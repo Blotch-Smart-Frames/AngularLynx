@@ -71,7 +71,12 @@ export type {
   FakePhotoLibraryPermission,
   SavedPhoto,
 } from './photo-library.js';
-export { openedAppSettings, openedURLs, openLink } from './linking.js';
+export {
+  openedAppSettings,
+  openedMailApp,
+  openedURLs,
+  openLink,
+} from './linking.js';
 export { setOnline } from './network.js';
 export {
   emitMotion,

@@ -6,7 +6,7 @@ import {
   noop,
   SchematicsException,
 } from '@angular-devkit/schematics';
-import type { JsonObject } from '@angular-devkit/core';
+import type { JsonObject, workspaces } from '@angular-devkit/core';
 import {
   addDependency,
   DependencyType,
@@ -27,6 +27,7 @@ import {
   DEFAULT_TEST_FILE_SUFFIX,
   type TestFileSuffix,
   listTestFiles,
+  specTsconfigPath,
   testFileGlob,
 } from '../utility/test-files';
 import { addTsconfigTypes } from '../utility/tsconfig-types';
@@ -63,9 +64,10 @@ export default (options: Schema): Rule =>
       ) ??
       DEFAULT_TEST_FILE_SUFFIX;
 
-    const specTsconfig = `${project.root ? project.root + '/' : ''}tsconfig.spec.json`;
+    const specTsconfig = specTsconfigPath(project);
     return chain([
       warnWithoutSpecTsconfig(specTsconfig, suffix),
+      warnIfTestTargetLeavesOut(project, suffix),
       useLynxTestBuilder(projectName),
       listTestFiles(project, suffix),
       options.testFileSuffix
@@ -82,6 +84,8 @@ export default (options: Schema): Rule =>
   };
 
 const TESTING_LIBRARY_SETUP = '@blotch/angular-lynx-testing-library/setup';
+
+const LYNX_UNIT_TEST_BUILDER = '@blotch/angular-lynx-build:unit-test';
 
 /**
  * Names what an app without tsconfig.spec.json (one made with
@@ -100,6 +104,40 @@ const warnWithoutSpecTsconfig =
         `checks tests with, add "${testFileGlob(suffix)}" to \`include\` and ` +
         `"${TESTING_LIBRARY_SETUP}" to \`compilerOptions.types\`.`,
     );
+  };
+
+/**
+ * Names a Lynx test target's `include` that finds no test with this suffix.
+ * The builder's default finds `*.spec.ts` and `*.test.ts`, but a target's own
+ * list replaces it, and add-testing keeps a Lynx target as it is. An entry
+ * finds the tests when it names the suffix, or names neither suffix (a folder,
+ * or a glob of every TypeScript file), which the builder reads as every test
+ * file it matches.
+ */
+const warnIfTestTargetLeavesOut =
+  (project: workspaces.ProjectDefinition, suffix: TestFileSuffix): Rule =>
+  (_tree: Tree, context: SchematicContext) => {
+    const test = project.targets.get('test');
+    if (test?.builder !== LYNX_UNIT_TEST_BUILDER) {
+      return;
+    }
+    const finds = (entry: unknown) =>
+      typeof entry === 'string' &&
+      (entry.includes(`.${suffix}.`) || !/\.(test|spec)\./.test(entry));
+    for (const options of [
+      test.options,
+      ...Object.values(test.configurations ?? {}),
+    ]) {
+      const include = options?.['include'];
+      if (!Array.isArray(include) || include.some(finds)) {
+        continue;
+      }
+      context.logger.warn(
+        `The test target's include (${include.join(', ')}) names no ` +
+          `"*.${suffix}.ts" files, so \`ng test\` won't run the tests ` +
+          `\`ng generate component\` now writes. Add "**/*.${suffix}.ts" to it.`,
+      );
+    }
   };
 
 /**
@@ -187,7 +225,7 @@ const useLynxTestBuilder = (projectName: string): Rule =>
   updateWorkspace((workspace) => {
     const project = workspace.projects.get(projectName)!;
     const test = project.targets.get('test');
-    if (test?.builder === '@blotch/angular-lynx-build:unit-test') {
+    if (test?.builder === LYNX_UNIT_TEST_BUILDER) {
       return;
     }
     if (test) {
@@ -195,7 +233,7 @@ const useLynxTestBuilder = (projectName: string): Rule =>
     }
     project.targets.add({
       name: 'test',
-      builder: '@blotch/angular-lynx-build:unit-test',
+      builder: LYNX_UNIT_TEST_BUILDER,
     });
   });
 

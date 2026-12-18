@@ -47,7 +47,7 @@ export const listTestFiles = (
   project: workspaces.ProjectDefinition,
   suffix: TestFileSuffix,
 ): Rule => {
-  const root = project.root ? `${project.root}/` : '';
+  const root = projectFolder(project);
   const build = project.targets.get('build');
   // The tsconfigs the app is built with: `ng new` points the build target's
   // `tsConfig` at tsconfig.app.json, and a configuration can name another.
@@ -62,11 +62,40 @@ export const listTestFiles = (
   ]);
   return chain([
     ...[...appTsconfigs].map((path) =>
-      excludeTestFilesFromAppBuild(path, suffix),
+      excludeTestFilesFromAppBuild(path, root, suffix),
     ),
-    includeTestFilesInSpecTsconfig(`${root}tsconfig.spec.json`, suffix),
+    includeTestFilesInSpecTsconfig(specTsconfigPath(project), root, suffix),
   ]);
 };
+
+/**
+ * A project's folder as a prefix of the paths in it: empty at the root.
+ */
+const projectFolder = (project: workspaces.ProjectDefinition) =>
+  project.root ? `${project.root}/` : '';
+
+/**
+ * A project's tsconfig.spec.json, which `ng new` writes and the unit-test
+ * builder reads when its target names no `tsConfig`.
+ */
+export const specTsconfigPath = (project: workspaces.ProjectDefinition) =>
+  `${projectFolder(project)}tsconfig.spec.json`;
+
+/**
+ * The glob for a project's test files with this suffix as the tsconfig at
+ * `tsconfigPath` lists it: from that tsconfig's folder, where TypeScript
+ * resolves it (starting `../src/` for a project's
+ * `config/tsconfig.prod.json`).
+ */
+const testFileGlobFor = (
+  tsconfigPath: string,
+  root: string,
+  suffix: TestFileSuffix,
+) =>
+  posix.relative(
+    posix.dirname(tsconfigPath),
+    posix.join(root, testFileGlob(suffix)),
+  );
 
 /**
  * Keeps the test files out of the app's build. `ng new` excludes
@@ -75,9 +104,9 @@ export const listTestFiles = (
  * devDependency the app bundle can't resolve) produces build errors.
  */
 const excludeTestFilesFromAppBuild =
-  (tsconfigPath: string, suffix: TestFileSuffix): Rule =>
+  (tsconfigPath: string, root: string, suffix: TestFileSuffix): Rule =>
   (tree: Tree, context: SchematicContext) => {
-    const glob = testFileGlob(suffix);
+    const glob = testFileGlobFor(tsconfigPath, root, suffix);
     if (!tree.exists(tsconfigPath)) {
       context.logger.warn(
         `${tsconfigPath} doesn't exist, so it can't exclude "${glob}" from ` +
@@ -98,7 +127,7 @@ const excludeTestFilesFromAppBuild =
  * none; add-testing says so (see its `warnWithoutSpecTsconfig`).
  */
 const includeTestFilesInSpecTsconfig =
-  (tsconfigPath: string, suffix: TestFileSuffix): Rule =>
+  (tsconfigPath: string, root: string, suffix: TestFileSuffix): Rule =>
   (tree: Tree, context: SchematicContext) => {
     if (!tree.exists(tsconfigPath)) {
       return;
@@ -109,10 +138,33 @@ const includeTestFilesInSpecTsconfig =
       context,
       tsconfigPath,
       'include',
-      testFileGlob(suffix),
+      testFileGlobFor(tsconfigPath, root, suffix),
       undefined,
     );
+    keepTestsInSpecTsconfig(tree, tsconfigPath, root);
   };
+
+/**
+ * Gives a spec tsconfig that inherits its `exclude` (one extending the app's
+ * tsconfig, say) a list of its own without the test globs, which the app's
+ * list has to keep the tests out of the build: inherited, they'd keep them out
+ * of the specs' project too. A spec tsconfig's own list is left as it is.
+ */
+const keepTestsInSpecTsconfig = (
+  tree: Tree,
+  tsconfigPath: string,
+  root: string,
+) => {
+  const { found } = effectiveList(tree, tsconfigPath, ['exclude']);
+  if (!found || found.from === tsconfigPath) return;
+  const testGlobs = (['test', 'spec'] as const).map((suffix) =>
+    testFileGlobFor(tsconfigPath, root, suffix),
+  );
+  const inherited = relativeTo(tsconfigPath, found.from, found.entries);
+  const kept = inherited.filter((entry) => !testGlobs.includes(entry));
+  if (kept.length === inherited.length) return;
+  new JSONFile(tree, tsconfigPath).modify(['exclude'], kept);
+};
 
 /**
  * Adds `glob` to a tsconfig's `include` or `exclude` list, unless the list it

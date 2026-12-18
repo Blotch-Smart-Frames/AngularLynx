@@ -302,6 +302,40 @@ describe('the add-testing schematic with a test file suffix', () => {
     ]);
   });
 
+  // The builder runs `*.spec.ts` and `*.test.ts` by default, but a Lynx test
+  // target's own `include` replaces that, and add-testing keeps the target.
+  it("names a test target's include that leaves out the suffix's tests", async () => {
+    app();
+    const angularJson = tree.readJson('angular.json') as {
+      projects: { app: { architect: Record<string, unknown> } };
+    };
+    angularJson.projects.app.architect['test'] = {
+      builder: '@blotch/angular-lynx-build:unit-test',
+      options: { include: ['src/**/*.test.ts'] },
+      configurations: {
+        ci: { include: ['src/app'] },
+        old: { include: ['**/*.spec.ts', 'e2e/*.test.ts'] },
+        none: {},
+      },
+    };
+    tree.overwrite('angular.json', JSON.stringify(angularJson));
+    const warnings: string[] = [];
+    runner.logger.subscribe((entry) => {
+      if (entry.level === 'warn') {
+        warnings.push(entry.message);
+      }
+    });
+
+    await addTesting({ testFileSuffix: 'spec' });
+
+    // A folder, or a glob naming no suffix, finds tests of either.
+    expect(warnings).toEqual([
+      'The test target\'s include (src/**/*.test.ts) names no "*.spec.ts" ' +
+        "files, so `ng test` won't run the tests `ng generate component` " +
+        'now writes. Add "**/*.spec.ts" to it.',
+    ]);
+  });
+
   it('adds no glob a tsconfig already has', async () => {
     app();
     tree.overwrite(

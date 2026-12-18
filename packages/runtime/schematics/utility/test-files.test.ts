@@ -176,6 +176,33 @@ describe('listTestFiles', () => {
       expect(warnings).toEqual([]);
     });
 
+    // TypeScript resolves `exclude` from the tsconfig's own folder.
+    it("writes the glob relative to a build tsconfig's own folder", async () => {
+      json('tsconfig.app.json', { exclude: [] });
+      json('config/tsconfig.prod.json', {
+        include: ['../src/**/*.ts'],
+        exclude: [],
+      });
+
+      await run(
+        listTestFiles(
+          project('', {
+            configurations: {
+              production: { tsConfig: 'config/tsconfig.prod.json' },
+            },
+          }),
+          'spec',
+        ),
+      );
+
+      expect(tsconfig('config/tsconfig.prod.json').exclude).toEqual([
+        '../src/**/*.spec.ts',
+      ]);
+      expect(tsconfig('tsconfig.app.json').exclude).toEqual([
+        'src/**/*.spec.ts',
+      ]);
+    });
+
     it('names an app tsconfig that is missing', async () => {
       json('tsconfig.app.json', { exclude: [] });
 
@@ -222,6 +249,53 @@ describe('listTestFiles', () => {
 
       expect(tsconfig('tsconfig.spec.json').include).toBeUndefined();
       expect(warnings).toEqual([]);
+    });
+
+    // A spec tsconfig that extends the app's, with no `exclude` of its own,
+    // inherits the app build's exclusions, which would leave its tests out.
+    it("keeps the tests in a spec tsconfig that extends the app's", async () => {
+      tree.overwrite(
+        'tsconfig.app.json',
+        JSON.stringify({ exclude: ['src/**/*.stories.ts', 'src/**/*.spec.ts'] }),
+      );
+      json('tsconfig.spec.json', {
+        extends: './tsconfig.app.json',
+        include: ['src/**/*.spec.ts', 'src/**/*.test.ts'],
+      });
+
+      await run(listTestFiles(project(''), 'test'));
+
+      expect(tsconfig('tsconfig.app.json').exclude).toEqual([
+        'src/**/*.stories.ts',
+        'src/**/*.spec.ts',
+        'src/**/*.test.ts',
+      ]);
+      expect(tsconfig('tsconfig.spec.json').exclude).toEqual([
+        'src/**/*.stories.ts',
+      ]);
+      expect(warnings).toEqual([]);
+    });
+
+    it('leaves alone a spec tsconfig whose exclusions keep the tests', async () => {
+      json('tsconfig.json', { exclude: ['src/**/*.stories.ts'] });
+      json('tsconfig.spec.json', { extends: './tsconfig.json' });
+
+      await run(listTestFiles(project(''), 'test'));
+
+      expect(tsconfig('tsconfig.spec.json').exclude).toBeUndefined();
+    });
+
+    it("leaves alone a spec tsconfig's own exclusions", async () => {
+      json('tsconfig.spec.json', {
+        extends: './tsconfig.app.json',
+        exclude: ['src/**/*.test.ts'],
+      });
+
+      await run(listTestFiles(project(''), 'test'));
+
+      expect(tsconfig('tsconfig.spec.json').exclude).toEqual([
+        'src/**/*.test.ts',
+      ]);
     });
 
     // An app made with `ng new --skip-tests` has none, and gets none.

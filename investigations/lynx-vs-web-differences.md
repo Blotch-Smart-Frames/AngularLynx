@@ -2792,6 +2792,7 @@ Found while relaying the main thread's requests (issue #85), in Lynx Explorer 4.
 - **No `TextEncoder`/`TextDecoder`, `atob`/`btoa`, `Blob` or `FormData` on either thread.** The background thread has `TextCodecHelper` (a global, not a module) and `__lynxArrayBufferToBase64`/`__lynxBase64ToArrayBuffer`.
 - **`response.redirected` and `response.type` are missing** (`undefined`). Redirects are followed; on iOS and Android, `response.url` is the request's URL (Lynx 4.1's `LynxFetchModule` sends back the URL it was asked for on both, though iOS's `LynxHttpService` has the final one).
 - **Aborting a request only rejects its promise.** The native request carries on.
+- **Cookies differ by platform.** iOS's `LynxHttpService` uses an `NSURLSession` with the `.default` configuration, so it stores a `Set-Cookie` in `HTTPCookieStorage.shared` and sends it back to the host, as a browser does. Android's builds a plain `OkHttpClient()`, whose cookie jar is `CookieJar.NO_COOKIES`, so it stores none and sends none: a web app that signs in with a session cookie through `HttpClient` works on iOS and in the web preview, but its later requests arrive without the cookie on Android (issue #1541). `withCredentials` changes neither. The iOS `WebSocket` module sends the same store's cookies (see the WebSocket section).
 
 ### AngularLynx
 

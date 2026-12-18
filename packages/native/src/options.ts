@@ -61,7 +61,8 @@ export type NativeAppOptions = {
    * has for the socket's host, from the system's cookie store
    * (`HTTPCookieStorage`, which iOS's `fetch()` fills), as a browser's do.
    * On by default; `false` leaves them out, for an app that sends its
-   * credentials itself, such as a bearer token. iOS only: Android's
+   * credentials itself, such as a token in the socket's first message (not
+   * a long-lived one in the URL, which servers log). iOS only: Android's
    * `fetch()` and sockets have no cookie store, so a handshake there carries
    * no cookies either way.
    */

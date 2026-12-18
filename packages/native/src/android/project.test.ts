@@ -917,6 +917,30 @@ describe('androidGenerator', () => {
     expect(kept).toContain('setEnableMTSModule(true)');
   });
 
+  it("gives a socket 240 seconds to open from connect(), and cancels one that hasn't opened when the page goes", () => {
+    // The emulator shows the timing (see #1511); this keeps the shape that
+    // makes it hold. OkHttp's call timeout starts only once its dispatcher
+    // runs the call, which a socket queued behind 64 open ones never reaches,
+    // and before a socket opens OkHttp only queues a close(), so destroy()
+    // must cancel it or it outlives the page against a silent server.
+    const source = readFileSync(
+      path.join(TEMPLATES_DIR, 'android', ANDROID_WEBSOCKET_SOURCE),
+      'utf8',
+    );
+    expect(source).not.toContain('.callTimeout(');
+    expect(source).toContain('private const val OPEN_WAIT_SECONDS = 240L');
+    expect(source).toMatch(
+      /fun connect\([\s\S]*deadlines\.postDelayed\(deadline, TimeUnit\.SECONDS\.toMillis\(OPEN_WAIT_SECONDS\)\)/,
+    );
+    const destroy = /override fun destroy\(\) \{[\s\S]*?\n {4}\}/.exec(
+      source,
+    )?.[0];
+    expect(destroy).toContain('deadlines.removeCallbacksAndMessages(null)');
+    expect(destroy).toContain(
+      'if (it.opened) it.webSocket.close(GOING_AWAY, null) else it.webSocket.cancel()',
+    );
+  });
+
   it('keeps the background audio service, declared with its permissions, only in an app with backgroundAudio', () => {
     const service = path.join(dir, ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE);
     const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');

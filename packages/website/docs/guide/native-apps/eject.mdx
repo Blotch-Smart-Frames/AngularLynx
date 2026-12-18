@@ -29,6 +29,9 @@ Ejecting is one-way, and it costs you:
   - `LocalStorageModule.swift` and `DevServer.swift`: `NSPrivacyAccessedAPICategoryUserDefaults`, `CA92.1`
   - `BluetoothModule.swift` and `AudioRecorderModule.swift`: `NSPrivacyAccessedAPICategorySystemBootTime`, `35F9.1`
   - `MotionModule.swift`: `NSPrivacyAccessedAPICategorySystemBootTime`, `35F9.1` and `8FFB.1`
+- **A project ejected before the system bars followed `setColorScheme()` keeps them on the phone's appearance.** A dark app on a light phone then gets dark status bar icons over a dark page. To fix it, copy the changes from a fresh eject:
+  - Android: `updateWindowAppearance()` in `MainActivity.kt` takes the scheme and calls `enableEdgeToEdge()` with a `SystemBarStyle.auto` for both bars whose `detectDarkMode` answers with the page's scheme (`colorScheme(res.configuration)`), and `applyColorScheme()` calls it before its early return. Call it from `onCreate()` in place of `enableEdgeToEdge()`, and drop its call from `onConfigurationChanged()`.
+  - iOS: `applyColorScheme()` in `LynxViewController.swift` sets the window's `overrideUserInterfaceStyle` (`.light`, `.dark`, or `.unspecified` for `'system'`). The phone's own appearance then comes from the window scene's traits, which `SceneDelegate` in `AppDelegate.swift` observes.
 - **`ng serve --platform` builds the ejected project too.** On a real iPhone, add `NSLocalNetworkUsageDescription` to its Info.plist, so iOS can say why the app reaches your Mac. See [On a real iPhone](/guide/native-apps/devices#on-a-real-iphone).
 
 ## Go back

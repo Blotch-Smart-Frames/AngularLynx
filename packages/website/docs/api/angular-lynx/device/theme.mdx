@@ -59,6 +59,8 @@ setColorScheme(scheme: LynxColorScheme): void;
 
 Sets the app's choice. It lasts until the app closes: store the user's choice and set it again at the next start.
 
+In the apps `ng build --platform` makes, the system bars follow the choice: their icons are dark over a light app and light over a dark one. On iOS the app's window takes the choice, so alerts, pickers, the share sheet and the keyboard follow it too. `theme` still reports the phone's appearance.
+
 ### `LynxTheme.theme`
 
 ```typescript

@@ -122,9 +122,34 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // A ShellWindow, so a drag that moves the app's content asks for 120
     // fps, as an animation does (TouchFrameRate in AnimationFrameRate.swift).
     let window = ShellWindow(windowScene: windowScene)
-    window.rootViewController = LynxViewController()
+    let controller = LynxViewController()
+    window.rootViewController = controller
     window.makeKeyAndVisible()
     self.window = window
+    // The phone switching between light and dark while the app is open.
+    // Heard from the scene rather than the controller, whose traits follow
+    // the app's own choice while it has one (LynxViewController's
+    // applyColorScheme), so they don't change with the phone's then.
+    // Before iOS 17, windowScene(_:didUpdate:...) below does.
+    if #available(iOS 17.0, *) {
+      windowScene.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+        [weak controller] (_: UIWindowScene, _: UITraitCollection) in
+        controller?.phoneAppearanceDidChange()
+      }
+    }
+  }
+
+  @available(iOS, deprecated: 17.0, message: "registerForTraitChanges in scene(_:willConnectTo:options:) replaces it")
+  func windowScene(
+    _ windowScene: UIWindowScene, didUpdate previousCoordinateSpace: UICoordinateSpace,
+    interfaceOrientation previousInterfaceOrientation: UIInterfaceOrientation,
+    traitCollection previousTraitCollection: UITraitCollection
+  ) {
+    if #unavailable(iOS 17.0),
+      windowScene.traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection)
+    {
+      (window?.rootViewController as? LynxViewController)?.phoneAppearanceDidChange()
+    }
   }
 
   // A link with one of the app's schemes while the app is open, in front or

@@ -5,7 +5,9 @@ import android.app.UiModeManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.database.ContentObserver
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
@@ -21,6 +23,7 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.FrameLayout
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
@@ -83,6 +86,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private var colorSchemeOverride: LynxColorScheme? = null
     private var builtColorScheme = LynxColorScheme.LIGHT
     private var appliedColorScheme = LynxColorScheme.LIGHT
+
+    // The color scheme the window's system bars and background were last set
+    // for (see updateWindowAppearance), which is the page's, not always the
+    // phone's.
+    private var windowColorScheme: LynxColorScheme? = null
 
     // The safe-area insets, and whether the screen has a cutout, as the
     // window last reported them. Sent in the global props.
@@ -429,8 +437,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // is drawn, and then fades out.
         val splashScreen = installSplashScreen()
         // Android 15+ always draws apps edge to edge; opting in on older
-        // versions too keeps the layout the same everywhere.
-        enableEdgeToEdge()
+        // versions too keeps the layout the same everywhere. The bars start
+        // in the phone's scheme, as themes.xml's do, until the app chooses
+        // its own.
+        updateWindowAppearance(colorScheme(resources.configuration), launching = true)
         super.onCreate(savedInstanceState)
         // Checked before each frame while the splash screen is up. The
         // development build's message, such as that the dev server can't be
@@ -440,7 +450,17 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             splash.view.animate()
                 .alpha(0f)
                 .setDuration(SPLASH_FADE_MS)
-                .withEndAction { splash.remove() }
+                .withEndAction {
+                    splash.remove()
+                    // Before Android 13, remove() sets the bars back to the
+                    // theme's windowLightStatusBar and windowLightNavigationBar,
+                    // which follow the phone, so a scheme the app chose while
+                    // the splash was up is lost (core-splashscreen's
+                    // ThemeUtils.Api31). Set them again, whatever the window
+                    // was last given.
+                    windowColorScheme = null
+                    updateWindowAppearance(colorScheme(resources.configuration))
+                }
                 .start()
         }
         splashTimeout.postDelayed({ hideSplashScreen() }, SPLASH_TIMEOUT_MS)
@@ -1015,7 +1035,6 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // before the LynxView is measured at it.
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        updateWindowAppearance()
         lynxView.updateFontScale(textScale(newConfig))
         applyColorScheme(newConfig)
         lynxView.updateGlobalProps(globalProps(newConfig))
@@ -1034,9 +1053,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
 
     // On the UI thread, which Lynx requires. Only a change: Lynx resolves the
-    // page's styles again for each.
+    // page's styles again for each. The window follows the same scheme, with
+    // its own record of what it was given: a reload gives Lynx the built
+    // scheme again (see onLoadSuccess), but leaves the window as it was.
     private fun applyColorScheme(config: Configuration) {
         val scheme = colorScheme(config)
+        updateWindowAppearance(scheme)
         if (scheme == appliedColorScheme) return
         appliedColorScheme = scheme
         lynxView.updateColorScheme(scheme)
@@ -1078,13 +1100,48 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         return if (maxTextScale > 0f) minOf(scale, maxTextScale) else scale
     }
 
-    // Kept through a dark mode switch, the window keeps the theme it started
-    // with: its background, which shows behind the system bars, and the
-    // bars' icons, which enableEdgeToEdge() picked for the old mode. Both are
-    // set again for the new one, from the same resources.
-    private fun updateWindowAppearance() {
-        window.setBackgroundDrawable(ColorDrawable(getColor(R.color.window_background)))
-        enableEdgeToEdge()
+    // The system bars' icons follow the scheme the page is drawn in, not the
+    // phone's: an app that chose dark on a light phone draws a dark page
+    // under the status bar, where the phone's dark icons would vanish. So
+    // they're dark over a light page and light over a dark one, and so is
+    // the navigation bar's scrim, which Android draws behind its buttons
+    // (enableEdgeToEdge() takes the scheme from detectDarkMode, which it
+    // otherwise reads from the phone, and sets WindowInsetsControllerCompat's
+    // isAppearanceLightStatusBars and isAppearanceLightNavigationBars from
+    // it). The window's background follows too: it shows behind the bars
+    // with "edgeToEdge": false, where the page stops at them. Each comes
+    // from the resources for that scheme, values-night's for dark.
+    //
+    // Kept through a dark mode switch, the window also keeps the theme it
+    // started with, which this sets again for the new mode. At launch the
+    // theme's background is already the right one.
+    //
+    // detectDarkMode works the scheme out when it's asked rather than taking
+    // this one: enableEdgeToEdge()'s first call leaves a hidden view in the
+    // decor that runs that call's setup again on every configuration change,
+    // after onConfigurationChanged, and later calls don't replace it. A fixed
+    // answer would put the bars back to the scheme the app launched in at
+    // each dark mode switch.
+    private fun updateWindowAppearance(scheme: LynxColorScheme, launching: Boolean = false) {
+        if (scheme == windowColorScheme) return
+        windowColorScheme = scheme
+        if (!launching) {
+            window.setBackgroundDrawable(ColorDrawable(windowBackground(scheme == LynxColorScheme.DARK)))
+        }
+        val dark = { res: Resources -> colorScheme(res.configuration) == LynxColorScheme.DARK }
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT, dark),
+            navigationBarStyle = SystemBarStyle.auto(LIGHT_SCRIM, DARK_SCRIM, dark),
+        )
+    }
+
+    // window_background for a light or a dark page: values/'s or
+    // values-night/'s, whatever the phone is in.
+    private fun windowBackground(dark: Boolean): Int {
+        val config = Configuration(resources.configuration)
+        val night = if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        config.uiMode = config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv() or night
+        return createConfigurationContext(config).getColor(R.color.window_background)
     }
 
     private fun sendGlobalProps() {
@@ -1301,5 +1358,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // and its fade, as long as the iOS shell's.
         const val SPLASH_TIMEOUT_MS = 5_000L
         const val SPLASH_FADE_MS = 250L
+
+        // The navigation bar's scrims behind three-button navigation before
+        // Android 10, which draws its own after: enableEdgeToEdge()'s
+        // defaults, which androidx.activity keeps internal.
+        val LIGHT_SCRIM = Color.argb(0xe6, 0xff, 0xff, 0xff)
+        val DARK_SCRIM = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
     }
 }

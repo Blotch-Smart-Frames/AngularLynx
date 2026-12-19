@@ -12,6 +12,9 @@ describe('createTransformStylesheet', () => {
   const basePath = fs.mkdtempSync(path.join(os.tmpdir(), 'component-styles-'));
   const containing = path.join(basePath, 'src', 'app.component.ts');
   const appCss = path.join(basePath, 'src', 'app.css');
+  // Where the build writes the CSS it extracts, and compiles it from.
+  const cacheDir = path.join(basePath, 'node_modules', '.cache', 'css');
+  fs.mkdirSync(cacheDir, { recursive: true });
   /**
    * Writes the component's `styleUrl` file, and returns its path.
    */
@@ -31,6 +34,7 @@ describe('createTransformStylesheet', () => {
     componentStyleSizes = new Map();
     transformStylesheet = createTransformStylesheet({
       basePath,
+      cacheDir,
       componentStyleSizes,
     });
   });
@@ -58,8 +62,77 @@ describe('createTransformStylesheet', () => {
     ).rejects.toThrow(missing);
   });
 
+  describe('relative paths', () => {
+    // The build compiles the CSS from cacheDir, not from beside the
+    // component, so the paths it names are rebased onto cacheDir.
+    it("resolves a styleUrl file's paths from the file's folder", async () => {
+      const file = path.join(basePath, 'src', 'app', 'card', 'card.css');
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, '@reference "../../styles.css";');
+
+      await expect(
+        transformStylesheet('', containing, file, 0, 'Card'),
+      ).resolves.toBe('@reference "../../../src/styles.css";');
+    });
+
+    it("resolves inline styles' paths from the component's folder", async () => {
+      await expect(
+        transformStylesheet(
+          '.a { background: url(./a.png) }',
+          path.join(basePath, 'src', 'app', 'card.ts'),
+          undefined,
+          0,
+          'Card',
+        ),
+      ).resolves.toBe('.a { background: url(../../../src/app/a.png) }');
+    });
+
+    it('rebases onto where cacheDir really is, as rspack names the files it compiles', async () => {
+      // A node_modules that's a link to another folder: rspack resolves the
+      // link, so Tailwind and css-loader resolve paths from the real folder.
+      const real = fs.mkdtempSync(path.join(os.tmpdir(), 'real-modules-'));
+      const linked = path.join(basePath, 'linked');
+      fs.mkdirSync(path.join(real, 'cache'));
+      fs.symlinkSync(real, linked);
+      try {
+        const transform = createTransformStylesheet({
+          basePath,
+          cacheDir: path.join(linked, 'cache'),
+        });
+        const styles = path.join(basePath, 'src', 'styles.css');
+
+        await expect(
+          transform('@reference "./styles.css";', styles, undefined, 0, 'App'),
+        ).resolves.toBe(
+          `@reference "${path
+            .relative(
+              fs.realpathSync(path.join(real, 'cache')),
+              path.join(basePath, 'src', 'styles.css'),
+            )
+            .replace(/\\/g, '/')}";`,
+        );
+      } finally {
+        fs.rmSync(real, { recursive: true, force: true });
+      }
+    });
+
+    it('records the size of the stylesheet as written', async () => {
+      await transformStylesheet(
+        '@import "./a.css";',
+        containing,
+        undefined,
+        0,
+        'App',
+      );
+
+      expect([...componentStyleSizes.values()]).toEqual([
+        { label: 'src/app.component.ts', size: 18 },
+      ]);
+    });
+  });
+
   it('works without a size map', async () => {
-    const transform = createTransformStylesheet({ basePath });
+    const transform = createTransformStylesheet({ basePath, cacheDir });
 
     await expect(
       transform('.a{}', containing, undefined, 0, 'App'),
@@ -185,7 +258,7 @@ describe('createTransformStylesheet', () => {
     });
 
     it('has nothing to forget without a size map', () => {
-      const withoutSizes = createTransformStylesheet({ basePath });
+      const withoutSizes = createTransformStylesheet({ basePath, cacheDir });
       expect(() => {
         withoutSizes.startCompile(undefined);
       }).not.toThrow();

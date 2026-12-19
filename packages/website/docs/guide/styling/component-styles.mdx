@@ -32,6 +32,7 @@ export class Card {
 - **`ViewEncapsulation.ShadowDom`** falls back to `None`, with a warning at build time and run time. Lynx has no shadow DOM.
 - **A rule that depends on an ancestor's class**, such as `:host(.active) .title`, re-matches when the class toggles at runtime, as other [combinators](/guide/styling/#selectors-and-rules) do.
 - **Component stylesheets are plain CSS.** A `.scss` or `.less` file in `styleUrl` isn't compiled.
+- **Relative paths resolve from the stylesheet,** as on the web: `url(./icon.png)`, `@import './card.theme.css'` and Tailwind 4's `@reference '../../styles.css'` in a `styleUrl` file from that file's folder, and in inline `styles` from the component's `.ts` file. A bare `@import 'theme.css'` finds a `theme.css` beside the stylesheet first, as on the web, with or without Tailwind, and otherwise names a package (`@import 'tailwindcss'`). In `@reference`, `@config` and `@plugin`, a bare name always names a package, as Tailwind reads it. An `@source` path is always relative to the stylesheet.
 
 ### How scoping works
 

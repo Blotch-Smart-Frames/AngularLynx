@@ -11,7 +11,7 @@ import {
 } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildAndroid } from './android/build.ts';
 import { TEMPLATES_DIR } from './generate.ts';
@@ -37,6 +37,7 @@ afterEach(() => {
   process.env['PATH'] = originalPath;
   delete process.env['XCODEBUILD_FAILS'];
   delete process.env['XCODEBUILD_FAILS_ON'];
+  vi.unstubAllEnvs();
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -600,7 +601,7 @@ describe('signingTeams', () => {
 describe('buildAndroid', () => {
   const setup = () => {
     const projectDir = path.join(dir, 'project');
-    process.env['ANDROID_HOME'] = dir;
+    vi.stubEnv('ANDROID_HOME', dir);
     // Records the signing properties Gradle would see, then writes the
     // outputs of assembleRelease and bundleRelease.
     script(
@@ -689,17 +690,17 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
 
   it('explains a missing Android SDK', async () => {
     const options = setup();
-    process.env['ANDROID_HOME'] = path.join(dir, 'missing');
-    const home = process.env['HOME'];
-    process.env['HOME'] = path.join(dir, 'empty-home');
-    try {
-      await expect(
-        buildAndroid({ ...options, app: app(), signing: undefined }),
-      ).rejects.toThrow(/The Android SDK was not found/);
-    } finally {
-      process.env['HOME'] = home;
-      delete process.env['ANDROID_HOME'];
-    }
+    // Hide every place findAndroidSdk looks, any of which a developer's
+    // machine may have an SDK in: ANDROID_HOME, ANDROID_SDK_ROOT, and
+    // Android Studio's default under the home directory (LOCALAPPDATA's on
+    // Windows).
+    vi.stubEnv('ANDROID_HOME', path.join(dir, 'missing'));
+    vi.stubEnv('ANDROID_SDK_ROOT', undefined);
+    vi.stubEnv('HOME', path.join(dir, 'empty-home'));
+    vi.stubEnv('LOCALAPPDATA', path.join(dir, 'empty-home'));
+    await expect(
+      buildAndroid({ ...options, app: app(), signing: undefined }),
+    ).rejects.toThrow(/The Android SDK was not found/);
   });
 
   it('makes gradlew executable, which an ejected project may lack', async () => {

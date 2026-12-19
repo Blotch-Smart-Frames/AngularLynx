@@ -13,9 +13,12 @@ import { UiInput } from '../components/ui/input';
           A text input field with label, helper text, and validation states.
         </text>
 
-        <!-- Basic input with label -->
+        <!-- Basic input with label. autocomplete tells the phone's
+             password manager it's the sign-in's username. -->
         <ui-input
           label="Email"
+          type="email"
+          autocomplete="username"
           placeholder="you@example.com"
           [(value)]="email"
         />
@@ -32,6 +35,7 @@ import { UiInput } from '../components/ui/input';
         <ui-input
           label="Password"
           type="password"
+          autocomplete="current-password"
           placeholder="Enter password"
           error="Password must be at least 8 characters"
           [(value)]="password"

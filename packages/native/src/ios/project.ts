@@ -1263,8 +1263,8 @@ export const IOS_ENTITLEMENTS: readonly {
   {
     // Universal Links: iOS opens the app for an https link to one of the
     // domains, once the domain's apple-app-site-association names the app
-    // (see appLinkFiles). iOS fetches that file through Apple's CDN when the
-    // app is installed.
+    // (see writeSiteFiles). iOS fetches that file through Apple's CDN when
+    // the app is installed.
     option: 'appLinkDomains',
     capability: 'Associated Domains',
     entitlements: (app): Entitlements =>
@@ -1274,6 +1274,25 @@ export const IOS_ENTITLEMENTS: readonly {
             'com.apple.developer.associated-domains': app.appLinkDomains.map(
               (domain) => `applinks:${domain}`,
             ),
+          },
+  },
+  {
+    // Shared sign-ins: the password manager offers each site's saved
+    // passwords in the app, and saves the app's for the site, once the
+    // site's apple-app-site-association lists the app under
+    // `webcredentials` (see writeSiteFiles). Apple also ties saving a
+    // sign-in, and offering a strong password, to it. Same key as
+    // appLinkDomains: mergeEntitlements joins the two lists.
+    option: 'webCredentialDomains',
+    capability: 'Associated Domains',
+    entitlements: (app): Entitlements =>
+      app.webCredentialDomains.length === 0
+        ? {}
+        : {
+            'com.apple.developer.associated-domains':
+              app.webCredentialDomains.map(
+                (domain) => `webcredentials:${domain}`,
+              ),
           },
   },
   {

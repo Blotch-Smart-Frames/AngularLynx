@@ -254,6 +254,7 @@ describe('entitlements', () => {
       IOS_ENTITLEMENTS.map(({ option, capability }) => [option, capability]),
     ).toEqual([
       ['appLinkDomains', 'Associated Domains'],
+      ['webCredentialDomains', 'Associated Domains'],
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
       ['shareTarget', 'App Groups'],
@@ -275,6 +276,34 @@ describe('entitlements', () => {
         '\t</array>',
       ].join('\n'),
     );
+  });
+});
+
+describe('webCredentialDomains', () => {
+  it('links the app to each site for its saved sign-ins, beside its app links', () => {
+    const plist = entitlementsPlist(
+      app({
+        appLinkDomains: ['example.com'],
+        webCredentialDomains: ['example.com', 'accounts.example.net'],
+      }),
+    );
+    expect(plist).toContain(
+      '<!-- Written by @blotch/angular-lynx-native from appLinkDomains, webCredentialDomains in angular.json. -->',
+    );
+    expect(plist).toContain(
+      [
+        '\t<key>com.apple.developer.associated-domains</key>',
+        '\t<array>',
+        '\t\t<string>applinks:example.com</string>',
+        '\t\t<string>webcredentials:example.com</string>',
+        '\t\t<string>webcredentials:accounts.example.net</string>',
+        '\t</array>',
+      ].join('\n'),
+    );
+  });
+
+  it('adds nothing without it', () => {
+    expect(iosEntitlements(app({ webCredentialDomains: [] }))).toEqual({});
   });
 });
 

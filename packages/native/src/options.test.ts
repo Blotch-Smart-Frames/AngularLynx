@@ -40,6 +40,7 @@ describe('resolveAppOptions', () => {
       backgroundRecording: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
+      webCredentialDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
       trackingDomains: [],
       shortcuts: [],
@@ -691,6 +692,39 @@ describe('resolveAppOptions', () => {
       resolveAppOptions({ appLinkDomains: [domain] }, defaults),
     ).toThrow(
       `appLinkDomains entry "${domain}" is not a domain. Give the host name alone, without https:// or a path, e.g. "example.com", or "*.example.com" for its subdomains.`,
+    );
+  });
+
+  it('keeps each web credential domain once, in lowercase', () => {
+    expect(
+      resolveAppOptions(
+        {
+          webCredentialDomains: [
+            'Example.com',
+            'example.com',
+            'accounts.example.co.uk',
+          ],
+        },
+        defaults,
+      ).webCredentialDomains,
+    ).toEqual(['example.com', 'accounts.example.co.uk']);
+  });
+
+  // Android's Digital Asset Links don't match subdomains, and the app's
+  // asset_statements includes each site's file by its URL, so a wildcard
+  // can't mean on Android what it means on iOS.
+  it.each([
+    'https://example.com',
+    'example.com/login',
+    'example.com:8443',
+    'localhost',
+    '*.example.com',
+    'example..com',
+  ])('rejects the web credential domain %s', (domain) => {
+    expect(() =>
+      resolveAppOptions({ webCredentialDomains: [domain] }, defaults),
+    ).toThrow(
+      `webCredentialDomains entry "${domain}" is not a domain. Give the host name alone, without https://, a path or "*.", e.g. "example.com": a password is shared with one site, not its subdomains.`,
     );
   });
 

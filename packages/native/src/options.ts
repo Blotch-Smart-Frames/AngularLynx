@@ -217,9 +217,22 @@ export type NativeAppOptions = {
    * browser, e.g. `["example.com", "*.example.com"]`: Universal Links on iOS
    * (the Associated Domains entitlement) and App Links on Android (a
    * verified intent filter). Each site has to serve the file that names the
-   * app, which the build writes beside the app (see `appLinkFiles`).
+   * app, which the build writes beside the app (see `writeSiteFiles`).
    */
   readonly appLinkDomains?: readonly string[];
+  /**
+   * The app's own websites whose saved sign-ins the app shares, e.g.
+   * `["example.com"]`: the password manager can offer the site's saved
+   * passwords in the app, and one saved in the app on the site. On iOS a
+   * `webcredentials:` Associated Domain, which iOS also needs before it
+   * saves a sign-in made in the app; on Android the manifest's
+   * `asset_statements`, granting each site `get_login_creds`. Each site has
+   * to serve the file that names the app,
+   * which the build writes beside the app (see `writeSiteFiles`). Host names
+   * only, no `*.`: Android doesn't share a site's sign-ins with its
+   * subdomains.
+   */
+  readonly webCredentialDomains?: readonly string[];
   /**
    * Other apps' URL schemes `LynxLinking.canOpenURL()` can ask about, e.g.
    * `["whatsapp", "instagram"]`. iOS answers only for the schemes in
@@ -889,6 +902,8 @@ export type ResolvedApp = {
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
+  /** {@link NativeAppOptions.webCredentialDomains} in lowercase, each once. */
+  readonly webCredentialDomains: readonly string[];
   /**
    * {@link NativeAppOptions.canOpenURLSchemes} after
    * {@link ALWAYS_QUERIED_SCHEMES}, in lowercase, each once.
@@ -940,11 +955,12 @@ const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 const APP_LINK_DOMAIN =
   /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
 /**
- * A tracking domain: a host name, as {@link APP_LINK_DOMAIN} without the
- * `*.` it allows. Apple's documentation for NSPrivacyTrackingDomains lists
- * domains and says nothing of wildcards.
+ * A host name, as {@link APP_LINK_DOMAIN} without the `*.` it allows, for
+ * the options whose domains are each one site. Apple's documentation for
+ * NSPrivacyTrackingDomains lists domains and says nothing of wildcards, and
+ * Android's Digital Asset Links share a site's sign-ins with that host alone.
  */
-const TRACKING_DOMAIN =
+const HOST_NAME =
   /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]([a-z0-9-]*[a-z0-9])?$/;
 /**
  * The colors both CSS and Android resources read the same way. Android also
@@ -1278,13 +1294,29 @@ export const resolveAppOptions = (
   }
 
   // Host names are case-insensitive, as for appLinkDomains.
+  const webCredentialDomains = [
+    ...new Set(
+      (options.webCredentialDomains ?? []).map((domain) =>
+        domain.toLowerCase(),
+      ),
+    ),
+  ];
+  for (const domain of webCredentialDomains) {
+    if (!HOST_NAME.test(domain)) {
+      throw new NativeConfigError(
+        `webCredentialDomains entry "${domain}" is not a domain. Give the host name alone, without https://, a path or "*.", e.g. "example.com": a password is shared with one site, not its subdomains.`,
+      );
+    }
+  }
+
+  // Host names are case-insensitive, as for appLinkDomains.
   const trackingDomains = [
     ...new Set(
       (options.trackingDomains ?? []).map((domain) => domain.toLowerCase()),
     ),
   ];
   for (const domain of trackingDomains) {
-    if (!TRACKING_DOMAIN.test(domain)) {
+    if (!HOST_NAME.test(domain)) {
       throw new NativeConfigError(
         `trackingDomains entry "${domain}" is not a domain. Give the host name alone, without https://, a path or "*.", e.g. "ads.example.com".`,
       );
@@ -1429,6 +1461,7 @@ export const resolveAppOptions = (
     backgroundRecording,
     deepLinkSchemes,
     appLinkDomains,
+    webCredentialDomains,
     canOpenURLSchemes,
     trackingDomains,
     shortcuts,

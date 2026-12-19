@@ -11,7 +11,11 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { LYNX_ELEMENTS, registerHostElement } from '@blotch/angular-lynx';
+import {
+  LYNX_ELEMENTS,
+  injectReturnFocus,
+  registerHostElement,
+} from '@blotch/angular-lynx';
 
 import {
   type AnimationHandle,
@@ -58,6 +62,12 @@ import { cn } from '../../utils/cn';
 export class UiDialog implements OnDestroy {
   readonly open = model(false);
   readonly userClass = input<string>('', { alias: 'class' });
+  /**
+   * Where a screen reader goes once the dialog closes, as a selector:
+   * `returnFocus="#saved-notice"`. Without one, or with none on the screen
+   * that matches, it goes back to the control that opened the dialog.
+   */
+  readonly returnFocus = input<string>();
 
   readonly closed = output<void>();
 
@@ -68,6 +78,7 @@ export class UiDialog implements OnDestroy {
   // them from timers that start after the first render.
   readonly backdropRef = viewChild.required<ElementRef>('backdrop');
   readonly panelRef = viewChild.required<ElementRef>('panel');
+  readonly #returnFocus = injectReturnFocus(this.returnFocus);
   #backdropAnim?: AnimationHandle;
   #panelAnim?: AnimationHandle;
   #hasBeenOpen = false;
@@ -90,6 +101,7 @@ export class UiDialog implements OnDestroy {
     const isOpen = this.open();
     if (isOpen) {
       this.#hasBeenOpen = true;
+      this.#returnFocus.opened();
       this.#doOpen();
     } else if (this.#hasBeenOpen) {
       this.#doClose();
@@ -187,6 +199,7 @@ export class UiDialog implements OnDestroy {
       this.#animateOut();
       this.#later(() => {
         this.overlayVisible.set(false);
+        this.#returnFocus.closed();
         this.closed.emit();
       }, DURATION.normal + 20);
     }, 0);

@@ -71,8 +71,28 @@ export class EditProfile {
 - A backdrop tap, or Android's back button, sets `open` back to `false`. Taps inside the panel don't reach the backdrop.
 - The backdrop fades in and the panel scales up. Closing plays the reverse.
 - The dialog draws in an [`<overlay>`](/api/elements/overlay), so it covers the whole screen wherever it sits in your template.
-- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes.
+- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes. It then goes back to the control that opened it.
 - `<ui-dialog-title>` and `<ui-dialog-description>` render `<text>`, so put plain text in them. The footer lays out its buttons in a row, aligned right.
+
+### Choose where a screen reader goes next
+
+When the dialog closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up.
+
+Name another element with `returnFocus` when that control goes away, such as a "Log out" button that a notice replaces:
+
+```angular-html
+@if (loggedIn()) {
+  <ui-button (pressed)="open.set(true)">Log out</ui-button>
+} @else {
+  <text id="logged-out-notice">Logged out</text>
+}
+
+<ui-dialog [(open)]="open" returnFocus="#logged-out-notice">
+  <!-- The question, and its buttons. -->
+</ui-dialog>
+```
+
+The notice only has to be on the screen once the dialog has closed. If it isn't, because the user canceled, the screen reader goes back to the button. See [Return focus when a dialog closes](/guide/accessibility#return-focus-when-a-dialog-closes) for how the control is found.
 
 ### Run code after it closes
 
@@ -120,10 +140,11 @@ A backdrop tap or Android's back button lets the user leave without choosing. Wh
 
 ### UiDialog
 
-| Input   | Type      | Default | Description                                       |
-| ------- | --------- | ------- | ------------------------------------------------- |
-| `open`  | `boolean` | `false` | Whether the dialog is shown. Supports `[(open)]`. |
-| `class` | `string`  | `''`    | Extra Tailwind classes for the panel.             |
+| Input         | Type      | Default | Description                                                        |
+| ------------- | --------- | ------- | ------------------------------------------------------------------ |
+| `open`        | `boolean` | `false` | Whether the dialog is shown. Supports `[(open)]`.                  |
+| `returnFocus` | `string`  | —       | A selector for the element a screen reader goes to once it closes. |
+| `class`       | `string`  | `''`    | Extra Tailwind classes for the panel.                              |
 
 | Output       | Type      | Description                                                                                       |
 | ------------ | --------- | ------------------------------------------------------------------------------------------------- |

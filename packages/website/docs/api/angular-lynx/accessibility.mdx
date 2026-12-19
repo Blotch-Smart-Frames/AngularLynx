@@ -79,6 +79,57 @@ Moves the screen reader's focus to the element that matches `selector`. Give tha
 - **`selector`:** use an ID selector such as `'#confirmation'`, which matches the element's `id`. Other selectors aren't reliable.
 - **Rejects** when no element matches, or with the Lynx error code when the element can't take focus.
 
+### `injectReturnFocus()`
+
+```typescript
+function injectReturnFocus(
+  target?: () => string | null | undefined,
+): ReturnFocus;
+
+type ReturnFocus = {
+  opened(presenter?: object | null): void;
+  closed(): void;
+};
+```
+
+Sends a screen reader back once a modal of your own closes. The [Dialog](/dolan/dialog), [Alert Dialog](/dolan/alert-dialog), [Bottom Sheet](/dolan/bottom-sheet) and [Sheet](/dolan/sheet) components already use it.
+
+```typescript
+@Component({
+  selector: 'app-modal',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <overlay [visible]="visible()">
+      <view [accessibility-exclusive-focus]="visible()">
+        <ng-content />
+      </view>
+    </overlay>
+  `,
+})
+export class Modal {
+  readonly returnFocus = input<string>();
+  protected readonly visible = signal(false);
+  readonly #focus = injectReturnFocus(this.returnFocus);
+
+  show(): void {
+    this.#focus.opened();
+    this.visible.set(true);
+  }
+
+  hide(): void {
+    this.visible.set(false);
+    this.#focus.closed();
+  }
+}
+```
+
+- **Call it** in an injection context, in the component or directive that holds the modal's content. Destroying that counts as closing the modal.
+- **`target`:** gives a selector, read as the modal closes. The first element on the screen that matches gets the screen reader. Without one, it goes back to the control that opened the modal.
+- **`opened(presenter)`:** call it as the modal starts to open. The control is the last one the user activated, up to 5 seconds before, or else `presenter`, an element, when you know it.
+- **`closed()`:** call it as the modal hides, in the same turn as the change that hides it. The screen reader moves once that change is on the screen.
+
+See [Return focus when a dialog closes](/guide/accessibility#return-focus-when-a-dialog-closes) for when it leaves the screen reader where it is.
+
 ### `LynxAccessibilityTraits`
 
 ```typescript

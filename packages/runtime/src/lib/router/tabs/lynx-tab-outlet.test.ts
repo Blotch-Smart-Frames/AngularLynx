@@ -57,6 +57,7 @@ import {
 } from '../../testing/transition-spy';
 import { LynxTabOutlet } from './lynx-tab-outlet';
 import { LynxTabPage } from './tab-page';
+import { isLeftScreen } from '../../accessibility/left-screens';
 
 /** Every screen made, so a test can find one and its fate. */
 const made: Page[] = [];
@@ -567,6 +568,14 @@ describe('LynxTabOutlet', () => {
       expect(at('kept').tab!.active()).toBe(true);
       await go('/pages');
       expect(tab.active()).toBe(true);
+    });
+
+    it('says which tabs it left, where no reader goes back to', async () => {
+      const { go, frames } = await setup('/pages');
+      await go('/kept');
+      expect(frames().map(isLeftScreen)).toEqual([true, false]);
+      await go('/pages');
+      expect(frames().map(isLeftScreen)).toEqual([false, true]);
     });
 
     it('gives each tab its route, kept live, and the outlet data', async () => {

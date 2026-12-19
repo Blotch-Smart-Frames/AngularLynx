@@ -86,7 +86,7 @@ export class DeleteAccount {
 - `[(open)]` two-way binds a signal. Set it to `true` to open the dialog and `false` to close it.
 - The backdrop fades in and the panel scales up. Closing plays the reverse.
 - The dialog draws in an [`<overlay>`](/api/elements/overlay), so it covers the whole screen wherever it sits in your template.
-- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes.
+- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes. It then goes back to the control that opened it.
 - `<ui-alert-dialog-title>` and `<ui-alert-dialog-description>` render `<text>`, so put plain text in them. The footer lays out its buttons in a row, aligned right.
 
 ### Glass
@@ -139,6 +139,26 @@ As on iOS, the glass shrinks into place from a little larger as it fades in, and
 
 The default variant, and `<ui-button>`s in its footer, stay as they were. An `<ui-alert-dialog-action>` in it draws as an outline button for cancel, and a filled one otherwise.
 
+### Choose where a screen reader goes next
+
+When the dialog closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up.
+
+Name another element with `returnFocus` when that control goes away, such as a "Log out" button that a notice replaces:
+
+```angular-html
+@if (loggedIn()) {
+  <ui-button (pressed)="open.set(true)">Log out</ui-button>
+} @else {
+  <text id="logged-out-notice">Logged out</text>
+}
+
+<ui-alert-dialog [(open)]="open" returnFocus="#logged-out-notice">
+  <!-- The question, and its actions. -->
+</ui-alert-dialog>
+```
+
+The notice only has to be on the screen once the dialog has closed. If it isn't, because the user canceled, the screen reader goes back to the button. See [Return focus when a dialog closes](/guide/accessibility#return-focus-when-a-dialog-closes) for how the control is found.
+
 ### Run code after it closes
 
 `closed` emits once the close animation has finished, about 270ms after `open` turns `false`. It's a good place to navigate once the dialog has gone. You can also navigate straight from a button, as from any tap handler.
@@ -159,12 +179,13 @@ The default variant, and `<ui-button>`s in its footer, stay as they were. An `<u
 
 ### UiAlertDialog
 
-| Input        | Type                   | Default     | Description                                                                                              |
-| ------------ | ---------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
-| `open`       | `boolean`              | `false`     | Whether the dialog is shown. Supports `[(open)]`.                                                        |
-| `variant`    | `'default' \| 'glass'` | `'default'` | `glass` draws the platform's own alert. See [Glass](#glass).                                             |
-| `cancelable` | `boolean`              | `true`      | Whether Android's back button cancels the dialog, running the `cancel` action's `pressed` if it has one. |
-| `class`      | `string`               | `''`        | Extra Tailwind classes for the panel.                                                                    |
+| Input         | Type                   | Default     | Description                                                                                              |
+| ------------- | ---------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| `open`        | `boolean`              | `false`     | Whether the dialog is shown. Supports `[(open)]`.                                                        |
+| `variant`     | `'default' \| 'glass'` | `'default'` | `glass` draws the platform's own alert. See [Glass](#glass).                                             |
+| `cancelable`  | `boolean`              | `true`      | Whether Android's back button cancels the dialog, running the `cancel` action's `pressed` if it has one. |
+| `returnFocus` | `string`               | —           | A selector for the element a screen reader goes to once it closes.                                       |
+| `class`       | `string`               | `''`        | Extra Tailwind classes for the panel.                                                                    |
 
 | Output       | Type      | Description                                                                                                                   |
 | ------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -200,6 +221,7 @@ The glass variant reads `glass-foreground` and `glass-muted-foreground` (its tex
 ## Accessibility
 
 - **When the dialog opens, a screen reader moves into the panel** and stays inside it until the dialog closes.
+- **When it closes, the screen reader goes back** to the control that opened it, or to the element [`returnFocus`](#choose-where-a-screen-reader-goes-next) names.
 - **Each action is a button** named by its label, or by `accessibilityLabel`.
 - **Reduce Motion:** nothing scales. The dimming and the panel only fade, in both variants.
 - **Reduce Transparency and Increase Contrast** apply to the glass panel as to all [glass](/dolan/glass#accessibility).

@@ -10,6 +10,7 @@ import { writeScriptStyles } from '../lynx-element/script-styles';
 import { writeScriptAttribute } from '../lynx-element/script-attributes';
 import { noteScriptFieldText } from '../lynx-element/script-field-text';
 import { noteFlush } from '../lynx-element/flushes';
+import { noteFocusRequest } from '../accessibility/focus-requests';
 
 /**
  * Batched flush — coalesces multiple style/attribute mutations into a single
@@ -136,6 +137,7 @@ export class MainThreadElement {
     if (methodName === 'setValue') {
       noteScriptFieldText(this.#element, String(params?.['value'] ?? ''));
     }
+    noteFocusRequest(this.#element, methodName);
     return new Promise((resolve, reject) => {
       __InvokeUIMethod(
         this.#element,

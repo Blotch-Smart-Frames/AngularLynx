@@ -238,3 +238,41 @@ describe('UiSheet grown out of its control', () => {
     expect((source as HTMLElement).style.visibility).toBe('');
   });
 });
+
+/** The Lynx function an element's `invoke()` calls to run a UI method. */
+type InvokeUIMethod = {
+  __InvokeUIMethod: (element: Element, method: string) => void;
+};
+
+/**
+ * A sheet that names where a screen reader goes as it closes.
+ */
+@Component({
+  imports: [UiSheet, LYNX_ELEMENTS],
+  template: `
+    <text id="notice">Saved</text>
+    <ui-sheet [(open)]="open" returnFocus="#notice"><text>Body</text></ui-sheet>
+  `,
+})
+class FocusHost {
+  readonly open = signal(false);
+}
+
+describe('UiSheet, where a screen reader goes as it closes', () => {
+  it("is the element it names, as with the bottom sheet it's built on", async () => {
+    const sentTo: string[] = [];
+    const invoke = vi
+      .spyOn(globalThis as unknown as InvokeUIMethod, '__InvokeUIMethod')
+      .mockImplementation((element, method) => {
+        if (method === 'requestAccessibilityFocus') sentTo.push(element.id);
+      });
+    const { componentRef } = await render(FocusHost);
+    const host = componentRef.instance as FocusHost;
+    host.open.set(true);
+    await after(100);
+    host.open.set(false);
+    await after(CLOSED + 80);
+    expect(sentTo.at(-1)).toBe('notice');
+    invoke.mockRestore();
+  });
+});

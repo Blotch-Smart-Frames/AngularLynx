@@ -231,6 +231,32 @@ On Android, tools that list every view, such as `uiautomator dump`, Maestro and 
 
 With `[accessibility-exclusive-focus]="true"`, the screen reader moves only between the elements inside it. People can't swipe out of the dialog to the page behind. See [Dialogs and overlays](/guide/overlays).
 
+## Return focus when a dialog closes
+
+Once a dialog closes, a screen reader should go back to where it was, or people have to find their place on the page again. [Dialog](/dolan/dialog), [Alert Dialog](/dolan/alert-dialog), [Bottom Sheet](/dolan/bottom-sheet) and [Sheet](/dolan/sheet) do it for you: they send it to the control that opened them.
+
+When that control goes away as the dialog closes, name what takes its place with `returnFocus`:
+
+```angular-html
+@if (loggedIn()) {
+  <ui-button (pressed)="confirming.set(true)">Log out</ui-button>
+} @else {
+  <text id="logged-out-notice">Logged out</text>
+}
+
+<ui-alert-dialog [(open)]="confirming" returnFocus="#logged-out-notice">
+  <!-- "Log out?", with Cancel and Log out. -->
+</ui-alert-dialog>
+```
+
+After "Log out", the screen reader goes to the notice. After "Cancel" the notice isn't there, so it goes back to the button.
+
+- **The control is the last one the user activated,** up to 5 seconds before the dialog opened: long enough to load something first. A dialog that opens by itself, such as from a notification, has no such control, so give it a `returnFocus`.
+- **The screen reader stays where it is** when the control is gone and nothing else is named, when the app has gone to another page, when another dialog has opened, or when you moved it yourself with [`LynxAccessibility.requestFocus()`](/api/angular-lynx/accessibility#lynxaccessibilityrequestfocus).
+- **Nothing changes without a screen reader:** no keyboard opens and nothing scrolls.
+
+For a dialog you build yourself, call [`injectReturnFocus()`](/api/angular-lynx/accessibility#injectreturnfocus).
+
 ## Announce changes and move focus from code
 
 Some changes don't move the screen reader, such as a cart count going up. Tell people about them with `LynxAccessibility`:

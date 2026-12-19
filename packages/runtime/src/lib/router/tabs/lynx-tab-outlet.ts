@@ -54,6 +54,10 @@ import {
   urlOf,
   warnOfMissingBoundary,
 } from '../routed-outlet';
+import {
+  noteScreenLeft,
+  noteScreenShown,
+} from '../../accessibility/left-screens';
 import { type RoutedAhead, routeAhead } from './route-ahead';
 import { LynxTabPage, setTabActive } from './tab-page';
 import { putInFrame } from '../routed-page';
@@ -560,6 +564,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
     this.#active = null;
     this.isErrorComponentActive = false;
     setTabActive(tab.tabPage, false);
+    noteScreenLeft(tab.frame as object);
     // Not a tab showing its route's error component, which the router
     // builds again as it comes back, as RouterOutlet does (route reuse
     // doesn't keep an error component either).
@@ -992,6 +997,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
       );
     }
     setTabActive(tab.tabPage, true);
+    noteScreenShown(tab.frame as object);
     this.#changes.markForCheck();
     this.#binder?.bindActivatedRouteToOutletComponent(
       this,

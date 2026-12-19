@@ -18,6 +18,7 @@ import {
 import {
   LYNX_ELEMENTS,
   LynxAccessibilitySettings,
+  injectReturnFocus,
   registerHostElement,
 } from '@blotch/angular-lynx';
 
@@ -269,6 +270,12 @@ export class UiAlertDialog implements OnDestroy {
    */
   readonly cancelable = input(true, { transform: booleanAttribute });
   readonly userClass = input<string>('', { alias: 'class' });
+  /**
+   * Where a screen reader goes once the alert closes, as a selector:
+   * `returnFocus="#saved-notice"`. Without one, or with none on the screen
+   * that matches, it goes back to the control that opened the alert.
+   */
+  readonly returnFocus = input<string>();
 
   readonly closed = output<void>();
 
@@ -280,6 +287,7 @@ export class UiAlertDialog implements OnDestroy {
 
   protected readonly overlayVisible = signal(false);
 
+  readonly #returnFocus = injectReturnFocus(this.returnFocus);
   readonly #design = injectGlassDesign();
   readonly #settings = inject(LynxAccessibilitySettings);
 
@@ -333,6 +341,7 @@ export class UiAlertDialog implements OnDestroy {
     const isOpen = this.open();
     if (isOpen) {
       this.#hasBeenOpen = true;
+      this.#returnFocus.opened();
       this.#doOpen();
     } else if (this.#hasBeenOpen) {
       this.#doClose();
@@ -465,6 +474,7 @@ export class UiAlertDialog implements OnDestroy {
       this.#animateOut();
       this.#later(() => {
         this.overlayVisible.set(false);
+        this.#returnFocus.closed();
         this.closed.emit();
       }, DURATION.normal + 20);
     }, 0);

@@ -24,6 +24,7 @@ import {
   LynxSystemInfo,
   MainThreadElement,
   afterFrame,
+  injectReturnFocus,
 } from '@blotch/angular-lynx';
 
 import { DURATION, EASING } from '@blotch/dolan/utils/animate';
@@ -462,9 +463,16 @@ export class UiBottomSheet implements OnDestroy {
    * or while open to move the sheet there.
    */
   readonly detent = model<SheetDetent>();
+  /**
+   * Where a screen reader goes once the sheet closes, as a selector:
+   * `returnFocus="#saved-notice"`. Without one, or with none on the screen
+   * that matches, it goes back to the control that opened the sheet.
+   */
+  readonly returnFocus = input<string>();
 
   readonly closed = output<void>();
 
+  readonly #returnFocus = injectReturnFocus(this.returnFocus);
   readonly #settings = inject(LynxAccessibilitySettings);
   readonly #app = inject(ApplicationRef);
   readonly #platform = platformOf(inject(Injector));
@@ -618,6 +626,7 @@ export class UiBottomSheet implements OnDestroy {
     const isOpen = this.open();
     if (isOpen) {
       this.#hasBeenOpen = true;
+      this.#returnFocus.opened(untracked(this.#source));
       this.#doOpen();
     } else if (this.#hasBeenOpen) {
       this.#doClose();
@@ -1797,6 +1806,7 @@ export class UiBottomSheet implements OnDestroy {
    */
   #finishClose(): void {
     this.overlayVisible.set(false);
+    this.#returnFocus.closed();
     this.#presented.set(false);
     this.#sourceFrame.set(null);
     this.#motion.set('rest');

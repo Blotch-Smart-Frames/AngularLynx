@@ -110,4 +110,4 @@ Build and page config:
 
 ## Versions
 
-Exact, with `package-lock.json`: `@lynx-js/react` 0.130.0, `@lynx-js/rspeedy` 0.19.4, `@lynx-js/react-rsbuild-plugin` 0.22.8, `@lynx-js/template-webpack-plugin` 0.16.13 (the one the React plugin uses, for the page-config hook), `@lynx-js/types` 4.5.0, `@tanstack/react-query` 5.108.8, `zustand` 5.1.0, `typescript` 6.0.3. The shell is `@blotch/angular-lynx-native` from this repository (Lynx 4.1.0 XCFrameworks, `lynx-ios-4.1.0-3`, and Lynx 4.1.0 AARs from Maven Central on Android).
+Exact, with `package-lock.json`: `@lynx-js/react` 0.130.1, `@lynx-js/rspeedy` 0.19.5, `@lynx-js/react-rsbuild-plugin` 0.22.9, `@lynx-js/template-webpack-plugin` 0.17.0 (the one the React plugin uses, for the page-config hook), `@lynx-js/types` 4.5.0, `@tanstack/react-query` 5.108.9, `zustand` 5.1.0, `typescript` 6.0.3. The shell is `@blotch/angular-lynx-native` from this repository (Lynx 4.1.0 XCFrameworks, `lynx-ios-4.1.0-3`, and Lynx 4.1.0 AARs from Maven Central on Android).

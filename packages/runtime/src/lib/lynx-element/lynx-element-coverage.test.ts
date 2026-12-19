@@ -170,6 +170,10 @@ describe('LynxElement setAttribute id / data- branches', () => {
 
   it('sends a removal at the flush, and drops one the attribute is set again after', () => {
     const el = new LynxElement(makeRef() as unknown as ElementRef);
+    // Set first: an attribute the element never had has no removal to send.
+    el.setAttribute('foo', 'set');
+    el.setAttribute('bar', 'set');
+    vi.mocked(globalThis.__SetAttribute).mockClear();
     el.setAttribute('foo', null);
     el.setAttribute('bar', null);
     // Nothing reaches Lynx before the flush: it would apply the removal after
@@ -257,6 +261,8 @@ describe('LynxElement getters / removers', () => {
 
   it('removeAttribute funnels through setAttribute(null)', () => {
     const el = new LynxElement(makeRef() as unknown as ElementRef);
+    // Set first: an attribute the element never had has no removal to send.
+    el.setAttribute('foo', 'set');
     el.removeAttribute('foo');
     LynxElement.commitPendingAttributeRemovals();
     expect(globalThis.__SetAttribute).toHaveBeenCalledWith(

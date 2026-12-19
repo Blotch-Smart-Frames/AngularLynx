@@ -251,7 +251,9 @@ When that control goes away as the dialog closes, name what takes its place with
 
 After "Log out", the screen reader goes to the notice. After "Cancel" the notice isn't there, so it goes back to the button.
 
-- **The control is the last one the user activated,** up to 5 seconds before the dialog opened: long enough to load something first. A dialog that opens by itself, such as from a notification, has no such control, so give it a `returnFocus`.
+- **The control is the last one the user activated,** up to 5 seconds before the dialog opened. A dialog that opens later, after a slow request, or by itself, such as from a notification, has no such control, so give it a `returnFocus`.
+- **This differs from the web.** A browser's `<dialog>` and the Angular CDK's go back to the element that had focus before the dialog opened. Lynx can't say which element the screen reader is on, so AngularLynx goes by what the user activated.
+- **`returnFocus` is a selector,** not an element, because the element may be created only as the dialog closes.
 - **The screen reader stays where it is** when the control is gone and nothing else is named, when the app has gone to another page, when another dialog has opened, or when you moved it yourself with [`LynxAccessibility.requestFocus()`](/api/angular-lynx/accessibility#lynxaccessibilityrequestfocus).
 - **Nothing changes without a screen reader:** no keyboard opens and nothing scrolls.
 

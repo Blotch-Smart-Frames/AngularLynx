@@ -71,7 +71,7 @@ export class SettingsSheet {
 - A backdrop tap sets `open` back to `false`.
 - The bar at the top is a drag handle. Dragging it down more than 100px closes the sheet, and a shorter drag springs it back. The backdrop lightens as it moves.
 - The sheet pads its content and keeps it clear of the home indicator at the bottom of the screen.
-- When it opens, a screen reader moves into the sheet and stays inside it until the sheet closes. It then goes back to the control that opened it.
+- When it opens, a screen reader moves into the sheet and stays inside it until the sheet closes. It then goes back to the control the user opened it with.
 - Android's back button closes it.
 - `<ui-sheet-title>` and `<ui-sheet-description>` render `<text>`, so put plain text in them. The footer stacks its buttons full width.
 
@@ -143,9 +143,9 @@ With a `medium` or `large` detent, the sheet's content fills it as a column. Giv
 
 ### Choose where a screen reader goes next
 
-When the sheet closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up.
+When the sheet closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up, as long as the sheet opens within 5 seconds of the user activating that control.
 
-Name another element with `returnFocus` when that control goes away, such as a "Log out" button that a notice replaces:
+Name an element with `returnFocus` when the sheet may open later than that, such as after a slow request, or by itself. Name one too when the control goes away, such as a "Log out" button that a notice replaces:
 
 ```angular-html
 @if (loggedIn()) {

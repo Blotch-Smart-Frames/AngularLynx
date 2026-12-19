@@ -71,14 +71,14 @@ export class EditProfile {
 - A backdrop tap, or Android's back button, sets `open` back to `false`. Taps inside the panel don't reach the backdrop.
 - The backdrop fades in and the panel scales up. Closing plays the reverse.
 - The dialog draws in an [`<overlay>`](/api/elements/overlay), so it covers the whole screen wherever it sits in your template.
-- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes. It then goes back to the control that opened it.
+- When it opens, a screen reader moves into the panel and stays inside it until the dialog closes. It then goes back to the control the user opened it with.
 - `<ui-dialog-title>` and `<ui-dialog-description>` render `<text>`, so put plain text in them. The footer lays out its buttons in a row, aligned right.
 
 ### Choose where a screen reader goes next
 
-When the dialog closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up.
+When the dialog closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up, as long as the dialog opens within 5 seconds of the user activating that control.
 
-Name another element with `returnFocus` when that control goes away, such as a "Log out" button that a notice replaces:
+Name an element with `returnFocus` when the dialog may open later than that, such as after a slow request, or by itself. Name one too when the control goes away, such as a "Log out" button that a notice replaces:
 
 ```angular-html
 @if (loggedIn()) {

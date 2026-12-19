@@ -299,6 +299,35 @@ export const ready = backgroundFn(() => 'ready');
     );
   });
 
+  it("follows a linked entry to where it points on each build, as a watched test run's are", async () => {
+    fs.mkdirSync(file('shared'));
+    for (const name of ['a', 'b']) {
+      fs.writeFileSync(
+        file(`shared/${name}.ts`),
+        `import { backgroundFn } from '@blotch/angular-lynx';
+
+export const ready = backgroundFn(() => '${name}');
+`,
+      );
+    }
+    fs.symlinkSync('../shared/a.ts', file('src/main.ts'));
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      appEntries: [file('src/main.ts')],
+    });
+    await buildSpec(realm.plugin);
+    fs.rmSync(file('src/main.ts'));
+    fs.symlinkSync('../shared/b.ts', file('src/main.ts'));
+    await buildSpec(realm.plugin);
+
+    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
+      'app entry src/main.ts',
+    );
+  });
+
   it('marks no module when the app names no entry, or one that defines no background function', async () => {
     const realm = createBackgroundRealmBuild({
       esbuild: esbuild as unknown as Esbuild,

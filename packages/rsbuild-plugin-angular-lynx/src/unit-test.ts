@@ -261,10 +261,6 @@ export const createBackgroundRealmBuild = ({
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
-  // By real path: a link in the path, to a folder above the entry or to the
-  // file itself, can make the path angular.json names other than the one the
-  // modules are listed by.
-  const entries = new Set(appEntries.map(realPath));
   const manifest = path.join(outputPath, 'manifest.json');
   const entry = path.join(outputPath, 'entry.js');
   const script = path.join(outputPath, 'background.js');
@@ -331,7 +327,12 @@ export const createBackgroundRealmBuild = ({
       ),
     ];
     const tagged = new Set(modules);
-    // The entry marks modules by the path it lists them by.
+    // By real path: a link in the path, to a folder above the entry or to the
+    // file itself, can make the path angular.json names other than the one
+    // the modules are listed by. Resolved on each build, as a watched test run
+    // may see a link point elsewhere. The entry marks modules by the path it
+    // lists them by.
+    const entries = new Set(appEntries.map(realPath));
     const marked = new Set(
       modules.filter((file) => entries.has(realPath(file))),
     );

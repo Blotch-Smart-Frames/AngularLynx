@@ -188,6 +188,56 @@ describe('UiInput', () => {
     expect(getByText('Address')).toBeTruthy();
   });
 
+  it('gives its field no autocomplete when none is set', async () => {
+    const setAttribute = vi.spyOn(lynxMainThread(), '__SetAttribute');
+    const { field } = await renderInput();
+    expect(field().hasAttribute('autocomplete')).toBe(false);
+    expect(setAttribute).not.toHaveBeenCalledWith(
+      field(),
+      'autocomplete',
+      expect.anything(),
+    );
+    setAttribute.mockRestore();
+  });
+
+  // #1536 gave <input> autocomplete, for the phone's password manager, but
+  // a <ui-input> had no way to pass it on.
+  it("tells the phone's password manager what its field holds", async () => {
+    @Component({
+      imports: [UiInput],
+      template: `
+        <ui-input label="Email" autocomplete="username" />
+        <ui-input
+          label="Password"
+          type="password"
+          [autocomplete]="password()"
+        />
+      `,
+    })
+    class SignInHost {
+      readonly password = signal<string | undefined>('current-password');
+    }
+
+    const { componentRef, container, getByAccessibilityLabel, getByRole } =
+      await render(SignInHost);
+    const host = componentRef.instance as SignInHost;
+    const username = getByRole('textbox', { name: 'Email' });
+    // A password field has no ARIA role.
+    const password = getByAccessibilityLabel('Password');
+    expect(username.getAttribute('autocomplete')).toBe('username');
+    expect(password.getAttribute('autocomplete')).toBe('current-password');
+    // Only the native fields carry it: the hosts drop their copy.
+    expect(container.querySelectorAll('[autocomplete]')).toHaveLength(2);
+
+    host.password.set('new-password');
+    await waitForUpdate();
+    expect(password.getAttribute('autocomplete')).toBe('new-password');
+
+    host.password.set(undefined);
+    await waitForUpdate();
+    expect(password.hasAttribute('autocomplete')).toBe(false);
+  });
+
   it('updates `value` and emits `changed` as the user types', async () => {
     const { host, field } = await renderInput();
     // Lynx puts the typed text in the event's detail, not on its target.

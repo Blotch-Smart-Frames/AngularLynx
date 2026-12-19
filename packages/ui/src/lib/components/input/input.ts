@@ -13,7 +13,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { type FormValueControl } from '@angular/forms/signals';
-import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import {
+  type BaseLynxElement,
+  LYNX_ELEMENTS,
+  type LynxAutocomplete,
+} from '@blotch/angular-lynx';
 
 import { type AnimationHandle, shake } from '../../utils/animate';
 import { cn } from '../../utils/cn';
@@ -26,13 +30,15 @@ import { injectIconColor } from '../icon/icon-theme';
   // The host is the field's column. Angular gives a component's host every
   // static attribute the app writes on it, so a class on <ui-input> lands
   // there whatever the component does: a column inside the host applied it
-  // twice. A placeholder and an accessibility label land there too, and go:
-  // they belong to the <input>, and a second element with one is a second
-  // match for getByPlaceholderText or getByLabelText.
+  // twice. A placeholder, an accessibility label and an autocomplete land
+  // there too, and go: they belong to the <input>, and a second element with
+  // a placeholder or a label is a second match for getByPlaceholderText or
+  // getByLabelText.
   host: {
     '[class]': 'containerClass()',
     '[attr.placeholder]': 'null',
     '[attr.accessibility-label]': 'null',
+    '[attr.autocomplete]': 'null',
   },
   template: `
     <!-- The <input> below carries the label as its accessibility-label, so
@@ -100,6 +106,7 @@ import { injectIconColor } from '../icon/icon-theme';
         [attr.placeholder-color]="placeholderColor()"
         [style.-x-placeholder-color]="placeholderColor()"
         [attr.type]="type()"
+        [autocomplete]="autocomplete()"
         [value]="value()"
         [attr.disabled]="disabled() || undefined"
         [maxlength]="maxLength()"
@@ -131,6 +138,17 @@ export class UiInput implements FormValueControl<string> {
   });
   readonly placeholder = input<string>('');
   readonly type = input<string>('text');
+  /**
+   * What the field holds, for the phone's password manager, in the web's
+   * `autocomplete` tokens: `username` and `current-password` on a sign-in
+   * screen, `new-password` on a sign-up, `one-time-code` for a code sent by
+   * text message. It reaches the native `<input>`, which sets Android's
+   * autofill hints and iOS's `textContentType` (see `<input>`'s
+   * `autocomplete`).
+   */
+  readonly autocomplete = input<LynxAutocomplete | (string & {}) | undefined>(
+    undefined,
+  );
   readonly helperText = input<string>('');
   readonly error = input<string>('');
   readonly disabled = input(false, { transform: booleanAttribute });

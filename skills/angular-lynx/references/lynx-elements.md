@@ -367,6 +367,8 @@ Tell the phone's password manager what a field holds with `autocomplete`, using 
 <input type="password" autocomplete="current-password" />
 ```
 
+`ui-input` passes its `autocomplete` to its `<input>`, so a dolan sign-in form takes the same tokens: `<ui-input label="Email" type="email" autocomplete="username" />` and `<ui-input label="Password" type="password" autocomplete="current-password" />`.
+
 Call an element's UI methods (`focus`, `setSelectionRange`, `scrollTo`…) with `nativeElement.invoke(method, params)` on its `ElementRef`. Native makes an element's UI when the tree is flushed after change detection, and the call waits for that flush (the build turns on Lynx's pending UI method calls), so focusing a field from `ngAfterViewInit()` or the first screen's `afterNextRender()` works. The method runs, and its result comes back, after the flush: never inside the `invoke()` call. `scrollIntoView` waits a frame longer, until what the app changed has been laid out, so a chat can add a message and scroll the view after it into view in the same handler (or from `afterNextRender()`): it scrolls to the new end, not the old one. On Android it's called again if the scroll view's content changes size within a second of the call, so content that grows just after it (an image loading) keeps the element in view.
 
 ### Forms

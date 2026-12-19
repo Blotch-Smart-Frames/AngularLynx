@@ -371,6 +371,35 @@ const cases: readonly Case[] = [
       },
     ]),
   ),
+  // The autocomplete tokens the app builds read, as on the web, and any other
+  // string, which compiles as Angular's DOM schema lets it (the field gets no
+  // hint on iOS and Android, and a warning in development).
+  {
+    name: 'autocomplete with a token the app builds read',
+    template:
+      '<input autocomplete="username" /><input type="password" autocomplete="current-password" />',
+    members: '',
+    errors: [],
+  },
+  {
+    name: 'autocomplete bound to the type the field takes',
+    template: '<input [autocomplete]="hint" />',
+    members: "protected hint: LynxAutocomplete = 'one-time-code';",
+    errors: [],
+  },
+  {
+    name: "autocomplete with tokens the app builds don't read",
+    template:
+      '<input autocomplete="street-address" /><input autocomplete="username webauthn" />',
+    members: '',
+    errors: [],
+  },
+  {
+    name: 'autocomplete bound to any string',
+    template: '<input [autocomplete]="hint" />',
+    members: "protected hint = 'given-name';",
+    errors: [],
+  },
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',
@@ -412,7 +441,7 @@ const fixtureSource = [
   "import { LYNX_ELEMENTS } from '../lynx-elements';",
   "import type { ImageLoadDetail } from './element-events';",
   "import type { LynxEvent } from './lynx-event';",
-  "import { LynxElementAttributes, type LynxTagElement, type WithPrefixes } from '../../public-api';",
+  "import { type LynxAutocomplete, LynxElementAttributes, type LynxTagElement, type WithPrefixes } from '../../public-api';",
   // A native element of the app's own, `<native-switch>`, typed as the docs
   // say: its attributes from a directive, its events from the tag's entry.
   `

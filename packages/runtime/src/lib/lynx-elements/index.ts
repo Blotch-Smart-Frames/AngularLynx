@@ -62,7 +62,7 @@ export {
 } from '../forms';
 export { LynxFrame } from './frame';
 export { LynxImage } from './image';
-export { LynxInput, LynxTextarea } from './input';
+export { type LynxAutocomplete, LynxInput, LynxTextarea } from './input';
 export { LynxList, LynxListItem } from './list';
 export { LynxBlock, LynxFor, LynxIf } from './misc';
 export { LynxOverlay } from './overlay';

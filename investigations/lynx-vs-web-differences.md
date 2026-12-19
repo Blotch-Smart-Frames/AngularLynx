@@ -7383,7 +7383,7 @@ React Lynx's first render skips an attribute whose value is `undefined`. An Angu
 
 ### The fix
 
-`LynxElement` sends a removal only for an attribute it set. Two kinds it can't know from its own record: a `<text>`'s `text`, which it always sends, and the attributes of an element it didn't create, such as one from a server render's snapshot, where it asks native first. A default the runtime gives a new element (`enable-async-list` on `<list>`, `android-capture-target` on Android's `<blur-view>`) now outlasts a binding that starts `undefined`.
+`LynxElement` sends a removal only for an attribute it set. Two kinds it can't know from its own record: a `<text>`'s `text`, which it always sends, and the attributes of an element it didn't create, such as one from a server render's snapshot, where it asks native first. A default the runtime gives a new element (`enable-async-list` on `<list>`, `android-capture-target` on Android's `<blur-view>`) now outlasts a binding that starts `undefined`. One the app replaced and then cleared is reset to Lynx's own, in an element rebuilt after a removal too.
 
 An attribute that was set and then taken away still sends the null, so on Android a `<textarea>` whose `confirm-type` is cleared keeps Enter as `done`. That reset is Lynx's.
 

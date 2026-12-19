@@ -480,6 +480,10 @@ export class LynxTextarea extends LynxElementBase {
   declare 'line-spacing'?: number;
   declare readonly?: boolean;
   declare disabled?: boolean;
+  /**
+   * Label for the soft-keyboard confirm button, which then fires
+   * `bindconfirm`. With none set, Enter adds a new line.
+   */
   declare 'confirm-type'?: 'search' | 'send' | 'go' | 'done' | 'next';
   declare 'input-filter'?: string;
   declare 'show-soft-input-on-focus'?: boolean;

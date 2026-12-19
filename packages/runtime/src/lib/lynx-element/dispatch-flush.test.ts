@@ -289,8 +289,10 @@ describe("a native event's flush", () => {
   ])('commits %s a listener makes, in one flush', async (_, write) => {
     const child = view();
     const { element, tap } = await tappable((el) => write(el, child));
-    // What the listener changes: a custom property to remove, insets for
-    // the runtime style, and a child to insert before or remove.
+    // What the listener changes: an attribute and a custom property to
+    // remove, insets for the runtime style, and a child to insert before or
+    // remove.
+    element.setAttribute('src', 'a.png');
     element.setStyle('--y', '1px');
     setSafeAreaInsets({ edgeToEdge: true, safeAreaTop: 62 });
     element.appendChild(child);

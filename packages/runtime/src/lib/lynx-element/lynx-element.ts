@@ -3413,7 +3413,11 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Takes `name` away from the element, at the flush, unless it's set again
-   * first (see #removedAttributes).
+   * first (see #removedAttributes). One the element never had sends nothing,
+   * as a browser does nothing for it: Lynx passes a removal to the setter as
+   * a null, and some setters don't read that as "never set". Android's
+   * `confirm-type` makes a `<textarea>`'s Enter close the keyboard, so a
+   * binding that started `undefined` broke it.
    */
   #removePlainAttribute(name: string): void {
     // Hidden behind a modal, as above: shown with no value of its own once
@@ -3425,14 +3429,31 @@ export class LynxElement implements BaseLynxElement {
       this.#attrs?.delete(name);
       return;
     }
+    // Mirror for recreation. removeAttribute() funnels here with value=null,
+    // so drop the key then rather than replaying a cleared attribute.
+    if (!this.#attrs?.delete(name) && !this.#mayHoldUncached(name)) return;
     (this.#removedAttributes ??= new Set()).add(name);
     LynxElement.#pendingAttributeRemovals.add(this);
     requestSettleFlush();
-    // Mirror for recreation. removeAttribute() funnels here with value=null,
-    // so drop the key then rather than replaying a cleared attribute.
-    this.#attrs?.delete(name);
     if (name === 'accessibility-exclusive-focus')
       this.#noteExclusiveFocus(null);
+  }
+
+  /**
+   * Whether the native element may have an attribute #attrs doesn't: a
+   * `<text>`'s `text`, which the runtime writes itself (see #loneText and
+   * #folded), or any of an element LynxDocument didn't make (see #madeAt),
+   * such as one from a server render's snapshot, which native is asked for.
+   *
+   * The defaults LynxDocument gives a new element (`enable-async-list` on a
+   * `<list>`, `android-capture-target` on a `<blur-view>`) aren't among them:
+   * an `undefined` the app never set over one leaves it, as no binding does.
+   */
+  #mayHoldUncached(name: string): boolean {
+    if (name === 'text' && this.tagName === 'text') return true;
+    return (
+      this.#madeAt === -1 && __GetAttributeByName(this.element, name) != null
+    );
   }
 
   /**
@@ -8159,6 +8180,9 @@ export class LynxElement implements BaseLynxElement {
       ? __CreateRawText('')
       : createNativeRefByTag(this.tagName, getPageId(), this.#text);
     this.#setNativeRef(fresh);
+    // Removals waiting for the flush were the old element's: the new one
+    // never had those attributes (see #removePlainAttribute).
+    this.#removedAttributes?.clear();
 
     if (this.tagName === 'raw-text') {
       // #text may be stale: normalization is SKIPPED for a subtree while it is

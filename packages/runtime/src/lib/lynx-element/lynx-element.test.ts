@@ -972,8 +972,7 @@ describe('LynxElement', () => {
     });
 
     it('changes nothing for an ARIA attribute taken away before any was set', () => {
-      element = new LynxElement(fakeRef);
-      element.tagName = 'image';
+      element = LynxElement.made(fakeRef, 'image');
       element.removeAttribute('aria-label');
       element.removeAttribute('alt');
 

@@ -12,6 +12,7 @@ import {
   watchFocusRequests,
 } from './focus-requests';
 import { isLeftScreen } from './left-screens';
+import { isWithin, upFrom } from './tree';
 
 /**
  * What a modal tells of its opening and closing, so a screen reader goes back
@@ -54,23 +55,6 @@ const isStop = (element: ElementRef): boolean =>
   reads(element, 'accessibility-element', true) ||
   (STOPS.has(tagOf(element)) &&
     !reads(element, 'accessibility-element', false));
-
-/**
- * `element` and the elements above it, up to the page.
- */
-const upFrom = (element: ElementRef): ElementRef[] => {
-  const path: ElementRef[] = [];
-  for (let el: ElementRef | null = element; el; el = __GetParent(el)) {
-    path.push(el);
-  }
-  return path;
-};
-
-const isWithin = (host: LynxElement, element: ElementRef): boolean => {
-  // By id: an element can have more than one native reference.
-  const id = host.uniqueId;
-  return upFrom(element).some((el) => __GetElementUniqueID(el) === id);
-};
 
 /**
  * Whether the user can get to `element`: it's on the page, nothing hides it,

@@ -1,4 +1,5 @@
 import type { LynxElement } from '../lynx-element';
+import { isWithin } from './tree';
 
 /**
  * The events a person activates a control with. A screen reader's double-tap
@@ -29,16 +30,6 @@ type Activation = {
 };
 
 let last: Activation | null = null;
-
-/**
- * Whether `inner` is `outer`, or under it.
- */
-const isWithin = (outer: LynxElement, inner: LynxElement): boolean => {
-  for (let el: LynxElement | null = inner; el; el = el.parentNode()) {
-    if (el === outer) return true;
-  }
-  return false;
-};
 
 /**
  * @internal Notes that `element` has a listener for an event that activates a
@@ -82,7 +73,7 @@ export const recentActivation = (): LynxElement | undefined => {
     .filter((element) => element !== undefined)
     .reduce<LynxElement | undefined>(
       (inner, element) =>
-        !inner || isWithin(inner, element) ? element : inner,
+        !inner || isWithin(inner, element.element) ? element : inner,
       undefined,
     );
 };

@@ -256,6 +256,25 @@ describe('injectReturnFocus', () => {
       expect(sentTo).toEqual([inner]);
     });
 
+    it('is found where elements above the page share an id', async () => {
+      // As in the testing library, whose page is in a document: its body and
+      // root have no ids of Lynx's, so asking by id goes round in circles.
+      const root = native('html');
+      const body = { ...native('body'), id: root.id };
+      append(root, body);
+      append(body, page);
+      const row = button();
+      const other = button();
+      const target = { uid: 'shared' };
+      row.handlers.get('tap')!({ target });
+      other.handlers.get('tap')!({ target });
+      const dialog = modal();
+      dialog.open();
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([row]);
+    });
+
     it('is found from events without a uid, or without a target', async () => {
       const opener = button();
       const dialog = modal();

@@ -55,7 +55,7 @@
     "@lynx-js/rsbuild-plugin": "^0.3.0",
     "@lynx-js/runtime-wrapper-webpack-plugin": "^0.2.4",
     "@lynx-js/template-webpack-plugin": "^0.17.0",
-    "@lynx-js/webpack-runtime-globals": "^0.0.9",
+    "@lynx-js/webpack-runtime-globals": "^0.0.10",
     "postcss": "^8.5.35",
     "postcss-selector-parser": "^7.2.0",
     "postcss-value-parser": "^4.2.0",

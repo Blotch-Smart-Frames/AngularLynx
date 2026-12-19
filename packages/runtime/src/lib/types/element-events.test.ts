@@ -405,8 +405,7 @@ const cases: readonly Case[] = [
   // keeps the platform's capitalization, and a warning in development).
   {
     name: 'autocapitalize with a value the app builds read',
-    template:
-      '<input autocapitalize="none" /><input autocapitalize="words" />',
+    template: '<input autocapitalize="none" /><input autocapitalize="words" />',
     members: '',
     errors: [],
   },

@@ -12,6 +12,7 @@ import { keyboardFieldRemoved } from '../keyboard/keyboard';
 // here would form an import cycle. These two files import only element-creators
 // and types, so this path is cycle-free.
 import { createNativeRefByTag } from '../lynx-document/create-native-ref';
+import { elementDefault } from '../lynx-document/element-defaults';
 import { appleSignInButton } from '../lynx-document/optional-elements';
 import { isAndroid } from '../lynx-document/android-blur-capture';
 import {
@@ -3429,9 +3430,16 @@ export class LynxElement implements BaseLynxElement {
       this.#attrs?.delete(name);
       return;
     }
+    if (this.#attrs?.get(name) == null && !this.#mayHoldUncached(name)) return;
     // Mirror for recreation. removeAttribute() funnels here with value=null,
-    // so drop the key then rather than replaying a cleared attribute.
-    if (!this.#attrs?.delete(name) && !this.#mayHoldUncached(name)) return;
+    // so drop the key then rather than replaying a cleared attribute. One the
+    // runtime has a default for is kept as a null: a rebuilt element gets
+    // that default again, and the null resets it there too.
+    if (elementDefault(this.tagName)?.[0] === name) {
+      (this.#attrs ??= new Map()).set(name, null);
+    } else {
+      this.#attrs?.delete(name);
+    }
     (this.#removedAttributes ??= new Set()).add(name);
     LynxElement.#pendingAttributeRemovals.add(this);
     requestSettleFlush();
@@ -3445,9 +3453,9 @@ export class LynxElement implements BaseLynxElement {
    * #folded), or any of an element LynxDocument didn't make (see #madeAt),
    * such as one from a server render's snapshot, which native is asked for.
    *
-   * The defaults LynxDocument gives a new element (`enable-async-list` on a
-   * `<list>`, `android-capture-target` on a `<blur-view>`) aren't among them:
-   * an `undefined` the app never set over one leaves it, as no binding does.
+   * The default LynxDocument gives a new element (see elementDefault) isn't
+   * among them: an `undefined` the app never set over it leaves it, as no
+   * binding does.
    */
   #mayHoldUncached(name: string): boolean {
     if (name === 'text' && this.tagName === 'text') return true;
@@ -8181,7 +8189,8 @@ export class LynxElement implements BaseLynxElement {
       : createNativeRefByTag(this.tagName, getPageId(), this.#text);
     this.#setNativeRef(fresh);
     // Removals waiting for the flush were the old element's: the new one
-    // never had those attributes (see #removePlainAttribute).
+    // never had those attributes, and #attrs has the null for a default it
+    // was made with (see #removePlainAttribute).
     this.#removedAttributes?.clear();
 
     if (this.tagName === 'raw-text') {

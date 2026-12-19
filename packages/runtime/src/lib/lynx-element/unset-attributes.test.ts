@@ -4,6 +4,7 @@
 // element never had sends none. What apps see of it is in the testing
 // library's unset-attributes.test.ts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ANDROID_BLUR_CAPTURE_TARGET } from '../lynx-document/android-blur-capture';
 import type { ElementRef } from '../types/lynx';
 import { LynxElement } from './lynx-element';
 
@@ -61,6 +62,7 @@ describe('taking away an attribute', () => {
     vi.stubGlobal('__GetParent', (n: FakeEl) => n.parent);
     vi.stubGlobal('__FirstElement', (n: FakeEl) => n.children[0] ?? null);
     vi.stubGlobal('__CreateView', () => makeEl());
+    vi.stubGlobal('__CreateElement', () => makeEl());
     vi.stubGlobal('__AppendElement', (parent: FakeEl, child: FakeEl) => {
       detach(child);
       parent.children.push(child);
@@ -169,5 +171,97 @@ describe('taking away an attribute', () => {
 
     expect(id(el)).not.toBe(old);
     expect(writes).toEqual([]);
+  });
+
+  describe('with a default LynxDocument gives the element', () => {
+    const TARGET = 'android-capture-target';
+    let parent: LynxElement;
+    let blur: LynxElement;
+
+    /**
+     * Takes the blur-view off the page, and its native view with it.
+     */
+    const takeOut = (): void => {
+      blur.remove();
+      LynxElement.commitPendingRemovals();
+      writes = [];
+    };
+
+    /**
+     * Puts it back, in a new native element, and gives what that was sent.
+     */
+    const putBack = (): unknown[] => {
+      const old = id(blur);
+      parent.appendChild(blur);
+      flush();
+      expect(id(blur)).not.toBe(old);
+      return writes
+        .filter(([element]) => element === id(blur))
+        .map(([, , value]) => value);
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('SystemInfo', { platform: 'Android' });
+      parent = made('view');
+      blur = made('blur-view', { [TARGET]: ANDROID_BLUR_CAPTURE_TARGET });
+      parent.appendChild(blur);
+    });
+
+    it('keeps the default in a rebuilt element the app set none on', () => {
+      blur.setAttribute(TARGET, undefined);
+      takeOut();
+
+      expect(putBack()).toEqual([ANDROID_BLUR_CAPTURE_TARGET]);
+    });
+
+    it('resets a rebuilt element when the app cleared its own, once', () => {
+      blur.setAttribute(TARGET, 'photo');
+      takeOut();
+      blur.setAttribute(TARGET, undefined);
+
+      expect(putBack()).toEqual([ANDROID_BLUR_CAPTURE_TARGET, null]);
+
+      writes = [];
+      blur.setAttribute(TARGET, null);
+      flush();
+      expect(writes).toEqual([]);
+    });
+
+    it('resets a rebuilt element when the clear was flushed before', () => {
+      blur.setAttribute(TARGET, 'photo');
+      blur.setAttribute(TARGET, undefined);
+      flush();
+      takeOut();
+
+      expect(putBack()).toEqual([ANDROID_BLUR_CAPTURE_TARGET, null]);
+    });
+
+    it('gives a rebuilt element the value set after a clear', () => {
+      blur.setAttribute(TARGET, 'photo');
+      blur.setAttribute(TARGET, undefined);
+      flush();
+      blur.setAttribute(TARGET, 'map');
+      takeOut();
+
+      expect(putBack()).toEqual([ANDROID_BLUR_CAPTURE_TARGET, 'map']);
+    });
+
+    // A <list> keeps its native element when it's taken out and put back.
+    it('resets a <list> taken out and put back before the flush, once', () => {
+      const list = made('list', { 'enable-async-list': true });
+      parent.appendChild(list);
+      list.setAttribute('enable-async-list', false);
+      list.remove();
+      LynxElement.commitPendingRemovals();
+      writes = [];
+
+      list.setAttribute('enable-async-list', undefined);
+      parent.appendChild(list);
+      flush();
+      list.setAttribute('enable-async-list', null);
+      flush();
+
+      expect(writes).toEqual([[id(list), 'enable-async-list', null]]);
+    });
   });
 });

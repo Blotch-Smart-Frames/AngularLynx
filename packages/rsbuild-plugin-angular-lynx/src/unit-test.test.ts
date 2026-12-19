@@ -28,7 +28,8 @@ export const backgroundFn = (fn, id) => {
   return { _wkltId: id };
 };
 export const ɵloadBackgroundModules = (modules) => {
-  for (const [key, file, load] of modules) {
+  for (const [key, file, load, appEntry] of modules) {
+    if (appEntry) globalThis.events.push('app entry ' + file);
     load().catch((error) => {
       globalThis.events.push('failed ' + file + ': ' + error.name);
     });
@@ -232,6 +233,86 @@ export const ping = backgroundFn(() => 'pong');
     });
   });
 
+  it("marks the app's entry as the app's build does, so a main.ts that awaits its bootstrap doesn't hold every call", async () => {
+    fs.writeFileSync(
+      file('src/main.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+
+export const ready = backgroundFn(() => 'ready');
+await Promise.resolve();
+`,
+    );
+    // The builder names it as angular.json does, which a link in the
+    // workspace's path, such as macOS's /var to /private/var, can make other
+    // than the real path the modules are listed by.
+    const link = `${root}-link`;
+    fs.symlinkSync(root, link);
+    try {
+      const realm = createBackgroundRealmBuild({
+        esbuild: esbuild as unknown as Esbuild,
+        projectRoot: root,
+        sourceRoot: file('src'),
+        outputPath,
+        appEntries: [path.join(link, 'src/main.ts')],
+      });
+      await buildSpec(realm.plugin);
+
+      const events = await runRealm(readManifest(realm.manifest).script!);
+      // esbuild starts a module that awaits at top level as its import() is
+      // called, rather than in a microtask, so it registers first.
+      expect([...events].sort()).toEqual(
+        [
+          'started',
+          'app entry src/main.ts',
+          `registered ${id('src/app/counter.ts', 0)}`,
+          `registered ${id('src/app/counter.ts', 1)}`,
+          `registered ${id('src/main.ts', 0)}`,
+          'failed src/app/broken.ts: ReferenceError',
+        ].sort(),
+      );
+    } finally {
+      fs.rmSync(link);
+    }
+  });
+
+  it("marks the app's entry when the file itself is a link, as the modules are listed by the link's path", async () => {
+    fs.mkdirSync(file('shared'));
+    fs.writeFileSync(
+      file('shared/main.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+
+export const ready = backgroundFn(() => 'ready');
+`,
+    );
+    fs.symlinkSync('../shared/main.ts', file('src/main.ts'));
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      appEntries: [file('src/main.ts')],
+    });
+    await buildSpec(realm.plugin);
+
+    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
+      'app entry src/main.ts',
+    );
+  });
+
+  it('marks no module when the app names no entry, or one that defines no background function', async () => {
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      appEntries: [file('src/app/plain.ts')],
+    });
+    await buildSpec(realm.plugin);
+
+    const events = await runRealm(readManifest(realm.manifest).script!);
+    expect(events.filter((event) => event.startsWith('app entry'))).toEqual([]);
+  });
+
   it('builds the script again after each build, from the files as they are', async () => {
     const realm = createBackgroundRealmBuild({
       esbuild: esbuild as unknown as Esbuild,
@@ -432,6 +513,57 @@ export const fn = backgroundFn(() => 1);
         text: expect.stringContaining('not-installed'),
       }),
     ]);
+  });
+
+  it('writes a manifest without a script, and warns, when a polyfill awaits at top level', async () => {
+    // esbuild builds it, but the `await` lands in the script's wrapper.
+    fs.writeFileSync(file('src/polyfills.ts'), 'await Promise.resolve();\n');
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      polyfills: [file('src/polyfills.ts')],
+    });
+    const result = await buildSpec(realm.plugin);
+
+    expect(readManifest(realm.manifest)).toEqual({ keys: [] });
+    expect(result.warnings).toEqual([
+      {
+        text: expect.stringMatching(
+          /didn't build for ng test.*doesn't parse \(SyntaxError: .*await/,
+        ),
+        location: null,
+      },
+    ]);
+  });
+
+  it('gives each module an import.meta of its own, as a script has none', async () => {
+    fs.writeFileSync(
+      file('src/app/meta-a.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+(import.meta as { x?: number }).x = 1;
+export const a = backgroundFn(() => 'a');
+`,
+    );
+    fs.writeFileSync(
+      file('src/app/meta-b.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+globalThis.events.push('b sees ' + (import.meta as { x?: number }).x);
+export const b = backgroundFn(() => 'b');
+`,
+    );
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+    });
+    await buildSpec(realm.plugin);
+
+    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
+      'b sees undefined',
+    );
   });
 
   /**

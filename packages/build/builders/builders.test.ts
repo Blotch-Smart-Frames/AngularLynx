@@ -1359,6 +1359,7 @@ describe('unit-test builder', () => {
       appPolyfills = undefined as string[] | undefined,
       metadata = { root: '' } as Record<string, unknown>,
       fileReplacements = undefined as unknown,
+      browser = undefined as string | undefined,
       createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
         async () => REALM,
       ),
@@ -1375,6 +1376,7 @@ describe('unit-test builder', () => {
         environment: ['lynx'],
         ...(appPolyfills && { polyfills: appPolyfills }),
         ...(fileReplacements !== undefined && { fileReplacements }),
+        ...(browser !== undefined && { browser }),
       },
       'my-app:lib:development': { project: 'ng-package.json' },
       'my-app:test': configured,
@@ -1590,6 +1592,7 @@ describe('unit-test builder', () => {
         ),
         fileReplacements: [],
         polyfills: [],
+        appEntries: [],
       });
       expect(extensions).toEqual({ codePlugins: [REALM.plugin] });
       expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBe(REALM.manifest);
@@ -1619,6 +1622,18 @@ describe('unit-test builder', () => {
               ),
             },
           ],
+        }),
+      );
+    });
+
+    it("marks the app's entry, angular.json's browser, as the app's build does", async () => {
+      const { createRealm } = await test(
+        {},
+        { testingLibrary: true, browser: 'projects/app/src/main.ts' },
+      );
+      expect(createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          appEntries: [path.join(root, 'projects/app/src/main.ts')],
         }),
       );
     });
@@ -1723,6 +1738,7 @@ describe('unit-test builder', () => {
         outputPath: path.join(root, 'realm'),
         fileReplacements: [],
         polyfills: [],
+        appEntries: [],
       });
       expect(realm.manifest).toBe(path.join(root, 'realm', 'manifest.json'));
       expect(realm.plugin.name).toBe('angular-lynx-background-realm');

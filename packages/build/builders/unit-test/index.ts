@@ -45,6 +45,7 @@ export type UnitTestBuilderDeps = {
     outputPath: string;
     fileReplacements: { replace: string; with: string }[];
     polyfills: string[];
+    appEntries: string[];
   }) => Promise<BackgroundRealmBuild>;
   /** The V8 version Node runs on (`process.versions.v8`). */
   readonly v8Version: string;
@@ -300,6 +301,13 @@ const backgroundRealm = async (
         metadata,
         context.workspaceRoot,
       ),
+      // The app's entry, as the application builder gives it to rspeedy
+      // (rspeedy.ts). The app's build marks it in the background entry, so
+      // the realm does too: see createBackgroundRealmBuild (issue #1521).
+      appEntries:
+        typeof buildOptions['browser'] === 'string'
+          ? [path.join(context.workspaceRoot, buildOptions['browser'])]
+          : [],
     });
   } catch (error) {
     context.logger.warn(

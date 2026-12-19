@@ -65,22 +65,27 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
  *
  * The waits run side by side, so the call waits once, not once per value:
  * each ends when its value is defined, the entry finishes loading, or the
- * same timeout passes. A missing function fails first, without a wait of its
- * own for the refs. The function is looked up after the waits too, so a hot
+ * same timeout passes. A missing function fails as soon as its own wait ends,
+ * without waiting on the refs'. It's looked up again after the waits, so a hot
  * update that runs the entry again during them gives the call the new
  * function along with the new refs.
  */
 const runBackgroundCall = (id: string, params: unknown[]): unknown => {
+  // The function's wait checks for it as it ends, so a missing one fails
+  // then, at once when it isn't on its way, rather than after the refs'
+  // waits: Promise.all rejects as soon as it does. The refs' waits end
+  // without throwing, so none rejects unheard; run() checks them.
+  const fnWait = afterAppEntryDefines(
+    id,
+    () => id in __workletMap,
+    () => {
+      findWorklet(id, 'Background function');
+    },
+  );
   const refIds = moduleRefIdsIn(params);
   const isRef = (ref: string): boolean => ref in __mainThreadRefMap;
-  // Each wait ends without throwing, so none rejects unheard while another
-  // value's error is sent; run() throws once they're all done.
   const held = [
-    afterAppEntryDefines(
-      id,
-      () => id in __workletMap,
-      () => undefined,
-    ),
+    fnWait,
     ...refIds.map((ref) =>
       afterAppEntryDefines(
         ref,

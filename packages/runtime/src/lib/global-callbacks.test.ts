@@ -1345,6 +1345,24 @@ describe('global-callbacks', () => {
         expect((await reply)['returnValue']).toBe('updated');
       });
 
+      // A function nothing will define fails at once, as without refs,
+      // rather than after the wait for a ref the entry may still create.
+      it("fails a call to a missing function at once, without waiting for a ref the app's entry hasn't created", async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = await call(
+          entry.fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'missing-bg',
+          [{ _wvid: 'mmmmmmmmmm:1' }],
+        );
+
+        expect(reply['error']).toBe(
+          '[angular-lynx] Background function not found: missing-bg.',
+        );
+      });
+
       it("doesn't hold a call for a ref that already exists", async () => {
         const entry = await loadEntry({ finishes: false });
         entry.createRef();

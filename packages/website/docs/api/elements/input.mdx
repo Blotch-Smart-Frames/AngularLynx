@@ -56,12 +56,13 @@ Needs [XElement](/guide/glossary#xelement) in custom native apps (see [Embedding
 | `android-fullscreen-mode`  | `boolean`                                                                                                     | `true`   | Android only. In landscape, the keyboard and the field fill the screen.                                                                                                |
 | `android-incognito`        | `boolean`                                                                                                     | `false`  | Android app builds only. The keyboard doesn't learn what's typed (`IME_FLAG_NO_PERSONALIZED_LEARNING`), for a password shown as text or an address.                    |
 | `autocomplete`             | `'username' \| 'email' \| 'current-password' \| 'new-password' \| 'one-time-code' \| 'on' \| 'off' \| string` | —        | App builds and the web preview. What the field holds, for the phone's password manager and keyboard, as on the web: see [Autofill](#autofill).                         |
+| `autocapitalize`           | `'none' \| 'off' \| 'sentences' \| 'on' \| 'words' \| 'characters' \| string`                                 | —        | App builds. How the keyboard capitalizes, as on the web: see [Capitalization](#capitalization).                                                                        |
 
 Plus the [common attributes](/api/elements/view#attributes), such as `id` and `class`.
 
 Write a `boolean` attribute bound, or as a static attribute, which reads as Angular's `booleanAttribute` reads one: bare or `"true"` for `true`, and `"false"` for `false`, such as `<input readonly />` or `<input ios-auto-correct="false" />`. That's not HTML's rule, where any value of `disabled`, `"false"` included, disables a field: here `disabled="false"` and `readonly="false"` take the attribute away, as a bound `false` does.
 
-**Email and password fields take what's typed as it is.** Their keyboard opens in lowercase, so `grace@example.com` isn't typed `Grace@example.com`, and nothing is autocorrected. Android's keyboards do that for these types themselves; on iOS, the `<input>` of an app build (`InputUI.swift`) turns UIKit's capitalization and autocorrect off for them, and an `ios-auto-correct` you set still wins. Lynx Explorer and apps that embed Lynx themselves capitalize the first letter on iOS.
+**Email and password fields take what's typed as it is.** Their keyboard opens in lowercase, so `grace@example.com` isn't typed `Grace@example.com`, and nothing is autocorrected. Android's keyboards do that for these types themselves; on iOS, the `<input>` of an app build (`InputUI.swift`) turns UIKit's capitalization and autocorrect off for them, and an `ios-auto-correct` you set still wins. Lynx Explorer and apps that embed Lynx themselves capitalize the first letter on iOS. For any other field, choose with [`autocapitalize`](#capitalization).
 
 **Android app builds.** `android-incognito`, and the text class `password` and `email` fields carry for autofill, come from the `<input>` the shell `ng build --platform android` generates registers (`InputUI.kt`). Lynx Explorer and apps that embed Lynx themselves don't have them.
 
@@ -89,6 +90,35 @@ Write a `boolean` attribute bound, or as a static attribute, which reads as Angu
 - **A token list is read as the web reads it:** the field name is the last token, before a trailing `webauthn`. So `username webauthn` (a sign-in that also offers passkeys on the web), `section-login current-password` and `work email` get the hint for `username`, `current-password` and `email`. The tokens before the field name have nothing to set on iOS and Android.
 - **Other tokens compile,** as on the web, such as `given-name` or `tel` for the web preview. They get no hint on iOS and Android, and a warning in development. The type, `LynxAutocomplete | (string & {})`, still offers the tokens above in your editor's completion.
 - **Sharing sign-ins with your website** (the site's saved password offered in the app, and one saved here offered on the site) needs a link on both platforms that nothing generates yet. On iOS it's a `webcredentials:` Associated Domain; `appLinkDomains` adds only `applinks:`, and the `apple-app-site-association` file it writes has no `webcredentials` section. On Android, the site's `assetlinks.json` needs the relation `delegate_permission/common.get_login_creds`, and the one it writes has only `handle_all_urls`. A follow-up will add it. On iOS, Apple also ties saving a sign-in, and offering a strong password, to that `webcredentials:` link. So until the follow-up, don't count on iOS doing either for the app, though the iOS 27 Simulator did offer a strong password on a `new-password` field without it. The Passwords bar shows without the link.
+
+### Capitalization
+
+`autocapitalize` chooses how the keyboard capitalizes what's typed, with the web's values:
+
+| `autocapitalize`            | Capitals                                          | iOS (`autocapitalizationType`) | Android (`inputType` flag)      |
+| --------------------------- | ------------------------------------------------- | ------------------------------ | ------------------------------- |
+| `none`, `off`               | None                                              | `.none`                        | —                               |
+| `sentences`, `on`           | The first letter of each sentence                 | `.sentences`                   | `TYPE_TEXT_FLAG_CAP_SENTENCES`  |
+| `words`                     | The first letter of each word                     | `.words`                       | `TYPE_TEXT_FLAG_CAP_WORDS`      |
+| `characters`                | Every letter                                      | `.allCharacters`               | `TYPE_TEXT_FLAG_CAP_CHARACTERS` |
+| None, empty, or another one | The platform's: sentences on iOS, none on Android | `.sentences`                   | —                               |
+
+```html
+<input autocomplete="username" autocapitalize="none" placeholder="Username" />
+<input
+  [type]="shown() ? 'text' : 'password'"
+  autocomplete="current-password"
+  autocapitalize="none"
+  placeholder="Password"
+/>
+<input autocapitalize="words" placeholder="Full name" />
+```
+
+- **A field's capitalization is decided in this order:** an `email` or `password` field is in lowercase whatever `autocapitalize` says, as Safari keeps one; any other text field takes `autocapitalize`; with none, an empty one or one the web doesn't know, the platform chooses, which on iOS capitalizes each sentence.
+- **Give a username, and a password with a Show button, `autocapitalize="none"`.** A shown password is a `text` field, so on iOS it would capitalize the first letter typed into it (`hunter2` would be `Hunter2`), as a `username` field would.
+- **`number`, `digit` and `tel` fields have no letters,** so they ignore it.
+- **The values are matched as the web matches them:** whatever their case, but not trimmed. Another string compiles, as on the web, and warns in development. The type, `LynxAutocapitalize | (string & {})`, offers the values above in your editor's completion.
+- **App builds only** (`ng build --platform ios|android`): the shells' `<input>` reads it (`InputUI.kt`, `InputUI.swift`), so Lynx Explorer and apps that embed Lynx themselves ignore it. The web preview's `<input>` doesn't get it yet: Lynx for Web's `<x-input>` (web-elements 0.12.22) doesn't hand it on, and a desktop browser doesn't capitalize anyway. `<textarea>` doesn't take it yet.
 
 ### Bind the value
 

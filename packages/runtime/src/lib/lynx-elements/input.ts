@@ -176,9 +176,14 @@ export type LynxAutocapitalize =
  * Every {@link LynxAutocapitalize} value, for the development warning. The
  * shells keep their own copies of the list (`InputUI.kt`, `InputUI.swift`).
  */
-const AUTOCAPITALIZE_VALUES: ReadonlySet<string> = new Set<LynxAutocapitalize>(
-  ['none', 'off', 'sentences', 'on', 'words', 'characters'],
-);
+const AUTOCAPITALIZE_VALUES: ReadonlySet<string> = new Set<LynxAutocapitalize>([
+  'none',
+  'off',
+  'sentences',
+  'on',
+  'words',
+  'characters',
+]);
 
 /**
  * Warns, in development, about an `autocapitalize` value the app builds
@@ -304,7 +309,7 @@ export class LynxInput extends LynxElementBase {
    *   Show button turns into text.
    * - `sentences` or `on`: the first letter of each sentence.
    * - `words`: the first letter of each word, for a name.
-   * - `characters`: every letter, for a licence plate or a booking code.
+   * - `characters`: every letter, for a license plate or a booking code.
    *
    * An `email` or `password` field stays in lowercase whatever it says, as
    * Safari keeps one. With none, an empty one or a value the app builds

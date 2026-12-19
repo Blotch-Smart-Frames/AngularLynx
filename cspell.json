@@ -706,6 +706,7 @@
     "dumpsys",
     "inputmethod",
     "autocapitalization",
+    "autocapitalize",
     "autocorrection"
   ],
   "patterns": [

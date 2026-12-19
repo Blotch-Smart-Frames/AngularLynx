@@ -87,7 +87,7 @@ export type Esbuild = {
     format: 'esm';
     banner: { js: string };
     footer: { js: string };
-    define: Record<string, string>;
+    supported: Record<string, boolean>;
     platform: 'browser';
     target: string;
     sourcemap: boolean;
@@ -371,8 +371,9 @@ export const createBackgroundRealmBuild = ({
         format: 'esm',
         banner: { js: '(() => {' },
         footer: { js: '})();' },
-        // What `iife` makes of it: a classic script has no `import.meta`.
-        define: { 'import.meta': '{}' },
+        // A classic script has no `import.meta`: each module gets an empty
+        // object of its own in its place, as `iife` gives it.
+        supported: { 'import-meta': false },
         platform: 'browser',
         target: 'es2022',
         sourcemap: true,

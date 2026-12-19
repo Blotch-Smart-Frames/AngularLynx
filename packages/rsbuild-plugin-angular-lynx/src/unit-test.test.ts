@@ -491,6 +491,34 @@ export const fn = backgroundFn(() => 1);
     ]);
   });
 
+  it('gives each module an import.meta of its own, as a script has none', async () => {
+    fs.writeFileSync(
+      file('src/app/meta-a.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+(import.meta as { x?: number }).x = 1;
+export const a = backgroundFn(() => 'a');
+`,
+    );
+    fs.writeFileSync(
+      file('src/app/meta-b.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+globalThis.events.push('b sees ' + (import.meta as { x?: number }).x);
+export const b = backgroundFn(() => 'b');
+`,
+    );
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+    });
+    await buildSpec(realm.plugin);
+
+    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
+      'b sees undefined',
+    );
+  });
+
   /**
    * An output file as esbuild gives one: its text follows its contents.
    */

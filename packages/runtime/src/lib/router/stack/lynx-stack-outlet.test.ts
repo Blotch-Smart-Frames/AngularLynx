@@ -62,6 +62,7 @@ import {
 import { LynxStackBottomBar } from './stack-bottom-bar';
 import { LynxStackChrome, STILL } from './stack-chrome';
 import { LynxStackPage } from './stack-page';
+import { isLeftScreen } from '../../accessibility/left-screens';
 import { BackGestures } from '../../back-button/back-gesture';
 
 /** Every page made, so a test can find a page's instance and its fate. */
@@ -768,6 +769,20 @@ describe('LynxStackOutlet', () => {
       location.back();
       await settle();
       expect(made[0]!.stackPage.active()).toBe(true);
+    });
+
+    it('says which pages it left, before their animation ends', async () => {
+      const { go, frames, location, settle } = await setup();
+      const [notes] = frames();
+      await go('/notes/1');
+      // Still on the screen, sliding: a modal that closes now mustn't send
+      // a screen reader back to it (see return-focus.ts).
+      expect(frames().map(isLeftScreen)).toEqual([true, false]);
+      await settle();
+      location.back();
+      await settle();
+      expect(frames()).toEqual([notes]);
+      expect(isLeftScreen(notes!)).toBe(false);
     });
 
     it('hands pages to a reuse strategy and takes them back', async () => {

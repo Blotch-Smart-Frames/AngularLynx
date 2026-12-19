@@ -887,3 +887,143 @@ it("draws an alert dialog's parts in the default look outside one", async () => 
   // The title is the header's own child: the header is its host.
   expect(getByText('Alone').parentElement!.classList).toContain('gap-2');
 });
+
+/** The Lynx function an element's `invoke()` calls to run a UI method. */
+type InvokeUIMethod = {
+  __InvokeUIMethod: (element: Element, method: string) => void;
+};
+
+/**
+ * An alert opened by a button, with a notice that can take the button's
+ * place, as one saying "Logged out" does.
+ */
+@Component({
+  imports: [UiAlertDialog, LYNX_ELEMENTS],
+  template: `
+    @if (shown()) {
+      <text id="opener" (click)="open.set(true)">Open</text>
+    } @else {
+      <text id="notice">Done</text>
+    }
+    @if (here()) {
+      <ui-alert-dialog [(open)]="open" [returnFocus]="target()"
+        ><text>Panel</text></ui-alert-dialog
+      >
+    }
+  `,
+})
+class AlertFocusHost {
+  readonly open = signal(false);
+  readonly shown = signal(true);
+  readonly here = signal(true);
+  readonly target = signal<string | undefined>(undefined);
+}
+
+/**
+ * An alert that names where a screen reader goes in its template.
+ */
+@Component({
+  imports: [UiAlertDialog, LYNX_ELEMENTS],
+  template: `
+    <text id="notice">Done</text>
+    <ui-alert-dialog [(open)]="open" returnFocus="#notice"
+      ><text>Panel</text></ui-alert-dialog
+    >
+  `,
+})
+class AlertFocusStaticHost {
+  readonly open = signal(false);
+}
+
+describe('UiAlertDialog, where a screen reader goes as it closes', () => {
+  /** The ids of the elements a screen reader is sent to, in order. */
+  let sentTo: string[];
+  let invoke: MockInstance<InvokeUIMethod['__InvokeUIMethod']>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sentTo = [];
+    invoke = vi
+      .spyOn(globalThis as unknown as InvokeUIMethod, '__InvokeUIMethod')
+      .mockImplementation((element, method) => {
+        if (method === 'requestAccessibilityFocus') sentTo.push(element.id);
+      });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    invoke.mockRestore();
+  });
+
+  /**
+   * Opens it with a tap on its button, and forgets the reader going in.
+   */
+  const opened = async () => {
+    const result = await render(AlertFocusHost);
+    const host = result.componentRef.instance as AlertFocusHost;
+    fireEvent.tap(result.container.querySelector('#opener')!);
+    await after(OPENED);
+    sentTo = [];
+    return { host, container: result.container };
+  };
+
+  it.each<[string, (from: Awaited<ReturnType<typeof opened>>) => void]>([
+    ['code', ({ host }) => host.open.set(false)],
+    [
+      "Android's back button",
+      ({ container }) =>
+        fireLynxEvent(container.querySelector('overlay')!, 'requestclose'),
+    ],
+    ['being destroyed', ({ host }) => host.here.set(false)],
+  ])('goes back to what opened it, closed by %s', async (_, close) => {
+    const from = await opened();
+    close(from);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['opener']);
+  });
+
+  it('goes to the element it names, which may appear as it closes', async () => {
+    const { host } = await opened();
+    host.target.set('#notice');
+    host.shown.set(false);
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['notice']);
+  });
+
+  it('stays put when what opened it is gone', async () => {
+    const { host } = await opened();
+    host.shown.set(false);
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual([]);
+  });
+
+  it('stays in one opened again while it closes, then goes back', async () => {
+    const { host, container } = await opened();
+    const overlay = container.querySelector('overlay')!;
+    host.open.set(false);
+    // Partway through the close animation.
+    await after(100);
+    host.open.set(true);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('true');
+    // Into the alert once more, and not out of it.
+    expect(sentTo).toEqual(['']);
+
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('false');
+    expect(sentTo).toEqual(['opener']);
+  });
+
+  it('takes the name as a plain attribute', async () => {
+    const { componentRef } = await render(AlertFocusStaticHost);
+    const host = componentRef.instance as AlertFocusStaticHost;
+    host.open.set(true);
+    await after(OPENED);
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['notice']);
+  });
+});

@@ -1,4 +1,6 @@
 // cspell:words Textish
+import { noteActivation } from '../accessibility/activation';
+import { noteFocusRequest } from '../accessibility/focus-requests';
 import {
   LynxAnimation,
   type LynxAnimationOptions,
@@ -2745,6 +2747,14 @@ export class LynxElement implements BaseLynxElement {
     // A view destroyed outside change detection (a detached route view the
     // reuse strategy drops) has no end() to commit it.
     this.#settle();
+  }
+
+  /**
+   * @internal Whether Angular destroyed this element, which can stay on the
+   * screen for a while yet: a leave animation delays its removal.
+   */
+  get isDestroyed(): boolean {
+    return this.#destroyed;
   }
 
   /**
@@ -8543,17 +8553,19 @@ export class LynxElement implements BaseLynxElement {
     if (methodName === 'setValue') {
       this.#noteFieldText(String(params?.['value'] ?? ''));
     }
-    const call = (): boolean => {
+    const answered = noteFocusRequest(this.element, methodName);
+    const call = (again: boolean): boolean => {
       let made = true;
       __InvokeUIMethod(this.element, methodName, params ?? {}, (result) => {
         made = result?.code !== NO_UI_FOR_NODE;
+        if (made || again) answered?.(result?.code);
       });
       return made;
     };
-    if (call()) {
+    if (call(false)) {
       this.#settle();
     } else {
-      afterNextFlush(call);
+      afterNextFlush(() => call(true));
     }
   }
 
@@ -9129,6 +9141,8 @@ export class LynxElement implements BaseLynxElement {
     ) {
       this.#fieldText = event.detail.value;
     }
+    // What a modal a listener opens goes back to (see activation.ts).
+    noteActivation(this, entry, event);
     let result: unknown;
     // The stop-propagation bits any listener asked for (see eventResultBits).
     let stopBits = 0;

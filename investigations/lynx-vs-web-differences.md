@@ -1410,6 +1410,20 @@ What does take a subtree out on Android is `visibility: hidden` on a `flatten="f
 - **Android doesn't keep TalkBack off native fields.** Lynx keeps TalkBack in the modal through the accessibility delegate its `<view>` and `<text>` install (`LynxAccessibilityHelper`). A native `<input>` or `<textarea>` (an `EditText`) has none, so TalkBack still reached the page's fields behind an open sheet, on a Pixel with Android 17. AngularLynx hides them itself: at the end of a cycle that opened or closed a modal, or put something in the page while one is open, it writes `accessibility-elements-hidden` to each `<input>` and `<textarea>` outside every open modal, a list's items and `*lynxListFor` rows included, and gives each its own value back when no modal covers it (`LynxElement`'s `#hideNativeFieldsBehindModals`). The app's own `aria-hidden` on the field is kept for then.
 - **iOS applies it only if VoiceOver is already running.** `LynxUI.m` sets the prop inside `if (UIAccessibilityIsVoiceOverRunning())`, and then hides every sibling of the modal and of each of its ancestors, native fields included. A modal opened while VoiceOver was off doesn't hide the page once VoiceOver is turned on, and an accessibility snapshot taken with VoiceOver off, such as an iOS UI test's, still shows the page behind the modal.
 
+### Where the screen reader goes when a modal closes
+
+A web dialog gives focus back to `document.activeElement` as it was before it opened. Lynx has nothing to ask. Its nearest is the `activeElement` global event, sent as the screen reader moves (Lynx 4.1.0 and 4.3.0 sources):
+
+- **Android** sends it on each `ACTION_ACCESSIBILITY_FOCUS` (`CustomAccessibilityDelegateCompat`).
+- **iOS** sends it only when the page config `enableA11yIDMutationObserver` is on, which is off by default, deprecated since 3.5, and not an option of `@lynx-js/template-webpack-plugin`.
+- **On both** it reaches the background thread's `GlobalEventEmitter`, after a main-thread handler has opened the modal.
+
+So `injectReturnFocus()` (`packages/runtime/src/lib/accessibility/return-focus.ts`) goes by the last element whose `tap`, `longpress` or `accessibilityaction` the app handled, up to 5 seconds before the modal opened, as a browser's transient activation lasts. TalkBack's double-tap comes as a `tap` on the focused element (`fireActionClick`).
+
+`requestAccessibilityFocus` runs after the operations of the flush before it, and an Android overlay's dialog closes in that flush, so the call waits for the flush (`afterFrame`) and for no set time. Android refuses the call, with a code other than 0, on an element that isn't an accessibility element, and with no screen reader on (`LynxAccessibilityWrapper.requestAccessibilityFocus`; `LynxAccessibilityHelper` with `enableA11y`, our default). iOS always answers 0. So a request the app made that was refused doesn't count as the app having moved the reader. A control whose `<view>` hears the tap often isn't one, as `ui-button`'s isn't, so the helper asks for the first element inside it that is, or the nearest around it.
+
+TalkBack 17 does part of this by itself: it remembers the focus of each window, so when an `<overlay>`, which is a window of its own on Android, closes, it goes back to the control that opened it if that's still there (seen with a plain `<overlay>` on an Android 17 emulator). It can't know of a target the app names.
+
 ---
 
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android

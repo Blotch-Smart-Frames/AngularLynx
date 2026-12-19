@@ -18,6 +18,7 @@ import {
 import {
   LYNX_ELEMENTS,
   LynxAccessibilitySettings,
+  injectReturnFocus,
   registerHostElement,
 } from '@blotch/angular-lynx';
 
@@ -269,6 +270,12 @@ export class UiAlertDialog implements OnDestroy {
    */
   readonly cancelable = input(true, { transform: booleanAttribute });
   readonly userClass = input<string>('', { alias: 'class' });
+  /**
+   * Where a screen reader goes once the alert closes, as a selector:
+   * `returnFocus="#saved-notice"`. Without one, or with none on the screen
+   * that matches, it goes back to the control that opened the alert.
+   */
+  readonly returnFocus = input<string>();
 
   readonly closed = output<void>();
 
@@ -280,6 +287,7 @@ export class UiAlertDialog implements OnDestroy {
 
   protected readonly overlayVisible = signal(false);
 
+  readonly #returnFocus = injectReturnFocus(this.returnFocus);
   readonly #design = injectGlassDesign();
   readonly #settings = inject(LynxAccessibilitySettings);
 
@@ -331,8 +339,12 @@ export class UiAlertDialog implements OnDestroy {
    */
   protected readonly openAndClose = effect(() => {
     const isOpen = this.open();
+    // What's left of the other sequence would undo this one: opened again
+    // while it closed, the dialog was hidden once the close ended.
+    this.#stopTimers();
     if (isOpen) {
       this.#hasBeenOpen = true;
+      this.#returnFocus.opened();
       this.#doOpen();
     } else if (this.#hasBeenOpen) {
       this.#doClose();
@@ -430,7 +442,12 @@ export class UiAlertDialog implements OnDestroy {
    * output, which Angular warns about in dev builds (NG0953).
    */
   ngOnDestroy(): void {
+    this.#stopTimers();
+  }
+
+  #stopTimers(): void {
     for (const timer of this.#timers) clearTimeout(timer);
+    this.#timers.clear();
   }
 
   /**
@@ -465,6 +482,7 @@ export class UiAlertDialog implements OnDestroy {
       this.#animateOut();
       this.#later(() => {
         this.overlayVisible.set(false);
+        this.#returnFocus.closed();
         this.closed.emit();
       }, DURATION.normal + 20);
     }, 0);

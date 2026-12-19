@@ -35,6 +35,10 @@ import {
 } from '@angular/router';
 import { LynxAccessibilitySettings } from '../../accessibility/accessibility-settings';
 import {
+  noteScreenLeft,
+  noteScreenShown,
+} from '../../accessibility/left-screens';
+import {
   type BackGestureEdge,
   type BackGestureFollower,
   BackGestures,
@@ -586,6 +590,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     this.#active = null;
     this.isErrorComponentActive = false;
     setActive(page.stackPage, false);
+    noteScreenLeft(page.frame);
     this.#leaveBar();
     this.#lendBars();
     // As RouterOutlet does, only for the component it said was activated:
@@ -823,6 +828,7 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     // component's `error` input alone.
     this.isErrorComponentActive = page.failed;
     setActive(page.stackPage, true);
+    noteScreenShown(page.frame);
     // Where it is in the stack, and its route, decide what it says about the
     // bar, and both can have changed since it was last on top.
     page.bar.set(this.#barOf(page));

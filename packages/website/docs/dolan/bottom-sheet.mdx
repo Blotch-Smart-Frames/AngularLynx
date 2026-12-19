@@ -60,7 +60,7 @@ export class SortPicker {
 - The panel has rounded top corners, a border and the background color, but no padding. Your content starts right below the handle.
 - The panel's bottom is padded by the safe area, so content stays clear of the home indicator.
 - The sheet draws in an [`<overlay>`](/api/elements/overlay), so it covers the whole screen wherever it sits in your template.
-- When it opens, a screen reader moves into the panel and stays inside it until the sheet closes.
+- When it opens, a screen reader moves into the panel and stays inside it until the sheet closes. It then goes back to the control the user opened it with, if the sheet opened [within 5 seconds](#choose-where-a-screen-reader-goes-next) of that.
 - Android's back button closes it.
 - On Android, a second after the first sheet in your app is drawn, it draws itself once where it opens, unseen. It's in a backdrop faded almost out, for a few frames, taking no touches or focus. Android draws a sheet slowly the first time in a process, so its first opening would otherwise start with late frames. If any sheet has opened by then, that opening paid the cost, and the unseen draw is skipped.
 - It keeps moving while your app works: Core Animation runs its slides on iOS, as it does a UIKit sheet's.
@@ -155,6 +155,26 @@ The panel grows with its content and has no maximum height. For a long list, put
 </ui-bottom-sheet>
 ```
 
+### Choose where a screen reader goes next
+
+When the sheet closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up, as long as the sheet opens within 5 seconds of the user activating that control.
+
+Name an element with `returnFocus` when the sheet may open later than that, such as after a slow request, or by itself. Name one too when the control goes away, such as a "Log out" button that a notice replaces:
+
+```angular-html
+@if (loggedIn()) {
+  <ui-button (pressed)="open.set(true)">Log out</ui-button>
+} @else {
+  <text id="logged-out-notice">Logged out</text>
+}
+
+<ui-bottom-sheet [(open)]="open" returnFocus="#logged-out-notice">
+  <!-- The question, and its buttons. -->
+</ui-bottom-sheet>
+```
+
+The notice only has to be on the screen once the sheet has closed. If it isn't, because the user canceled, the screen reader goes back to the button. See [Return focus when a dialog closes](/guide/accessibility#return-focus-when-a-dialog-closes) for how the control is found.
+
 ### Run code after it closes
 
 `closed` emits once the slide-down animation has finished. It's a good place to navigate once the sheet has gone. You can also navigate straight from a tap inside the sheet, as from any tap handler.
@@ -163,13 +183,14 @@ The panel grows with its content and has no maximum height. For a long list, put
 
 ### UiBottomSheet
 
-| Input     | Type                       | Default     | Description                                                                       |
-| --------- | -------------------------- | ----------- | --------------------------------------------------------------------------------- |
-| `open`    | `boolean`                  | `false`     | Whether the sheet is shown. Supports `[(open)]`.                                  |
-| `variant` | `'default' \| 'glass'`     | `'default'` | `'glass'` draws each platform's own sheet. See [Glass](#glass).                   |
-| `detents` | `SheetDetent[]`            | `['fit']`   | The heights it rests at: `'fit'`, `'medium'`, `'large'`. See [Detents](#detents). |
-| `detent`  | `SheetDetent \| undefined` | `undefined` | The detent it rests at while open. Supports `[(detent)]`.                         |
-| `class`   | `string`                   | `''`        | Extra Tailwind classes for the panel.                                             |
+| Input         | Type                       | Default     | Description                                                                       |
+| ------------- | -------------------------- | ----------- | --------------------------------------------------------------------------------- |
+| `open`        | `boolean`                  | `false`     | Whether the sheet is shown. Supports `[(open)]`.                                  |
+| `variant`     | `'default' \| 'glass'`     | `'default'` | `'glass'` draws each platform's own sheet. See [Glass](#glass).                   |
+| `detents`     | `SheetDetent[]`            | `['fit']`   | The heights it rests at: `'fit'`, `'medium'`, `'large'`. See [Detents](#detents). |
+| `detent`      | `SheetDetent \| undefined` | `undefined` | The detent it rests at while open. Supports `[(detent)]`.                         |
+| `returnFocus` | `string`                   | —           | A selector for the element a screen reader goes to once it closes.                |
+| `class`       | `string`                   | `''`        | Extra Tailwind classes for the panel.                                             |
 
 | Output         | Type                       | Description                                                                                               |
 | -------------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -184,6 +205,7 @@ Selector: `[uiSheetSource]`. Put it on the button that presents the sheet, with 
 ## Accessibility
 
 - When the sheet opens, a screen reader moves into the panel and can't leave it until the sheet closes.
+- When the sheet closes, the screen reader goes back to the control that opened it, or to the element [`returnFocus`](#choose-where-a-screen-reader-goes-next) names.
 - A sheet with more than one detent has a handle that screen readers read as "Sheet grabber", a button. Activating it moves the sheet to its next detent.
 - Under **Reduce Motion**, the glass variant doesn't slide or animate between detents: it fades in and out with the backdrop, and moves between detents at once. A drag still follows the finger.
 

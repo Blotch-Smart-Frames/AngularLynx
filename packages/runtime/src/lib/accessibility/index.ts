@@ -4,3 +4,4 @@ export {
   ACCESSIBILITY_WORDS,
   provideAccessibilityWords,
 } from './accessibility-words';
+export { injectReturnFocus, type ReturnFocus } from './return-focus';

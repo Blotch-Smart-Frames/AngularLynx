@@ -71,7 +71,7 @@ export class SettingsSheet {
 - A backdrop tap sets `open` back to `false`.
 - The bar at the top is a drag handle. Dragging it down more than 100px closes the sheet, and a shorter drag springs it back. The backdrop lightens as it moves.
 - The sheet pads its content and keeps it clear of the home indicator at the bottom of the screen.
-- When it opens, a screen reader moves into the sheet and stays inside it until the sheet closes.
+- When it opens, a screen reader moves into the sheet and stays inside it until the sheet closes. It then goes back to the control the user opened it with, if the sheet opened [within 5 seconds](#choose-where-a-screen-reader-goes-next) of that.
 - Android's back button closes it.
 - `<ui-sheet-title>` and `<ui-sheet-description>` render `<text>`, so put plain text in them. The footer stacks its buttons full width.
 
@@ -141,6 +141,26 @@ Import `UiSheetSource` from the bottom sheet (`components/ui/bottom-sheet`).
 
 With a `medium` or `large` detent, the sheet's content fills it as a column. Give a scroll view, or the view before the footer, `flex-1` to take the height that's left.
 
+### Choose where a screen reader goes next
+
+When the sheet closes, VoiceOver or TalkBack goes back to the control that opened it, however it closes. There's nothing to set up, as long as the sheet opens within 5 seconds of the user activating that control.
+
+Name an element with `returnFocus` when the sheet may open later than that, such as after a slow request, or by itself. Name one too when the control goes away, such as a "Log out" button that a notice replaces:
+
+```angular-html
+@if (loggedIn()) {
+  <ui-button (pressed)="open.set(true)">Log out</ui-button>
+} @else {
+  <text id="logged-out-notice">Logged out</text>
+}
+
+<ui-sheet [(open)]="open" returnFocus="#logged-out-notice">
+  <!-- The question, and its buttons. -->
+</ui-sheet>
+```
+
+The notice only has to be on the screen once the sheet has closed. If it isn't, because the user canceled, the screen reader goes back to the button. See [Return focus when a dialog closes](/guide/accessibility#return-focus-when-a-dialog-closes) for how the control is found.
+
 ### Run code after it closes
 
 `closed` emits once the slide-down animation has finished. It's a good place to navigate once the sheet has gone. You can also navigate straight from a button, as from any tap handler.
@@ -153,13 +173,14 @@ With a `medium` or `large` detent, the sheet's content fills it as a column. Giv
 
 ### UiSheet
 
-| Input     | Type                       | Default     | Description                                                                                   |
-| --------- | -------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| `open`    | `boolean`                  | `false`     | Whether the sheet is shown. Supports `[(open)]`.                                              |
-| `variant` | `'default' \| 'glass'`     | `'default'` | `'glass'` draws each platform's own sheet. See [Glass](#glass).                               |
-| `detents` | `SheetDetent[]`            | `['fit']`   | The heights it rests at: `'fit'`, `'medium'`, `'large'`. See [Detents](#detents).             |
-| `detent`  | `SheetDetent \| undefined` | `undefined` | The detent it rests at while open. Supports `[(detent)]`.                                     |
-| `class`   | `string`                   | `''`        | Extra Tailwind classes for the content area inside the panel. Default padding is `px-6 pb-6`. |
+| Input         | Type                       | Default     | Description                                                                                   |
+| ------------- | -------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| `open`        | `boolean`                  | `false`     | Whether the sheet is shown. Supports `[(open)]`.                                              |
+| `variant`     | `'default' \| 'glass'`     | `'default'` | `'glass'` draws each platform's own sheet. See [Glass](#glass).                               |
+| `detents`     | `SheetDetent[]`            | `['fit']`   | The heights it rests at: `'fit'`, `'medium'`, `'large'`. See [Detents](#detents).             |
+| `detent`      | `SheetDetent \| undefined` | `undefined` | The detent it rests at while open. Supports `[(detent)]`.                                     |
+| `returnFocus` | `string`                   | —           | A selector for the element a screen reader goes to once it closes.                            |
+| `class`       | `string`                   | `''`        | Extra Tailwind classes for the content area inside the panel. Default padding is `px-6 pb-6`. |
 
 | Output         | Type                       | Description                                                                                               |
 | -------------- | -------------------------- | --------------------------------------------------------------------------------------------------------- |

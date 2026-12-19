@@ -5,7 +5,15 @@ import {
   waitForUpdate as nextUpdate,
 } from '@blotch/angular-lynx-testing-library';
 import { LYNX_ELEMENTS, LynxAccessibilitySettings } from '@blotch/angular-lynx';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  type MockInstance,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { DURATION, EASING } from '../../utils/animate';
 import { fireLynxEvent } from '../../../test-utils/fire-lynx-event';
 import { UiGlass } from '../glass/glass';
@@ -873,6 +881,18 @@ describe('UiBottomSheet detents and glass variant', () => {
       expect(sheet.host.detent()).toBe('medium');
       await settled();
       expect(style(sheet.panel, 'height')).toBe(`${MEDIUM - 8}px`);
+    });
+
+    it('opens at the detent the app sets as it opens it again, before it has closed', async () => {
+      const sheet = await renderDetents();
+      await layOut(sheet);
+      await openSheet(sheet.host);
+      sheet.host.open.set(false);
+      await after(100);
+      sheet.host.detent.set('large');
+      await openSheet(sheet.host);
+      expect(sheet.host.detent()).toBe('large');
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
     });
 
     it('closes when dragged down past its shortest detent, sliding on from the finger', async () => {
@@ -2045,5 +2065,175 @@ describe('UiBottomSheet grown out of its control', () => {
     expect(style(sheet.panel, 'transform')).toBe('translateY(0px)');
     // On the platform's animators again.
     expect(sheet.panel.getAttribute('enable-new-animator')).toBe('false');
+  });
+});
+
+/**
+ * A sheet opened by a button, with a notice that can take the button's
+ * place, as one saying "Logged out" does.
+ */
+@Component({
+  imports: [UiBottomSheet, LYNX_ELEMENTS],
+  template: `
+    @if (shown()) {
+      <text id="opener" (click)="open.set(true)">Open</text>
+    } @else {
+      <text id="notice">Done</text>
+    }
+    @if (here()) {
+      <ui-bottom-sheet [(open)]="open" [returnFocus]="target()"
+        ><text>Panel</text></ui-bottom-sheet
+      >
+    }
+  `,
+})
+class SheetFocusHost {
+  readonly open = signal(false);
+  readonly shown = signal(true);
+  readonly here = signal(true);
+  readonly target = signal<string | undefined>(undefined);
+}
+
+/**
+ * A sheet that names where a screen reader goes in its template.
+ */
+@Component({
+  imports: [UiBottomSheet, LYNX_ELEMENTS],
+  template: `
+    <text id="notice">Done</text>
+    <ui-bottom-sheet [(open)]="open" returnFocus="#notice"
+      ><text>Panel</text></ui-bottom-sheet
+    >
+  `,
+})
+class SheetFocusStaticHost {
+  readonly open = signal(false);
+}
+
+/**
+ * A sheet that knows the control that presents it, for its glass.
+ */
+@Component({
+  imports: [UiBottomSheet, UiSheetSource, LYNX_ELEMENTS],
+  template: `
+    <text id="presenter" [uiSheetSource]="sheet">Add</text>
+    <ui-bottom-sheet #sheet [(open)]="open"><text>Panel</text></ui-bottom-sheet>
+  `,
+})
+class SheetPresenterHost {
+  readonly open = signal(false);
+}
+
+describe('UiBottomSheet, where a screen reader goes as it closes', () => {
+  /** The ids of the elements a screen reader is sent to, in order. */
+  let sentTo: string[];
+  let invoke: MockInstance<InvokeUIMethod['__InvokeUIMethod']>;
+  beforeEach(() => {
+    vi.useFakeTimers();
+    sentTo = [];
+    invoke = vi
+      .spyOn(globalThis as unknown as InvokeUIMethod, '__InvokeUIMethod')
+      .mockImplementation((element, method) => {
+        if (method === 'requestAccessibilityFocus') sentTo.push(element.id);
+      });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    invoke.mockRestore();
+  });
+
+  /**
+   * Opens it with a tap on its button, and forgets the reader going in.
+   */
+  const opened = async () => {
+    const result = await render(SheetFocusHost);
+    const host = result.componentRef.instance as SheetFocusHost;
+    fireEvent.tap(result.container.querySelector('#opener')!);
+    for (let i = 0; i < 3; i++) await waitForUpdate();
+    await nextFrame();
+    sentTo = [];
+    return { host, container: result.container };
+  };
+
+  it.each<[string, (from: Awaited<ReturnType<typeof opened>>) => void]>([
+    ['code', ({ host }) => host.open.set(false)],
+    [
+      "Android's back button",
+      ({ container }) =>
+        fireLynxEvent(container.querySelector('overlay')!, 'requestclose'),
+    ],
+    [
+      'its backdrop',
+      ({ container }) =>
+        fireEvent.tap(container.querySelector('overlay > view > view')!),
+    ],
+    ['being destroyed', ({ host }) => host.here.set(false)],
+  ])('goes back to what opened it, closed by %s', async (_, close) => {
+    const from = await opened();
+    close(from);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['opener']);
+  });
+
+  it('goes to the element it names, which may appear as it closes', async () => {
+    const { host } = await opened();
+    host.target.set('#notice');
+    host.shown.set(false);
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['notice']);
+  });
+
+  it('stays put when what opened it is gone', async () => {
+    const { host } = await opened();
+    host.shown.set(false);
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual([]);
+  });
+
+  it('stays in one opened again while it closes, then goes back', async () => {
+    const { host, container } = await opened();
+    const overlay = container.querySelector('overlay')!;
+    host.open.set(false);
+    // Partway through the close animation.
+    await after(100);
+    host.open.set(true);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('true');
+    // Into the sheet once more, and not out of it.
+    expect(sentTo).toEqual(['']);
+
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('false');
+    expect(sentTo).toEqual(['opener']);
+  });
+
+  it('takes the name as a plain attribute', async () => {
+    const { componentRef } = await render(SheetFocusStaticHost);
+    const host = componentRef.instance as SheetFocusStaticHost;
+    host.open.set(true);
+    for (let i = 0; i < 3; i++) await waitForUpdate();
+    await nextFrame();
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['notice']);
+  });
+
+  it('goes back to the control that presents it, when nothing was tapped', async () => {
+    const { componentRef } = await render(SheetPresenterHost);
+    const host = componentRef.instance as SheetPresenterHost;
+    // Well after any tap, as a sheet opened by a timer is.
+    await after(5_000);
+    host.open.set(true);
+    for (let i = 0; i < 3; i++) await waitForUpdate();
+    await nextFrame();
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(sentTo).toEqual(['presenter']);
   });
 });

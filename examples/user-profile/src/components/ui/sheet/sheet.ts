@@ -63,6 +63,7 @@ const bottomSheetType = () => UiBottomSheet;
       [detents]="detents()"
       [detent]="detent()"
       (detentChange)="detent.set($event)"
+      [returnFocus]="returnFocus()"
       (closed)="closed.emit()"
     >
       <view [class]="contentClass()">
@@ -80,6 +81,8 @@ export class UiSheet implements SheetSourceTarget {
   readonly detents = input<readonly SheetDetent[]>(['fit']);
   /** The detent the sheet rests at; see UiBottomSheet's `detent`. */
   readonly detent = model<SheetDetent>();
+  /** Where a screen reader goes as it closes; see UiBottomSheet's `returnFocus`. */
+  readonly returnFocus = input<string>();
 
   readonly closed = output<void>();
 

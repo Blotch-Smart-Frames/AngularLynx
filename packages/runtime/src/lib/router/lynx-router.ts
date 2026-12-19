@@ -14,6 +14,7 @@ import {
   type Routes,
   withRouterConfig,
 } from '@angular/router';
+import { CURRENT_PAGE } from '../accessibility/left-screens';
 import { BACK_NAVIGATION, LynxBackButton } from '../back-button';
 import { NOTIFICATION_NAVIGATE, NotificationTaps } from '../notifications';
 import { LynxShortcuts, SHORTCUT_NAVIGATE } from '../shortcuts';
@@ -100,6 +101,20 @@ export const provideRouter = (
       },
     },
     provideEnvironmentInitializer(() => inject(NotificationTaps)),
+    // Tells a modal that closes whether the app has gone to another page
+    // since it opened (see accessibility/return-focus.ts). The router keeps a page's route
+    // while only its parameters change.
+    {
+      provide: CURRENT_PAGE,
+      useFactory: () => {
+        const injector = inject(Injector);
+        return () => {
+          let route = injector.get(Router).routerState.root;
+          while (route.firstChild) route = route.firstChild;
+          return route;
+        };
+      },
+    },
     // A link with one of angular.json's deepLinkSchemes navigates to its
     // route, the one that starts the app and those that arrive while it's
     // open, like an address typed into a browser (see deep-links.ts). Before

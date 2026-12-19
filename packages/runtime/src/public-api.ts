@@ -6,8 +6,10 @@ export {
   ACCESSIBILITY_WORDS,
   LynxAccessibility,
   LynxAccessibilitySettings,
+  injectReturnFocus,
   provideAccessibilityWords,
 } from './lib/accessibility';
+export type { ReturnFocus } from './lib/accessibility';
 export type { AccessibilityWords } from './lib/lynx-element/aria-words';
 export type {
   AccessibilityTrait,

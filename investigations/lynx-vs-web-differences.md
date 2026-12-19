@@ -1377,6 +1377,32 @@ What each has to map onto:
 
 On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
 
+That tree wasn't TalkBack's. `UiAutomation` lists views that aren't important for accessibility, and TalkBack 17 doesn't ask for them (its service's `accessibilityFlags` are `0x4f1`, without `flagIncludeNotImportantViews`). Android's `View.isImportantForAccessibility()` is false under an ancestor with `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, which is what Lynx 4.1's Android sets for `accessibility-elements-hidden` (`LynxUI.setAccessibilityElementsHidden`). Driven with a keyboard (Search+Right) on an Android 17 emulator with TalkBack 17.1 (2026-12-18), TalkBack stopped on a labeled button view and skipped a `flatten="false"` `<text>` inside a `flatten="false"` `<view>` with `accessibility-elements-hidden="true"`, and a `<text>` with it set directly. It also skipped a `<text>` with `accessibility-element="false"`, which Lynx's delegate gives no focus, label or visibility. Without any of the three, the button was two stops (the view, then its `<text>`), and a labeled banner with two texts three.
+
+## TalkBack reaches only the elements Lynx built while it was on
+
+### What you'd expect (web)
+
+A screen reader reads the page as it is when the reader starts, whenever that is.
+
+### What Lynx does
+
+Lynx's Android readies an element for TalkBack when it builds it, in Helper mode (`enableA11y`, AngularLynx's default):
+
+- `LynxUIOwner.createUI` makes every element a real view, never flattened, while `LynxAccessibilityWrapper.shouldCreateNoFlattenUI()` holds: the helper exists and the system's accessibility and touch exploration are on. A flattened UI is drawn into its parent and has no node at all, as Helper mode installs no virtual node provider.
+- `LynxEnv`'s `enable_lazy_init_a11y` is on by default, so the `LynxAccessibilityHelper` is made only once accessibility is on, and a `LynxUI` gets its `CustomAccessibilityDelegateCompat` only if the helper exists when it's built. The delegate is what answers `ACTION_CLICK` (`fireActionClick`), sets the traits' class name, and applies `accessibility-element="false"`.
+- Nothing goes back over the elements built before. `LynxUIOwner.updateFlatten` can turn a flattened UI into a view (it does when `flatten` changes), but nothing calls it when TalkBack starts.
+
+`accessibility-element="true"` doesn't keep an element from flattening (it isn't in `Element`'s `kNonFlattenKeys`); `flatten="false"` does. A `<text>` is an accessibility element by default on Android (`UIText`'s and `FlattenUIText`'s status is `ACCESSIBILITY_ELEMENT_TRUE`), so on a screen built with TalkBack on every `<text>` is a stop.
+
+Checked on the Android 17 emulator with a probe app (two screens of the same elements, the second pushed on the stack) and an accessibility service that turns touch exploration on and dumps the tree it's given. Opened with touch exploration off and turned on afterwards: the first screen's plain `<text>`s, one with `accessibility-element="true"` and a banner's second line had no node, a labeled button's `ACTION_CLICK` returned false and its tap didn't fire, and a `flatten="false"` `<text>` with `accessibility-element="false"` was still a node. The pushed screen, built afterwards, had every text, and so did the first screen once the app was opened with touch exploration on. Flock's TalkBack run on a Pixel (2026-12-17) matches: its app was running before TalkBack was turned on, its first screen lacked three plain texts, and its Log in screen, pushed later, had them.
+
+While TalkBack is on, the delegate also calls `setVisibleToUser(false)` on every view that isn't an accessibility element, such as a pushed page's full-screen container. `uiautomator dump` skips the subtree under a node that isn't visible (`AccessibilityNodeInfoDumper`: `Skipping invisible child`), so it shows only the root frames on such a page; TalkBack ignores the flag. A screen built before TalkBack has no delegate, which is why a root screen dumps fully while a page pushed later doesn't.
+
+### What AngularLynx does
+
+Nothing at runtime: the app can't rebuild what Lynx built. The guide's "Turn TalkBack on first" and the skill say to test with TalkBack on before the app starts, and that `flatten="false"` keeps a `<text>` reachable on a screen built before. The fix is Lynx's: when touch exploration turns on, turn its flattened UIs into views (`updateFlatten`) and give its views their delegates. Building the helper eagerly isn't enough by itself: elements built while touch exploration is off would still be flattened, so their texts would stay unreachable. `ui-button` gives its label's `<text>` `accessibility-element="false"` while it has an `accessibility-label`, as `ui-tab-bar` and `ui-dock` do, so a labeled button is one stop.
+
 What does take a subtree out on Android is `visibility: hidden` on a `flatten="false"` `<view>`. On an Android 14 emulator with TalkBack on, reading every window with `UiAutomation.getWindows()`, the `<text>`s inside one were gone, and its layout stayed. Opacity doesn't take anything out: `ui-bottom-sheet`'s rows, drawn in an `<overlay>` whose backdrop was at `opacity: 0.01`, were all there, visible to the user and focusable (issue #1160). An `<overlay>` is a window of its own on Android, and TalkBack moves into it as into any other.
 
 `accessibility-exclusive-focus` (what `aria-modal="true"` maps to) keeps a screen reader in the modal differently on each platform, and neither covers every case ([lynx-family/lynx#11909](https://github.com/lynx-family/lynx/issues/11909)):
@@ -2071,6 +2097,24 @@ The Lynx `<input>` element has a distinct API:
 - **`show-soft-input-on-focus`** — controls whether the software keyboard appears (no web equivalent)
 - **Programmatic control** requires `SelectorQuery` to get a node reference, then call `.getValue()`, `.setValue(value)`, `.setSelectionRange(start, end)` — there is no direct property access like `element.value`
 - Events: `bindfocus`, `bindblur`, `bindconfirm` (keyboard action button), `bindinput` (with `isComposing` field), `bindselection` (cursor moved)
+
+---
+
+## `<x-input>` ignores `autocomplete` on iOS and Android
+
+### What you'd expect (web)
+
+`autocomplete` tells the browser and its password manager what a field holds: a list of tokens whose last one, before a trailing `webauthn`, names the field (`username`, `current-password`, `one-time-code`, …). `off` asks the browser not to fill it.
+
+### What Lynx does
+
+Lynx's web platform forwards it: `@lynx-js/web-elements`' `XInputAttribute` observes `autocomplete` and sets it on the `<input>` in the shadow root. On iOS and Android, XElement's `LynxUIInput` (Lynx 4.1.0) has no `autocomplete` prop and sets no `textContentType`, autofill hints or autofill importance. The `type` setter touches only the keyboard and secure entry, so a field gets only what the platform guesses from it. Lynx Explorer and apps that embed Lynx themselves still ignore the attribute.
+
+iOS has nothing to set for `off`: `textContentType` has no "don't fill" value, so `off` leaves the field to iOS's own guess.
+
+### The fix in AngularLynx
+
+The shells' `InputUI` fills the gap in app builds (`ng build --platform`). It subclasses XElement's `<input>` on both platforms and reads the field name of the token list. Android maps it to `setAutofillHints` with `importantForAutofill` YES (and NO for `off`); iOS maps it to `textContentType`. The seven tokens are `on`, `off`, `username`, `email`, `current-password`, `new-password` and `one-time-code`. `LynxInput` declares the attribute, and warns in development about a field name the app builds don't read.
 
 ---
 

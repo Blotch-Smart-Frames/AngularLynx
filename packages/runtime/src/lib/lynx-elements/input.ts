@@ -84,6 +84,81 @@ const applyNoLengthLimit = (
 };
 
 /**
+ * The `autocomplete` tokens the shells' `<input>` reads, as the web spells
+ * them: what the field holds, for the phone's password manager and its
+ * keyboard. `on` leaves it to the platform to guess, and `off` keeps
+ * autofill away (Android only: iOS has no setting for that).
+ */
+export type LynxAutocomplete =
+  | 'on'
+  | 'off'
+  | 'username'
+  | 'email'
+  | 'current-password'
+  | 'new-password'
+  | 'one-time-code';
+
+/**
+ * Every {@link LynxAutocomplete} token, for the development warning. The
+ * shells keep their own copies of the list (`InputUI.kt`, `InputUI.swift`).
+ */
+const AUTOCOMPLETE_TOKENS: ReadonlySet<string> = new Set<LynxAutocomplete>([
+  'on',
+  'off',
+  'username',
+  'email',
+  'current-password',
+  'new-password',
+  'one-time-code',
+]);
+
+/**
+ * Angular's flag for a development build. The build plugin defines it as
+ * `false` in a production build, which drops the warning below; elsewhere,
+ * as in unit tests, it's undefined, which counts as development, as it does
+ * for Angular.
+ */
+declare const ngDevMode: unknown;
+
+/**
+ * The field name in an `autocomplete` token list, as the web reads it: the
+ * last token, whatever its case, before a trailing `webauthn`. The tokens
+ * before it (a `section-*`, `shipping` or `billing`, `home` or `work`) have
+ * nothing to set on iOS and Android, so they're skipped, as the shells skip
+ * them.
+ */
+const autocompleteFieldName = (value: string): string => {
+  // HTML splits token lists on ASCII whitespace only, which `\s` isn't.
+  const tokens = value
+    .toLowerCase()
+    .split(/[\t\n\f\r ]+/)
+    .filter(Boolean);
+  if (tokens.at(-1) === 'webauthn') tokens.pop();
+  return tokens.at(-1) ?? '';
+};
+
+/**
+ * Warns, in development, about an `autocomplete` field name the app builds
+ * don't read: the shells ignore it, so the field would quietly get no hint.
+ * It's still set, for the web preview's browser, which may know it.
+ */
+const warnUnknownAutocomplete = (changes: SimpleChanges): void => {
+  if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
+  const token: unknown = changes['autocomplete']?.currentValue;
+  if (
+    typeof token !== 'string' ||
+    AUTOCOMPLETE_TOKENS.has(autocompleteFieldName(token))
+  ) {
+    return;
+  }
+  console.warn(
+    `<input autocomplete="${token}">: the app builds read only ${[
+      ...AUTOCOMPLETE_TOKENS,
+    ].join(', ')}, so the field gets no autofill hint on iOS and Android.`,
+  );
+};
+
+/**
  * Applies the changes of a field's inputs that aren't plain attributes, and
  * returns the rest for LynxElementBase to set. `value` is the field's text,
  * set as a property. `disabled` or `readonly` turned off takes the attribute
@@ -124,6 +199,7 @@ const applyFieldChanges = (
     'input-filter',
     ...KEYBOARD_SWITCH_INPUTS,
     { name: 'android-incognito', transform: booleanInput },
+    'autocomplete',
     'default-value',
   ],
 })
@@ -139,10 +215,38 @@ export class LynxInput extends LynxElementBase {
     // would do nothing. Set as the DOM property, it reaches the field
     // whether native has made its UI yet or not (see LynxElement's
     // setProperty).
+    warnUnknownAutocomplete(changes);
     const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
 
+  /**
+   * What the field holds, for the phone's password manager and keyboard,
+   * with the web's `autocomplete` tokens:
+   *
+   * - `username` and `current-password` on a sign-in screen: the saved
+   *   sign-in is offered, and filling one fills both. Give an email address
+   *   used to sign in `username` too (with `type="email"` for its keyboard),
+   *   as on the web.
+   * - `new-password` on a sign-up or change-password screen: a strong
+   *   password is offered, and saved with the username.
+   * - `one-time-code`: a code from a text message (or, on iOS, an email) is
+   *   offered above the keyboard.
+   * - `email`: an email address that isn't a sign-in, such as a contact's.
+   * - `off`: no autofill (Android only: iOS has no such setting).
+   *
+   * Android sets the view's autofill hints (`setAutofillHints`) and
+   * `importantForAutofill`; iOS sets the text field's `textContentType`.
+   * App builds only (`ng build --platform`): it comes from the shells'
+   * `<input>` (`InputUI`), so Lynx Explorer and apps that embed Lynx
+   * themselves ignore it. The web preview passes it to its `<input>`.
+   *
+   * Any other string compiles, as Angular's DOM schema lets it, such as
+   * `given-name` or `tel` for the web preview: the field gets
+   * no hint on iOS and Android, and a warning in development. `string & {}`
+   * keeps the tokens above in an editor's completion.
+   */
+  declare autocomplete?: LynxAutocomplete | (string & {});
   /**
    * Keyboard type shown when this input gains focus.
    */

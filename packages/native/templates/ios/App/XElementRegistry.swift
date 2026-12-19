@@ -13,14 +13,15 @@ import XElement
 /// (scripts/build-lynx-ios-frameworks.sh) and the shell registers the same
 /// classes under the same names here, before the first LynxConfig or LynxView
 /// exists. `<blur-view>` is XElement's with UIKit's blur materials and glass
-/// transitions added (BlurView). `<canvas>` is the shell's own, for WebGL
+/// transitions added (BlurView), and `<input>` XElement's with an
+/// `autocomplete` attribute for Password AutoFill (InputUI). `<canvas>` is the shell's own, for WebGL
 /// (AngularLynxWebGL.h), and `<video>` XElement's with frames a canvas can
 /// read (AngularLynxVideo.h). `<webview>`'s loader is XElement's, wrapped so its web
 /// view doesn't outlive the element (ShellWebViewLoader).
 enum XElementRegistry {
   static func register() {
     let elements: [(String, AnyClass)] = [
-      ("input", LynxUIInput.self),
+      ("input", InputUI.self),
       ("textarea", LynxUITextArea.self),
       ("overlay", LynxUIOverlay.self),
       ("svg", LynxUISVG.self),

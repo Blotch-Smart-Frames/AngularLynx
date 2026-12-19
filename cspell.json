@@ -698,6 +698,7 @@
     "xctrace",
     "applinks",
     "webcredentials",
+    "webauthn",
     "creds",
     "googlegmail",
     "xelement",

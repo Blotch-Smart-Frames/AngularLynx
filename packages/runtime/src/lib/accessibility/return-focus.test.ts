@@ -24,8 +24,8 @@ let page: Native;
 const endModals: (() => void)[] = [];
 /** The elements the reader was sent to, in order. */
 let sentTo: Native[];
-/** Whether native has yet to answer, as it does from its UI thread. */
-let answersLate: boolean;
+/** Native's answers still to come, while it's set to answer late. */
+let lateAnswers: (() => void)[] | undefined;
 
 const native = (
   tag: string,
@@ -145,7 +145,7 @@ describe('injectReturnFocus', () => {
     vi.stubGlobal('__WEB__', false);
     vi.stubGlobal('__MAIN_THREAD__', true);
     sentTo = [];
-    answersLate = false;
+    lateAnswers = undefined;
     page = native('page');
     const natives = {
       __GetPageElement: () => page,
@@ -178,12 +178,13 @@ describe('injectReturnFocus', () => {
       ) => {
         if (method !== 'requestAccessibilityFocus') return;
         sentTo.push(el);
-        if (answersLate) return;
         // Android refuses an element no reader stops on.
         const stops =
           el.tag === 'text' ||
           String(el.attrs['accessibility-element']) === 'true';
-        done({ code: stops ? 0 : 1 });
+        const answer = () => done({ code: stops ? 0 : 1 });
+        if (lateAnswers) lateAnswers.push(answer);
+        else answer();
       },
     };
     for (const [name, fn] of Object.entries(natives)) vi.stubGlobal(name, fn);
@@ -595,13 +596,41 @@ describe('injectReturnFocus', () => {
       expect(sentTo).toEqual([moved, refused]);
     });
 
-    it('stays where the app sent it before native has answered', async () => {
+    it.each<[string, (el: Native) => unknown]>([
+      ['LynxElement', (el) => wrap(el).invoke('requestAccessibilityFocus')],
+      [
+        'MainThreadElement',
+        (el) =>
+          new MainThreadElement(el as never).invoke(
+            'requestAccessibilityFocus',
+          ),
+      ],
+    ])(
+      'stays where the app sent it, answered only after the close, by %s',
+      async (_, send) => {
+        const opener = button();
+        const elsewhere = button();
+        const dialog = modal();
+        activate(opener);
+        dialog.open();
+        lateAnswers = [];
+        const sent = send(elsewhere);
+        dialog.close();
+        expect(lateAnswers).toHaveLength(1);
+        lateAnswers[0]!();
+        await sent;
+        await nextFrame();
+        expect(sentTo).toEqual([elsewhere]);
+      },
+    );
+
+    it('stays where the app sent it while native has yet to answer', async () => {
       const opener = button();
       const elsewhere = button();
       const dialog = modal();
       activate(opener);
       dialog.open();
-      answersLate = true;
+      lateAnswers = [];
       wrap(elsewhere).invoke('requestAccessibilityFocus');
       dialog.close();
       await nextFrame();

@@ -1,0 +1,3 @@
+# The bin runs through its shebang on Linux and macOS, where a CRLF line ending
+# breaks it (`env: node\r: No such file`), so check it out with LF everywhere.
+bin/* text eol=lf

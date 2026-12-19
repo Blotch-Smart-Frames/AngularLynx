@@ -238,6 +238,50 @@ describe('UiInput', () => {
     expect(password.hasAttribute('autocomplete')).toBe(false);
   });
 
+  it('gives its field no autocapitalize when none is set', async () => {
+    const setAttribute = vi.spyOn(lynxMainThread(), '__SetAttribute');
+    const { field } = await renderInput();
+    expect(field().hasAttribute('autocapitalize')).toBe(false);
+    expect(setAttribute).not.toHaveBeenCalledWith(
+      field(),
+      'autocapitalize',
+      expect.anything(),
+    );
+    setAttribute.mockRestore();
+  });
+
+  // #1550 gave <input> autocapitalize, so a username or a shown password
+  // can open its keyboard in lowercase; a <ui-input> passes it on.
+  it("chooses how its field's keyboard capitalizes", async () => {
+    @Component({
+      imports: [UiInput],
+      template: `
+        <ui-input label="Username" autocapitalize="none" />
+        <ui-input label="Name" [autocapitalize]="name()" />
+      `,
+    })
+    class CapsHost {
+      readonly name = signal<string | undefined>('words');
+    }
+
+    const { componentRef, container, getByRole } = await render(CapsHost);
+    const host = componentRef.instance as CapsHost;
+    const username = getByRole('textbox', { name: 'Username' });
+    const name = getByRole('textbox', { name: 'Name' });
+    expect(username.getAttribute('autocapitalize')).toBe('none');
+    expect(name.getAttribute('autocapitalize')).toBe('words');
+    // Only the native fields carry it: the hosts drop their copy.
+    expect(container.querySelectorAll('[autocapitalize]')).toHaveLength(2);
+
+    host.name.set('characters');
+    await waitForUpdate();
+    expect(name.getAttribute('autocapitalize')).toBe('characters');
+
+    host.name.set(undefined);
+    await waitForUpdate();
+    expect(name.hasAttribute('autocapitalize')).toBe(false);
+  });
+
   it('updates `value` and emits `changed` as the user types', async () => {
     const { host, field } = await renderInput();
     // Lynx puts the typed text in the event's detail, not on its target.

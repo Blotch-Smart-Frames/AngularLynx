@@ -86,6 +86,23 @@ export class App {
 - **Use `new-password` on a sign-up screen,** where the password manager can offer a strong password, and `one-time-code` for a code sent by text message.
 - **App builds and the web preview only:** Lynx Explorer ignores it. See [`<input>`'s Autofill](/api/elements/input#autofill) for every token and what each platform does with it.
 
+### Capitalization
+
+`autocapitalize` goes to the underlying `<input>` as well, and chooses how the keyboard capitalizes, with the web's values. Give a username, and a password with a Show button, `none`, so `grace` isn't typed `Grace`:
+
+```angular-html
+<ui-input
+  label="Username"
+  autocomplete="username"
+  autocapitalize="none"
+  [(value)]="username"
+/>
+<ui-input label="Full name" autocapitalize="words" [(value)]="name" />
+```
+
+- **`none` or `off`, `sentences` or `on`, `words`, `characters`.** An `email` or `password` field stays in lowercase whatever it says.
+- **App builds only:** Lynx Explorer and the web preview ignore it. See [`<input>`'s Capitalization](/api/elements/input#capitalization) for what each platform does with it.
+
 ### Disabled
 
 ```angular-html
@@ -141,6 +158,7 @@ export class App {
 | `placeholder`         | `string`  | `''`     | Hint shown while the field is empty.                                          |
 | `type`                | `string`  | `'text'` | The `<input>` element's type, such as `password`.                             |
 | `autocomplete`        | `string`  | —        | What the field holds, for the password manager. See [Autofill](#autofill).    |
+| `autocapitalize`      | `string`  | —        | How the keyboard capitalizes. See [Capitalization](#capitalization).          |
 | `helperText`          | `string`  | `''`     | Muted text under the field. Hidden while `error` is set.                      |
 | `error`               | `string`  | `''`     | Error text. Turns the ring red and shakes the field.                          |
 | `disabled`            | `boolean` | `false`  | Dims the field and ignores typing.                                            |

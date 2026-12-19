@@ -1363,6 +1363,26 @@ describe('global-callbacks', () => {
         );
       });
 
+      // Arguments too deep to scan fail the call before any wait starts, so
+      // the function's wait can't reject later with nothing listening.
+      it('answers a call whose arguments are too deep to read, and leaves no wait behind', async () => {
+        const entry = await loadEntry({ finishes: true });
+        const depth = 200_000;
+
+        entry.fake.listeners['Lynx.Worklet.runOnBackground']({
+          data:
+            '{"worklet":{"_wkltId":"mmmmmmmmmm:5"},"resolveId":9,"params":[' +
+            '['.repeat(depth) +
+            ']'.repeat(depth) +
+            ']}',
+        });
+        entry.finish();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const [reply] = entry.fake.dispatched;
+        expect(JSON.parse(reply!.data)['error']).toMatch(/call stack/i);
+      });
+
       it("doesn't hold a call for a ref that already exists", async () => {
         const entry = await loadEntry({ finishes: false });
         entry.createRef();

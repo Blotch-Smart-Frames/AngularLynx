@@ -71,6 +71,9 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
  * function along with the new refs.
  */
 const runBackgroundCall = (id: string, params: unknown[]): unknown => {
+  // Read first: if it throws, no wait has started, so none can reject later
+  // with nothing listening, and answerCall sends the error.
+  const refIds = moduleRefIdsIn(params);
   // The function's wait checks for it as it ends, so a missing one fails
   // then, at once when it isn't on its way, rather than after the refs'
   // waits: Promise.all rejects as soon as it does. The refs' waits end
@@ -82,7 +85,6 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
       findWorklet(id, 'Background function');
     },
   );
-  const refIds = moduleRefIdsIn(params);
   const isRef = (ref: string): boolean => ref in __mainThreadRefMap;
   const held = [
     fnWait,

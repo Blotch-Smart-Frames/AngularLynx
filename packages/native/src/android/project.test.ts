@@ -73,6 +73,8 @@ import {
   stepHistoryStringsXml,
   stringResource,
   usesPermissions,
+  webCredentialsEntries,
+  webCredentialsStringsXml,
 } from './project.ts';
 
 const app = (options = {}) =>
@@ -655,6 +657,46 @@ describe('deepLinkEntries', () => {
         '<intent-filter android:autoVerify="true">',
       ),
     ).toBe(true);
+  });
+});
+
+describe('webCredentialsEntries', () => {
+  it("points the manifest at the sites' statements", () => {
+    expect(
+      webCredentialsEntries(app({ webCredentialDomains: ['example.com'] })),
+    ).toBe(
+      '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />',
+    );
+  });
+
+  it('adds nothing without web credential domains', () => {
+    expect(webCredentialsEntries(app())).toBe('');
+  });
+});
+
+describe('webCredentialsStringsXml', () => {
+  // The statements themselves, not an include of each site's file: an
+  // include would import whatever the site's file says, so the site could
+  // change what the installed app asserts. Written here, the app names
+  // exactly the hosts in angular.json.
+  it('grants each site the sign-ins, quoted as a string resource', () => {
+    const xml = webCredentialsStringsXml([
+      'example.com',
+      'accounts.example.net',
+    ]);
+    expect(xml).toContain(
+      '<string name="asset_statements" translatable="false">[{\\"relation\\":[\\"delegate_permission/common.get_login_creds\\"],\\"target\\":{\\"namespace\\":\\"web\\",\\"site\\":\\"https://example.com\\"}},',
+    );
+    expect(xml).not.toContain('include');
+    // What Android reads once the resource compiler has taken the quoting
+    // off: a Digital Asset Links statement list.
+    const value = /translatable="false">(.*)<\/string>/.exec(xml)![1]!;
+    expect(JSON.parse(value.replaceAll('\\"', '"'))).toEqual(
+      ['https://example.com', 'https://accounts.example.net'].map((site) => ({
+        relation: ['delegate_permission/common.get_login_creds'],
+        target: { namespace: 'web', site },
+      })),
+    );
   });
 });
 
@@ -1524,6 +1566,33 @@ describe('androidGenerator', () => {
       readsEvents: false,
       permissions: ['READ_CALENDAR', 'WRITE_CALENDAR'],
     });
+  });
+
+  it('links the app to its sites for saved sign-ins only in an app with webCredentialDomains', () => {
+    const strings = path.join(
+      dir,
+      'app/src/main/res/values/web_credentials.xml',
+    );
+    const manifest = path.join(dir, 'app/src/main/AndroidManifest.xml');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      androidGenerator.configure(dir, app(options), dir);
+    };
+
+    generate({ webCredentialDomains: ['example.com'] });
+    expect(readFileSync(strings, 'utf8')).toBe(
+      webCredentialsStringsXml(['example.com']),
+    );
+    // Under <application>, where Android looks for it, not the activity.
+    const written = readFileSync(manifest, 'utf8');
+    const meta = written.indexOf('android:name="asset_statements"');
+    expect(meta).toBeGreaterThan(written.indexOf('</activity>'));
+    expect(meta).toBeLessThan(written.indexOf('</application>'));
+
+    generate({});
+    expect(existsSync(strings)).toBe(false);
+    expect(readFileSync(manifest, 'utf8')).not.toContain('asset_statements');
   });
 
   it('puts the app in share sheets, with its module and types, only in an app with shareTarget', () => {

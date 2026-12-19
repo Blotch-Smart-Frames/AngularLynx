@@ -690,6 +690,13 @@
       },
       "description": "The app's own websites, whose https links open the app (Universal Links on iOS, App Links on Android), e.g. [\"example.com\", \"*.example.com\"]. The build writes the file each site serves for it, .well-known/apple-app-site-association or .well-known/assetlinks.json, beside the app. iOS needs ios.teamId, a team in the paid Apple Developer Program."
     },
+    "webCredentialDomains": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The app's own websites whose saved sign-ins the app shares, e.g. [\"example.com\"]: the password manager can offer the site's saved passwords in the app, and save the app's for the site. A webcredentials: Associated Domain on iOS, which iOS also needs before it saves a sign-in made in the app, and asset_statements in the Android manifest granting each site get_login_creds. The build writes the file each site serves for it, to merge into any file the site already serves, .well-known/apple-app-site-association or .well-known/assetlinks.json, beside the app. Host names only, without *.: Android doesn't share a site's sign-ins with its subdomains. iOS needs ios.teamId, a team in the paid Apple Developer Program."
+    },
     "canOpenURLSchemes": {
       "type": "array",
       "items": {

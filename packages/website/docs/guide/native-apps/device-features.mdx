@@ -72,16 +72,18 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 
 These options let other apps, websites and Siri reach your app, or add your own native code. They turn on no API of their own.
 
-| Option              | What it adds                                                               | Guide                                                                           |
-| ------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| `deepLinkSchemes`   | URL schemes that open the app, e.g. `["myapp"]` for `myapp://` links       | [Open the app from a link](/guide/deep-links)                                   |
-| `appLinkDomains`    | Your websites whose `https://` links open the app, e.g. `["example.com"]`  | [Your website's links](/guide/deep-links#open-the-app-from-your-websites-links) |
-| `canOpenURLSchemes` | Other apps' schemes that `canOpenURL()` may ask about, e.g. `["whatsapp"]` | [Check before you link](/guide/open-links#check-before-you-link)                |
-| `shortcuts`         | Things the app does, for Siri on iOS and the app icon's menu on Android    | [Add shortcuts for Siri and the app icon](/guide/shortcuts)                     |
-| `nativePlugins`     | Your own Swift and Kotlin: native modules and elements                     | [Add native code](/guide/native-plugins/)                                       |
+| Option                 | What it adds                                                               | Guide                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `deepLinkSchemes`      | URL schemes that open the app, e.g. `["myapp"]` for `myapp://` links       | [Open the app from a link](/guide/deep-links)                                          |
+| `appLinkDomains`       | Your websites whose `https://` links open the app, e.g. `["example.com"]`  | [Your website's links](/guide/deep-links#open-the-app-from-your-websites-links)        |
+| `webCredentialDomains` | Your websites whose saved sign-ins the app shares, e.g. `["example.com"]`  | [Share sign-ins with your website](/guide/deep-links#share-sign-ins-with-your-website) |
+| `canOpenURLSchemes`    | Other apps' schemes that `canOpenURL()` may ask about, e.g. `["whatsapp"]` | [Check before you link](/guide/open-links#check-before-you-link)                       |
+| `shortcuts`            | Things the app does, for Siri on iOS and the app icon's menu on Android    | [Add shortcuts for Siri and the app icon](/guide/shortcuts)                            |
+| `nativePlugins`        | Your own Swift and Kotlin: native modules and elements                     | [Add native code](/guide/native-plugins/)                                              |
 
 - **`deepLinkSchemes`:** the router follows each link to its route. On Android, include the callback scheme of a [web sign-in](/guide/web-sign-in).
 - **`appLinkDomains`:** iOS needs `ios.teamId` with a paid team, and each site serves the file the build writes.
+- **`webCredentialDomains`:** the same, with host names alone (no `*.`).
 - **`canOpenURLSchemes`:** iOS and Android 11+ say no for any scheme the app doesn't declare. `http`, `https`, `mailto`, `tel` and `sms` are always there.
 - **`shortcuts`:** each has an `id`, a `title` and Siri `phrases`.
 
@@ -134,6 +136,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 | `wifi.join`               | Hotspot Configuration   |
 | `wifi.readCurrentNetwork` | Access WiFi Information |
 | `appLinkDomains`          | Associated Domains      |
+| `webCredentialDomains`    | Associated Domains      |
 
 A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run the app on an iPhone, set `ios.teamId` to a team in the paid [Apple Developer Program](https://developer.apple.com/programs/). Otherwise the build stops and names the option it can't sign.
 

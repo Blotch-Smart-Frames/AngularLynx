@@ -186,6 +186,14 @@
           for the permission.
         -->
         <!-- angular-lynx:step-history -->
+
+        <!--
+          angular.json's webCredentialDomains: the sites whose saved
+          sign-ins the app shares, as statements granting each one
+          get_login_creds (res/values/web_credentials.xml). Android's
+          autofill and Credential Manager read it from <application>.
+        -->
+        <!-- angular-lynx:web-credentials -->
     </application>
 
 </manifest>

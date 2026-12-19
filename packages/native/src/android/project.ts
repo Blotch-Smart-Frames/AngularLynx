@@ -144,6 +144,11 @@ export const androidGenerator: PlatformGenerator = {
       pushNotificationsEntries(app),
     );
     manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'web-credentials',
+      webCredentialsEntries(app),
+    );
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -238,6 +243,15 @@ export const androidGenerator: PlatformGenerator = {
       writeFileSync(
         path.join(dir, GOOGLE_SIGN_IN_STRINGS),
         googleSignInStringsXml(app.googleSignIn.webClientId),
+      );
+    }
+
+    // The statements asset_statements names. Written only with
+    // webCredentialDomains, as the manifest refers to it only then.
+    if (app.webCredentialDomains.length > 0) {
+      writeFileSync(
+        path.join(dir, WEB_CREDENTIALS_STRINGS),
+        webCredentialsStringsXml(app.webCredentialDomains),
       );
     }
 
@@ -1197,7 +1211,7 @@ export const usesPermissions = (
  *
  * The second is an App Link: `autoVerify` has Android check, when the app is
  * installed, that each domain's assetlinks.json names the app and its
- * signing key (see appLinkFiles), and then open its links in the app with
+ * signing key (see writeSiteFiles), and then open its links in the app with
  * no chooser. Android 12 and later open an unverified domain's links in the
  * browser. The `<data>` elements of one filter combine, so the scheme goes
  * with every host.
@@ -1225,6 +1239,48 @@ export const deepLinkEntries = (app: ResolvedApp): string =>
           ),
           '</intent-filter>',
         ]),
+  ].join('\n');
+
+/** `asset_statements`, for `webCredentialDomains`. */
+const WEB_CREDENTIALS_STRINGS = 'app/src/main/res/values/web_credentials.xml';
+
+/**
+ * The manifest's entry for `webCredentialDomains`: the app's half of the
+ * link with its sites, whose saved sign-ins autofill services and
+ * Credential Manager then offer in the app (and the app's on the sites).
+ * The sites' half is each one's assetlinks.json granting
+ * `get_login_creds` back to the app (see writeSiteFiles).
+ */
+export const webCredentialsEntries = (app: ResolvedApp): string =>
+  app.webCredentialDomains.length === 0
+    ? ''
+    : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
+
+/**
+ * res/values/web_credentials.xml: `asset_statements`, the app's Digital
+ * Asset Links statements, granting each site's sign-ins
+ * (`delegate_permission/common.get_login_creds` to its `web` target). The
+ * site's assetlinks.json makes the same grant back to the app. Written out
+ * rather than as an `include` of the site's file, which would import
+ * whatever that file says, so the site could change what the installed app
+ * asserts: here the app names exactly the hosts in angular.json. JSON in a
+ * string resource, so its quotes are escaped.
+ */
+export const webCredentialsStringsXml = (domains: readonly string[]): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from webCredentialDomains in angular.json. -->',
+    '<resources>',
+    `    <string name="asset_statements" translatable="false">${stringResource(
+      JSON.stringify(
+        domains.map((domain) => ({
+          relation: ['delegate_permission/common.get_login_creds'],
+          target: { namespace: 'web', site: `https://${domain}` },
+        })),
+      ),
+    )}</string>`,
+    '</resources>',
+    '',
   ].join('\n');
 
 /** The module behind `LynxShareTarget`, which only `shareTarget` keeps. */

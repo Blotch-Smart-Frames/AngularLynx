@@ -1814,6 +1814,7 @@ describe('unit-test builder', () => {
       'backgroundRecording',
       'deepLinkSchemes',
       'appLinkDomains',
+      'webCredentialDomains',
       'canOpenURLSchemes',
       'trackingDomains',
       'nativePlugins',

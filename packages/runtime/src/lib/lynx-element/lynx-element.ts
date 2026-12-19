@@ -12,6 +12,7 @@ import { keyboardFieldRemoved } from '../keyboard/keyboard';
 // here would form an import cycle. These two files import only element-creators
 // and types, so this path is cycle-free.
 import { createNativeRefByTag } from '../lynx-document/create-native-ref';
+import { elementDefault } from '../lynx-document/element-defaults';
 import { appleSignInButton } from '../lynx-document/optional-elements';
 import { isAndroid } from '../lynx-document/android-blur-capture';
 import {
@@ -3413,7 +3414,11 @@ export class LynxElement implements BaseLynxElement {
 
   /**
    * Takes `name` away from the element, at the flush, unless it's set again
-   * first (see #removedAttributes).
+   * first (see #removedAttributes). One the element never had sends nothing,
+   * as a browser does nothing for it: Lynx passes a removal to the setter as
+   * a null, and some setters don't read that as "never set". Android's
+   * `confirm-type` makes a `<textarea>`'s Enter close the keyboard, so a
+   * binding that started `undefined` broke it.
    */
   #removePlainAttribute(name: string): void {
     // Hidden behind a modal, as above: shown with no value of its own once
@@ -3425,14 +3430,46 @@ export class LynxElement implements BaseLynxElement {
       this.#attrs?.delete(name);
       return;
     }
-    (this.#removedAttributes ??= new Set()).add(name);
-    LynxElement.#pendingAttributeRemovals.add(this);
-    requestSettleFlush();
+    if (this.#attrs?.get(name) == null && !this.#mayHoldUncached(name)) return;
     // Mirror for recreation. removeAttribute() funnels here with value=null,
-    // so drop the key then rather than replaying a cleared attribute.
-    this.#attrs?.delete(name);
+    // so drop the key then rather than replaying a cleared attribute. One the
+    // runtime has a default for is kept as a null: a rebuilt element gets
+    // that default again, and the null resets it there too.
+    if (elementDefault(this.tagName)?.[0] === name) {
+      (this.#attrs ??= new Map()).set(name, null);
+    } else {
+      this.#attrs?.delete(name);
+    }
+    this.#queueAttributeRemoval(name);
+    requestSettleFlush();
     if (name === 'accessibility-exclusive-focus')
       this.#noteExclusiveFocus(null);
+  }
+
+  /**
+   * Has the flush take `name` away, unless it's set again first (see
+   * #removedAttributes).
+   */
+  #queueAttributeRemoval(name: string): void {
+    (this.#removedAttributes ??= new Set()).add(name);
+    LynxElement.#pendingAttributeRemovals.add(this);
+  }
+
+  /**
+   * Whether the native element may have an attribute #attrs doesn't: a
+   * `<text>`'s `text`, which the runtime writes itself (see #loneText and
+   * #folded), or any of an element LynxDocument didn't make (see #madeAt),
+   * such as one from a server render's snapshot, which native is asked for.
+   *
+   * The default LynxDocument gives a new element (see elementDefault) isn't
+   * among them: an `undefined` the app never set over it leaves it, as no
+   * binding does.
+   */
+  #mayHoldUncached(name: string): boolean {
+    if (name === 'text' && this.tagName === 'text') return true;
+    return (
+      this.#madeAt === -1 && __GetAttributeByName(this.element, name) != null
+    );
   }
 
   /**
@@ -3864,8 +3901,7 @@ export class LynxElement implements BaseLynxElement {
     const shown = soleLeaf ? trimTextEdges(value) : value;
     if (shown == null) {
       // At the flush, unless it's set again first: see #removedAttributes.
-      (this.#removedAttributes ??= new Set()).add('text');
-      LynxElement.#pendingAttributeRemovals.add(this);
+      this.#queueAttributeRemoval('text');
     } else {
       this.#removedAttributes?.delete('text');
       this.#writeText(shown);
@@ -8159,6 +8195,10 @@ export class LynxElement implements BaseLynxElement {
       ? __CreateRawText('')
       : createNativeRefByTag(this.tagName, getPageId(), this.#text);
     this.#setNativeRef(fresh);
+    // Removals waiting for the flush were the old element's: the new one
+    // never had those attributes, and #attrs has the null for a default it
+    // was made with (see #removePlainAttribute).
+    this.#removedAttributes?.clear();
 
     if (this.tagName === 'raw-text') {
       // #text may be stale: normalization is SKIPPED for a subtree while it is
@@ -8183,6 +8223,11 @@ export class LynxElement implements BaseLynxElement {
     }
     if (this.#attrs) {
       for (const [name, value] of this.#attrs) {
+        // A default the app cleared (see #removePlainAttribute).
+        if (value === null) {
+          this.#queueAttributeRemoval(name);
+          continue;
+        }
         __SetAttribute(fresh, name, value);
         // Its release took it out of the elements whose animations end
         // with them (see #endPlatformAnimations).

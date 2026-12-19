@@ -7369,6 +7369,26 @@ Found on the iOS 27 Simulator with the shell's `glass-effect-id`: a glass button
 
 ---
 
+## Removing an attribute that was never set isn't a no-op
+
+### What you'd expect (web)
+
+`removeAttribute('x')` on an element with no `x` does nothing.
+
+### What Lynx does
+
+`Element::SetAttribute` queues any null in `reset_attr_vec_` without asking whether the attribute was there, and `ResetAttribute` hands it to the platform's prop setter as a null. A setter gives a null its own meaning, which needn't be the state a new element starts in. Android's `LynxUIBaseInput.setConfirmType` reads it as `done` and sets a `<textarea>`'s input type without its multi-line flag, so Enter in `<textarea [confirm-type]="undefined">` closed the keyboard instead of adding a line, as a new field's does (Lynx 4.3.0, API 37 emulator). iOS goes back to `UIReturnKeyDefault`.
+
+React Lynx's first render skips an attribute whose value is `undefined`. An Angular binding sets every first value, `undefined` included, so the runtime sent a null for each optional input an app left out.
+
+### The fix
+
+`LynxElement` sends a removal only for an attribute it set. Two kinds it can't know from its own record: a `<text>`'s `text`, which it always sends, and the attributes of an element it didn't create, such as one from a server render's snapshot, where it asks native first. A default the runtime gives a new element (`enable-async-list` on `<list>`, `android-capture-target` on Android's `<blur-view>`) now outlasts a binding that starts `undefined`. One the app replaced and then cleared is reset to Lynx's own, in an element rebuilt after a removal too.
+
+An attribute that was set and then taken away still sends the null, so on Android, Enter in a `<textarea>` whose `confirm-type` is cleared still closes the keyboard instead of adding a line. That reset is Lynx's.
+
+---
+
 ## `for await` over a sync iterable doesn't await its values on the main thread
 
 ### What you'd expect (web)

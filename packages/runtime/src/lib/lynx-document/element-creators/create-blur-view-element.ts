@@ -1,8 +1,5 @@
 import type { ElementRef } from '../../types/lynx';
-import {
-  ANDROID_BLUR_CAPTURE_TARGET,
-  isAndroid,
-} from '../android-blur-capture';
+import { elementDefault } from '../element-defaults';
 
 /**
  * Native backdrop blur (Lynx 4.0+). Blurs whatever is rendered BEHIND the
@@ -21,13 +18,8 @@ import {
  */
 export const createBlurViewElement = (pageId: number): ElementRef => {
   const element = __CreateElement('blur-view', pageId);
-  if (!__WEB__ && isAndroid()) {
-    __SetAttribute(
-      element,
-      'android-capture-target',
-      ANDROID_BLUR_CAPTURE_TARGET,
-    );
-  }
+  const target = elementDefault('blur-view');
+  if (target) __SetAttribute(element, ...target);
   // `__WEB__` is a compile-time define: on native the bundler drops this
   // branch before it follows the import, so none of the WebGL code ships
   // there. A static import wouldn't do: the minifier can't prove the glass

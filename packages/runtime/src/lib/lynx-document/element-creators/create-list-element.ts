@@ -6,6 +6,7 @@ import {
 import { noteFlush } from '../../lynx-element/flushes';
 import type { ListSlot } from '../../lynx-element/lynx-list-element';
 import type { ElementRef, ListElementRef } from '../../types/lynx';
+import { elementDefault } from '../element-defaults';
 
 /**
  * Factory for the list native element.
@@ -252,7 +253,7 @@ export const createListElement = (pageId: number): LynxListElement => {
   // called, no crash, nothing renders. Setting it here means every <list>
   // works out of the box; a template binding can still override it if a
   // future use case genuinely needs the sync (all-on-UI) engine strategy.
-  __SetAttribute(nativeList, 'enable-async-list', true);
+  __SetAttribute(nativeList, ...elementDefault('list')!);
 
   listEl = new LynxListElement(nativeList);
   listEl.tagName = 'list';

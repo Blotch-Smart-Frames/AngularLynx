@@ -24,6 +24,8 @@ let page: Native;
 const endModals: (() => void)[] = [];
 /** The elements the reader was sent to, in order. */
 let sentTo: Native[];
+/** Whether native has yet to answer, as it does from its UI thread. */
+let answersLate: boolean;
 
 const native = (
   tag: string,
@@ -143,6 +145,7 @@ describe('injectReturnFocus', () => {
     vi.stubGlobal('__WEB__', false);
     vi.stubGlobal('__MAIN_THREAD__', true);
     sentTo = [];
+    answersLate = false;
     page = native('page');
     const natives = {
       __GetPageElement: () => page,
@@ -175,7 +178,12 @@ describe('injectReturnFocus', () => {
       ) => {
         if (method !== 'requestAccessibilityFocus') return;
         sentTo.push(el);
-        done({ code: 0 });
+        if (answersLate) return;
+        // Android refuses an element no reader stops on.
+        const stops =
+          el.tag === 'text' ||
+          String(el.attrs['accessibility-element']) === 'true';
+        done({ code: stops ? 0 : 1 });
       },
     };
     for (const [name, fn] of Object.entries(natives)) vi.stubGlobal(name, fn);
@@ -285,6 +293,23 @@ describe('injectReturnFocus', () => {
         await nextFrame();
         expect(sentTo).toEqual([opener]);
       }
+    });
+
+    it('is the one a later event activated, not one inside it an earlier one did', async () => {
+      // A row that opens on a tap, and something in it that takes a long
+      // press: both land on the same element.
+      const row = button();
+      const inner = native('view', { 'accessibility-element': true });
+      append(row, inner);
+      listen(inner, 'bindlongpress');
+      const dialog = modal();
+      activate(inner, 'longpress');
+      await vi.advanceTimersByTimeAsync(6_000);
+      activate(inner);
+      dialog.open();
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([row]);
     });
 
     it('is not the page, nor one listening to taps anywhere', async () => {
@@ -402,6 +427,23 @@ describe('injectReturnFocus', () => {
       const dialog = modal(() => '#notice');
       dialog.open();
       dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([notice]);
+    });
+
+    it('is the one in the modal beneath, when another is under that', async () => {
+      const covered = native('text', { id: 'notice' });
+      append(page, covered);
+      const opener = button();
+      const first = modal();
+      const second = modal(() => '#notice');
+      const notice = native('text', { id: 'notice' });
+      append(first.host, notice);
+      activate(opener);
+      first.open();
+      activate(first.cancel);
+      second.open();
+      second.close();
       await nextFrame();
       expect(sentTo).toEqual([notice]);
     });
@@ -525,6 +567,47 @@ describe('injectReturnFocus', () => {
       expect(sentTo).toEqual([passing, opener]);
     });
 
+    it('goes back when native refused to move it', async () => {
+      const opener = button();
+      const moved = button();
+      const refused = native('view');
+      append(page, refused);
+      const dialog = modal();
+      activate(opener);
+      dialog.open();
+      wrap(refused).invoke('requestAccessibilityFocus');
+      await expect(
+        new MainThreadElement(refused as never).invoke(
+          'requestAccessibilityFocus',
+        ),
+      ).rejects.toThrow('UI method invoke');
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([refused, refused, opener]);
+
+      // One refused after another that wasn't: the reader is where that sent it.
+      activate(opener);
+      dialog.open();
+      wrap(moved).invoke('requestAccessibilityFocus');
+      wrap(refused).invoke('requestAccessibilityFocus');
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([moved, refused]);
+    });
+
+    it('stays where the app sent it before native has answered', async () => {
+      const opener = button();
+      const elsewhere = button();
+      const dialog = modal();
+      activate(opener);
+      dialog.open();
+      answersLate = true;
+      wrap(elsewhere).invoke('requestAccessibilityFocus');
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([elsewhere]);
+    });
+
     it('ignores other UI methods', async () => {
       const opener = button();
       const elsewhere = button();
@@ -585,6 +668,41 @@ describe('injectReturnFocus', () => {
       second.close();
       await nextFrame();
       expect(sentTo).toEqual([first.cancel]);
+    });
+
+    it('goes back to what opened the first after two open each other', async () => {
+      const opener = button();
+      const first = modal();
+      const second = modal();
+      activate(opener);
+      first.open();
+      let [from, to] = [first, second];
+      for (let turn = 0; turn < 3; turn++) {
+        activate(from.cancel);
+        from.close();
+        to.open();
+        await nextFrame();
+        expect(sentTo).toEqual([]);
+        [from, to] = [to, from];
+      }
+      from.close();
+      await nextFrame();
+      expect(sentTo).toEqual([opener]);
+    });
+
+    it('goes back on this screen when one is still open on another', async () => {
+      const frame = native('view');
+      append(page, frame);
+      const left = modal(undefined, frame);
+      left.open();
+      noteScreenLeft(wrap(frame));
+      const opener = button();
+      const dialog = modal();
+      activate(opener);
+      dialog.open();
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([opener]);
     });
 
     it('sends the reader once when both close together', async () => {

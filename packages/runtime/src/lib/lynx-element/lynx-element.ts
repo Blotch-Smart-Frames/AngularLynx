@@ -8508,11 +8508,13 @@ export class LynxElement implements BaseLynxElement {
     if (methodName === 'setValue') {
       this.#noteFieldText(String(params?.['value'] ?? ''));
     }
-    noteFocusRequest(this.element, methodName);
+    const answered = noteFocusRequest(this.element, methodName);
     const call = (): boolean => {
       let made = true;
       __InvokeUIMethod(this.element, methodName, params ?? {}, (result) => {
         made = result?.code !== NO_UI_FOR_NODE;
+        // With no UI yet it's called again below, and is still on its way.
+        if (made) answered(result?.code);
       });
       return made;
     };

@@ -26,7 +26,9 @@ type Activation = {
   readonly elements: WeakRef<LynxElement>[];
   /** What the event landed on: the same for each element it bubbles to. */
   readonly target: unknown;
-  at: number;
+  readonly at: number;
+  /** Whether every element on the event's path has heard it. */
+  over: boolean;
 };
 
 let last: Activation | null = null;
@@ -50,10 +52,18 @@ export const noteActivation = (
   }
   // Native gives each element an event object of its own, but the same uid.
   const target = event?.target?.uid ?? event?.target;
-  if (!last || target === undefined || last.target !== target) {
-    last = { elements: [], target, at: 0 };
+  if (!last || last.over || last.target !== target) {
+    const activation: Activation = {
+      elements: [],
+      target,
+      at: Date.now(),
+      over: false,
+    };
+    last = activation;
+    // The elements hear it one after another, before a timer runs (see
+    // propagation.ts), and the next event on the same target is another.
+    setTimeout(() => void (activation.over = true), 0);
   }
-  last.at = Date.now();
   if (!last.elements.some((noted) => noted.deref() === element)) {
     last.elements.push(new WeakRef(element));
   }

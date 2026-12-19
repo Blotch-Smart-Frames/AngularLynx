@@ -94,12 +94,9 @@ const firstStop = (root: ElementRef): ElementRef | undefined => {
 const stopFor = (element: ElementRef): ElementRef | undefined =>
   firstStop(element) ?? upFrom(element).find(isStop);
 
-/**
- * The first element on screen that matches, as a covered page may have one.
- */
-const findShowing = (selector: string): ElementRef | undefined => {
+const matches = (selector: string): ElementRef[] => {
   writePendingClasses();
-  return __QuerySelectorAll(__GetPageElement(), selector, {}).find(isShowing);
+  return __QuerySelectorAll(__GetPageElement(), selector, {});
 };
 
 /** The modals that are open, or closing, in the order they opened. */
@@ -108,9 +105,13 @@ const modals: ModalFocus[] = [];
 class ModalFocus implements ReturnFocus {
   readonly #host: LynxElement;
   readonly #target: () => string | null | undefined;
-  #opener: WeakRef<LynxElement> | undefined;
-  /** The modal the opener is in, for when that one has closed too. */
-  #beneath: ModalFocus | undefined;
+  /**
+   * The control that opened it, then the one that opened the modal that's in,
+   * and so on down to the page's: the first still there gets the reader. A
+   * list of its own for each opening, as the modals beneath can close, and
+   * open again from elsewhere, before this one closes. Weak, as they can go.
+   */
+  #openers: readonly WeakRef<LynxElement>[] = [];
   /** How many times the reader had been sent somewhere as it opened. */
   #requests = 0;
   #unwatch: (() => void) | undefined;
@@ -121,21 +122,29 @@ class ModalFocus implements ReturnFocus {
     this.#target = target;
   }
 
+  openers(): readonly WeakRef<LynxElement>[] {
+    return this.#openers;
+  }
+
   opened(presenter?: object | null): void {
     const opener =
       recentActivation() ??
       (presenter instanceof LynxElement ? presenter : undefined);
     // Opened again by a control inside it, as from a button that closed it:
     // the reader still came from where it first did.
-    if (!opener || !isWithin(this.#host, opener.element)) {
-      this.#opener = opener && new WeakRef(opener);
-      this.#beneath =
-        opener &&
+    if (!opener) {
+      this.#openers = [];
+    } else if (!isWithin(this.#host, opener.element)) {
+      const beneath =
         modals
-          .filter(
-            (modal) => modal !== this && isWithin(modal.#host, opener.element),
-          )
-          .at(-1);
+          .filter((modal) => isWithin(modal.#host, opener.element))
+          .at(-1)
+          ?.openers() ?? [];
+      // Once each, however often two modals open one another.
+      this.#openers = [
+        new WeakRef(opener),
+        ...beneath.filter((other) => other.deref() !== opener),
+      ];
     }
     this.#forget();
     modals.push(this);
@@ -151,7 +160,8 @@ class ModalFocus implements ReturnFocus {
     this.#cancel = afterFrame(() => {
       const target = this.#destination();
       this.#forget();
-      // With no screen reader on, Android answers that there's none.
+      // It only rejects when native refuses: with no screen reader on, as
+      // Android answers. Nothing went wrong then, so nothing is reported.
       if (target) {
         new MainThreadElement(target).invoke(REQUEST_FOCUS).catch(() => {});
       }
@@ -172,19 +182,25 @@ class ModalFocus implements ReturnFocus {
 
   #destination(): ElementRef | undefined {
     if (this.#appMovedReader()) return undefined;
-    // A modal open over an element keeps the reader from it.
+    // A modal open over an element keeps the reader from it, unless the modal
+    // is on a screen the app has left: another tab, say.
     const top = modals
-      .filter((modal) => modal !== this && !modal.#cancel)
+      .filter(
+        (modal) =>
+          modal !== this && !modal.#cancel && isShowing(modal.#host.element),
+      )
       .at(-1);
-    const found = [this.#named(), this.#openerShowing()].find(
-      (element) => element && (!top || isWithin(top.#host, element)),
+    const selector = this.#target();
+    const found = [
+      ...(selector ? matches(selector) : []),
+      ...this.#openers
+        .map((opener) => opener.deref())
+        .filter((opener) => opener !== undefined)
+        .map((opener) => opener.element),
+    ].find(
+      (element) => isShowing(element) && (!top || isWithin(top.#host, element)),
     );
     return found && stopFor(found);
-  }
-
-  #named(): ElementRef | undefined {
-    const selector = this.#target();
-    return selector ? findShowing(selector) : undefined;
   }
 
   /**
@@ -199,17 +215,6 @@ class ModalFocus implements ReturnFocus {
       !isWithin(this.#host, request.element) &&
       isShowing(request.element)
     );
-  }
-
-  /**
-   * The opener, if it's there to go back to. One in a modal that has closed
-   * since (a dialog whose button opened the next) isn't, and the reader goes
-   * to what opened that one.
-   */
-  #openerShowing(): ElementRef | undefined {
-    const opener = this.#opener?.deref()?.element;
-    if (opener && isShowing(opener)) return opener;
-    return this.#beneath && this.#beneath.#openerShowing();
   }
 }
 

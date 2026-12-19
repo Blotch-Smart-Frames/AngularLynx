@@ -137,13 +137,14 @@ export class MainThreadElement {
     if (methodName === 'setValue') {
       noteScriptFieldText(this.#element, String(params?.['value'] ?? ''));
     }
-    noteFocusRequest(this.#element, methodName);
+    const answered = noteFocusRequest(this.#element, methodName);
     return new Promise((resolve, reject) => {
       __InvokeUIMethod(
         this.#element,
         methodName,
         params ?? {},
         (res: { code: number; data: unknown }) => {
+          answered(res.code);
           if (res.code === 0) {
             resolve(res.data);
           } else {

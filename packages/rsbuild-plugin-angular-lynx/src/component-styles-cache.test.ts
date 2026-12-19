@@ -9,7 +9,11 @@ import {
 import type { ComponentStyleSize } from './utils/angular/budgets';
 
 describe('createTransformStylesheet', () => {
-  const basePath = fs.mkdtempSync(path.join(os.tmpdir(), 'component-styles-'));
+  // The real path: macOS's temporary folder is behind a link, and the
+  // transform writes paths relative to where cacheDir really is.
+  const basePath = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), 'component-styles-')),
+  );
   const containing = path.join(basePath, 'src', 'app.component.ts');
   const appCss = path.join(basePath, 'src', 'app.css');
   // Where the build writes the CSS it extracts, and compiles it from.

@@ -52,6 +52,7 @@ import {
   Compare,
   FeatureBubbles,
   Features,
+  InProduction,
   MeteorsBackground,
   Performance,
   ShowCase,
@@ -208,6 +209,8 @@ const HomeLayout = (props: Parameters<typeof BaseHomeLayout>[0]) => {
         <Performance />
         {/* After the case for AngularLynx, everything it comes with. */}
         <FeatureBubbles />
+        {/* Apps in production, right before the call to start building. */}
+        <InProduction />
         <Banner />
       </>
     ),

@@ -793,6 +793,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // XElement's <input>, with a password's and an address's text
             // class, and android-incognito (InputUI.kt).
             addBehavior(InputUI.behavior())
+            // XElement's <textarea>, with autocapitalize (TextAreaUI.kt).
+            addBehavior(TextAreaUI.behavior())
             // angular-lynx:canvas
             // The shell's own <canvas> (CanvasUI.kt): Lynx has none.
             addBehavior(CanvasUI.behavior())

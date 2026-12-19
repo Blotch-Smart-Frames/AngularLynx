@@ -305,7 +305,7 @@ dependencies {
     // extends <overlay>'s classes, so that module is compiled against too,
     // as is <video>'s.
     implementation("org.lynxsdk.lynx:xelement-overlay:$lynxVersion")
-    // InputUI extends <input>'s classes.
+    // InputUI and TextAreaUI extend <input>'s and <textarea>'s classes.
     implementation("org.lynxsdk.lynx:xelement-input:$lynxVersion")
     // VideoUI extends <video>'s classes and reads its media3 PlayerView, at
     // the media3 version xelement-video depends on.

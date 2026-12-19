@@ -425,7 +425,10 @@ describe('LynxInput autocomplete', () => {
   });
 });
 
-describe('LynxInput autocapitalize', () => {
+describe.each([
+  { name: 'LynxInput', Field: LynxInput, tag: 'input' },
+  { name: 'LynxTextarea', Field: LynxTextarea, tag: 'textarea' },
+])('$name autocapitalize', ({ Field, tag }) => {
   let fakeEl: {
     setAttribute: ReturnType<typeof vi.fn>;
     removeAttribute: ReturnType<typeof vi.fn>;
@@ -451,14 +454,14 @@ describe('LynxInput autocapitalize', () => {
     vi.unstubAllGlobals();
   });
 
-  const field = () => TestBed.runInInjectionContext(() => new LynxInput());
+  const field = () => TestBed.runInInjectionContext(() => new Field());
 
   it.each(['none', 'off', 'sentences', 'on', 'words', 'characters'])(
     'hands %s to the field as its attribute, without a warning',
     (value) => {
       field().ngOnChanges({ autocapitalize: change(value) });
 
-      // The shells' InputUI read it on Android and iOS.
+      // The shells' InputUI and TextAreaUI read it on Android and iOS.
       expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', value);
       expect(warn).not.toHaveBeenCalled();
     },
@@ -497,7 +500,8 @@ describe('LynxInput autocapitalize', () => {
       expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', value);
       expect(warn).toHaveBeenCalledTimes(1);
       const [message] = warn.mock.calls[0] as [string];
-      expect(message).toContain(`"${value}"`);
+      // It names the element the value is on.
+      expect(message).toContain(`<${tag} autocapitalize="${value}">`);
       expect(message).toContain('characters');
     },
   );

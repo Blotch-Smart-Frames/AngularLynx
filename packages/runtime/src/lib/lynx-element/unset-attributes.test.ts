@@ -246,6 +246,21 @@ describe('taking away an attribute', () => {
       expect(putBack()).toEqual([ANDROID_BLUR_CAPTURE_TARGET, 'map']);
     });
 
+    it('sends no reset when a value is set between the rebuild and the flush', () => {
+      blur.setAttribute(TARGET, 'photo');
+      takeOut();
+      blur.setAttribute(TARGET, undefined);
+      parent.appendChild(blur);
+      blur.setAttribute(TARGET, 'map');
+      flush();
+
+      expect(
+        writes
+          .filter(([element]) => element === id(blur))
+          .map(([, , value]) => value),
+      ).toEqual([ANDROID_BLUR_CAPTURE_TARGET, 'map']);
+    });
+
     // A <list> keeps its native element when it's taken out and put back.
     it('resets a <list> taken out and put back before the flush, once', () => {
       const list = made('list', { 'enable-async-list': true });

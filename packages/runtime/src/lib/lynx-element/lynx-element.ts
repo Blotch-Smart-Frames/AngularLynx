@@ -3440,11 +3440,19 @@ export class LynxElement implements BaseLynxElement {
     } else {
       this.#attrs?.delete(name);
     }
-    (this.#removedAttributes ??= new Set()).add(name);
-    LynxElement.#pendingAttributeRemovals.add(this);
+    this.#queueAttributeRemoval(name);
     requestSettleFlush();
     if (name === 'accessibility-exclusive-focus')
       this.#noteExclusiveFocus(null);
+  }
+
+  /**
+   * Has the flush take `name` away, unless it's set again first (see
+   * #removedAttributes).
+   */
+  #queueAttributeRemoval(name: string): void {
+    (this.#removedAttributes ??= new Set()).add(name);
+    LynxElement.#pendingAttributeRemovals.add(this);
   }
 
   /**
@@ -3893,8 +3901,7 @@ export class LynxElement implements BaseLynxElement {
     const shown = soleLeaf ? trimTextEdges(value) : value;
     if (shown == null) {
       // At the flush, unless it's set again first: see #removedAttributes.
-      (this.#removedAttributes ??= new Set()).add('text');
-      LynxElement.#pendingAttributeRemovals.add(this);
+      this.#queueAttributeRemoval('text');
     } else {
       this.#removedAttributes?.delete('text');
       this.#writeText(shown);
@@ -8216,6 +8223,11 @@ export class LynxElement implements BaseLynxElement {
     }
     if (this.#attrs) {
       for (const [name, value] of this.#attrs) {
+        // A default the app cleared (see #removePlainAttribute).
+        if (value === null) {
+          this.#queueAttributeRemoval(name);
+          continue;
+        }
         __SetAttribute(fresh, name, value);
         // Its release took it out of the elements whose animations end
         // with them (see #endPlatformAnimations).

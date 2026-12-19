@@ -1,6 +1,7 @@
 package dev.angularlynx.shell
 
 import android.text.InputType
+import com.lynx.react.bridge.JavaOnlyMap
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -76,5 +77,76 @@ class TextAreaUITest {
                 assertEquals("$type $value", type, typed(type, value))
             }
         }
+    }
+
+    /**
+     * The input type of a textarea after [updates], each a list of attributes
+     * in the order Lynx sets them: merged into the element's props, given to
+     * XElement's setters, then to [textAreaInputType], as Lynx does.
+     */
+    private fun updated(vararg updates: List<Pair<String, String?>>): Int {
+        val props = JavaOnlyMap()
+        var inputType = multiLine
+        for (update in updates) {
+            props.merge(JavaOnlyMap().apply { putAll(update) })
+            for ((name, value) in update) {
+                when (name) {
+                    "type" -> inputType = xelementType(value)
+                    "confirm-type" -> inputType = InputType.TYPE_CLASS_TEXT
+                }
+            }
+            val flag = capitalization(props.getString("autocapitalize"))
+            inputType = textAreaInputType(inputType, props, flag)
+        }
+        return inputType
+    }
+
+    /** What XElement's `type` sets on a textarea. */
+    private fun xelementType(type: String?) = noSuggestions or when (type) {
+        "email" -> InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+        "password" -> InputType.TYPE_TEXT_VARIATION_PASSWORD
+        "number" -> InputType.TYPE_CLASS_NUMBER
+        "digit" -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        "tel" -> InputType.TYPE_CLASS_PHONE
+        else -> multiLine
+    }
+
+    private val uncapitalizedTypes = listOf("email", "password", "number", "digit", "tel")
+    private val words = "autocapitalize" to "words"
+    private val send = "confirm-type" to "send"
+
+    @Test
+    fun addsNoCapitalsToAnUncapitalizedTypeSetBeforeConfirmType() {
+        for (type in uncapitalizedTypes) {
+            assertEquals(type, InputType.TYPE_CLASS_TEXT, updated(listOf(words, "type" to type, send)))
+        }
+    }
+
+    @Test
+    fun addsNoCapitalsToAnUncapitalizedTypeSetAfterConfirmType() {
+        for (type in uncapitalizedTypes) {
+            assertEquals(type, xelementType(type), updated(listOf(words, send, "type" to type)))
+        }
+    }
+
+    @Test
+    fun addsNoCapitalsWhenConfirmTypeChangesLaterByItself() {
+        for (type in uncapitalizedTypes) {
+            assertEquals(type, InputType.TYPE_CLASS_TEXT, updated(listOf(words, "type" to type), listOf(send)))
+        }
+    }
+
+    @Test
+    fun capitalizesATextTypeWithConfirmType() {
+        val capitals = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        for (type in listOf("text", null)) {
+            assertEquals("$type", capitals, updated(listOf(words, "type" to type, send)))
+        }
+        assertEquals(capitals, updated(listOf(words, send)))
+        // `type="email"` taken away: a text field again.
+        assertEquals(
+            capitals,
+            updated(listOf(words, "type" to "email", send), listOf("type" to null, send)),
+        )
     }
 }

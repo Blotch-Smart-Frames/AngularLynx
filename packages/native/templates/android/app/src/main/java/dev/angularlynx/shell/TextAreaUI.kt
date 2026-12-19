@@ -1,5 +1,6 @@
 package dev.angularlynx.shell
 
+import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.LynxProp
@@ -36,7 +37,9 @@ class TextAreaUI(context: LynxContext) : LynxUITextArea(context) {
     override fun onPropsUpdated() {
         super.onPropsUpdated()
         val view = mView ?: return
-        view.applyKeyboard(KeyboardSettings(capitalized(view.inputType, capitalization), view.imeOptions))
+        view.applyKeyboard(
+            KeyboardSettings(textAreaInputType(view.inputType, props, capitalization), view.imeOptions),
+        )
     }
 
     companion object {
@@ -51,3 +54,15 @@ class TextAreaUI(context: LynxContext) : LynxUITextArea(context) {
         }
     }
 }
+
+/** The `type`s the web never capitalizes, or whose keyboard has no letters. */
+private val UNCAPITALIZED_TYPES = setOf("email", "password", "number", "digit", "tel")
+
+/**
+ * [inputType] with [flag] as its capitalization flag, unless the `type` in
+ * the element's [props] takes none. The input type can't answer that alone:
+ * XElement's `confirm-type` replaces an `email` or a `number` one with plain
+ * text, when Lynx sets it after `type` or it changes later by itself.
+ */
+internal fun textAreaInputType(inputType: Int, props: JavaOnlyMap, flag: Int): Int =
+    capitalized(inputType, if (props.getString("type") in UNCAPITALIZED_TYPES) 0 else flag)

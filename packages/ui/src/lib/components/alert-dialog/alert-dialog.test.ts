@@ -901,7 +901,7 @@ type InvokeUIMethod = {
   imports: [UiAlertDialog, LYNX_ELEMENTS],
   template: `
     @if (shown()) {
-      <text id="opener" (bindtap)="open.set(true)">Open</text>
+      <text id="opener" (click)="open.set(true)">Open</text>
     } @else {
       <text id="notice">Done</text>
     }
@@ -995,6 +995,25 @@ describe('UiAlertDialog, where a screen reader goes as it closes', () => {
     host.open.set(false);
     await after(CLOSED + 40);
     expect(sentTo).toEqual([]);
+  });
+
+  it('stays in one opened again while it closes, then goes back', async () => {
+    const { host, container } = await opened();
+    const overlay = container.querySelector('overlay')!;
+    host.open.set(false);
+    // Partway through the close animation.
+    await after(100);
+    host.open.set(true);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('true');
+    // Into the alert once more, and not out of it.
+    expect(sentTo).toEqual(['']);
+
+    sentTo = [];
+    host.open.set(false);
+    await after(CLOSED + 40);
+    expect(overlay.getAttribute('visible')).toBe('false');
+    expect(sentTo).toEqual(['opener']);
   });
 
   it('takes the name as a plain attribute', async () => {

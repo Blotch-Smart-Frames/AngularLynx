@@ -99,6 +99,9 @@ export class UiDialog implements OnDestroy {
    */
   protected readonly openAndClose = effect(() => {
     const isOpen = this.open();
+    // What's left of the other sequence would undo this one: opened again
+    // while it closed, the dialog was hidden once the close ended.
+    this.#stopTimers();
     if (isOpen) {
       this.#hasBeenOpen = true;
       this.#returnFocus.opened();
@@ -164,7 +167,12 @@ export class UiDialog implements OnDestroy {
    * output, which Angular warns about in dev builds (NG0953).
    */
   ngOnDestroy(): void {
+    this.#stopTimers();
+  }
+
+  #stopTimers(): void {
     for (const timer of this.#timers) clearTimeout(timer);
+    this.#timers.clear();
   }
 
   /**

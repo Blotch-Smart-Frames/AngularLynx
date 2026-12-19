@@ -1522,6 +1522,9 @@ export class UiBottomSheet implements OnDestroy {
     // Untracked: #doOpen runs inside openOrClose's effect, and clearing
     // warming below must not run that effect, and so open, a second time.
     if (untracked(this.warming)) this.#warmedUp();
+    // Opened again while it closed: the close stops where it is (see
+    // #finishCloseLater), and this opening starts as any other does.
+    if (untracked(this.#presented)) this.#rest();
     const sequence = ++this.#sequence;
     this.#later(() => {
       // Opened while it draws itself unseen: from below the screen, as
@@ -1765,7 +1768,7 @@ export class UiBottomSheet implements OnDestroy {
           return;
         }
         this.#animateOut();
-        this.#later(() => this.#finishClose(), DURATION.normal + 20);
+        this.#finishCloseLater(sequence);
       }),
     );
   }
@@ -1779,7 +1782,7 @@ export class UiBottomSheet implements OnDestroy {
     this.#inSequence(sequence, () => {
       if (!frame) {
         this.#animateOut();
-        this.#later(() => this.#finishClose(), DURATION.normal + 20);
+        this.#finishCloseLater(sequence);
         return;
       }
       // The backdrop clears through its color (see backdropStyle). A height
@@ -1793,11 +1796,21 @@ export class UiBottomSheet implements OnDestroy {
         () =>
           this.#inSequence(sequence, () => {
             this.#sourceFrame.set(frame);
-            this.#later(() => this.#finishClose(), DURATION.normal + 20);
+            this.#finishCloseLater(sequence);
           }),
         FRAME,
       );
     });
+  }
+
+  /**
+   * Ends the close once its animation has, unless it opens again first.
+   */
+  #finishCloseLater(sequence: number): void {
+    this.#later(
+      () => this.#inSequence(sequence, () => this.#finishClose()),
+      DURATION.normal + 20,
+    );
   }
 
   /**
@@ -1807,16 +1820,22 @@ export class UiBottomSheet implements OnDestroy {
   #finishClose(): void {
     this.overlayVisible.set(false);
     this.#returnFocus.closed();
+    this.#rest();
+    this.closed.emit();
+  }
+
+  /**
+   * Puts the sheet back as it is between openings: at its docked position,
+   * out of sight, so it opens from off-screen, at its first detent unless
+   * the app sets another.
+   */
+  #rest(): void {
     this.#presented.set(false);
     this.#sourceFrame.set(null);
     this.#motion.set('rest');
     this.#leaving.set(false);
     this.#fade.set(null);
     this.#visibleHeight.set(null);
-    this.closed.emit();
-    // Reset for the next open: the sheet returns to its docked position
-    // while hidden, so a fresh open animates cleanly from off-screen,
-    // at its first detent unless the app sets another.
     this.dragOffset.set(0);
     this.#restingAt = undefined;
     this.detent.set(undefined);

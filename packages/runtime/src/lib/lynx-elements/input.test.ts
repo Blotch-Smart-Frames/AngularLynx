@@ -424,3 +424,90 @@ describe('LynxInput autocomplete', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+describe('LynxInput autocapitalize', () => {
+  let fakeEl: {
+    setAttribute: ReturnType<typeof vi.fn>;
+    removeAttribute: ReturnType<typeof vi.fn>;
+    setProperty: ReturnType<typeof vi.fn>;
+  };
+  let warn: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    fakeEl = {
+      setAttribute: vi.fn(),
+      removeAttribute: vi.fn(),
+      setProperty: vi.fn(),
+    };
+    TestBed.configureTestingModule({
+      providers: [{ provide: ElementRef, useValue: { nativeElement: fakeEl } }],
+    });
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warn.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  const field = () => TestBed.runInInjectionContext(() => new LynxInput());
+
+  it.each(['none', 'off', 'sentences', 'on', 'words', 'characters'])(
+    'hands %s to the field as its attribute, without a warning',
+    (value) => {
+      field().ngOnChanges({ autocapitalize: change(value) });
+
+      // The shells' InputUI read it on Android and iOS.
+      expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', value);
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  // The web matches an enumerated attribute's keywords ASCII
+  // case-insensitively, and so do the shells.
+  it('reads a value as the web does, whatever its case', () => {
+    field().ngOnChanges({ autocapitalize: change('None') });
+
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  // An empty value is the attribute's default state, as a missing one is:
+  // the platform's own capitalization, with nothing to warn about.
+  it('leaves an empty value to the platform, without a warning', () => {
+    field().ngOnChanges({ autocapitalize: change('') });
+
+    expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', '');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('takes the attribute away, without a warning, when it turns undefined', () => {
+    field().ngOnChanges({ autocapitalize: laterChange('none', undefined) });
+
+    expect(fakeEl.removeAttribute).toHaveBeenCalledWith('autocapitalize');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  // Keywords aren't trimmed on the web: ' none' is no keyword.
+  it.each(['shout', ' none', 'word'])(
+    'warns in development about %j, which the app builds ignore, and still sets it',
+    (value) => {
+      field().ngOnChanges({ autocapitalize: change(value) });
+
+      expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', value);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const [message] = warn.mock.calls[0] as [string];
+      expect(message).toContain(`"${value}"`);
+      expect(message).toContain('characters');
+    },
+  );
+
+  it('says nothing about an unknown value in a production build', () => {
+    vi.stubGlobal('ngDevMode', false);
+
+    field().ngOnChanges({ autocapitalize: change('shout') });
+
+    expect(fakeEl.setAttribute).toHaveBeenCalledWith('autocapitalize', 'shout');
+    expect(warn).not.toHaveBeenCalled();
+  });
+});

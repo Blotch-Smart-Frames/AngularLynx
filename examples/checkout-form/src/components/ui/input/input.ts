@@ -16,6 +16,7 @@ import { type FormValueControl } from '@angular/forms/signals';
 import {
   type BaseLynxElement,
   LYNX_ELEMENTS,
+  type LynxAutocapitalize,
   type LynxAutocomplete,
 } from '@blotch/angular-lynx';
 
@@ -30,8 +31,8 @@ import { injectIconColor } from '../icon/icon-theme';
   // The host is the field's column. Angular gives a component's host every
   // static attribute the app writes on it, so a class on <ui-input> lands
   // there whatever the component does: a column inside the host applied it
-  // twice. A placeholder, an accessibility label and an autocomplete land
-  // there too, and go: they belong to the <input>, and a second element with
+  // twice. A placeholder, an accessibility label, an autocomplete and an
+  // autocapitalize land there too, and go: they belong to the <input>, and a second element with
   // a placeholder or a label is a second match for getByPlaceholderText or
   // getByLabelText.
   host: {
@@ -39,6 +40,7 @@ import { injectIconColor } from '../icon/icon-theme';
     '[attr.placeholder]': 'null',
     '[attr.accessibility-label]': 'null',
     '[attr.autocomplete]': 'null',
+    '[attr.autocapitalize]': 'null',
   },
   template: `
     <!-- The <input> below carries the label as its accessibility-label, so
@@ -107,6 +109,7 @@ import { injectIconColor } from '../icon/icon-theme';
         [style.-x-placeholder-color]="placeholderColor()"
         [attr.type]="type()"
         [autocomplete]="autocomplete()"
+        [autocapitalize]="autocapitalize()"
         [value]="value()"
         [attr.disabled]="disabled() || undefined"
         [maxlength]="maxLength()"
@@ -149,6 +152,16 @@ export class UiInput implements FormValueControl<string> {
   readonly autocomplete = input<LynxAutocomplete | (string & {}) | undefined>(
     undefined,
   );
+  /**
+   * How the keyboard capitalizes what's typed, in the web's
+   * `autocapitalize` values: `none` for a username or a password a Show
+   * button turns into text, `words` for a name. It reaches the native
+   * `<input>`, which sets iOS's `autocapitalizationType` and Android's
+   * `TYPE_TEXT_FLAG_CAP_*` flag (see `<input>`'s `autocapitalize`).
+   */
+  readonly autocapitalize = input<
+    LynxAutocapitalize | (string & {}) | undefined
+  >(undefined);
   readonly helperText = input<string>('');
   readonly error = input<string>('');
   readonly disabled = input(false, { transform: booleanAttribute });

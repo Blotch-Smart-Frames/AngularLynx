@@ -159,6 +159,59 @@ const warnUnknownAutocomplete = (changes: SimpleChanges): void => {
 };
 
 /**
+ * The `autocapitalize` values the shells' `<input>` reads, as the web spells
+ * them: how its keyboard capitalizes. `none` and `off` give no capitals,
+ * `sentences` and `on` capitalize each sentence's first letter, `words`
+ * each word's, and `characters` every letter.
+ */
+export type LynxAutocapitalize =
+  | 'none'
+  | 'off'
+  | 'sentences'
+  | 'on'
+  | 'words'
+  | 'characters';
+
+/**
+ * Every {@link LynxAutocapitalize} value, for the development warning. The
+ * shells keep their own copies of the list (`InputUI.kt`, `InputUI.swift`).
+ */
+const AUTOCAPITALIZE_VALUES: ReadonlySet<string> = new Set<LynxAutocapitalize>([
+  'none',
+  'off',
+  'sentences',
+  'on',
+  'words',
+  'characters',
+]);
+
+/**
+ * Warns, in development, about an `autocapitalize` value the app builds
+ * don't read: the shells leave the field to the platform's capitalization,
+ * so it would quietly not do what was asked. The web matches the keywords
+ * ASCII case-insensitively, untrimmed, as the shells do; an empty value is
+ * the platform's capitalization on the web too, so it isn't warned about.
+ */
+const warnUnknownAutocapitalize = (changes: SimpleChanges): void => {
+  if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
+  const value: unknown = changes['autocapitalize']?.currentValue;
+  if (
+    typeof value !== 'string' ||
+    value === '' ||
+    AUTOCAPITALIZE_VALUES.has(value.toLowerCase())
+  ) {
+    return;
+  }
+  console.warn(
+    `<input autocapitalize="${value}">: the app builds read only ${[
+      ...AUTOCAPITALIZE_VALUES,
+    ].join(
+      ', ',
+    )}, so the field keeps the platform's capitalization on iOS and Android.`,
+  );
+};
+
+/**
  * Applies the changes of a field's inputs that aren't plain attributes, and
  * returns the rest for LynxElementBase to set. `value` is the field's text,
  * set as a property. `disabled` or `readonly` turned off takes the attribute
@@ -200,6 +253,7 @@ const applyFieldChanges = (
     ...KEYBOARD_SWITCH_INPUTS,
     { name: 'android-incognito', transform: booleanInput },
     'autocomplete',
+    'autocapitalize',
     'default-value',
   ],
 })
@@ -216,6 +270,7 @@ export class LynxInput extends LynxElementBase {
     // whether native has made its UI yet or not (see LynxElement's
     // setProperty).
     warnUnknownAutocomplete(changes);
+    warnUnknownAutocapitalize(changes);
     const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
@@ -247,6 +302,33 @@ export class LynxInput extends LynxElementBase {
    * keeps the tokens above in an editor's completion.
    */
   declare autocomplete?: LynxAutocomplete | (string & {});
+  /**
+   * How the keyboard capitalizes what's typed, with the web's values:
+   *
+   * - `none` or `off`: no capitals, for a username, a code, or a password a
+   *   Show button turns into text.
+   * - `sentences` or `on`: the first letter of each sentence.
+   * - `words`: the first letter of each word, for a name.
+   * - `characters`: every letter, for a license plate or a booking code.
+   *
+   * An `email` or `password` field stays in lowercase whatever it says, as
+   * Safari keeps one. With none, an empty one or a value the app builds
+   * don't read, the platform chooses: iOS capitalizes sentences (in an app
+   * build, not in an `email` or `password` field), and Android doesn't
+   * capitalize.
+   *
+   * iOS sets the text field's `autocapitalizationType`, and Android adds a
+   * `TYPE_TEXT_FLAG_CAP_*` flag to a text field's input type (not a
+   * `number`, `digit` or `tel` one). App builds only (`ng build
+   * --platform`): it comes from the shells' `<input>` (`InputUI`), so Lynx
+   * Explorer and apps that embed Lynx themselves ignore it. The web
+   * preview's `<x-input>` doesn't hand it to its `<input>` yet.
+   *
+   * Any other string compiles, as Angular's DOM schema lets it, and warns
+   * in development. `string & {}` keeps the values above in an editor's
+   * completion.
+   */
+  declare autocapitalize?: LynxAutocapitalize | (string & {});
   /**
    * Keyboard type shown when this input gains focus.
    */

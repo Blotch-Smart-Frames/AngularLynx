@@ -5,6 +5,7 @@ import {
   __pendingResolvers,
   __workletMap,
   answerCall,
+  moduleRefIdsIn,
   nextResolveId,
   restoreRefs,
   transformParams,
@@ -103,6 +104,31 @@ describe('worklet-bridge', () => {
       const raw = { elementRefptr: { nativeId: 1 } };
       expect(restoreRefs(raw)).toEqual(raw);
       expect(restoreRefs(raw)).not.toBeInstanceOf(MainThreadElement);
+    });
+  });
+
+  describe('moduleRefIdsIn', () => {
+    it('lists the build-given IDs of the refs in the arguments, nested ones too, once each', () => {
+      expect(
+        moduleRefIdsIn([
+          { _wvid: 'a1b2c3d4e5:0' },
+          'text',
+          null,
+          [{ deep: { _wvid: 'a1b2c3d4e5:1' } }],
+          { _wvid: 'a1b2c3d4e5:0' },
+        ]),
+      ).toEqual(['a1b2c3d4e5:0', 'a1b2c3d4e5:1']);
+    });
+
+    // A numbered ref was created outside module level, so the background
+    // thread never creates it: there's nothing to wait for.
+    it('leaves out numbered refs, and looks no further into a marker', () => {
+      expect(
+        moduleRefIdsIn([
+          { _wvid: 3 },
+          { _wvid: 'k:0', inner: { _wvid: 'k:1' } },
+        ]),
+      ).toEqual(['k:0']);
     });
   });
 

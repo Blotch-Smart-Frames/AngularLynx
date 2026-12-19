@@ -1,3 +1,4 @@
+import { noteBackgroundValueDefined } from '../background-modules';
 import { __mainThreadRefMap } from '../worklet-bridge';
 
 /**
@@ -35,6 +36,9 @@ export class MainThreadRef<T> {
     // Both threads register: a ref passed to the other thread arrives as a
     // { _wvid } marker that the receiving thread resolves here.
     __mainThreadRefMap[this._wvid] = this;
+    // A background call passed this ref may be waiting for it (issue #1522):
+    // the app's entry can create it after the function it's passed to.
+    if (id !== undefined) noteBackgroundValueDefined(id);
   }
 
   get current(): T {

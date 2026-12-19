@@ -18,6 +18,7 @@ import {
   __pendingResolvers,
   __workletMap,
   answerCall,
+  moduleRefIdsIn,
   nextResolveId,
   restoreRefs,
   transformParams,
@@ -35,14 +36,78 @@ import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
  * (issue #1169): a module that throws on the background thread leaves its
  * functions unregistered, and the hash alone pointed nowhere near the cause.
  */
-const callWorklet = (id: string, args: unknown[], kind: string): unknown => {
+const findWorklet = (id: string, kind: string): Function => {
   const fn = __workletMap[id];
   if (!fn) {
     throw new Error(
       `[angular-lynx] ${kind} not found: ${id}.${describeBackgroundModuleOf(id)}`,
     );
   }
-  return fn(...args);
+  return fn;
+};
+
+const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
+  findWorklet(id, kind)(...args);
+
+/**
+ * Runs the background function `id` with `params` once this thread has it and
+ * each module-level MainThreadRef among the arguments: at once when it has
+ * them all, or when none can still come.
+ *
+ * The app's entry counts as loaded once it bootstraps, so a function it
+ * defines further down may still be on its way (issue #1494). So may a ref it
+ * creates: the background thread swaps each ref's `{ _wvid }` marker for its
+ * own copy (restoreRefs), and a call that arrived before the copy ran with the
+ * marker, where a write to `current` changed nothing and the call still
+ * reported success (issue #1522). So the call waits for the function and each
+ * ref (afterAppEntryDefines), then fails, naming the one that never came,
+ * rather than running without it.
+ *
+ * The waits run side by side, so the call waits once, not once per value:
+ * each ends when its value is defined, the entry finishes loading, or the
+ * same timeout passes. A missing function fails as soon as its own wait ends,
+ * without waiting on the refs'. It's looked up again after the waits, so a hot
+ * update that runs the entry again during them gives the call the new
+ * function along with the new refs.
+ */
+const runBackgroundCall = (id: string, params: unknown[]): unknown => {
+  // Read first: if it throws, no wait has started, so none can reject later
+  // with nothing listening, and answerCall sends the error.
+  const refIds = moduleRefIdsIn(params);
+  // The function's wait checks for it as it ends, so a missing one fails
+  // then, at once when it isn't on its way, rather than after the refs'
+  // waits: Promise.all rejects as soon as it does. The refs' waits end
+  // without throwing, so none rejects unheard; run() checks them.
+  const fnWait = afterAppEntryDefines(
+    id,
+    () => id in __workletMap,
+    () => {
+      findWorklet(id, 'Background function');
+    },
+  );
+  const isRef = (ref: string): boolean => ref in __mainThreadRefMap;
+  const held = [
+    fnWait,
+    ...refIds.map((ref) =>
+      afterAppEntryDefines(
+        ref,
+        () => isRef(ref),
+        () => undefined,
+      ),
+    ),
+  ].filter((wait) => wait instanceof Promise);
+  const run = (): unknown => {
+    const fn = findWorklet(id, 'Background function');
+    const missing = refIds.find((ref) => !isRef(ref));
+    if (missing !== undefined) {
+      throw new Error(
+        `[angular-lynx] MainThreadRef not found on the background thread: ` +
+          `${missing}.${describeBackgroundModuleOf(missing)}`,
+      );
+    }
+    return fn(...params.map(restoreRefs));
+  };
+  return held.length > 0 ? Promise.all(held).then(run) : run();
 };
 
 /**
@@ -348,21 +413,13 @@ const listenForCalls = (context: ThreadContext): void => {
     // is the main thread's again by the time an async function settles.
     // After the background entry's modules load (background-modules.ts):
     // the function, and any MainThreadRef among the arguments, may be defined
-    // in one that hasn't run yet. The app's entry counts as loaded once it
-    // bootstraps, so a function it defines further down may still be on its
-    // way (issue #1494): the call waits for it too.
+    // in one that hasn't run yet, or further down the app's entry
+    // (runBackgroundCall). Inside answerCall, so a call whose arguments it
+    // can't read still gets an answer.
     const id: string = worklet._wkltId;
     answerCall(
       resolveId,
-      () =>
-        afterBackgroundModulesLoad(() =>
-          afterAppEntryDefines(
-            id,
-            () => id in __workletMap,
-            () =>
-              callWorklet(id, params.map(restoreRefs), 'Background function'),
-          ),
-        ),
+      () => afterBackgroundModulesLoad(() => runBackgroundCall(id, params)),
       (data) => context.dispatchEvent({ type: RETURN_EVENT, data }),
     );
   });

@@ -1143,6 +1143,255 @@ describe('global-callbacks', () => {
       );
     });
 
+    // Issue #1522: a call can find its function before the app's entry has
+    // created a MainThreadRef it's passed, such as one created below a later
+    // `await`. It ran with the ref's { _wvid } marker, so a write to the
+    // ref's `current` changed nothing and the call still reported success.
+    describe('a MainThreadRef the call is passed', () => {
+      /**
+       * Loads an entry that bootstraps, defines `mmmmmmmmmm:0`, which writes
+       * to the ref it's passed and answers with what it got, and creates the
+       * ref `mmmmmmmmmm:1` when the test calls `createRef()`.
+       */
+      const loadEntry = async (opts: { finishes: boolean }) => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+          await import('./background-modules');
+        const { MainThreadRef } = await import('./main-thread/main-thread-ref');
+        let createRef!: () => void;
+        let finish!: () => void;
+        let ref: InstanceType<typeof MainThreadRef<string>> | undefined;
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            () =>
+              new Promise<void>((resolve) => {
+                markAppEntryBootstrapped();
+                (globalThis as any).registerWorklet(
+                  'background',
+                  'mmmmmmmmmm:0',
+                  (passed: { current: string }) => {
+                    passed.current = 'written';
+                    return passed instanceof MainThreadRef;
+                  },
+                );
+                createRef = () => {
+                  ref = new MainThreadRef('initial', 'mmmmmmmmmm:1');
+                };
+                finish = opts.finishes ? resolve : () => {};
+              }),
+            true,
+          ],
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return {
+          fake,
+          createRef: () => createRef(),
+          finish: () => finish(),
+          ref: () => ref,
+        };
+      };
+
+      const callWithRef = (fake: ReturnType<typeof makeFakeJSContext>) =>
+        call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'mmmmmmmmmm:0',
+          [{ _wvid: 'mmmmmmmmmm:1' }],
+        );
+
+      it("waits for a ref the app's entry creates after the function", async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(entry.fake.dispatched).toEqual([]);
+        entry.createRef();
+
+        expect((await reply)['returnValue']).toBe(true);
+        expect(entry.ref()?.current).toBe('written');
+      });
+
+      it("fails, naming the ref, when the app's entry loads without creating it", async () => {
+        const entry = await loadEntry({ finishes: true });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        entry.finish();
+
+        expect((await reply)['error']).toBe(
+          "[angular-lynx] MainThreadRef not found on the background thread: mmmmmmmmmm:1. It's defined in src/main.ts.",
+        );
+      });
+
+      it("fails, naming the ref, when the app's entry hasn't created it after the wait", async () => {
+        const entry = await loadEntry({ finishes: false });
+        vi.useFakeTimers();
+        try {
+          const reply = callWithRef(entry.fake);
+          await vi.advanceTimersByTimeAsync(10_000);
+
+          const { error } = await reply;
+          expect(error).toContain(
+            "[angular-lynx] MainThreadRef not found on the background thread: mmmmmmmmmm:1. It's defined in src/main.ts, which hadn't defined it",
+          );
+          expect(error).toContain(
+            'create background functions and MainThreadRefs above the bootstrapApplication() call',
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('fails, naming the file, when the module creating the ref failed to load', async () => {
+        const consoleError = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules } = await import('./background-modules');
+        (globalThis as any).registerWorklet(
+          'background',
+          'bg-uses-ref',
+          vi.fn(),
+        );
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/refs.ts',
+            () => Promise.reject(new Error('__CreateView is not defined')),
+          ],
+        ]);
+
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'bg-uses-ref',
+          [[{ nested: { _wvid: '3f9a1c2b7d:2' } }]],
+        );
+
+        expect(reply['error']).toBe(
+          "[angular-lynx] MainThreadRef not found on the background thread: 3f9a1c2b7d:2. It's defined in src/app/refs.ts, which failed to load on the background thread (Error: __CreateView is not defined): see the error logged when the app started.",
+        );
+        consoleError.mockRestore();
+      });
+
+      // The function and its refs share one wait: a ref the entry never
+      // creates doesn't get a timeout of its own after the function comes.
+      it('fails a call whose function came late within the one timeout, not a second one for the ref', async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+          await import('./background-modules');
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            () =>
+              new Promise<void>(() => {
+                markAppEntryBootstrapped();
+              }),
+            true,
+          ],
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        vi.useFakeTimers();
+        try {
+          const reply = callWithRef(fake);
+          await vi.advanceTimersByTimeAsync(9_000);
+          (globalThis as any).registerWorklet(
+            'background',
+            'mmmmmmmmmm:0',
+            () => 'ran',
+          );
+          await vi.advanceTimersByTimeAsync(1_000);
+
+          expect(fake.dispatched).toHaveLength(1);
+          expect((await reply)['error']).toContain(
+            'MainThreadRef not found on the background thread: mmmmmmmmmm:1.',
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // A hot update runs the entry again, registering a new function under
+      // the same ID: the held call runs the one there once its refs are.
+      it('runs the function registered when its refs are ready, not the one it found first', async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        (globalThis as any).registerWorklet(
+          'background',
+          'mmmmmmmmmm:0',
+          () => 'updated',
+        );
+        entry.createRef();
+
+        expect((await reply)['returnValue']).toBe('updated');
+      });
+
+      // A function nothing will define fails at once, as without refs,
+      // rather than after the wait for a ref the entry may still create.
+      it("fails a call to a missing function at once, without waiting for a ref the app's entry hasn't created", async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = await call(
+          entry.fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'missing-bg',
+          [{ _wvid: 'mmmmmmmmmm:1' }],
+        );
+
+        expect(reply['error']).toBe(
+          '[angular-lynx] Background function not found: missing-bg.',
+        );
+      });
+
+      // Arguments too deep to scan fail the call before any wait starts, so
+      // the function's wait can't reject later with nothing listening.
+      it('answers a call whose arguments are too deep to read, and leaves no wait behind', async () => {
+        const entry = await loadEntry({ finishes: true });
+        const depth = 200_000;
+
+        entry.fake.listeners['Lynx.Worklet.runOnBackground']({
+          data:
+            '{"worklet":{"_wkltId":"mmmmmmmmmm:5"},"resolveId":9,"params":[' +
+            '['.repeat(depth) +
+            ']'.repeat(depth) +
+            ']}',
+        });
+        entry.finish();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        const [reply] = entry.fake.dispatched;
+        expect(JSON.parse(reply!.data)['error']).toMatch(/call stack/i);
+      });
+
+      it("doesn't hold a call for a ref that already exists", async () => {
+        const entry = await loadEntry({ finishes: false });
+        entry.createRef();
+
+        expect((await callWithRef(entry.fake))['returnValue']).toBe(true);
+        expect(entry.ref()?.current).toBe('written');
+      });
+    });
+
     it('swallows a getCoreContext that throws during background listener setup', async () => {
       await expect(
         load({

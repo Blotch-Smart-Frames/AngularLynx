@@ -84,7 +84,10 @@ export type Esbuild = {
     outfile: string;
     bundle: true;
     write: true;
-    format: 'iife';
+    format: 'esm';
+    banner: { js: string };
+    footer: { js: string };
+    define: Record<string, string>;
     platform: 'browser';
     target: string;
     sourcemap: boolean;
@@ -228,6 +231,16 @@ const RESOLVING_POLYFILL = Symbol('resolving a polyfill');
  * @param options.polyfills - The app's polyfills, as the background script
  *   loads them after the plugin's own: package names, or files by absolute
  *   path.
+ * @param options.appEntries - The app's own entry files by absolute path,
+ *   such as the `src/main.ts` angular.json's `browser` names. The script
+ *   marks one that defines a background function as the app's entry, as the
+ *   app's build marks it (see background-entry.ts), so the runtime waits for
+ *   it only until it bootstraps (issue #1521). Unmarked, a `main.ts` that
+ *   awaits `bootstrapApplication()`, whose promise never settles on the
+ *   background thread, never finished loading, and every call in the realm
+ *   waited for it for good; and a call to a function it defines below its
+ *   bootstrap waited with no time limit, where the app's fails after 10
+ *   seconds and says why.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
@@ -236,15 +249,20 @@ export const createBackgroundRealmBuild = ({
   outputPath,
   fileReplacements = [],
   polyfills = [],
+  appEntries = [],
 }: {
   esbuild: Esbuild;
   projectRoot: string;
   sourceRoot: string;
   fileReplacements?: readonly { replace: string; with: string }[];
   polyfills?: readonly string[];
+  appEntries?: readonly string[];
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
+  // By real path, as findAppBackgroundModules lists the modules the entry
+  // marks them among.
+  const entries = new Set(appEntries.map(realPath));
   const manifest = path.join(outputPath, 'manifest.json');
   const entry = path.join(outputPath, 'entry.js');
   const script = path.join(outputPath, 'background.js');
@@ -332,7 +350,7 @@ export const createBackgroundRealmBuild = ({
         (resolvable('@angular/compiler', root)
           ? "import '@angular/compiler';\n"
           : '') +
-        renderBackgroundEntry({ modules, root }),
+        renderBackgroundEntry({ modules, root, appEntries: entries }),
     );
     const result = await esbuild
       .build({
@@ -340,8 +358,21 @@ export const createBackgroundRealmBuild = ({
         outfile: script,
         bundle: true,
         write: true,
-        // One script, which the testing library runs in a `vm` context.
-        format: 'iife',
+        // One script, which the testing library runs in a `vm` context. It's
+        // wrapped in a function, as esbuild's `iife` format wraps one, so its
+        // top-level declarations don't land on the realm's globals. That
+        // format refuses top-level await, though, which a `main.ts` that
+        // defines a background function and awaits its bootstrap has: the
+        // realm didn't build for it at all. As `esm`, a module that awaits at
+        // top level gets an async initializer the entry's `import()` waits
+        // for, as rspack's async modules do in the app's build. The script
+        // imports and exports nothing, so the wrapper holds nothing a script
+        // can't (issue #1521).
+        format: 'esm',
+        banner: { js: '(() => {' },
+        footer: { js: '})();' },
+        // What `iife` makes of it: a classic script has no `import.meta`.
+        define: { 'import.meta': '{}' },
         platform: 'browser',
         target: 'es2022',
         sourcemap: true,

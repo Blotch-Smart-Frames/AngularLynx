@@ -112,7 +112,7 @@ adb shell am start -a android.intent.action.VIEW -d 'https://tickets.example.com
 
 ## Share sign-ins with your website
 
-The phone's password manager (iCloud Keychain, Google Password Manager, 1Password and the like) keeps a sign-in for the website it was saved on. To share your site's saved sign-ins with the app, and the app's with the site, list the site in `webCredentialDomains`. Password managers already offer saved passwords on the app's password fields by their own guesswork; this option tells them which site the app's sign-ins belong to. Hints that say what each field holds arrive with [`autocomplete`](https://github.com/Blotch-Smart-Frames/AngularLynx/pull/1536).
+The phone's password manager (iCloud Keychain, Google Password Manager, 1Password and the like) keeps a sign-in for the website it was saved on. To have it offer your site's saved sign-ins in the app's [`autocomplete`](/api/elements/input#autofill) fields, and save a sign-in made in the app for the site, list the site in `webCredentialDomains`:
 
 ```json title="angular.json"
 "options": {

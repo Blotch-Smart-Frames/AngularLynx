@@ -41,7 +41,8 @@ import XElement
 /// 3. otherwise (no value, an empty one or an unknown one) keeps `.sentences`.
 ///
 /// Android's `InputUI.kt` reads the same values, and the runtime's
-/// `LynxAutocapitalize` lists them.
+/// `LynxAutocapitalize` lists them. `<textarea>` takes them too
+/// (`TextAreaUI.swift`).
 ///
 /// XElementRegistry registers this class for `input`, and everything else is
 /// LynxUIInput's.

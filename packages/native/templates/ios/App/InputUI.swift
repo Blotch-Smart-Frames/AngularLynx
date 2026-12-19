@@ -21,6 +21,14 @@ import XElement
 /// setting that keeps autofill away. Android's `InputUI.kt` reads the same
 /// tokens, and the runtime's `LynxAutocomplete` lists them.
 ///
+/// `type="email"` and `type="password"` fields also open their keyboard in
+/// lowercase, with autocorrect off: an address or a password is taken as
+/// typed. XElement sets their keyboard type and secure entry but leaves
+/// UIKit's text defaults, which capitalize the first letter of a sentence,
+/// so an email keyboard opened shifted and `grace@` became `Grace@`. An
+/// app's `ios-auto-correct` still wins; any other field keeps UIKit's
+/// defaults. Android's email and password input types don't capitalize.
+///
 /// XElementRegistry registers this class for `input`, and everything else is
 /// LynxUIInput's.
 final class InputUI: LynxUIInput {
@@ -35,6 +43,9 @@ final class InputUI: LynxUIInput {
   /// The ASCII whitespace HTML splits token lists on: TAB, LF, FF, CR and
   /// SPACE. `isWhitespace` would add others, such as a no-break space.
   private static let asciiWhitespace: Set<Unicode.Scalar> = ["\t", "\n", "\u{0C}", "\r", " "]
+
+  /// `ios-auto-correct` as the app set it, or nil when it didn't.
+  private var autoCorrect: Bool?
 
   /// The content type for an `autocomplete` token list, or nil for none.
   /// It reads the field name as the web does: the last token, whatever its
@@ -57,7 +68,10 @@ final class InputUI: LynxUIInput {
   /// attribute here first, then in LynxUIInput's.
   @objc static func propSetterLookUp() -> [[String]] {
     [
-      ["autocomplete", NSStringFromSelector(#selector(setAutocomplete(_:requestReset:)))]
+      ["autocomplete", NSStringFromSelector(#selector(setAutocomplete(_:requestReset:)))],
+      // XElement's own sets autocorrect at once, so propsDidUpdate couldn't
+      // tell an app's choice from UIKit's default.
+      ["ios-auto-correct", NSStringFromSelector(#selector(setAutoCorrect(_:requestReset:)))],
     ]
   }
 
@@ -70,6 +84,30 @@ final class InputUI: LynxUIInput {
     field.textContentType = contentType
     // A keyboard reads the content type as it opens: one already up is told
     // it changed, or it keeps the old field's suggestions until refocused.
+    if field.isFirstResponder { field.reloadInputViews() }
+  }
+
+  /// Applied in propsDidUpdate, once `type` has set the keyboard, whichever
+  /// order the attributes came in. Removing it gives UIKit's default back.
+  @objc func setAutoCorrect(_ value: Any?, requestReset: Bool) {
+    autoCorrect = requestReset ? nil : value as? Bool
+  }
+
+  override func propsDidUpdate() {
+    super.propsDidUpdate()
+    let field = view()
+    let asTyped = field.keyboardType == .emailAddress || field.isSecureTextEntry
+    let capitalization: UITextAutocapitalizationType = asTyped ? .none : .sentences
+    let correction: UITextAutocorrectionType =
+      autoCorrect.map { $0 ? .yes : .no } ?? (asTyped ? .no : .default)
+    guard
+      capitalization != field.autocapitalizationType
+        || correction != field.autocorrectionType
+    else { return }
+    field.autocapitalizationType = capitalization
+    field.autocorrectionType = correction
+    // A keyboard reads these as it opens: one already up is told they
+    // changed, as when a Show button turns a password into text.
     if field.isFirstResponder { field.reloadInputViews() }
   }
 }

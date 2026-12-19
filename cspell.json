@@ -704,7 +704,9 @@
     "xelement",
     "IDFA",
     "dumpsys",
-    "inputmethod"
+    "inputmethod",
+    "autocapitalization",
+    "autocorrection"
   ],
   "patterns": [
     {

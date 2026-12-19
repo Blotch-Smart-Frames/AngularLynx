@@ -3,14 +3,16 @@ import {
   readFileSync,
   writeFileSync,
   existsSync,
+  mkdirSync,
   readdirSync,
   rmSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import {
   createFixture,
   DEFAULT_CONFIG,
+  installPackage,
   onTailwind,
   shippedTheme,
   type Fixture,
@@ -2679,6 +2681,282 @@ describe('updateCommand — theme files for the Tailwind version the app left', 
       expect(p.select).not.toHaveBeenCalled();
       expect(logged(p.log.message)).not.toContain(PLUGIN);
       expect(readFileSync(themePath(PLUGIN), 'utf-8')).toBe(mine);
+    });
+  });
+});
+
+describe('updateCommand — a Tailwind install package.json disagrees with', () => {
+  const theme = {
+    'default.css': ':root { --primary: rgba(1, 1, 1, 1); }',
+    'dark.css': 'page.dark { --primary: rgba(2, 2, 2, 1); }',
+    'tailwind.css': '@theme inline { --color-primary: var(--primary); }',
+    'tailwind-plugin.ts': 'export const blotchPlugin = {};',
+  };
+  const TAILWIND_4 = ['default.css', 'dark.css', 'tailwind.css'] as const;
+  const themePath = (file: string) =>
+    join(fixture.dir, DEFAULT_CONFIG.aliases.theme, file);
+  const logged = (log: unknown) =>
+    (log as ReturnType<typeof vi.fn>).mock.calls
+      .map(([message]) => stripVTControlCharacters(message as string))
+      .join('\n');
+
+  /**
+   * A Tailwind 4 app `init` set up, whose package.json lists `declared` (no
+   * Tailwind when undefined), with `installed` the Tailwind installed for it,
+   * if any, and these other files.
+   */
+  const setup = ({
+    declared,
+    installed,
+    files = {},
+  }: {
+    declared?: string;
+    installed?: string;
+    files?: Record<string, string>;
+  }) => {
+    fixture = createFixture({
+      config: DEFAULT_CONFIG,
+      lockfile: {
+        version: 1,
+        components: {},
+        theme: Object.fromEntries(
+          TAILWIND_4.map((file) => [file, { hash: hashContent(theme[file]) }]),
+        ),
+      },
+      themeFiles: theme,
+    });
+    for (const file of TAILWIND_4) writeFileSync(themePath(file), theme[file]);
+    writeFileSync(
+      join(fixture.dir, 'package.json'),
+      JSON.stringify(
+        declared === undefined
+          ? {}
+          : { devDependencies: { tailwindcss: declared } },
+      ),
+    );
+    if (installed !== undefined) {
+      installPackage(fixture.dir, 'tailwindcss', installed);
+    }
+    for (const [file, content] of Object.entries(files)) {
+      mkdirSync(dirname(join(fixture.dir, file)), { recursive: true });
+      writeFileSync(join(fixture.dir, file), content);
+    }
+    vi.spyOn(process, 'cwd').mockReturnValue(fixture.dir);
+  };
+  const untouched = () => {
+    for (const file of TAILWIND_4) {
+      expect(readFileSync(themePath(file), 'utf-8'), file).toBe(theme[file]);
+    }
+    expect(existsSync(themePath('tailwind-plugin.ts'))).toBe(false);
+    expect(Object.keys(readLockfile(fixture.dir).theme)).toEqual([
+      ...TAILWIND_4,
+    ]);
+  };
+
+  it('stops before changing files when package.json asks for Tailwind 4 and Tailwind 3 is installed', async () => {
+    setup({ declared: '^4.3.3', installed: '3.4.19' });
+    const p = await import('@clack/prompts');
+
+    const { updateCommand } = await import('./update');
+    await expect(updateCommand({ force: true })).rejects.toThrow(
+      'process.exit(1)',
+    );
+
+    expect(logged(p.log.error)).toBe(
+      "package.json asks for tailwindcss ^4.3.3, but tailwindcss 3.4.19 is the one installed for it, so dolan can't tell which theme files the app takes. Run npm install, then run dolan again.",
+    );
+    untouched();
+    expect(installComponentPackages).not.toHaveBeenCalled();
+  });
+
+  it('stops without --force too, and when no Tailwind is installed', async () => {
+    setup({ declared: '^4.3.3' });
+    const p = await import('@clack/prompts');
+
+    const { updateCommand } = await import('./update');
+    await expect(updateCommand({})).rejects.toThrow('process.exit(1)');
+
+    expect(logged(p.log.error)).toContain(
+      'asks for tailwindcss ^4.3.3, but no tailwindcss is installed,',
+    );
+    untouched();
+  });
+
+  it('updates a Tailwind 4 app that has Tailwind 4', async () => {
+    setup({ declared: '^4.3.3', installed: '4.3.5' });
+
+    const { updateCommand } = await import('./update');
+    await updateCommand({ force: true });
+
+    untouched();
+  });
+
+  it('updates a Tailwind 3 app that has Tailwind 3, swapping in the plugin', async () => {
+    setup({
+      declared: '^3.4.0',
+      installed: '3.4.19',
+      files: { 'tailwind.config.ts': 'export default {};' },
+    });
+
+    const { updateCommand } = await import('./update');
+    await updateCommand({ force: true });
+
+    expect(existsSync(themePath('tailwind.css'))).toBe(false);
+    expect(readFileSync(themePath('tailwind-plugin.ts'), 'utf-8')).toBe(
+      theme['tailwind-plugin.ts'],
+    );
+  });
+
+  it('goes by the installed Tailwind when package.json lists none', async () => {
+    // A workspace root or @tailwindcss/postcss can bring it.
+    setup({ installed: '4.3.3' });
+
+    const { updateCommand } = await import('./update');
+    await updateCommand({ force: true });
+
+    untouched();
+  });
+
+  describe('a tailwind.css the stylesheet imports', () => {
+    const stylesheet = (imports: string) => ({
+      'src/styles.css': `@import 'tailwindcss/utilities.css';\n${imports}`,
+    });
+
+    it('stops before deleting it, while a Tailwind config makes it a Tailwind 3 setup', async () => {
+      setup({
+        declared: '^4.3.3',
+        installed: '4.3.3',
+        files: {
+          'tailwind.config.ts': 'export default {};',
+          ...stylesheet("@import './styles/tailwind.css';"),
+        },
+      });
+      const p = await import('@clack/prompts');
+
+      const { updateCommand } = await import('./update');
+      await expect(updateCommand({ force: true })).rejects.toThrow(
+        'process.exit(1)',
+      );
+
+      expect(logged(p.log.error)).toBe(
+        "src/styles.css imports the theme's tailwind.css, which this update would delete: dolan sets the theme up for Tailwind 3 while the app has a tailwind.config.* or no Tailwind 4 installed. On Tailwind 4, install it and move the config's settings into your stylesheet; on Tailwind 3, remove the import. Then run dolan update again.",
+      );
+      untouched();
+    });
+
+    it('stops for an import by url() from the stylesheet angular.json names', async () => {
+      setup({
+        files: {
+          'angular.json': JSON.stringify({
+            projects: {
+              app: {
+                architect: {
+                  build: { options: { styles: ['src/app/global.css'] } },
+                },
+              },
+            },
+          }),
+          'src/app/global.css': '@import url("../styles/tailwind.css");',
+        },
+      });
+
+      const { updateCommand } = await import('./update');
+      await expect(updateCommand({ force: true })).rejects.toThrow(
+        'process.exit(1)',
+      );
+      untouched();
+    });
+
+    it('stops a Tailwind 3 app for an unquoted url() import', async () => {
+      setup({
+        declared: '^3.4.0',
+        installed: '3.4.19',
+        files: {
+          'tailwind.config.ts': 'export default {};',
+          ...stylesheet('@import url(./styles/tailwind.css);'),
+        },
+      });
+      const p = await import('@clack/prompts');
+
+      const { updateCommand } = await import('./update');
+      await expect(updateCommand({ force: true })).rejects.toThrow(
+        'process.exit(1)',
+      );
+      expect(logged(p.log.error)).toContain(
+        "src/styles.css imports the theme's tailwind.css",
+      );
+      untouched();
+    });
+
+    it("stops for an import in any global stylesheet, a configuration's too", async () => {
+      for (const [options, configuration] of [
+        [['src/reset.css', { input: 'src/global.css' }], undefined],
+        [['src/reset.css'], ['src/global.css']],
+      ]) {
+        setup({
+          files: {
+            'angular.json': JSON.stringify({
+              projects: {
+                app: {
+                  architect: {
+                    build: {
+                      options: { styles: options },
+                      configurations: configuration && {
+                        production: { styles: configuration },
+                      },
+                    },
+                  },
+                },
+              },
+            }),
+            'src/reset.css': 'page { margin: 0; }',
+            'src/global.css': "@import './styles/tailwind.css';",
+          },
+        });
+        const p = await import('@clack/prompts');
+
+        const { updateCommand } = await import('./update');
+        await expect(updateCommand({ force: true })).rejects.toThrow(
+          'process.exit(1)',
+        );
+        expect(logged(p.log.error)).toContain(
+          "src/global.css imports the theme's tailwind.css",
+        );
+        untouched();
+        fixture.cleanup();
+      }
+    });
+
+    it('deletes it when the import is commented out', async () => {
+      setup({
+        declared: '^3.4.0',
+        installed: '3.4.19',
+        files: {
+          'tailwind.config.ts': 'export default {};',
+          ...stylesheet("/* @import './styles/tailwind.css'; */"),
+        },
+      });
+
+      const { updateCommand } = await import('./update');
+      await updateCommand({ force: true });
+
+      expect(existsSync(themePath('tailwind.css'))).toBe(false);
+    });
+
+    it("deletes it when the stylesheet imports only a package's tailwind.css", async () => {
+      setup({
+        declared: '^3.4.0',
+        installed: '3.4.19',
+        files: {
+          'tailwind.config.ts': 'export default {};',
+          ...stylesheet("@import '@blotch/angular-lynx/tailwind.css';"),
+        },
+      });
+
+      const { updateCommand } = await import('./update');
+      await updateCommand({ force: true });
+
+      expect(existsSync(themePath('tailwind.css'))).toBe(false);
     });
   });
 });

@@ -97,6 +97,7 @@ It asks where to install components and theme files, then sets up the project:
 - **Writes `dolan.config.json`.** If one exists, it asks before overwriting (default No).
 - **Copies the theme files** into the theme folder: `default.css`, `dark.css` and `tailwind.css`.
   - **On Tailwind 3**, it copies `tailwind-plugin.ts` in place of `tailwind.css`. That's an app with a `tailwind.config.*`, or without Tailwind 4 installed.
+  - **If the installed Tailwind isn't the major `package.json` asks for**, it stops before writing anything and says to run your package manager's install (see [update](/dolan/cli/updates#when-tailwind-isnt-installed-as-packagejson-says)).
   - **With the testing library**, it also copies the plugin's test, `tailwind-plugin.test.ts`. That's when your `package.json` lists `@blotch/angular-lynx-testing-library` (see [add](/dolan/cli/components#add)).
   - **If a theme file is already there and differs**, it asks before overwriting (default No), and keeps yours otherwise.
 - **Records the theme files' hashes** in `dolan.lock.json`, so [`update`](/dolan/cli/updates#update) can tell whether you've edited them.
@@ -181,6 +182,7 @@ Options: none. It runs these checks in order:
 - **It finds Tailwind that your workspace root installs.** It also finds the one `@tailwindcss/postcss` brings, when your `package.json` lists only that.
 - **A `tailwind.config.*` with Tailwind 4 installed gets a warning.** dolan sets the theme up for Tailwind 3 while the config is there (see [Move to Tailwind 4](/guide/tailwindcss#move-to-tailwind-4)).
 - **So does Tailwind 3 without a config**, which the build needs to run it.
+- **So does an install whose Tailwind isn't the major `package.json` asks for**, or that has none installed. That's the only Tailwind warning it gives then: run your package manager's install, then `doctor` again.
 
 ## Related
 

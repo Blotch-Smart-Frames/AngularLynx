@@ -1,15 +1,21 @@
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
+import { stripVTControlCharacters } from 'node:util';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createFixture, installPackage, type Fixture } from '../test-utils';
 import { getUiSourceDir } from './resolve-paths';
 import {
+  declaredTailwind,
+  exitOnTailwindMismatch,
   installedTailwindVersion,
   majorVersion,
   tailwindConfigFile,
+  tailwindInstallMismatch,
   themeFilesFor,
   usesTailwind4,
 } from './tailwind';
+
+vi.mock('@clack/prompts', () => ({ log: { error: vi.fn() } }));
 
 let fixtures: Fixture[] = [];
 
@@ -190,5 +196,131 @@ describe('themeFilesFor', () => {
         );
       }
     }
+  });
+});
+
+/**
+ * A project whose package.json lists `tailwindcss` at `range` (none when
+ * undefined) under `key`, with `installed` the Tailwind installed, if any.
+ */
+const declaring = (
+  range: string | undefined,
+  installed?: string,
+  key: 'dependencies' | 'devDependencies' = 'devDependencies',
+) => {
+  const dir = project(
+    installed === undefined ? {} : { tailwindcss: installed },
+  );
+  writeFileSync(
+    join(dir, 'package.json'),
+    JSON.stringify(
+      range === undefined ? {} : { [key]: { tailwindcss: range } },
+    ),
+  );
+  return dir;
+};
+
+describe('declaredTailwind', () => {
+  it('reads the range package.json lists, and its major', () => {
+    expect(declaredTailwind(declaring('^4.3.3'))).toEqual({
+      range: '^4.3.3',
+      major: 4,
+    });
+    expect(
+      declaredTailwind(declaring('~3.4', undefined, 'dependencies')),
+    ).toEqual({ range: '~3.4', major: 3 });
+    for (const [range, major] of [
+      ['4', 4],
+      ['4.x', 4],
+      ['3.4.19', 3],
+      ['=v4.0.0', 4],
+      ['>=4 <5', 4],
+      ['>=4.1.0 <4.5.0', 4],
+      ['4.0.0 - 4.9.0', 4],
+      ['^4.0.0-beta.1', 4],
+      ['~3.4.0 || ^3.4.10', 3],
+    ] as const) {
+      expect(declaredTailwind(declaring(range))?.major, range).toBe(major);
+    }
+  });
+
+  it('is undefined for a range without one major, or none at all', () => {
+    for (const range of [
+      '*',
+      'latest',
+      '>=3 <5',
+      '>=3',
+      '<5',
+      '3.x || 4.x',
+      'not a range',
+      '<0.0.0-0',
+      'workspace:*',
+    ]) {
+      expect(declaredTailwind(declaring(range)), range).toBeUndefined();
+    }
+    expect(declaredTailwind(declaring(undefined))).toBeUndefined();
+    const fixture = createFixture({});
+    fixtures.push(fixture);
+    expect(declaredTailwind(fixture.dir)).toBeUndefined();
+    writeFileSync(join(fixture.dir, 'package.json'), '{ not json');
+    expect(declaredTailwind(fixture.dir)).toBeUndefined();
+  });
+});
+
+describe('tailwindInstallMismatch', () => {
+  const mismatch = (dir: string) => {
+    const message = tailwindInstallMismatch(dir);
+    return message === undefined
+      ? undefined
+      : stripVTControlCharacters(message);
+  };
+
+  it('says what package.json asks for and what is installed, when the majors differ', () => {
+    expect(mismatch(declaring('^4.3.3', '3.4.19'))).toBe(
+      "package.json asks for tailwindcss ^4.3.3, but tailwindcss 3.4.19 is the one installed for it, so dolan can't tell which theme files the app takes. Run npm install, then run dolan again.",
+    );
+    expect(mismatch(declaring('^3.4.19', '4.3.3'))).toContain(
+      'asks for tailwindcss ^3.4.19, but tailwindcss 4.3.3 is the one installed',
+    );
+  });
+
+  it('says when nothing is installed', () => {
+    expect(mismatch(declaring('^4.3.3'))).toContain(
+      'asks for tailwindcss ^4.3.3, but no tailwindcss is installed,',
+    );
+  });
+
+  it("names the project's own package manager", () => {
+    const dir = declaring('^4.3.3', '3.4.19');
+    writeFileSync(join(dir, 'pnpm-lock.yaml'), '');
+    expect(mismatch(dir)).toContain('Run pnpm install, then');
+  });
+
+  it('is undefined when the majors match, or package.json names no major', () => {
+    expect(mismatch(declaring('^4.3.3', '4.3.5'))).toBeUndefined();
+    expect(mismatch(declaring('^3.4.0', '3.4.19'))).toBeUndefined();
+    expect(mismatch(declaring(undefined, '3.4.19'))).toBeUndefined();
+    expect(mismatch(declaring(undefined))).toBeUndefined();
+    expect(mismatch(declaring('latest', '3.4.19'))).toBeUndefined();
+  });
+});
+
+describe('exitOnTailwindMismatch', () => {
+  it('logs the mismatch and exits 1', async () => {
+    const exit = vi.spyOn(process, 'exit').mockImplementation((code) => {
+      throw new Error(`process.exit(${code})`);
+    });
+    const p = await import('@clack/prompts');
+    const dir = declaring('^4.3.3', '3.4.19');
+
+    expect(() => exitOnTailwindMismatch(dir)).toThrow('process.exit(1)');
+    expect(p.log.error).toHaveBeenCalledWith(tailwindInstallMismatch(dir));
+    exit.mockRestore();
+  });
+
+  it('returns when there is none', () => {
+    expect(() =>
+      exitOnTailwindMismatch(declaring('^4.3.3', '4.3.3')),
+    ).not.toThrow();
   });
 });

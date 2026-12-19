@@ -10,7 +10,11 @@ import {
   writeLockfile,
 } from '../lockfile.js';
 import { getUiSourceDir } from '../utils/resolve-paths.js';
-import { themeFilesFor, usesTailwind4 } from '../utils/tailwind.js';
+import {
+  exitOnTailwindMismatch,
+  themeFilesFor,
+  usesTailwind4,
+} from '../utils/tailwind.js';
 import { formatContent } from '../utils/format.js';
 import { printBanner } from '../utils/banner.js';
 import { isInteractive } from '../utils/interactive.js';
@@ -22,33 +26,84 @@ import {
   missingPackages,
 } from '../utils/packages.js';
 
+type StyleEntry = string | { input: string };
+type BuildTarget = {
+  options?: { styles?: StyleEntry[] };
+  configurations?: Record<string, { styles?: StyleEntry[] } | undefined>;
+};
+
+/**
+ * The build target of the first project in angular.json, as `ng new`
+ * writes it, if there's one to read.
+ */
+const firstBuildTarget = (cwd: string): BuildTarget | undefined => {
+  try {
+    const workspace = JSON.parse(
+      readFileSync(join(cwd, 'angular.json'), 'utf-8'),
+    ) as {
+      projects?: Record<string, { architect?: { build?: BuildTarget } }>;
+    };
+    return Object.values(workspace.projects ?? {})[0]?.architect?.build;
+  } catch {
+    return undefined;
+  }
+};
+
+const stylePath = (style: StyleEntry): string =>
+  typeof style === 'string' ? style : style.input;
+
 /**
  * The global stylesheet the theme gets imported into: the first `styles`
  * entry of the first project in angular.json, as `ng new` writes it, or
  * `src/styles.css`.
  */
 export const globalStylesheet = (cwd: string): string => {
-  const fallback = 'src/styles.css';
-  try {
-    const workspace = JSON.parse(
-      readFileSync(join(cwd, 'angular.json'), 'utf-8'),
-    ) as {
-      projects?: Record<
-        string,
-        {
-          architect?: {
-            build?: { options?: { styles?: (string | { input: string })[] } };
-          };
-        }
-      >;
-    };
-    const project = Object.values(workspace.projects ?? {})[0];
-    const style = project?.architect?.build?.options?.styles?.[0];
-    if (!style) return fallback;
-    return typeof style === 'string' ? style : style.input;
-  } catch {
-    return fallback;
-  }
+  const style = firstBuildTarget(cwd)?.options?.styles?.[0];
+  return style ? stylePath(style) : 'src/styles.css';
+};
+
+/**
+ * Every global stylesheet the first project builds: its `styles`, then
+ * those its configurations add, each once. `src/styles.css` when it lists
+ * none, as globalStylesheet.
+ */
+export const globalStylesheets = (cwd: string): string[] => {
+  const build = firstBuildTarget(cwd);
+  const styles = [
+    ...(build?.options?.styles ?? []),
+    ...Object.values(build?.configurations ?? {}).flatMap(
+      (configuration) => configuration?.styles ?? [],
+    ),
+  ].map(stylePath);
+  return styles.length === 0 ? ['src/styles.css'] : [...new Set(styles)];
+};
+
+/**
+ * Whether the stylesheet at `stylesheet` (relative to the project root)
+ * imports the file at `path` by a relative path, as `dolan init` tells apps
+ * to import the theme. A package's file of the same name, such as
+ * `@blotch/angular-lynx/tailwind.css`, isn't the theme's.
+ */
+export const stylesheetImports = (
+  cwd: string,
+  stylesheet: string,
+  path: string,
+): boolean => {
+  const from = resolve(cwd, stylesheet);
+  if (!existsSync(from)) return false;
+  // A commented-out import doesn't count.
+  const content = readFileSync(from, 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '');
+  // `@import './x.css'`, `@import url('./x.css')` or `@import url(./x.css)`.
+  const imports = content.matchAll(
+    /@import\s+(?:url\(\s*(['"]?)([^'")\s]+)\1\s*\)|(['"])([^'"]+)\3)/g,
+  );
+  return [...imports].some(([, , inUrl, , quoted]) => {
+    const specifier = (inUrl ?? quoted)!;
+    return (
+      specifier.startsWith('.') &&
+      resolve(dirname(from), specifier) === resolve(path)
+    );
+  });
 };
 
 /**
@@ -92,6 +147,7 @@ export const initCommand = async (options: InitOptions = {}) => {
 
   printBanner();
   p.intro(pc.bold('dolan init'));
+  exitOnTailwindMismatch(cwd);
 
   if (configExists(cwd) && !options.force) {
     if (!interactive) {

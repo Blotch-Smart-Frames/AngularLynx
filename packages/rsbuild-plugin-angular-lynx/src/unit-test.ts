@@ -261,8 +261,9 @@ export const createBackgroundRealmBuild = ({
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
-  // By real path, as findAppBackgroundModules lists the modules the entry
-  // marks them among.
+  // By real path: a link in the path, to a folder above the entry or to the
+  // file itself, can make the path angular.json names other than the one the
+  // modules are listed by.
   const entries = new Set(appEntries.map(realPath));
   const manifest = path.join(outputPath, 'manifest.json');
   const entry = path.join(outputPath, 'entry.js');
@@ -330,6 +331,10 @@ export const createBackgroundRealmBuild = ({
       ),
     ];
     const tagged = new Set(modules);
+    // The entry marks modules by the path it lists them by.
+    const marked = new Set(
+      modules.filter((file) => entries.has(realPath(file))),
+    );
     fs.mkdirSync(outputPath, { recursive: true });
     fs.writeFileSync(
       entry,
@@ -351,7 +356,7 @@ export const createBackgroundRealmBuild = ({
         (resolvable('@angular/compiler', root)
           ? "import '@angular/compiler';\n"
           : '') +
-        renderBackgroundEntry({ modules, root, appEntries: entries }),
+        renderBackgroundEntry({ modules, root, appEntries: marked }),
     );
     const result = await esbuild
       .build({

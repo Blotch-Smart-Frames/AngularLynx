@@ -1286,6 +1286,65 @@ describe('global-callbacks', () => {
         consoleError.mockRestore();
       });
 
+      // The function and its refs share one wait: a ref the entry never
+      // creates doesn't get a timeout of its own after the function comes.
+      it('fails a call whose function came late within the one timeout, not a second one for the ref', async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+          await import('./background-modules');
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            () =>
+              new Promise<void>(() => {
+                markAppEntryBootstrapped();
+              }),
+            true,
+          ],
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        vi.useFakeTimers();
+        try {
+          const reply = callWithRef(fake);
+          await vi.advanceTimersByTimeAsync(9_000);
+          (globalThis as any).registerWorklet(
+            'background',
+            'mmmmmmmmmm:0',
+            () => 'ran',
+          );
+          await vi.advanceTimersByTimeAsync(1_000);
+
+          expect(fake.dispatched).toHaveLength(1);
+          expect((await reply)['error']).toContain(
+            'MainThreadRef not found on the background thread: mmmmmmmmmm:1.',
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      // A hot update runs the entry again, registering a new function under
+      // the same ID: the held call runs the one there once its refs are.
+      it('runs the function registered when its refs are ready, not the one it found first', async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        (globalThis as any).registerWorklet(
+          'background',
+          'mmmmmmmmmm:0',
+          () => 'updated',
+        );
+        entry.createRef();
+
+        expect((await reply)['returnValue']).toBe('updated');
+      });
+
       it("doesn't hold a call for a ref that already exists", async () => {
         const entry = await loadEntry({ finishes: false });
         entry.createRef();

@@ -17,7 +17,11 @@ type ProductionApp = {
 /**
  * Apps built with AngularLynx that people download from the stores today.
  * The live examples above show what it can draw; these show that it ships.
- * Add an app here once it's live on both stores.
+ *
+ * To add yours, open a pull request (the section's "Add yours" link opens
+ * this file in GitHub's editor, which forks the repository for you): an
+ * entry here, once the app is live on both stores, and its icon at 192 px
+ * in docs/public/showcase/.
  */
 const apps: readonly ProductionApp[] = [
   {
@@ -32,6 +36,13 @@ const apps: readonly ProductionApp[] = [
       'https://play.google.com/store/apps/details?id=ink.blotch.console',
   },
 ];
+
+/**
+ * Where the "Add yours" link goes: this file in GitHub's editor, so a
+ * developer who has shipped an app can propose an entry in one pull request.
+ */
+const addYourAppHref =
+  'https://github.com/Blotch-Smart-Frames/AngularLynx/edit/master/packages/website/src/components/home-comps/in-production/index.tsx';
 
 /**
  * The home page's last word before the call to start: AngularLynx apps in
@@ -82,5 +93,12 @@ export const InProduction: FC = () => (
         </li>
       ))}
     </ul>
+    <p className={styles['add']}>
+      Shipped an app with AngularLynx?{' '}
+      <a href={addYourAppHref} target="_blank" rel="noreferrer">
+        Add yours to the showcase
+      </a>{' '}
+      with a pull request.
+    </p>
   </section>
 );

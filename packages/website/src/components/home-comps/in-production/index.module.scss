@@ -114,6 +114,26 @@
   }
 }
 
+// The invitation under the apps, with its link drawn like the closing
+// banner's GitHub link.
+.frame .add {
+  margin: 32px 0 0;
+  color: var(--home-features-item-desc-color);
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.6;
+
+  a {
+    color: var(--rp-c-brand);
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      text-decoration: underline;
+    }
+  }
+}
+
 @media (max-width: 500px) {
   .frame .app {
     flex-direction: column;

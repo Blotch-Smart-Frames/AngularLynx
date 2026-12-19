@@ -491,6 +491,29 @@ export const fn = backgroundFn(() => 1);
     ]);
   });
 
+  it('writes a manifest without a script, and warns, when a polyfill awaits at top level', async () => {
+    // esbuild builds it, but the `await` lands in the script's wrapper.
+    fs.writeFileSync(file('src/polyfills.ts'), 'await Promise.resolve();\n');
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+      polyfills: [file('src/polyfills.ts')],
+    });
+    const result = await buildSpec(realm.plugin);
+
+    expect(readManifest(realm.manifest)).toEqual({ keys: [] });
+    expect(result.warnings).toEqual([
+      {
+        text: expect.stringMatching(
+          /didn't build for ng test.*doesn't parse \(SyntaxError: .*await/,
+        ),
+        location: null,
+      },
+    ]);
+  });
+
   it('gives each module an import.meta of its own, as a script has none', async () => {
     fs.writeFileSync(
       file('src/app/meta-a.ts'),

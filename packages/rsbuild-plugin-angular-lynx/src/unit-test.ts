@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import {
   findLibraryBackgroundModules,
   renderBackgroundEntry,
@@ -366,8 +367,9 @@ export const createBackgroundRealmBuild = ({
         // realm didn't build for it at all. As `esm`, a module that awaits at
         // top level gets an async initializer the entry's `import()` waits
         // for, as rspack's async modules do in the app's build. The script
-        // imports and exports nothing, so the wrapper holds nothing a script
-        // can't (issue #1521).
+        // imports and exports nothing, but a module it imports up front can
+        // still await at top level, which the wrapper can't hold: see
+        // scriptSyntaxErrors (issue #1521).
         format: 'esm',
         banner: { js: '(() => {' },
         footer: { js: '})();' },
@@ -438,8 +440,10 @@ export const createBackgroundRealmBuild = ({
         errors: error.errors ?? [{ text: String(error) }],
         warnings: [],
       }));
+    const errors =
+      result.errors.length > 0 ? result.errors : scriptSyntaxErrors(script);
     const written: BackgroundRealmManifest =
-      result.errors.length > 0
+      errors.length > 0
         ? { keys: [] }
         : {
             script,
@@ -449,7 +453,7 @@ export const createBackgroundRealmBuild = ({
             }),
           };
     fs.writeFileSync(manifest, JSON.stringify(written));
-    return result.errors;
+    return errors;
   };
 
   return {
@@ -489,6 +493,32 @@ export const createBackgroundRealmBuild = ({
       },
     },
   };
+};
+
+/**
+ * Why the script doesn't parse as the classic script the testing library runs,
+ * if it doesn't. esbuild builds a module the script imports up front, such as
+ * a polyfill, that awaits at top level without an error, as its `esm` format
+ * allows, but the `await` lands in the script's wrapper function, where it's
+ * a syntax error. Reported as a build error, the specs run without the realm,
+ * as when `iife` refused it, rather than with a script that can't start, which
+ * would fail every call to the realm's functions.
+ */
+const scriptSyntaxErrors = (script: string): Message[] => {
+  try {
+    new vm.Script(fs.readFileSync(script, 'utf8'), { filename: script });
+    return [];
+  } catch (error) {
+    return [
+      {
+        text:
+          'its script, which runs as a classic script, ' +
+          `doesn't parse (${String(error)}). A module it imports as it ` +
+          'starts, such as a polyfill, may await at top level, which only ' +
+          'the modules that define background functions can',
+      },
+    ];
+  }
 };
 
 /**

@@ -400,6 +400,28 @@ const cases: readonly Case[] = [
     members: "protected hint = 'given-name';",
     errors: [],
   },
+  // The autocapitalize values the app builds read, as on the web, and any
+  // other string, which compiles as Angular's DOM schema lets it (the field
+  // keeps the platform's capitalization, and a warning in development).
+  {
+    name: 'autocapitalize with a value the app builds read',
+    template:
+      '<input autocapitalize="none" /><input autocapitalize="words" />',
+    members: '',
+    errors: [],
+  },
+  {
+    name: 'autocapitalize bound to the type the field takes',
+    template: '<input [autocapitalize]="caps" />',
+    members: "protected caps: LynxAutocapitalize = 'characters';",
+    errors: [],
+  },
+  {
+    name: 'autocapitalize bound to any string',
+    template: '<input [autocapitalize]="caps" />',
+    members: "protected caps = 'shout';",
+    errors: [],
+  },
   {
     name: 'a handler declared apart from the template',
     template: '<image [src]="url" (bindload)="loaded($event)" />',
@@ -441,7 +463,7 @@ const fixtureSource = [
   "import { LYNX_ELEMENTS } from '../lynx-elements';",
   "import type { ImageLoadDetail } from './element-events';",
   "import type { LynxEvent } from './lynx-event';",
-  "import { type LynxAutocomplete, LynxElementAttributes, type LynxTagElement, type WithPrefixes } from '../../public-api';",
+  "import { type LynxAutocapitalize, type LynxAutocomplete, LynxElementAttributes, type LynxTagElement, type WithPrefixes } from '../../public-api';",
   // A native element of the app's own, `<native-switch>`, typed as the docs
   // say: its attributes from a directive, its events from the tag's entry.
   `

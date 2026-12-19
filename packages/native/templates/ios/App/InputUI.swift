@@ -26,8 +26,22 @@ import XElement
 /// typed. XElement sets their keyboard type and secure entry but leaves
 /// UIKit's text defaults, which capitalize the first letter of a sentence,
 /// so an email keyboard opened shifted and `grace@` became `Grace@`. An
-/// app's `ios-auto-correct` still wins; any other field keeps UIKit's
-/// defaults. Android's email and password input types don't capitalize.
+/// app's `ios-auto-correct` still wins. Android's email and password input
+/// types don't capitalize.
+///
+/// `autocapitalize`, with the web's values, chooses how any other field
+/// capitalizes (`autocapitalizationType`): `none` or `off`, `sentences` or
+/// `on`, `words`, `characters`. Without it, a field keeps UIKit's
+/// `.sentences`, so a `username` field, or a password a Show button turns
+/// into text, needs `autocapitalize="none"`. In order, a field:
+///
+/// 1. with the email keyboard or secure entry is in lowercase, whatever
+///    `autocapitalize` says, as Safari keeps one;
+/// 2. otherwise takes `autocapitalize`, when it's a value the web knows;
+/// 3. otherwise (no value, an empty one or an unknown one) keeps `.sentences`.
+///
+/// Android's `InputUI.kt` reads the same values, and the runtime's
+/// `LynxAutocapitalize` lists them.
 ///
 /// XElementRegistry registers this class for `input`, and everything else is
 /// LynxUIInput's.
@@ -46,6 +60,24 @@ final class InputUI: LynxUIInput {
 
   /// `ios-auto-correct` as the app set it, or nil when it didn't.
   private var autoCorrect: Bool?
+
+  /// `autocapitalize` as the app set it, or nil for UIKit's default.
+  private var requestedCapitalization: UITextAutocapitalizationType?
+
+  /// The capitalization for an `autocapitalize` value, matched as the web
+  /// matches its keywords (whatever their case, untrimmed), or nil for no
+  /// value, an empty one or one the web doesn't know, which leave UIKit's
+  /// default (the runtime warns about an unknown one in development).
+  static func capitalization(for value: String?) -> UITextAutocapitalizationType? {
+    // Spelled out: a bare `.none` here would be the optional's nil.
+    switch value?.lowercased() {
+    case "none", "off": UITextAutocapitalizationType.none
+    case "sentences", "on": .sentences
+    case "words": .words
+    case "characters": .allCharacters
+    default: nil
+    }
+  }
 
   /// The content type for an `autocomplete` token list, or nil for none.
   /// It reads the field name as the web does: the last token, whatever its
@@ -69,6 +101,7 @@ final class InputUI: LynxUIInput {
   @objc static func propSetterLookUp() -> [[String]] {
     [
       ["autocomplete", NSStringFromSelector(#selector(setAutocomplete(_:requestReset:)))],
+      ["autocapitalize", NSStringFromSelector(#selector(setAutocapitalize(_:requestReset:)))],
       // XElement's own sets autocorrect at once, so propsDidUpdate couldn't
       // tell an app's choice from UIKit's default.
       ["ios-auto-correct", NSStringFromSelector(#selector(setAutoCorrect(_:requestReset:)))],
@@ -87,6 +120,13 @@ final class InputUI: LynxUIInput {
     if field.isFirstResponder { field.reloadInputViews() }
   }
 
+  /// Applied in propsDidUpdate, once `type` has set the keyboard and secure
+  /// entry, whichever order the attributes came in. Removing it gives
+  /// UIKit's default back.
+  @objc func setAutocapitalize(_ value: Any?, requestReset: Bool) {
+    requestedCapitalization = requestReset ? nil : Self.capitalization(for: value as? String)
+  }
+
   /// Applied in propsDidUpdate, once `type` has set the keyboard, whichever
   /// order the attributes came in. Removing it gives UIKit's default back.
   @objc func setAutoCorrect(_ value: Any?, requestReset: Bool) {
@@ -97,7 +137,10 @@ final class InputUI: LynxUIInput {
     super.propsDidUpdate()
     let field = view()
     let asTyped = field.keyboardType == .emailAddress || field.isSecureTextEntry
-    let capitalization: UITextAutocapitalizationType = asTyped ? .none : .sentences
+    // The order in the class's comment: an address or a password as typed,
+    // then the app's `autocapitalize`, then UIKit's default.
+    let capitalization: UITextAutocapitalizationType =
+      asTyped ? .none : requestedCapitalization ?? .sentences
     let correction: UITextAutocorrectionType =
       autoCorrect.map { $0 ? .yes : .no } ?? (asTyped ? .no : .default)
     guard
@@ -107,7 +150,8 @@ final class InputUI: LynxUIInput {
     field.autocapitalizationType = capitalization
     field.autocorrectionType = correction
     // A keyboard reads these as it opens: one already up is told they
-    // changed, as when a Show button turns a password into text.
+    // changed, as when a Show button turns a password into text, or
+    // `autocapitalize` changes.
     if field.isFirstResponder { field.reloadInputViews() }
   }
 }

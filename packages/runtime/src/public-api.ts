@@ -198,6 +198,7 @@ export {
   LynxIf,
   LynxImage,
   LynxInlineTruncation,
+  type LynxAutocapitalize,
   type LynxAutocomplete,
   LynxInput,
   LynxInputValueAccessor,

@@ -34,16 +34,31 @@ import com.lynx.xelement.input.LynxUIInput
  *   from a text message. XElement sets no hints, so a password manager had
  *   to guess from the input type, and couldn't tell a new password from
  *   the current one. iOS's `InputUI.swift` reads the same tokens.
+ * - `autocapitalize`, with the web's values, asks the keyboard for capitals
+ *   (`TYPE_TEXT_FLAG_CAP_SENTENCES`, `_WORDS`, `_CHARACTERS`). XElement's
+ *   input types carry none, so a name field couldn't start with a capital.
+ *   iOS's `InputUI.swift` reads the same values.
  *
  * XElement's `type` setter is final, so the input type is corrected after
  * each update's props, in onPropsUpdated, rather than in place of it.
  */
 class InputUI(context: LynxContext) : LynxUIInput(context) {
     private var incognito = false
+    private var capitalization = 0
 
     @LynxProp(name = "android-incognito", defaultBoolean = false)
     fun setIncognito(value: Boolean) {
         incognito = value
+    }
+
+    /**
+     * Applied in onPropsUpdated with the rest of the input type, once
+     * XElement's `type` has set it. Lynx passes null when the attribute is
+     * taken away, which takes the flag away again.
+     */
+    @LynxProp(name = "autocapitalize")
+    fun setAutocapitalize(value: String?) {
+        capitalization = capitalization(value)
     }
 
     /**
@@ -63,7 +78,7 @@ class InputUI(context: LynxContext) : LynxUIInput(context) {
     override fun onPropsUpdated() {
         super.onPropsUpdated()
         val view = mView ?: return
-        val wanted = keyboardSettings(view.inputType, view.imeOptions, incognito)
+        val wanted = keyboardSettings(view.inputType, view.imeOptions, incognito, capitalization)
         if (wanted.inputType == view.inputType && wanted.imeOptions == view.imeOptions) {
             return
         }
@@ -108,18 +123,70 @@ internal data class KeyboardSettings(val inputType: Int, val imeOptions: Int)
 
 /**
  * The keyboard settings an input should have, from what XElement set: a text
- * variation given its class, and personalized learning off when [incognito].
+ * variation given its class, a text field's [capitalization] flag (from
+ * `autocapitalize`), and personalized learning off when [incognito].
  */
-internal fun keyboardSettings(inputType: Int, imeOptions: Int, incognito: Boolean): KeyboardSettings {
+internal fun keyboardSettings(
+    inputType: Int,
+    imeOptions: Int,
+    incognito: Boolean,
+    capitalization: Int = 0,
+): KeyboardSettings {
     val classless = inputType and InputType.TYPE_MASK_CLASS == 0 &&
         inputType and InputType.TYPE_MASK_VARIATION != 0
-    val type = if (classless) inputType or InputType.TYPE_CLASS_TEXT else inputType
+    val classed = if (classless) inputType or InputType.TYPE_CLASS_TEXT else inputType
+    val type = capitalized(classed, capitalization)
     val options = if (incognito) {
         imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
     } else {
         imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING.inv()
     }
     return KeyboardSettings(type, options)
+}
+
+/** Every `TYPE_TEXT_FLAG_CAP_*` flag, to take the one a field had away. */
+private const val CAP_FLAGS = InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
+    InputType.TYPE_TEXT_FLAG_CAP_WORDS or
+    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+
+/**
+ * The text variations the web never capitalizes, whatever `autocapitalize`
+ * says: an address or a password is taken as typed.
+ */
+private val AS_TYPED = setOf(
+    InputType.TYPE_TEXT_VARIATION_PASSWORD,
+    InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+    InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+    InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+    InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+    InputType.TYPE_TEXT_VARIATION_URI,
+)
+
+/**
+ * The `TYPE_TEXT_FLAG_CAP_*` flag for an `autocapitalize` value, matched as
+ * the web matches its keywords (whatever their case, untrimmed), or 0 for
+ * none. `none` and `off` ask for no capitals, which is what Android's
+ * keyboards give a field without a flag; so does no value, an empty one or
+ * one the web doesn't know (the runtime warns about that in development).
+ */
+internal fun capitalization(value: String?): Int = when (value?.lowercase()) {
+    "sentences", "on" -> InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+    "words" -> InputType.TYPE_TEXT_FLAG_CAP_WORDS
+    "characters" -> InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+    else -> 0
+}
+
+/**
+ * [inputType] with [flag] as its only capitalization flag, when it's a text
+ * field the web would capitalize. Any other class is kept as it is: a
+ * number's flags share bits with the text flags (`TYPE_NUMBER_FLAG_SIGNED`
+ * is `TYPE_TEXT_FLAG_CAP_CHARACTERS`'s), and a phone number has no letters.
+ */
+private fun capitalized(inputType: Int, flag: Int): Int {
+    if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return inputType
+    val uncapitalized = inputType and CAP_FLAGS.inv()
+    if (inputType and InputType.TYPE_MASK_VARIATION in AS_TYPED) return uncapitalized
+    return uncapitalized or flag
 }
 
 /**

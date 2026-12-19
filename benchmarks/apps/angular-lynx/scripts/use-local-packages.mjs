@@ -208,9 +208,16 @@ const overrides = Object.fromEntries(
     ([name]) => !specs.has(name),
   ),
 );
-// In publish order, as `specs` is, so the order doesn't change from run to run.
 for (const [name, spec] of specs) if (reached.has(name)) overrides[name] = spec;
-packageJson.overrides = overrides;
+// Sorted as the root format check (oxfmt) sorts them, so the package.json this
+// writes is committed as it is: in publish order, which is how `specs` has
+// them, CI's `format` job failed (#1459). oxfmt compares the names by code
+// point, not as `localeCompare()` does for devDependencies above: they differ
+// on punctuation (oxfmt puts `a-b` before `a_b`), and npm doesn't reorder
+// overrides when it installs, so nothing else would correct them.
+packageJson.overrides = Object.fromEntries(
+  Object.entries(overrides).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+);
 writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
 console.log('updated package.json');
 

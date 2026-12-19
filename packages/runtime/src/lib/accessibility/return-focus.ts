@@ -7,11 +7,10 @@ import type { ElementRef } from '../types/lynx';
 import { recentActivation } from './activation';
 import {
   REQUEST_FOCUS,
-  focusRequestCount,
+  forgetFocusRequest,
   lastFocusRequest,
-  watchFocusRequests,
 } from './focus-requests';
-import { isLeftScreen } from './left-screens';
+import { CURRENT_PAGE, isLeftScreen } from './left-screens';
 import { isWithin, upFrom } from './tree';
 
 /**
@@ -24,7 +23,7 @@ export type ReturnFocus = {
    * opens it, for a modal that knows; otherwise it's the one the user
    * activated last, up to 5 seconds before.
    */
-  opened(presenter?: object | null): void;
+  opened(presenter?: NgElementRef | null): void;
   /**
    * Call it as the modal hides, in the same turn as the change that hides
    * it: the reader moves once that's on the screen.
@@ -43,7 +42,17 @@ const reads = (element: ElementRef, name: string, value: boolean): boolean =>
 
 const tagOf = (element: ElementRef): string => __GetTag(element).toLowerCase();
 
+/**
+ * A page that's leaving stays on the screen until its animation ends, though
+ * Angular has destroyed it, or the router left it.
+ */
+const isLeaving = (element: ElementRef): boolean => {
+  const wrapper = LynxElement.byUniqueId(__GetElementUniqueID(element));
+  return !!wrapper && (wrapper.isDestroyed || isLeftScreen(wrapper));
+};
+
 const isHidden = (element: ElementRef): boolean =>
+  isLeaving(element) ||
   reads(element, 'accessibility-elements-hidden', true) ||
   (tagOf(element) === 'overlay' && reads(element, 'visible', false)) ||
   // The testing library's environment has no computed styles of Lynx's.
@@ -58,17 +67,13 @@ const isStop = (element: ElementRef): boolean =>
 
 /**
  * Whether the user can get to `element`: it's on the page, nothing hides it,
- * and it isn't going. A page that's leaving stays on the screen until its
- * animation ends, though Angular has destroyed it, or the router left it.
+ * and it isn't leaving.
  */
 const isShowing = (element: ElementRef): boolean => {
   const page = __GetElementUniqueID(__GetPageElement());
   for (const el of upFrom(element)) {
     if (isHidden(el)) return false;
-    const id = __GetElementUniqueID(el);
-    if (id === page) return true;
-    const wrapper = LynxElement.byUniqueId(id);
-    if (wrapper && (wrapper.isDestroyed || isLeftScreen(wrapper))) return false;
+    if (__GetElementUniqueID(el) === page) return true;
   }
   return false;
 };
@@ -105,6 +110,7 @@ const modals: ModalFocus[] = [];
 class ModalFocus implements ReturnFocus {
   readonly #host: LynxElement;
   readonly #target: () => string | null | undefined;
+  readonly #currentPage = inject(CURRENT_PAGE, { optional: true });
   /**
    * The control that opened it, then the one that opened the modal that's in,
    * and so on down to the page's: the first still there gets the reader. A
@@ -112,9 +118,8 @@ class ModalFocus implements ReturnFocus {
    * open again from elsewhere, before this one closes. Weak, as they can go.
    */
   #openers: readonly WeakRef<LynxElement>[] = [];
-  /** How many times the reader had been sent somewhere as it opened. */
-  #requests = 0;
-  #unwatch: (() => void) | undefined;
+  /** The router's page as it opened. */
+  #page: unknown;
   #cancel: (() => void) | undefined;
 
   constructor(host: LynxElement, target: () => string | null | undefined) {
@@ -126,10 +131,11 @@ class ModalFocus implements ReturnFocus {
     return this.#openers;
   }
 
-  opened(presenter?: object | null): void {
+  opened(presenter?: NgElementRef | null): void {
+    const element: unknown = presenter?.nativeElement;
     const opener =
       recentActivation() ??
-      (presenter instanceof LynxElement ? presenter : undefined);
+      (element instanceof LynxElement ? element : undefined);
     // Opened again by a control inside it, as from a button that closed it:
     // the reader still came from where it first did.
     if (!opener) {
@@ -148,8 +154,8 @@ class ModalFocus implements ReturnFocus {
     }
     this.#forget();
     modals.push(this);
-    this.#unwatch = watchFocusRequests();
-    this.#requests = focusRequestCount();
+    this.#page = this.#currentPage?.();
+    forgetFocusRequest();
   }
 
   closed(): void {
@@ -157,8 +163,11 @@ class ModalFocus implements ReturnFocus {
     // Until then the modal's window may still be up and its exclusive focus
     // on, and a reader sent elsewhere doesn't go. Both end in the flush this
     // waits for, and native runs a UI method after what the flush changed.
-    this.#cancel = afterFrame(() => {
-      const target = this.#destination();
+    const cancel = afterFrame(async () => {
+      const moved = await this.#appMovedReader();
+      // Opened again as it waited for native's answer.
+      if (this.#cancel !== cancel) return;
+      const target = moved ? undefined : this.#destination();
       this.#forget();
       // It only rejects when native refuses: with no screen reader on, as
       // Android answers. Nothing went wrong then, so nothing is reported.
@@ -166,6 +175,7 @@ class ModalFocus implements ReturnFocus {
         new MainThreadElement(target).invoke(REQUEST_FOCUS).catch(() => {});
       }
     });
+    this.#cancel = cancel;
   }
 
   /**
@@ -174,14 +184,11 @@ class ModalFocus implements ReturnFocus {
   #forget(): void {
     this.#cancel?.();
     this.#cancel = undefined;
-    this.#unwatch?.();
-    this.#unwatch = undefined;
     const index = modals.indexOf(this);
     if (index >= 0) modals.splice(index, 1);
   }
 
   #destination(): ElementRef | undefined {
-    if (this.#appMovedReader()) return undefined;
     // A modal open over an element keeps the reader from it, unless the modal
     // is on a screen the app has left: another tab, say.
     const top = modals
@@ -190,7 +197,8 @@ class ModalFocus implements ReturnFocus {
           modal !== this && !modal.#cancel && isShowing(modal.#host.element),
       )
       .at(-1);
-    const selector = this.#target();
+    // Another page can have an element the same selector finds.
+    const selector = this.#page === this.#currentPage?.() && this.#target();
     const found = [
       ...(selector ? matches(selector) : []),
       ...this.#openers
@@ -204,16 +212,17 @@ class ModalFocus implements ReturnFocus {
   }
 
   /**
-   * Whether the reader was last sent somewhere outside this modal that's
-   * still there: by the app, or by a modal that opened since.
+   * Whether the app sent the reader somewhere outside this modal that's still
+   * there, since a modal last opened. If native hasn't answered yet, it waits.
    */
-  #appMovedReader(): boolean {
+  async #appMovedReader(): Promise<boolean> {
     const request = lastFocusRequest();
+    const to = request && LynxElement.byUniqueId(request.id)?.element;
     return (
-      !!request &&
-      request.order > this.#requests &&
-      !isWithin(this.#host, request.element) &&
-      isShowing(request.element)
+      !!to &&
+      !isWithin(this.#host, to) &&
+      isShowing(to) &&
+      (await request.moved)
     );
   }
 }
@@ -230,8 +239,9 @@ class ModalFocus implements ReturnFocus {
  *
  * It leaves the reader alone when the control is gone, or on a screen the
  * app has left, when the app has moved the reader itself with
- * `LynxAccessibility.requestFocus()`, and when another modal has opened. With
- * no screen reader on, it does nothing: it's not the keyboard's focus.
+ * `LynxAccessibility.requestFocus()` (not from the background thread, which
+ * isn't seen), and when another modal has opened. With no screen reader on,
+ * it does nothing: it's not the keyboard's focus.
  *
  * @usageNotes
  * ```ts

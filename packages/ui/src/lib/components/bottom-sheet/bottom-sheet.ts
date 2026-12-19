@@ -626,7 +626,8 @@ export class UiBottomSheet implements OnDestroy {
     const isOpen = this.open();
     if (isOpen) {
       this.#hasBeenOpen = true;
-      this.#returnFocus.opened(untracked(this.#source));
+      const source = untracked(this.#source);
+      this.#returnFocus.opened(source && new ElementRef(source));
       this.#doOpen();
     } else if (this.#hasBeenOpen) {
       this.#doClose();
@@ -1821,13 +1822,13 @@ export class UiBottomSheet implements OnDestroy {
     this.overlayVisible.set(false);
     this.#returnFocus.closed();
     this.#rest();
+    this.detent.set(undefined);
     this.closed.emit();
   }
 
   /**
    * Puts the sheet back as it is between openings: at its docked position,
-   * out of sight, so it opens from off-screen, at its first detent unless
-   * the app sets another.
+   * out of sight, so it opens from off-screen.
    */
   #rest(): void {
     this.#presented.set(false);
@@ -1838,7 +1839,6 @@ export class UiBottomSheet implements OnDestroy {
     this.#visibleHeight.set(null);
     this.dragOffset.set(0);
     this.#restingAt = undefined;
-    this.detent.set(undefined);
   }
 
   /**

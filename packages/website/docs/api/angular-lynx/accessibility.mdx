@@ -87,7 +87,7 @@ function injectReturnFocus(
 ): ReturnFocus;
 
 type ReturnFocus = {
-  opened(presenter?: object | null): void;
+  opened(presenter?: ElementRef | null): void;
   closed(): void;
 };
 ```
@@ -124,8 +124,8 @@ export class Modal {
 ```
 
 - **Call it** in an injection context, in the component or directive that holds the modal's content. Destroying that counts as closing the modal.
-- **`target`:** a signal, such as an input, or any function that gives a selector. It's read once the modal has closed, so the element can be one that appears then. The first element on the screen that matches gets the screen reader. Without one, it goes back to the control that opened the modal.
-- **`opened(presenter)`:** call it as the modal starts to open. The control is the last one the user activated, up to 5 seconds before, or else `presenter`, an element, when you know it.
+- **`target`:** a signal, such as an input, or any function that gives a selector. It's read once the modal has closed, so the element can be one that appears then, in any component on the page the modal opened on. The first element on the screen that matches gets the screen reader. Without one, it goes back to the control that opened the modal.
+- **`opened(presenter)`:** call it as the modal starts to open. The control is the last one the user activated, up to 5 seconds before, or else `presenter`, an `ElementRef`, when you know it.
 - **`closed()`:** call it as the modal hides, in the same turn as the change that hides it. The screen reader moves once that change is on the screen.
 - **When the phone refuses,** as Android does with no screen reader on, nothing happens and no error is reported.
 

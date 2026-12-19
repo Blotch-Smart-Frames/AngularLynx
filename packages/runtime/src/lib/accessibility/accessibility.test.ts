@@ -198,6 +198,7 @@ describe('LynxAccessibility', () => {
       querySelector = vi.fn().mockReturnValue({ id: 'target' });
       vi.stubGlobal('__MAIN_THREAD__', true);
       vi.stubGlobal('__GetPageElement', () => ({ id: 'page' }));
+      vi.stubGlobal('__GetElementUniqueID', () => 1);
       vi.stubGlobal('__QuerySelector', querySelector);
       vi.stubGlobal('__InvokeUIMethod', invokeUIMethod);
       vi.stubGlobal('__FlushElementTree', vi.fn());

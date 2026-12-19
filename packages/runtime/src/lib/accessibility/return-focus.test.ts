@@ -3,7 +3,7 @@ import { ElementRef, Injector, runInInjectionContext } from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxElement } from '../lynx-element';
 import { MainThreadElement } from '../main-thread/main-thread-element';
-import { noteScreenLeft, noteScreenShown } from './left-screens';
+import { CURRENT_PAGE, noteScreenLeft, noteScreenShown } from './left-screens';
 import { injectReturnFocus } from './return-focus';
 
 /** A native element: what the runtime reads of one to find its way. */
@@ -26,6 +26,10 @@ const endModals: (() => void)[] = [];
 let sentTo: Native[];
 /** Native's answers still to come, while it's set to answer late. */
 let lateAnswers: (() => void)[] | undefined;
+/** An element native has no UI for. */
+let noUi: Native | undefined;
+/** The router's page. */
+let route: object;
 
 const native = (
   tag: string,
@@ -94,7 +98,10 @@ const modal = (target?: () => string | null | undefined, parent = page) => {
   append(parent, host);
   listen(cancel);
   const injector = Injector.create({
-    providers: [{ provide: ElementRef, useValue: new ElementRef(wrap(host)) }],
+    providers: [
+      { provide: ElementRef, useValue: new ElementRef(wrap(host)) },
+      { provide: CURRENT_PAGE, useValue: () => route },
+    ],
   });
   const focus = runInInjectionContext(injector, () =>
     injectReturnFocus(target),
@@ -109,7 +116,7 @@ const modal = (target?: () => string | null | undefined, parent = page) => {
     host,
     cancel,
     focus,
-    open: (presenter?: object | null) => {
+    open: (presenter?: ElementRef | null) => {
       overlay.attrs['visible'] = true;
       focus.opened(presenter);
       wrap(cancel).invoke('requestAccessibilityFocus');
@@ -146,6 +153,8 @@ describe('injectReturnFocus', () => {
     vi.stubGlobal('__MAIN_THREAD__', true);
     sentTo = [];
     lateAnswers = undefined;
+    noUi = undefined;
+    route = {};
     page = native('page');
     const natives = {
       __GetPageElement: () => page,
@@ -182,7 +191,7 @@ describe('injectReturnFocus', () => {
         const stops =
           el.tag === 'text' ||
           String(el.attrs['accessibility-element']) === 'true';
-        const answer = () => done({ code: stops ? 0 : 1 });
+        const answer = () => done({ code: el === noUi ? 6 : stops ? 0 : 1 });
         if (lateAnswers) lateAnswers.push(answer);
         else answer();
       },
@@ -351,7 +360,7 @@ describe('injectReturnFocus', () => {
     it('is the presenter the modal names, when nothing was tapped', async () => {
       const presenter = button();
       const dialog = modal();
-      dialog.open(wrap(presenter));
+      dialog.open(new ElementRef(wrap(presenter)));
       dialog.close();
       await nextFrame();
       expect(sentTo).toEqual([presenter]);
@@ -359,7 +368,7 @@ describe('injectReturnFocus', () => {
 
     it('is nothing for a presenter that is no Lynx element', async () => {
       const dialog = modal();
-      dialog.open({});
+      dialog.open(new ElementRef({}));
       dialog.close();
       await nextFrame();
       expect(sentTo).toEqual([]);
@@ -418,6 +427,31 @@ describe('injectReturnFocus', () => {
       append(page, notice);
       await nextFrame();
       expect(sentTo).toEqual([notice]);
+    });
+
+    it('is not one on a page the app has gone to', async () => {
+      const opener = button();
+      const dialog = modal(() => '#notice');
+      activate(opener);
+      dialog.open();
+      dialog.close();
+      route = {};
+      detach(opener);
+      append(page, native('text', { id: 'notice' }));
+      await nextFrame();
+      expect(sentTo).toEqual([]);
+    });
+
+    it('is what still shows in it, not what is leaving', async () => {
+      const leaving = native('text');
+      const message = native('text');
+      append(page, native('view', { id: 'notice' }, [leaving, message]));
+      wrap(leaving).markDestroyed();
+      const dialog = modal(() => '#notice');
+      dialog.open();
+      dialog.close();
+      await nextFrame();
+      expect(sentTo).toEqual([message]);
     });
 
     it('is the one showing, of several with the id', async () => {
@@ -570,7 +604,6 @@ describe('injectReturnFocus', () => {
 
     it('goes back when native refused to move it', async () => {
       const opener = button();
-      const moved = button();
       const refused = native('view');
       append(page, refused);
       const dialog = modal();
@@ -585,56 +618,76 @@ describe('injectReturnFocus', () => {
       dialog.close();
       await nextFrame();
       expect(sentTo).toEqual([refused, refused, opener]);
-
-      // One refused after another that wasn't: the reader is where that sent it.
-      activate(opener);
-      dialog.open();
-      wrap(moved).invoke('requestAccessibilityFocus');
-      wrap(refused).invoke('requestAccessibilityFocus');
-      dialog.close();
-      await nextFrame();
-      expect(sentTo).toEqual([moved, refused]);
     });
 
-    it.each<[string, (el: Native) => unknown]>([
+    describe.each<[string, (el: Native) => unknown]>([
       ['LynxElement', (el) => wrap(el).invoke('requestAccessibilityFocus')],
       [
         'MainThreadElement',
         (el) =>
-          new MainThreadElement(el as never).invoke(
-            'requestAccessibilityFocus',
-          ),
+          new MainThreadElement(el as never)
+            .invoke('requestAccessibilityFocus')
+            .catch(() => {}),
       ],
-    ])(
-      'stays where the app sent it, answered only after the close, by %s',
-      async (_, send) => {
+    ])('by %s, and native answers after the close', (_, send) => {
+      const sendsThenCloses = async (elsewhere: Native) => {
         const opener = button();
-        const elsewhere = button();
         const dialog = modal();
         activate(opener);
         dialog.open();
         lateAnswers = [];
-        const sent = send(elsewhere);
+        send(elsewhere);
         dialog.close();
-        expect(lateAnswers).toHaveLength(1);
-        lateAnswers[0]!();
-        await sent;
+        await nextFrame();
+        // Nothing moves the reader until then.
+        expect(sentTo).toEqual([elsewhere]);
+        return { opener, dialog };
+      };
+
+      it('stays where the app sent it', async () => {
+        const elsewhere = button();
+        await sendsThenCloses(elsewhere);
+        lateAnswers![0]!();
         await nextFrame();
         expect(sentTo).toEqual([elsewhere]);
-      },
-    );
+      });
 
-    it('stays where the app sent it while native has yet to answer', async () => {
+      it('goes back if native refused', async () => {
+        const refused = native('view');
+        append(page, refused);
+        // The runtime finds an element by its wrapper, as a template's has.
+        wrap(refused);
+        const { opener } = await sendsThenCloses(refused);
+        lateAnswers![0]!();
+        await nextFrame();
+        expect(sentTo).toEqual([refused, opener]);
+      });
+
+      it('stays in the modal if it opened again meanwhile', async () => {
+        const refused = native('view');
+        append(page, refused);
+        wrap(refused);
+        const { dialog } = await sendsThenCloses(refused);
+        dialog.open();
+        lateAnswers![0]!();
+        await nextFrame();
+        expect(sentTo).toEqual([]);
+      });
+    });
+
+    it('goes back when native has no UI for the element, asked twice', async () => {
       const opener = button();
       const elsewhere = button();
       const dialog = modal();
       activate(opener);
       dialog.open();
-      lateAnswers = [];
+      noUi = elsewhere;
       wrap(elsewhere).invoke('requestAccessibilityFocus');
+      // As the flush that would have made its UI does.
+      LynxElement.commitPendingInvokes();
       dialog.close();
       await nextFrame();
-      expect(sentTo).toEqual([elsewhere]);
+      expect(sentTo).toEqual([elsewhere, elsewhere, opener]);
     });
 
     it('ignores other UI methods', async () => {

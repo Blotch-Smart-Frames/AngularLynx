@@ -15,6 +15,7 @@ import {
 import {
   BaseRouteReuseStrategy,
   RouteReuseStrategy,
+  Router,
   RouterLinkActive,
   ROUTES,
   type Routes,
@@ -24,6 +25,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { LynxLocationStrategy } from './lynx-location-strategy';
 import { LynxPlatformLocation } from './lynx-platform-location';
 import { LynxRouteReuseStrategy } from './lynx-route-reuse-strategy';
+import { CURRENT_PAGE } from '../accessibility/left-screens';
 import { provideRouter } from './lynx-router';
 import { ROUTER_LINK_ACTIVE_CHANGE } from './lynx-router-link-active';
 
@@ -46,6 +48,21 @@ describe('provideRouter', () => {
 
   afterEach(() => {
     TestBed.resetTestingModule();
+  });
+
+  it('tells one page from another, and not one from itself with new parameters', async () => {
+    const injector = createInjector([
+      { path: 'notes/:id', component: class {} },
+      { path: 'login', component: class {} },
+    ]);
+    const page = injector.get(CURRENT_PAGE);
+    const router = injector.get(Router);
+    await router.navigateByUrl('/notes/1');
+    const notes = page();
+    await router.navigateByUrl('/notes/2?edit=1');
+    expect(page()).toBe(notes);
+    await router.navigateByUrl('/login');
+    expect(page()).not.toBe(notes);
   });
 
   describe('provider overrides', () => {

@@ -144,7 +144,7 @@ export class MainThreadElement {
         methodName,
         params ?? {},
         (res: { code: number; data: unknown }) => {
-          answered(res.code);
+          answered?.(res.code);
           if (res.code === 0) {
             resolve(res.data);
           } else {

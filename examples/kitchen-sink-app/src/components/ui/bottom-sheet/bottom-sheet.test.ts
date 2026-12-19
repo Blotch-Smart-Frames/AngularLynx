@@ -883,6 +883,18 @@ describe('UiBottomSheet detents and glass variant', () => {
       expect(style(sheet.panel, 'height')).toBe(`${MEDIUM - 8}px`);
     });
 
+    it('opens at the detent the app sets as it opens it again, before it has closed', async () => {
+      const sheet = await renderDetents();
+      await layOut(sheet);
+      await openSheet(sheet.host);
+      sheet.host.open.set(false);
+      await after(100);
+      sheet.host.detent.set('large');
+      await openSheet(sheet.host);
+      expect(sheet.host.detent()).toBe('large');
+      expect(style(sheet.panel, 'height')).toBe(`${LARGE}px`);
+    });
+
     it('closes when dragged down past its shortest detent, sliding on from the finger', async () => {
       const sheet = await renderDetents();
       await layOut(sheet);

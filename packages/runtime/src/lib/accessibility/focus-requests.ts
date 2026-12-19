@@ -4,52 +4,32 @@ import type { ElementRef } from '../types/lynx';
 export const REQUEST_FOCUS = 'requestAccessibilityFocus';
 
 /**
- * For the calls whose answer says nothing of the reader.
+ * The last time the reader was sent somewhere: the element's id, so it isn't
+ * kept, and whether native moved the reader there, once it has said.
  */
-const ignoreAnswer = (): void => {};
-
-/** How many modals want to know where the reader was sent last. */
-let watchers = 0;
-
-type FocusRequest = { readonly element: ElementRef; readonly order: number };
-
-/** The requests since a modal opened, but for those native refused. */
-let requests: FocusRequest[] = [];
-
-let count = 0;
-
-/**
- * @internal Keeps the requests from now on (see lastFocusRequest), and
- * returns what stops it. While nothing watches, no element is kept.
- */
-export const watchFocusRequests = (): (() => void) => {
-  watchers++;
-  return () => {
-    if (--watchers === 0) requests = [];
-  };
-};
+let last: { readonly id: number; readonly moved: Promise<boolean> } | undefined;
 
 /**
  * @internal Notes a UI method called on `element`, if it's the one that moves
- * a screen reader. Every way the app has of calling it comes through here.
- * Returns what to tell native's answer, a code that's 0 when it did it: Android
- * refuses an element no reader stops on, and the reader stays where it was.
- * Until the answer comes the request counts, as it's on its way.
+ * a screen reader. Every way the main thread has of calling it comes through
+ * here. Returns what to tell the code native answers with, 0 when it moved:
+ * Android refuses an element no reader stops on.
  */
 export const noteFocusRequest = (
   element: ElementRef,
   methodName: string,
-): ((code: number | undefined) => void) => {
-  if (methodName !== REQUEST_FOCUS || watchers === 0) return ignoreAnswer;
-  const request = { element, order: ++count };
-  requests.push(request);
-  return (code) => {
-    if (code) requests = requests.filter((other) => other !== request);
-  };
+): ((code: number | undefined) => void) | undefined => {
+  if (methodName !== REQUEST_FOCUS) return undefined;
+  let answer: ((code: number | undefined) => void) | undefined;
+  const moved = new Promise<boolean>((resolve) => {
+    answer = (code) => resolve(!code);
+  });
+  last = { id: __GetElementUniqueID(element), moved };
+  return answer;
 };
 
-/** @internal How many requests there have been, to tell which came after. */
-export const focusRequestCount = (): number => count;
+/** @internal Where the reader was last sent, since forgetFocusRequest(). */
+export const lastFocusRequest = () => last;
 
-/** @internal The last request while anything watched (see above). */
-export const lastFocusRequest = (): FocusRequest | undefined => requests.at(-1);
+/** @internal Forgets where it was sent before, as a modal opens. */
+export const forgetFocusRequest = (): void => void (last = undefined);

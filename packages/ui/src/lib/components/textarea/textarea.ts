@@ -13,7 +13,11 @@ import {
   viewChild,
 } from '@angular/core';
 import { type FormValueControl } from '@angular/forms/signals';
-import { type BaseLynxElement, LYNX_ELEMENTS } from '@blotch/angular-lynx';
+import {
+  type BaseLynxElement,
+  LYNX_ELEMENTS,
+  type LynxAutocapitalize,
+} from '@blotch/angular-lynx';
 
 import { type AnimationHandle, shake } from '../../utils/animate';
 import { cn } from '../../utils/cn';
@@ -26,13 +30,15 @@ import { injectIconColor } from '../icon/icon-theme';
   // The host is the field's column. Angular gives a component's host every
   // static attribute the app writes on it, so a class on <ui-textarea> lands
   // there whatever the component does: a column inside the host applied it
-  // twice. A placeholder and an accessibility label land there too, and go:
-  // they belong to the <textarea>, and a second element with one is a second
-  // match for getByPlaceholderText or getByLabelText.
+  // twice. A placeholder, an accessibility label and an autocapitalize land
+  // there too, and go: they belong to the <textarea>, and a second element
+  // with a placeholder or a label is a second match for getByPlaceholderText
+  // or getByLabelText.
   host: {
     '[class]': 'containerClass()',
     '[attr.placeholder]': 'null',
     '[attr.accessibility-label]': 'null',
+    '[attr.autocapitalize]': 'null',
   },
   template: `
     <!-- The <textarea> below carries the label as its accessibility-label, so
@@ -101,6 +107,7 @@ import { injectIconColor } from '../icon/icon-theme';
         [attr.placeholder]="value() ? null : placeholder()"
         [attr.placeholder-color]="placeholderColor()"
         [style.-x-placeholder-color]="placeholderColor()"
+        [autocapitalize]="autocapitalize()"
         [value]="value()"
         [attr.disabled]="disabled() || undefined"
         [maxlength]="maxLength()"
@@ -132,6 +139,17 @@ export class UiTextarea implements FormValueControl<string> {
     alias: 'accessibility-label',
   });
   readonly placeholder = input<string>('');
+  /**
+   * How the keyboard capitalizes what's typed, in the web's
+   * `autocapitalize` values: `sentences` for a message or a note, which
+   * Android's keyboards don't capitalize by themselves, `none` for code. It
+   * reaches the native `<textarea>`, which sets iOS's
+   * `autocapitalizationType` and Android's `TYPE_TEXT_FLAG_CAP_*` flag (see
+   * `<textarea>`'s `autocapitalize`).
+   */
+  readonly autocapitalize = input<
+    LynxAutocapitalize | (string & {}) | undefined
+  >(undefined);
   readonly helperText = input<string>('');
   readonly error = input<string>('');
   readonly disabled = input(false, { transform: booleanAttribute });

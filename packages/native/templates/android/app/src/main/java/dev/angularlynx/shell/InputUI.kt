@@ -6,6 +6,7 @@ import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.EditText
 import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.LynxProp
@@ -37,7 +38,8 @@ import com.lynx.xelement.input.LynxUIInput
  * - `autocapitalize`, with the web's values, asks the keyboard for capitals
  *   (`TYPE_TEXT_FLAG_CAP_SENTENCES`, `_WORDS`, `_CHARACTERS`). XElement's
  *   input types carry none, so a name field couldn't start with a capital.
- *   iOS's `InputUI.swift` reads the same values.
+ *   iOS's `InputUI.swift` reads the same values, and so does `<textarea>`
+ *   (TextAreaUI).
  *
  * XElement's `type` setter is final, so the input type is corrected after
  * each update's props, in onPropsUpdated, rather than in place of it.
@@ -78,31 +80,7 @@ class InputUI(context: LynxContext) : LynxUIInput(context) {
     override fun onPropsUpdated() {
         super.onPropsUpdated()
         val view = mView ?: return
-        val wanted = keyboardSettings(view.inputType, view.imeOptions, incognito, capitalization)
-        if (wanted.inputType == view.inputType && wanted.imeOptions == view.imeOptions) {
-            return
-        }
-        if (wanted.inputType != view.inputType) {
-            // TextView.setInputType() also sets a password's monospace
-            // typeface and its own transformation, and moves the caret to
-            // the start: XElement chose those already, so they're kept.
-            val typeface = view.typeface
-            val transformation = view.transformationMethod
-            val selection = view.selectionStart to view.selectionEnd
-            view.inputType = wanted.inputType
-            view.typeface = typeface
-            view.transformationMethod = transformation
-            if (selection.first >= 0 && selection.second <= view.length()) {
-                view.setSelection(selection.first, selection.second)
-            }
-        }
-        view.imeOptions = wanted.imeOptions
-        // A keyboard reads the settings when the field takes focus: one
-        // already up is told they changed.
-        if (view.isFocused) {
-            val keyboard = view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-            keyboard?.restartInput(view)
-        }
+        view.applyKeyboard(keyboardSettings(view.inputType, view.imeOptions, incognito, capitalization))
     }
 
     companion object {
@@ -118,8 +96,37 @@ class InputUI(context: LynxContext) : LynxUIInput(context) {
     }
 }
 
-/** What an input hands the keyboard: `EditorInfo`'s inputType and imeOptions. */
+/** What a field hands the keyboard: `EditorInfo`'s inputType and imeOptions. */
 internal data class KeyboardSettings(val inputType: Int, val imeOptions: Int)
+
+/**
+ * Gives the field the [wanted] settings, and tells a keyboard that's already
+ * up. TextAreaUI's fields change theirs here too.
+ */
+internal fun EditText.applyKeyboard(wanted: KeyboardSettings) {
+    if (wanted == KeyboardSettings(inputType, imeOptions)) return
+    if (wanted.inputType != inputType) {
+        // TextView.setInputType() also sets a password's monospace
+        // typeface and its own transformation, and moves the caret to
+        // the start: XElement chose those already, so they're kept.
+        val font = typeface
+        val transformation = transformationMethod
+        val selection = selectionStart to selectionEnd
+        inputType = wanted.inputType
+        typeface = font
+        transformationMethod = transformation
+        if (selection.first >= 0 && selection.second <= length()) {
+            setSelection(selection.first, selection.second)
+        }
+    }
+    imeOptions = wanted.imeOptions
+    // A keyboard reads the settings when the field takes focus: one
+    // already up is told they changed.
+    if (isFocused) {
+        val keyboard = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        keyboard?.restartInput(this)
+    }
+}
 
 /**
  * The keyboard settings an input should have, from what XElement set: a text
@@ -181,8 +188,9 @@ internal fun capitalization(value: String?): Int = when (value?.lowercase()) {
  * field the web would capitalize. Any other class is kept as it is: a
  * number's flags share bits with the text flags (`TYPE_NUMBER_FLAG_SIGNED`
  * is `TYPE_TEXT_FLAG_CAP_CHARACTERS`'s), and a phone number has no letters.
+ * Every other flag stays, such as a textarea's `TYPE_TEXT_FLAG_MULTI_LINE`.
  */
-private fun capitalized(inputType: Int, flag: Int): Int {
+internal fun capitalized(inputType: Int, flag: Int): Int {
     if (inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return inputType
     val uncapitalized = inputType and CAP_FLAGS.inv()
     if (inputType and InputType.TYPE_MASK_VARIATION in AS_TYPED) return uncapitalized

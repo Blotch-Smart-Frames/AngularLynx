@@ -159,8 +159,8 @@ const warnUnknownAutocomplete = (changes: SimpleChanges): void => {
 };
 
 /**
- * The `autocapitalize` values the shells' `<input>` reads, as the web spells
- * them: how its keyboard capitalizes. `none` and `off` give no capitals,
+ * The `autocapitalize` values the shells' `<input>` and `<textarea>` read, as
+ * the web spells them: how the keyboard capitalizes. `none` and `off` give no capitals,
  * `sentences` and `on` capitalize each sentence's first letter, `words`
  * each word's, and `characters` every letter.
  */
@@ -174,7 +174,8 @@ export type LynxAutocapitalize =
 
 /**
  * Every {@link LynxAutocapitalize} value, for the development warning. The
- * shells keep their own copies of the list (`InputUI.kt`, `InputUI.swift`).
+ * shells keep their own copies of the list (`InputUI.kt`, `InputUI.swift`),
+ * which their `<textarea>` shares.
  */
 const AUTOCAPITALIZE_VALUES: ReadonlySet<string> = new Set<LynxAutocapitalize>([
   'none',
@@ -192,7 +193,10 @@ const AUTOCAPITALIZE_VALUES: ReadonlySet<string> = new Set<LynxAutocapitalize>([
  * ASCII case-insensitively, untrimmed, as the shells do; an empty value is
  * the platform's capitalization on the web too, so it isn't warned about.
  */
-const warnUnknownAutocapitalize = (changes: SimpleChanges): void => {
+const warnUnknownAutocapitalize = (
+  tag: 'input' | 'textarea',
+  changes: SimpleChanges,
+): void => {
   if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
   const value: unknown = changes['autocapitalize']?.currentValue;
   if (
@@ -203,7 +207,7 @@ const warnUnknownAutocapitalize = (changes: SimpleChanges): void => {
     return;
   }
   console.warn(
-    `<input autocapitalize="${value}">: the app builds read only ${[
+    `<${tag} autocapitalize="${value}">: the app builds read only ${[
       ...AUTOCAPITALIZE_VALUES,
     ].join(
       ', ',
@@ -270,7 +274,7 @@ export class LynxInput extends LynxElementBase {
     // whether native has made its UI yet or not (see LynxElement's
     // setProperty).
     warnUnknownAutocomplete(changes);
-    warnUnknownAutocapitalize(changes);
+    warnUnknownAutocapitalize('input', changes);
     const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
@@ -419,6 +423,7 @@ export class LynxInput extends LynxElementBase {
     { name: 'bounces', transform: booleanInput },
     { name: 'enable-scroll-bar', transform: booleanInput },
     ...KEYBOARD_SWITCH_INPUTS,
+    'autocapitalize',
     'default-value',
   ],
 })
@@ -430,11 +435,34 @@ export class LynxTextarea extends LynxElementBase {
   override ngOnChanges(changes: SimpleChanges): void {
     // As LynxInput: LynxTextarea shares LynxUIBaseInput as its native base
     // class on both Android and iOS.
+    warnUnknownAutocapitalize('textarea', changes);
     const rest = applyFieldChanges(this.#el, changes);
     if (Object.keys(rest).length) super.ngOnChanges(rest);
   }
 
   declare type?: 'text' | 'number' | 'digit' | 'tel' | 'email';
+  /**
+   * How the keyboard capitalizes what's typed, with the web's values, as
+   * `<input>`'s `autocapitalize` does: `none` or `off`, `sentences` or `on`,
+   * `words`, `characters`.
+   *
+   * An `email` field stays in lowercase whatever it says. With none, an empty
+   * one or a value the app builds don't read, the platform chooses: iOS
+   * capitalizes sentences, and Android doesn't capitalize. So a message or a
+   * note that should start with a capital on Android asks for `sentences`.
+   *
+   * iOS sets the text view's `autocapitalizationType`, and Android adds a
+   * `TYPE_TEXT_FLAG_CAP_*` flag to a text field's input type (not a
+   * `number`, `digit` or `tel` one). App builds only (`ng build
+   * --platform`): it comes from the shells' `<textarea>` (`TextAreaUI`), so
+   * Lynx Explorer and apps that embed Lynx themselves ignore it. The web
+   * preview's `<x-textarea>` doesn't hand it to its `<textarea>` yet.
+   *
+   * Any other string compiles, as Angular's DOM schema lets it, and warns
+   * in development. `string & {}` keeps the values above in an editor's
+   * completion.
+   */
+  declare autocapitalize?: LynxAutocapitalize | (string & {});
   declare placeholder?: string;
   declare value?: string;
   /**

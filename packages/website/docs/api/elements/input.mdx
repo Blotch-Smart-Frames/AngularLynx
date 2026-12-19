@@ -118,7 +118,7 @@ Write a `boolean` attribute bound, or as a static attribute, which reads as Angu
 - **Give a username, and a password with a Show button, `autocapitalize="none"`.** A shown password is a `text` field, so on iOS it would capitalize the first letter typed into it (`hunter2` would be `Hunter2`), as a `username` field would.
 - **`number`, `digit` and `tel` fields have no letters,** so they ignore it.
 - **The values are matched as the web matches them:** whatever their case, but not trimmed. Another string compiles, as on the web, and warns in development. The type, `LynxAutocapitalize | (string & {})`, offers the values above in your editor's completion.
-- **App builds only** (`ng build --platform ios|android`): the shells' `<input>` reads it (`InputUI.kt`, `InputUI.swift`), so Lynx Explorer and apps that embed Lynx themselves ignore it. The web preview's `<input>` doesn't get it yet: Lynx for Web's `<x-input>` (web-elements 0.12.22) doesn't hand it on, and a desktop browser doesn't capitalize anyway. `<textarea>` doesn't take it yet.
+- **App builds only** (`ng build --platform ios|android`): the shells' `<input>` reads it (`InputUI.kt`, `InputUI.swift`), so Lynx Explorer and apps that embed Lynx themselves ignore it. The web preview's `<input>` doesn't get it yet: Lynx for Web's `<x-input>` (web-elements 0.12.22) doesn't hand it on, and a desktop browser doesn't capitalize anyway. [`<textarea>`](/api/elements/textarea#capitalization) takes the same values.
 
 ### Bind the value
 

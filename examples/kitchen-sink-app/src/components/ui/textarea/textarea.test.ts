@@ -181,6 +181,50 @@ describe('UiTextarea', () => {
     addInlineStyle.mockRestore();
   });
 
+  it('gives its field no autocapitalize when none is set', async () => {
+    const setAttribute = vi.spyOn(lynxMainThread(), '__SetAttribute');
+    const { field } = await renderTextarea();
+    expect(field().hasAttribute('autocapitalize')).toBe(false);
+    expect(setAttribute).not.toHaveBeenCalledWith(
+      field(),
+      'autocapitalize',
+      expect.anything(),
+    );
+    setAttribute.mockRestore();
+  });
+
+  // #1568 gave <textarea> autocapitalize, so a note can open its keyboard
+  // with a capital on Android too; a <ui-textarea> passes it on.
+  it("chooses how its field's keyboard capitalizes", async () => {
+    @Component({
+      imports: [UiTextarea],
+      template: `
+        <ui-textarea label="Snippet" autocapitalize="none" />
+        <ui-textarea label="Notes" [autocapitalize]="notes()" />
+      `,
+    })
+    class CapsHost {
+      readonly notes = signal<string | undefined>('sentences');
+    }
+
+    const { componentRef, container, getByRole } = await render(CapsHost);
+    const host = componentRef.instance as CapsHost;
+    const snippet = getByRole('textbox', { name: 'Snippet' });
+    const notes = getByRole('textbox', { name: 'Notes' });
+    expect(snippet.getAttribute('autocapitalize')).toBe('none');
+    expect(notes.getAttribute('autocapitalize')).toBe('sentences');
+    // Only the native fields carry it: the hosts drop their copy.
+    expect(container.querySelectorAll('[autocapitalize]')).toHaveLength(2);
+
+    host.notes.set('characters');
+    await waitForUpdate();
+    expect(notes.getAttribute('autocapitalize')).toBe('characters');
+
+    host.notes.set(undefined);
+    await waitForUpdate();
+    expect(notes.hasAttribute('autocapitalize')).toBe(false);
+  });
+
   it('updates `value` and emits `changed` as the user types', async () => {
     const { host, field } = await renderTextarea();
     // Lynx puts the typed text in the event's detail, not on its target.

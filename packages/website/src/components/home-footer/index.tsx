@@ -17,7 +17,7 @@ export const HomeFooter: FC = () => (
           which would otherwise take the capitals of "Smart Frames" from
           the CSS and read them as initials. */}
       <a
-        href="https://blotch.app"
+        href="https://blotch.ink"
         target="_blank"
         rel="noreferrer"
         aria-label="Blotch Smart Frames"

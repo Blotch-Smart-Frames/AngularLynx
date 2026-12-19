@@ -1422,6 +1422,8 @@ So `injectReturnFocus()` (`packages/runtime/src/lib/accessibility/return-focus.t
 
 `requestAccessibilityFocus` runs after the operations of the flush before it, and an Android overlay's dialog closes in that flush, so the call waits for the flush (`afterFrame`) and for no set time. Android refuses the call on an element that isn't an accessibility element, and with no screen reader on. A control whose `<view>` hears the tap often isn't one, as `ui-button`'s isn't, so the helper asks for the first element inside it that is, or the nearest around it.
 
+TalkBack 17 does part of this by itself: it remembers the focus of each window, so when an `<overlay>`, which is a window of its own on Android, closes, it goes back to the control that opened it if that's still there (seen with a plain `<overlay>` on an Android 17 emulator). It can't know of a target the app names.
+
 ---
 
 ## `accessibility-traits` takes a comma list on iOS, and a single trait on Android

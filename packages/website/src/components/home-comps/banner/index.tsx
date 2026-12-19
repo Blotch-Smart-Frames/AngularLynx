@@ -9,10 +9,13 @@ export const Banner: React.FC = () => {
         Start building with{' '}
         <span className={styles['angular-lynx-text']}>AngularLynx</span>
       </p>
-      {/* State the project's maturity where people decide to try it. */}
+      {/* State the project's maturity where people decide to try it: it
+          ships, in apps people install from the stores (the showcase just
+          above). */}
       <p className={styles['banner-desc']}>
-        Built for Angular 22, and most of it already works. Find a missing
-        piece? Tell us on{' '}
+        Built for Angular 22, fast on the phone, and already in production on
+        the App Store and Google Play. Want something it doesn't do yet? Tell us
+        on{' '}
         <a
           href="https://github.com/Blotch-Smart-Frames/AngularLynx/issues"
           target="_blank"

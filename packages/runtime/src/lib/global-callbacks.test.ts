@@ -1061,6 +1061,93 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('pong');
     });
 
+    // Issue #1578: a module that imports an entry that awaits its bootstrap
+    // never runs on the background thread, as its code waits for the entry's.
+    // Calls to every other module's functions waited for it for good.
+    it('answers a call to another module once the entry bootstraps, though a module that imports the entry never loads', async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/counter.ts',
+          async () => {
+            (globalThis as any).registerWorklet(
+              'background',
+              '3f9a1c2b7d:0',
+              () => 'counted',
+            );
+          },
+        ],
+        // Imports src/main.ts, so it waits for the entry, which never ends.
+        ['5e6f7a8b9c', 'src/app/uses-main.ts', () => new Promise(() => {})],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+
+      expect((await reply)['returnValue']).toBe('counted');
+    });
+
+    it('says why a function in a module that imports the entry never came, after the timeout', async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      ɵloadBackgroundModules([
+        ['5e6f7a8b9c', 'src/app/uses-main.ts', () => new Promise(() => {})],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      vi.useFakeTimers();
+      try {
+        const reply = call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '5e6f7a8b9c:0',
+          [],
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect((await reply)['error']).toMatch(
+          /^\[angular-lynx\] Background function not found: 5e6f7a8b9c:0\. It's defined in src\/app\/uses-main\.ts, .*A module that imports the app's entry/,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // A held call runs once the code defining the function has run on: the
     // function may read what the statements below its definition create.
     it("answers a held call to a function that reads a binding the app's entry declares below it", async () => {

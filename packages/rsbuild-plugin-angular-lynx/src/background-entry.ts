@@ -175,7 +175,9 @@ export const createBackgroundEntries = ({
  * wait forever. The runtime waits for a marked module only until it
  * bootstraps, then holds a call to a function the module hasn't defined yet
  * until it does, as one that doesn't await its bootstrap may define one
- * further down (issue #1494).
+ * further down (issue #1494). The wait for the other modules ends there
+ * too, as one that imports the entry never finishes loading either (issue
+ * #1578): a call to one of their values waits for that value alone.
  *
  * @param options.modules - The files to load, in order.
  * @param options.root - The project root, which the files' keys and paths are

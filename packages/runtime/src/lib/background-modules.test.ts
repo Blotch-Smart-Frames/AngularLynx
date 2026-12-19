@@ -243,21 +243,40 @@ describe('afterBackgroundModulesLoad', () => {
     expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
   });
 
-  it("still waits for a module that isn't the app's entry when the entry bootstraps", async () => {
+  // Issue #1578: a module that imports an entry that awaits its bootstrap
+  // never finishes loading either, and held every call for good. A call to
+  // one of its values waits for that value instead (afterAppEntryDefines).
+  it('stops waiting for every module once the entry bootstraps, though one that imports it never settles', async () => {
     const {
       ɵloadBackgroundModules,
       afterBackgroundModulesLoad,
       markAppEntryBootstrapped,
     } = await load();
-    const other = deferred();
     ɵloadBackgroundModules([
-      ['aaaaaaaaaa', 'src/app/a.ts', other.load],
+      ['aaaaaaaaaa', 'src/app/a.ts', () => new Promise(() => {})],
       ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
     ]);
     const run = vi.fn(() => 'ran');
 
     const result = afterBackgroundModulesLoad(run);
+    await settle();
+    expect(run).not.toHaveBeenCalled();
     markAppEntryBootstrapped();
+
+    await expect(result).resolves.toBe('ran');
+    expect(afterBackgroundModulesLoad(() => 'later')).toBe('later');
+  });
+
+  it("still waits for every module until the app's entry bootstraps", async () => {
+    const { ɵloadBackgroundModules, afterBackgroundModulesLoad } = await load();
+    const other = deferred();
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', other.load],
+      ['mmmmmmmmmm', 'src/main.ts', () => Promise.resolve(), true],
+    ]);
+    const run = vi.fn(() => 'ran');
+
+    const result = afterBackgroundModulesLoad(run);
     await settle();
     expect(run).not.toHaveBeenCalled();
     other.settle();
@@ -331,6 +350,93 @@ describe('afterAppEntryDefines', () => {
     await settle();
     return { ...modules, finish };
   };
+
+  /**
+   * Loads `src/app/a.ts`, then an app entry that bootstraps as its import()
+   * is called, so the module is still loading when it does, then
+   * `src/app/c.ts`, which starts loading after the bootstrap. Each module
+   * finishes loading, or fails, when the test says.
+   */
+  const loadWithOthers = async () => {
+    const modules = await load();
+    const finishers: Record<string, (failure?: Error) => void> = {};
+    const loadUntilFinished = (name: string) => () =>
+      new Promise<void>((resolve, reject) => {
+        finishers[name] = (failure) => (failure ? reject(failure) : resolve());
+      });
+    modules.ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', loadUntilFinished('a')],
+      [
+        'mmmmmmmmmm',
+        'src/main.ts',
+        () => {
+          modules.markAppEntryBootstrapped();
+          return new Promise(() => {});
+        },
+        true,
+      ],
+      ['cccccccccc', 'src/app/c.ts', loadUntilFinished('c')],
+    ]);
+    await settle();
+    return { ...modules, finish: finishers };
+  };
+
+  // Issue #1578: such a module may import the entry, and never load, or
+  // await something of its own and define the value after it.
+  it('holds a call to a value of a module still loading when the entry bootstrapped, until it defines it or loads', async () => {
+    const {
+      afterAppEntryDefines,
+      afterBackgroundModulesLoad,
+      noteBackgroundValueDefined,
+      finish,
+    } = await loadWithOthers();
+    const run = vi.fn(() => 'ran');
+
+    expect(afterBackgroundModulesLoad(() => 'free')).toBe('free');
+    const defined = afterAppEntryDefines('aaaaaaaaaa:0', () => false, run);
+    const loaded = afterAppEntryDefines('cccccccccc:0', () => false, run);
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    noteBackgroundValueDefined('aaaaaaaaaa:0');
+    await expect(defined).resolves.toBe('ran');
+    finish['c']!();
+    await expect(loaded).resolves.toBe('ran');
+    // Loaded, it holds nothing.
+    expect(
+      afterAppEntryDefines(
+        'cccccccccc:1',
+        () => false,
+        () => 'at once',
+      ),
+    ).toBe('at once');
+  });
+
+  it("gives up after the timeout on a module that isn't the entry, and the error says why it may never define the value", async () => {
+    const {
+      afterAppEntryDefines,
+      describeBackgroundModuleOf,
+      APP_ENTRY_DEFINE_TIMEOUT_MS,
+    } = await loadWithOthers();
+    vi.useFakeTimers();
+    const run = vi.fn(() => describeBackgroundModuleOf('aaaaaaaaaa:0'));
+
+    const result = afterAppEntryDefines('aaaaaaaaaa:0', () => false, run);
+    vi.advanceTimersByTime(APP_ENTRY_DEFINE_TIMEOUT_MS - 1);
+    expect(run).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+
+    await expect(result).resolves.toBe(
+      " It's defined in src/app/a.ts, which hadn't defined it on the " +
+        'background thread after the call waited 10 seconds for it: it ' +
+        "hasn't finished loading there since the app's entry called " +
+        "bootstrapApplication(). A module that imports the app's entry, " +
+        'directly or through another file, never runs on that thread when ' +
+        'the entry awaits bootstrapApplication(), whose promise never ' +
+        'settles there: move what it imports from the entry into a file of ' +
+        'its own. Otherwise, a top-level await in it, or in a file it ' +
+        "imports, hasn't settled.",
+    );
+  });
 
   it("runs at once for a module that isn't the app's entry, or no module", async () => {
     const { ɵloadBackgroundModules, afterAppEntryDefines } = await load();

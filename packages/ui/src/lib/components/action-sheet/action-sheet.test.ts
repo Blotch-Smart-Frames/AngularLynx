@@ -158,7 +158,7 @@ const renderSheet = async () => {
     ...result,
     host: result.componentRef.instance as ActionSheetHost,
     overlay: container.querySelector('overlay')!,
-    backdrop: container.querySelector('overlay > view')!,
+    backdrop: container.querySelector('overlay > view > view')!,
     panel: container.querySelector('[accessibility-exclusive-focus]')!,
     // A button's pressable tile, its host: the view around its label.
     button: (label: string) => result.getByText(label).parentElement!,

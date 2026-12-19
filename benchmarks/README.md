@@ -51,7 +51,7 @@ milliseconds in every run, and "fully drawn" measures the framework.
 
 ## Results
 
-[`results/ios`](results/ios) holds every run, one CSV per session: `launch-<date>-<app>.csv` for the launches, `mount-<date>-<kind>-<count>-<app>.csv` for the screens of many elements, `scroll-<date>-<app>.csv` for the swipes (a row per swipe), `tap-<date>-<app>.csv`, `update-<date>-<app>.csv`, `busy-<date>-<app>.csv` and `first-tap-<date>-<app>.csv` for the taps (one row per tap, or per launch for the first tap), `size.csv` for the apps' sizes and `apps.json` for their versions. The website's [Benchmarks page](https://angularlynx.js.org/guide/benchmarks) charts them as they are, and `harness/summarize.py` prints the same medians.
+[`results/ios`](results/ios) holds every run, one CSV per session: `launch-<date>-<app>.csv` for the launches, `mount-<date>-<kind>-<count>-<app>.csv` for the screens of many elements, `rows-<date>-angular-native.csv` for Angular Native's 1,000-row benchmark (a row per step of each launch, both apps'), `scroll-<date>-<app>.csv` for the swipes (a row per swipe), `tap-<date>-<app>.csv`, `update-<date>-<app>.csv`, `busy-<date>-<app>.csv` and `first-tap-<date>-<app>.csv` for the taps (one row per tap, or per launch for the first tap), `size.csv` for the apps' sizes and `apps.json` for their versions. The website's [Benchmarks page](https://angularlynx.js.org/guide/benchmarks) charts them as they are (all but the rows benchmark's, which it doesn't chart yet), and `harness/summarize.py` prints the same medians.
 
 Two things the runs showed, which shape how they're read:
 
@@ -61,6 +61,8 @@ Two things the runs showed, which shape how they're read:
 The first session, run while the Mac was building the other apps, is in `results/ios/pilot` and isn't charted.
 
 The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
+
+The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. It isn't charted either.
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
@@ -72,7 +74,8 @@ The check of the tap benchmarks' probe against Instruments' own frames (step 8) 
 
 [`harness/ios_session.py`](harness/ios_session.py) measures every app on
 the iPhone in one session: the Pokédex's launches, the six screens of many
-elements and scrolling. It's meant to take about two hours of phone time,
+elements, Angular Native's 1,000-row benchmark (AngularLynx and Angular
+Native only, below) and scrolling. It's meant to take about two hours of phone time,
 where the sessions per rival below took more than ten (#1455); it hasn't run
 on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
 launches, 50 of mount screens with their installs, and 30 to 80 of
@@ -96,6 +99,7 @@ python3 harness/ios_session.py run --device <UDID> --builds <folder>
 # AngularLynx's rows too, so summarizing those would count them once per rival
 python3 harness/summarize.py results/ios/session-<date>/launch.csv
 python3 harness/summarize.py results/ios/session-<date>/scroll.csv
+python3 harness/summarize.py results/ios/session-<date>/rows.csv
 ```
 
 How it differs from the sessions per rival:
@@ -121,6 +125,17 @@ How it differs from the sessions per rival:
   old fixed count: `--launch-runs 10:20` Pokédex launches,
   `--mount-runs 5:10` per screen and `--scroll-runs 4:10` scroll runs of ten
   swipes, in turns of 5, 5 and 2 (`--launch-turn` and so on).
+- **Angular Native's own benchmark, too.** Angular Native's repository
+  times its renderer with a screen of 1,000 rows and
+  js-framework-benchmark's steps (replace, update every 10th row, select,
+  swap, remove, append, clear), each from its start to the commit that
+  hands native its changes ([`SPEC.md`](SPEC.md), "Rows"). The Angular
+  Native app runs that screen as it is, and the AngularLynx app a port of
+  it, each a build of its own (`rows`): `--rows-runs 10:20` launches in
+  turns of 5, the stop rule watching each launch's steps added up. The
+  app times the steps and hands them to the probe, which puts them in its
+  report, so a launch of it is read as the others are, about 5 s in
+  (`--rows-wait`). `rows.csv` has a row per step of each launch.
 - **The runner stays on the phone** for the whole session (#867): it's
   installed before any benchmark app comes off, so iOS keeps trusting the
   team and doesn't ask for UI automation's approval again.
@@ -143,11 +158,12 @@ ended once it's read, so every launch is a new process, as each recording's
 was.
 
 The rows go to `results/ios/session-<date>/` as they come (`launch.csv`,
-`mount-<kind>-<count>.csv`, `scroll.csv`, every app in each), and at the end
+`mount-<kind>-<count>.csv`, `rows.csv`, `scroll.csv`, every app in each), and at the end
 to one CSV per rival beside the older sessions', with AngularLynx's rows from
 the same session in each, as the Benchmarks page reads them:
-`launch-<date>-<rival>.csv`, `mount-<date>-<kind>-<count>-<rival>.csv` and
-`scroll-<date>-<rival>.csv`, with the same columns as before. Their
+`launch-<date>-<rival>.csv`, `mount-<date>-<kind>-<count>-<rival>.csv`,
+`rows-<date>-angular-native.csv` and `scroll-<date>-<rival>.csv`, with the
+same columns as before. Their
 `first_frame_ms`, `fully_drawn_ms`, `mount_ms`, `memory_mb` and
 `peak_memory_mb` are the app's own numbers, and `thermal_state` is
 `ProcessInfo.thermalState` as the app read it. It replaces only the per-rival CSVs it
@@ -291,6 +307,29 @@ python3 harness/ios_tap.py --device <UDID> --bench tap --runs 1 \
   --app react-lynx=com.angularlynx.bench.rival="$rival" \
   --out results/ios/probe-check/tap-<date>-react-lynx.csv
 python3 harness/ios_probe_check.py <folder>/*.trace
+
+# 9. The scroll metric's frame rate split into the app's frames and the
+#    screen's swaps (#996): one app at a time, its Pokédex installed beside
+#    the scroll test's runner, built as ios_scroll.py builds it, and launched
+#    once by testWarmUp for the local network prompt. testSwipe swipes as
+#    testScroll does, with no metrics, while Instruments records. It closes
+#    the app if it's open, so xctrace launches the app only once testSwipe
+#    prints BENCH_SWIPE_READY. With Time Profiler, xctrace (Xcode 27.2) says
+#    the recording failed, but saves it
+xcodebuild build-for-testing -project harness/ios-scroll/ScrollBench.xcodeproj \
+  -scheme ScrollBench -destination id=<UDID> -derivedDataPath <folder>/runner \
+  DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates
+TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
+  -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
+  -only-testing:ScrollBench/ScrollBench/testWarmUp
+TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
+  -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
+  -only-testing:ScrollBench/ScrollBench/testSwipe > <folder>/swipe.log &
+until grep -q BENCH_SWIPE_READY <folder>/swipe.log; do sleep 0.2; done
+xcrun xctrace record --device <UDID> --instrument Display --instrument Hitches \
+  --instrument 'Time Profiler' --no-prompt --time-limit 22s \
+  --output <folder>/<app>.trace --launch -- <bundle id>
+python3 harness/ios_frame_check.py <folder>/*.trace
 ```
 
 The tap benchmarks need [XcodeGen](https://github.com/yonaskolb/XcodeGen)

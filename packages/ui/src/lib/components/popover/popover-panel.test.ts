@@ -296,6 +296,18 @@ describe('UiPopoverPanel', () => {
     expect(invoke).not.toHaveBeenCalled();
   });
 
+  it('keeps its page marker a native view, which Lynx can measure', async () => {
+    const { container } = await renderPanel();
+    const page = [...container.querySelectorAll('view')].find((view) =>
+      view.getAttribute('style')?.includes('safe-area-inset-bottom'),
+    )!;
+
+    // A view with nothing but layout styles is layout-only in Lynx: it gets
+    // no native view, and its boundingClientRect fails. Any attribute keeps
+    // one.
+    expect(page.getAttribute('flatten')).toBe('false');
+  });
+
   it('grows Liquid Glass out of its anchor, over it, on iOS 26', async () => {
     const rendered = await renderPanel();
     const { host, panel, content } = rendered;

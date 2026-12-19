@@ -357,8 +357,13 @@ const buttonIconSize = () => inject(UiButton).iconSize;
       } @else {
         <ng-content select="ui-icon:not([trailing])" />
       }
+      <!-- With an accessibility label the button is the element, and its
+           label's text isn't one of its own: VoiceOver leaves an element's
+           children out, but TalkBack would stop on the words again, after
+           the button, with nothing to tap. -->
       @if (showLabel()) {
         <text
+          [attr.accessibility-element]="accessibilityLabel() ? 'false' : null"
           [attr.accessibility-traits]="accessibilityLabel() ? null : 'button'"
           [class]="labelClass()"
           ><ng-content

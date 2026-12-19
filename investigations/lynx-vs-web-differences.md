@@ -216,6 +216,8 @@ The native `<overlay>` element occupies **no space** (`OverlayShadowNode::Measur
 
 ### The fix
 
+The runtime now does this itself: every child of an `<overlay>` goes in a `<view>` of the runtime's, `width: 100%; height: 100%`, which is the overlay's only child (LynxElement's `#overlayContent`). So content is full-screen by default, siblings stack in that view, and an `@if` straight under `<overlay>` works. What follows is the history of the problem.
+
 Make the overlay's first child a **full-size backdrop view** (`class="h-full w-full"`), then position content inside it. This is why `bottom-sheet` (overlay → `h-full w-full` backdrop → `position: absolute; bottom: 0` panel) docks correctly, and the toast did not until wrapped the same way.
 
 An `@if` directly inside the overlay does the same, even with a full-size view in it: Angular inserts a hidden `<view>` to anchor the block and puts the block's content before it, and the overlay still didn't size that content. The alert dialog had its two panels in an `@if` straight under `<overlay>`, and on the iOS 27 Simulator its glass panel drew in the top-left corner. Wrapping the `@if` in an `h-full w-full` view fixed it.
@@ -1375,6 +1377,32 @@ What each has to map onto:
 
 On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
 
+That tree wasn't TalkBack's. `UiAutomation` lists views that aren't important for accessibility, and TalkBack 17 doesn't ask for them (its service's `accessibilityFlags` are `0x4f1`, without `flagIncludeNotImportantViews`). Android's `View.isImportantForAccessibility()` is false under an ancestor with `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, which is what Lynx 4.1's Android sets for `accessibility-elements-hidden` (`LynxUI.setAccessibilityElementsHidden`). Driven with a keyboard (Search+Right) on an Android 17 emulator with TalkBack 17.1 (2026-12-18), TalkBack stopped on a labeled button view and skipped a `flatten="false"` `<text>` inside a `flatten="false"` `<view>` with `accessibility-elements-hidden="true"`, and a `<text>` with it set directly. It also skipped a `<text>` with `accessibility-element="false"`, which Lynx's delegate gives no focus, label or visibility. Without any of the three, the button was two stops (the view, then its `<text>`), and a labeled banner with two texts three.
+
+## TalkBack reaches only the elements Lynx built while it was on
+
+### What you'd expect (web)
+
+A screen reader reads the page as it is when the reader starts, whenever that is.
+
+### What Lynx does
+
+Lynx's Android readies an element for TalkBack when it builds it, in Helper mode (`enableA11y`, AngularLynx's default):
+
+- `LynxUIOwner.createUI` makes every element a real view, never flattened, while `LynxAccessibilityWrapper.shouldCreateNoFlattenUI()` holds: the helper exists and the system's accessibility and touch exploration are on. A flattened UI is drawn into its parent and has no node at all, as Helper mode installs no virtual node provider.
+- `LynxEnv`'s `enable_lazy_init_a11y` is on by default, so the `LynxAccessibilityHelper` is made only once accessibility is on, and a `LynxUI` gets its `CustomAccessibilityDelegateCompat` only if the helper exists when it's built. The delegate is what answers `ACTION_CLICK` (`fireActionClick`), sets the traits' class name, and applies `accessibility-element="false"`.
+- Nothing goes back over the elements built before. `LynxUIOwner.updateFlatten` can turn a flattened UI into a view (it does when `flatten` changes), but nothing calls it when TalkBack starts.
+
+`accessibility-element="true"` doesn't keep an element from flattening (it isn't in `Element`'s `kNonFlattenKeys`); `flatten="false"` does. A `<text>` is an accessibility element by default on Android (`UIText`'s and `FlattenUIText`'s status is `ACCESSIBILITY_ELEMENT_TRUE`), so on a screen built with TalkBack on every `<text>` is a stop.
+
+Checked on the Android 17 emulator with a probe app (two screens of the same elements, the second pushed on the stack) and an accessibility service that turns touch exploration on and dumps the tree it's given. Opened with touch exploration off and turned on afterwards: the first screen's plain `<text>`s, one with `accessibility-element="true"` and a banner's second line had no node, a labeled button's `ACTION_CLICK` returned false and its tap didn't fire, and a `flatten="false"` `<text>` with `accessibility-element="false"` was still a node. The pushed screen, built afterwards, had every text, and so did the first screen once the app was opened with touch exploration on. Flock's TalkBack run on a Pixel (2026-12-17) matches: its app was running before TalkBack was turned on, its first screen lacked three plain texts, and its Log in screen, pushed later, had them.
+
+While TalkBack is on, the delegate also calls `setVisibleToUser(false)` on every view that isn't an accessibility element, such as a pushed page's full-screen container. `uiautomator dump` skips the subtree under a node that isn't visible (`AccessibilityNodeInfoDumper`: `Skipping invisible child`), so it shows only the root frames on such a page; TalkBack ignores the flag. A screen built before TalkBack has no delegate, which is why a root screen dumps fully while a page pushed later doesn't.
+
+### What AngularLynx does
+
+Nothing at runtime: the app can't rebuild what Lynx built. The guide's "Turn TalkBack on first" and the skill say to test with TalkBack on before the app starts, and that `flatten="false"` keeps a `<text>` reachable on a screen built before. The fix is Lynx's: when touch exploration turns on, turn its flattened UIs into views (`updateFlatten`) and give its views their delegates. Building the helper eagerly isn't enough by itself: elements built while touch exploration is off would still be flattened, so their texts would stay unreachable. `ui-button` gives its label's `<text>` `accessibility-element="false"` while it has an `accessibility-label`, as `ui-tab-bar` and `ui-dock` do, so a labeled button is one stop.
+
 What does take a subtree out on Android is `visibility: hidden` on a `flatten="false"` `<view>`. On an Android 14 emulator with TalkBack on, reading every window with `UiAutomation.getWindows()`, the `<text>`s inside one were gone, and its layout stayed. Opacity doesn't take anything out: `ui-bottom-sheet`'s rows, drawn in an `<overlay>` whose backdrop was at `opacity: 0.01`, were all there, visible to the user and focusable (issue #1160). An `<overlay>` is a window of its own on Android, and TalkBack moves into it as into any other.
 
 `accessibility-exclusive-focus` (what `aria-modal="true"` maps to) keeps a screen reader in the modal differently on each platform, and neither covers every case ([lynx-family/lynx#11909](https://github.com/lynx-family/lynx/issues/11909)):
@@ -2349,7 +2377,7 @@ AngularLynx's shells have their own module for it, `AngularLynxWebSocket` (`WebS
 - **No `extensions` on iOS**: Network's WebSocket negotiates none. OkHttp reports `permessage-deflate` when the server takes it.
 - **No `MessageEvent` or `CloseEvent` globals**: the runtime's events have their fields.
 - **iOS's module isn't on `URLSessionWebSocketTask`** (issue #1235). Its `cancel(with:reason:)`, the only way it sends a close frame, cancels the connection while it writes the frame. Now and then the cancel came first: the frame was dropped (`nw_write_request_report … Send cancelled` in the simulator's log), so the server saw the connection end with no close, an abnormal closure, while the app reported a clean one with its own code. Network's `NWConnection` sends the close frame as a message of its own after the ones before it, and the module ends the connection only once the server has answered it, as OkHttp does. So the `close` event has the server's code and reason on both platforms, as in a browser, once the server's close frame has come. Before the server's close has come, a server that doesn't answer in 60 seconds, the time Chromium gives the closing handshake, or a close frame that can't be written, ends the socket without the handshake, with an `error` and a `close` of 1006. Once it has come, the `close` event has its code and reason however the socket ends: on the Simulator, Network fails the connection as the server's close arrives, and the app's answer still reaches the server (the websocket E2E flow asks it), but the write may never report that it's done. What URLSession did for a socket and Network doesn't:
-  - **Cookies.** URLSession sent the app's cookies for the host and stored the handshake's `Set-Cookie`. The module sends them from `HTTPCookieStorage.shared` itself, as a browser does, but doesn't store a `Set-Cookie` the handshake answers with; set cookies with an HTTP request instead.
+  - **Cookies.** URLSession sent the app's cookies for the host and stored the handshake's `Set-Cookie`. The module sends them from `HTTPCookieStorage.shared` itself, which Lynx's iOS `fetch()` fills (its `URLSession` has the `.default` configuration), as a browser does, but doesn't store a `Set-Cookie` the handshake answers with; set cookies with an HTTP request instead. `"webSocketCookies": false` in angular.json (Info.plist's `AngularLynxWebSocketCookies`, written only when false, so a project generated before the option keeps sending them) leaves them out, for an app that sends its credentials itself. Android's module sends none: OkHttp's client has no `CookieJar`, and nor does Lynx's Android `fetch()` (`LynxHttpService` builds a plain `OkHttpClient()`), so the Android app keeps no cookies at all.
   - **The system's HTTP proxy.** URLSession took the proxy the device's Wi-Fi settings or a configuration profile set. An `NWConnection` connects to the server itself, so a socket doesn't go through that proxy, where `fetch()` does.
   - **App Transport Security.** ATS covers URLSession, so a `ws:` socket to a remote host needed an ATS exception in Info.plist, as `http:` does for `fetch()`. It doesn't cover Network: a `ws:` socket now connects without one. Use `wss:` beyond the developer's own machine all the same.
 - **The app going to the background.** A socket held through 6 and 45 seconds on the home screen still echoed on its return, on both. iOS may still end a suspended app's connections; the socket then reports an `error` and a `close` of 1006 when the app is back.
@@ -2833,6 +2861,7 @@ Found while relaying the main thread's requests (issue #85), in Lynx Explorer 4.
 - **No `TextEncoder`/`TextDecoder`, `atob`/`btoa`, `Blob` or `FormData` on either thread.** The background thread has `TextCodecHelper` (a global, not a module) and `__lynxArrayBufferToBase64`/`__lynxBase64ToArrayBuffer`.
 - **`response.redirected` and `response.type` are missing** (`undefined`). Redirects are followed; on iOS and Android, `response.url` is the request's URL (Lynx 4.1's `LynxFetchModule` sends back the URL it was asked for on both, though iOS's `LynxHttpService` has the final one).
 - **Aborting a request only rejects its promise.** The native request carries on.
+- **Cookies differ by platform.** iOS's `LynxHttpService` uses an `NSURLSession` with the `.default` configuration, so it stores a `Set-Cookie` in `HTTPCookieStorage.shared` and sends it back to the host, as a browser does. Android's builds a plain `OkHttpClient()`, whose cookie jar is `CookieJar.NO_COOKIES`, so it stores none and sends none: a web app that signs in with a session cookie through `HttpClient` works on iOS and in the web preview, but its later requests arrive without the cookie on Android (issue #1541). `withCredentials` changes neither. The iOS `WebSocket` module sends the same store's cookies (see the WebSocket section).
 
 ### AngularLynx
 
@@ -7109,6 +7138,10 @@ The search field reads `keyboardheightchange` (`packages/ui/src/lib/components/s
 
 `LynxKeyboard` (`packages/runtime/src/lib/keyboard`, issue #1284) gives the height to any part of a screen, in px: every `<input>` and `<textarea>` listens to its own `keyboardheightchange` from creation (Lynx sends a field's events only to a handler), Android's physical pixels are divided by `SystemInfo.pixelRatio`, and the height goes back to 0 when the field that had the keyboard leaves the page. Lynx for Web's fields (`@lynx-js/web-elements`) send no `keyboardheightchange`, so it stays 0 in the web preview.
 
+### Testing it on iOS
+
+While a password field has focus, iOS draws neither its dots nor the keyboard in screen captures (`simctl io screenshot`, XCTest's, so Maestro's). Two reports from Flock came from that, both on Kit's iOS 27.0 simulator with Lynx 4.1.0: a password field that "drew no dots" when typed into (closed once the dots were seen on an iPhone), and a button under an `avoid-keyboard` field whose taps "went missing" after typing, with the page still moved up and the keyboard apparently gone, until a drag of the page. A probe (a `<scroll-view>` page, an `avoid-keyboard` password field near its foot, a button under it, every touch logged) showed the keyboard on screen the whole time in `maestro hierarchy` (y 546 to 874 on an iPhone 18 Pro), with the button's taps landing on its `y` key: the field went from `secret` to `secretyy`. The same flow on a `type="text"` field shows the keyboard in the capture, over the button. A swipe on the page put the keyboard away, the page came back down, and the next tap reached the button's `bindtap`. Lynx's hit test and `avoid-keyboard` were right throughout. Maestro's `hideKeyboard` is the wrong tool for this on iOS: it's a 50 ms swipe from 50% to 47% of the screen, about 26 pt, under Lynx's 45 pt tap slop (`LynxTouchHandler.mm`), so Lynx takes it as a tap in the middle of the screen (`packages/e2e/native/xelement.yaml` records it pressing "Open overlay"). A longer `swipe`, or a tap on an empty part of the page, ends editing (`LynxEventHandler.m`'s `handleFocusOnView`). The tree gave the password field's value as typed, `secretyy`, not masked.
+
 ---
 
 ## `layoutchange` reports `top` and `left` from the page on iOS and from the parent on Android
@@ -7135,7 +7168,7 @@ A non-modal popover is an element above the page, and a `click` listener on `doc
 
 ### What Lynx does
 
-- **An `<overlay>` takes every touch** while it's shown (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
+- **An `<overlay>` takes every touch** while it's shown, unless its `events-pass-through` is on (see the toast's entry above), so a popover in one blocks the screen, as the menus and the bottom action sheet do on purpose.
 - **A listener on the page root hears only the touches that bubble up to it**, and a `catch` listener on the way stops them. (The runtime's `document` now hears every touch, through the `global-bind` listeners below: see "Lynx elements have no `ownerDocument`".)
 - **`global-bind` listeners run for a touch on any element** (`global-bindtouchstart`), however it bubbles: Lynx queues them before the touched element's own capture and bubble listeners (`TouchEventHandler::HandleEventInternal` in `core/renderer/events/touch_event_handler.cc`), and web-core runs them in the same dispatch. On the iOS 27 Simulator in Lynx Explorer 4.1, the global listener ran first, then the touched element's.
 - **`capture-bind` listeners didn't run on iOS.** A `capture-bindtouchstart` or `capture-bindtap` on a view or a blur view never ran there in Lynx Explorer 4.1, while a `bindtouchstart` on the same element did. Not traced further.
@@ -8545,3 +8578,17 @@ The window is the task, not the call, as measured with a count of the `runWorkle
 With the window ending on a timer, the three runs of each case (and of the two together with a focus request after the next render, as Flock's dialog did) ran without a crash, and the panel's live handler ran its listener. The same build without it crashed in all nine.
 
 - Native Lynx keeps raw pointers to an event's handlers while its listeners run: replacing or removing a handler from code an event runs, or from its microtasks, is a use-after-free. Change one in a later task.
+
+## A view with nothing but layout styles has no native view, and can't be measured
+
+### What you'd expect (web)
+
+Every element has a box, and `getBoundingClientRect()` measures it, whatever styles it has.
+
+### What Lynx does
+
+Native Lynx gives no native view to an element that is "layout-only": one whose styles all only place it (`position`, `top`, `left`, `width`, `height`, flex, margins, `overflow: visible` …), with no attribute and no event listener (`CanBeLayoutOnly()` and `has_layout_only_props_` in `core/renderer/dom/fiber/fiber_element.cc`: any attribute clears it, through `MarkHasLayoutOnlyPropsIfNecessary`, and so does an event handler). It still lays out, and its children are placed in its nearest real ancestor's view, but a UI method sent to it has nothing to run on. `boundingClientRect` then fails with code 6, `Worklet: node <id> does not have a LynxUI`, on iOS and Android alike. `position: fixed` doesn't change that.
+
+AngularLynx's popover panel measured the page's height with a marker of that kind (`position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;`). Its measurement failed on both platforms, so the panel was placed in an area of no height and opened with no height: on iOS 26 the anchor hid and nothing showed, and on Android the anchored action sheet's rows drew at the top of the screen with no surface (`examples/ui-action-sheet`, iPhone 17 Pro on iOS 27.0, and `system-images;android-37.0;google_apis;x86_64`, Lynx 4.1.0). The safe area's marker beside it measured fine, because its `(bindlayoutchange)` kept it a native view. `flatten="false"` on the page marker fixed it on both platforms.
+
+- An element measured with `boundingClientRect` (or sent any UI method) needs an attribute or an event listener of its own when its styles only place it. `flatten="false"` says what it's for.

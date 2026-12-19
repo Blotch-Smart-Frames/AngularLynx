@@ -7,7 +7,7 @@ import path from 'node:path';
  *
  * Keep this map in sync when upgrading any Lynx or build-tooling dependency.
  * It lists none of our own packages or Angular's: those come from
- * {@link ownVersion} and the app's own `@angular/core`, so they can't go
+ * {@link ownVersionRange} and the app's own `@angular/core`, so they can't go
  * stale.
  */
 export const VERSIONS = {
@@ -51,27 +51,29 @@ export const VERSIONS = {
 } as const;
 
 /**
- * The version the schematics install our other packages at
- * (@blotch/angular-lynx-build, the testing library): exactly the version of
- * @blotch/angular-lynx they shipped in. Every package is released at one
- * version (see packages/release), so a version written out here would go
- * stale at each release unless someone remembered to move it, as `^22.2.1`
- * nearly shipped in 22.2.2. The E2E tests check that a new app gets it.
+ * The range the schematics install our other packages at
+ * (@blotch/angular-lynx-build, the testing library): a caret range on the
+ * version of @blotch/angular-lynx they shipped in, as Angular's `ng add` and
+ * `ng new` save Angular's packages. Every package is released at one version
+ * (see packages/release), so a range written out here would go stale at each
+ * release unless someone remembered to move it, as `^22.2.1` nearly shipped
+ * in 22.2.2. The E2E tests check that a new app gets this range.
  *
- * Exact, not a caret range: an app that installs one version of
- * @blotch/angular-lynx gets the same version of the rest. With `^`, an install
- * made while a release was still reaching the registry got builders newer than
- * the runtime, and an app pinned to one version couldn't hold its siblings to
- * it, as `ng add` installs them before it returns.
+ * A range, not an exact version: the builders and the testing library each
+ * have an exact peer dependency on @blotch/angular-lynx at their own version,
+ * as `@angular/platform-browser` has on `@angular/core`. So the package
+ * manager refuses an install where the runtime and the builders (whose
+ * rsbuild plugin writes imports of the runtime's exports) come from different
+ * releases, and `ng update` moves them together.
  *
  * `../../package.json` is the runtime's package.json both in the repository
  * and in the published package, where ng-packagr copies it into dist/ beside
  * the schematics. (`../package.json` is schematics/package.json, which only
  * marks the schematics as CommonJS.)
  */
-export const ownVersion = (): string => {
+export const ownVersionRange = (): string => {
   const { version } = JSON.parse(
     readFileSync(path.join(__dirname, '../../package.json'), 'utf8'),
   ) as { version: string };
-  return version;
+  return `^${version}`;
 };

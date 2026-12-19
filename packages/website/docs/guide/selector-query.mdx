@@ -77,7 +77,7 @@ export class App {
 ```
 
 - **`boundingClientRect`** returns the element's size and position. `left` and `top` are measured from the top-left corner of the [LynxView](/guide/glossary#lynxview) that shows your app.
-- **The Promise rejects** if the method fails.
+- **The Promise rejects** if the method fails. `boundingClientRect` fails on a view that has only layout styles (position, size, flex) and no attribute or event listener: Lynx gives such a view no native view to measure. Give it one with `flatten="false"`.
 - **`console.log`** output shows in [Lynx DevTool](/guide/glossary#lynx-devtool) (see [Debugging](/guide/debugging)).
 
 ## Select an element with `lynx.createSelectorQuery()`

@@ -305,6 +305,9 @@ static IMP BenchProbeSwap(Class cls, SEL selector, IMP replacement) {
 // - fully_drawn: the app's first fully drawn mark (TTFD, or the Lynx shell's
 //   Fully Drawn), taken where the app makes it.
 // - mount_start: its earliest MountStart mark.
+// - app_report: what the app measured itself, when it hands the probe a mark
+//   named "Report <json>" (the rows screen's steps, benchmarks/SPEC.md,
+//   "Rows"), as that JSON's text.
 //
 // The marks reach the probe the same way in every app, at the moment the app
 // emits its signpost: each app's native module posts a BenchMark
@@ -330,6 +333,9 @@ static uint64_t BenchTimingStart;
 static uint64_t BenchTimingFirstFrame;
 static uint64_t BenchTimingFullyDrawn;
 static uint64_t BenchTimingMountStart;
+// The app's own report of what it measured, as the rows screen's steps:
+// the text after "Report " in its mark, kept as it came (JSON).
+static NSString *BenchTimingAppReport;
 static double BenchTimingMemoryAt;
 // The memory reading, once made: every write after it carries it, as each
 // write replaces the file.
@@ -386,6 +392,7 @@ static void BenchTimingWrite(BOOL readMemory) {
   if (BenchTimingFirstFrame) report[@"first_frame_ns"] = @(BenchTimingFirstFrame);
   if (BenchTimingFullyDrawn) report[@"fully_drawn_ns"] = @(BenchTimingFullyDrawn);
   if (BenchTimingMountStart) report[@"mount_start_ns"] = @(BenchTimingMountStart);
+  if (BenchTimingAppReport) report[@"app_report"] = BenchTimingAppReport;
   if (BenchTimingMemoryReadAt) {
     report[@"memory_bytes"] = @(BenchTimingMemory);
     if (BenchTimingPeakMemory) report[@"peak_memory_bytes"] = @(BenchTimingPeakMemory);
@@ -413,22 +420,27 @@ static void BenchTimingWriteLater(BOOL readMemory, double delay) {
 static void BenchTimingMark(NSString *name) {
   uint64_t now = BenchTimingNow();
   if (![name isKindOfClass:[NSString class]]) return;
-  BOOL fullyDrawn = NO;
+  BOOL write = NO;
   os_unfair_lock_lock(&BenchTimingLock);
   if ([name isEqualToString:@"TTFD"] || [name isEqualToString:@"Fully Drawn"]) {
     // The first only, as the harness read the trace's.
     if (BenchTimingFullyDrawn == 0) {
       BenchTimingFullyDrawn = now;
-      fullyDrawn = YES;
+      write = YES;
     }
   } else if ([name isEqualToString:@"MountStart"]) {
     // The earliest: a ReactLynx screen marks it from each of its threads.
     if (BenchTimingMountStart == 0 || now < BenchTimingMountStart) BenchTimingMountStart = now;
+  } else if ([name hasPrefix:@"Report "]) {
+    // The rows screen's times, which the app measured itself: the harness
+    // waits for them in the report rather than for a mark's time.
+    BenchTimingAppReport = [[name substringFromIndex:7] copy];
+    write = YES;
   }
   os_unfair_lock_unlock(&BenchTimingLock);
   // Off the marking thread, which is the app's own (its JavaScript's, or the
   // main thread), so the write takes nothing from what's measured.
-  if (fullyDrawn) BenchTimingWriteLater(NO, 0);
+  if (write) BenchTimingWriteLater(NO, 0);
 }
 
 static BOOL BenchTimingWindowVisible(void) {

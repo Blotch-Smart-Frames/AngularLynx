@@ -20,7 +20,7 @@ import {
 } from '@schematics/angular/utility/workspace';
 
 import type { Schema } from './schema';
-import { VERSIONS, ownVersion } from '../ng-add/versions';
+import { VERSIONS, ownVersionRange } from '../ng-add/versions';
 import {
   COLLECTION,
   COMPONENT_SCHEMATIC,
@@ -236,7 +236,7 @@ const updatePackageScripts = (): Rule => {
 const addTestingDependencies = (): Rule => {
   return chain([
     // At this package's own release, like the builders `ng add` installs.
-    addDependency('@blotch/angular-lynx-testing-library', ownVersion(), {
+    addDependency('@blotch/angular-lynx-testing-library', ownVersionRange(), {
       type: DependencyType.Dev,
       install: InstallBehavior.Auto,
     }),

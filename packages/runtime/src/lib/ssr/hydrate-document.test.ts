@@ -32,6 +32,7 @@ vi.mock('../lynx-element', () => {
     hydrateAnchor = vi.fn();
     markWebText = vi.fn();
     markQuote = vi.fn();
+    hydrateOverlayContent = vi.fn();
     addEventListener = vi.fn(() => () => {});
     addTrailingEventListener = vi.fn(() => () => {});
     updateSafeAreaInsets = vi.fn();
@@ -133,6 +134,44 @@ describe('LynxHydrateDocument', () => {
 
       expect(el0.element).toBe(ref0);
       expect(el1.element).toBe(ref1);
+    });
+
+    // The runtime put an overlay's children in a full-size view (see
+    // LynxElement's #overlayContent), the overlay's one child in the
+    // snapshot.
+    it("gives an overlay the snapshot's full-size view, and skips it", () => {
+      const overlayRef = { _overlay: true } as any as ElementRef;
+      const contentRef = { _content: true } as any as ElementRef;
+      const childRef = { _child: true } as any as ElementRef;
+      globalThis.__FirstElement = vi.fn((ref: ElementRef) =>
+        ref === overlayRef ? contentRef : null,
+      );
+      const doc = new LynxHydrateDocument(pageRef, [
+        overlayRef,
+        contentRef,
+        childRef,
+      ]);
+      doc.createRootElement();
+
+      const overlay = doc.createElement('overlay') as any;
+      const child = doc.createElement('view');
+
+      expect(overlay.hydrateOverlayContent).toHaveBeenCalledWith(contentRef);
+      expect(child.element).toBe(childRef);
+    });
+
+    it('takes nothing for an overlay the snapshot has empty', () => {
+      const overlayRef = { _overlay: true } as any as ElementRef;
+      const nextRef = { _next: true } as any as ElementRef;
+      globalThis.__FirstElement = vi.fn(() => null);
+      const doc = new LynxHydrateDocument(pageRef, [overlayRef, nextRef]);
+      doc.createRootElement();
+
+      const overlay = doc.createElement('overlay') as any;
+      const next = doc.createElement('view');
+
+      expect(overlay.hydrateOverlayContent).not.toHaveBeenCalled();
+      expect(next.element).toBe(nextRef);
     });
 
     it("tags a component host with the element it's registered as", () => {

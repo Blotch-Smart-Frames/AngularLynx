@@ -381,7 +381,7 @@ describe('UiMenu', () => {
     rendered.host.open.set(true);
     await waitForOpen(rendered);
 
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
 
     expect(rendered.host.open()).toBe(false);
     await waitForClose(rendered);
@@ -653,13 +653,13 @@ describe('dragging across the menu', () => {
     await waitForOpen(rendered);
 
     fireLynxEvent(rendered.trigger(), 'touchend', liftAt(380, 100));
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
     await waitForUpdate();
     expect(rendered.host.open()).toBe(true);
 
     // A tap of its own outside it closes it.
     await after(600);
-    fireEvent.tap(rendered.overlay.firstElementChild!);
+    fireEvent.tap(rendered.overlay.firstElementChild!.firstElementChild!);
     expect(rendered.host.open()).toBe(false);
   });
 

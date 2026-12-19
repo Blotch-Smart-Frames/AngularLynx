@@ -406,8 +406,10 @@ export const ScrollCharts = () => {
       <figure className={styles['figure']}>
         <figcaption className={styles['title']}>Frame rate</figcaption>
         <p className={styles['summary']}>
-          Frames drawn per second while the list moved. The iPhone 14 Pro's
-          screen runs at up to 120. Higher is better.
+          Frames the screen showed per second while the list moved, as Apple's
+          scroll metric counts them. The iPhone 14 Pro's screen runs at up to
+          120. Higher is better, except for React Native 0.88: its screen shows
+          frames twice, and its list draws as often as the others.
         </p>
         <ScrollSessionCharts
           metric="fps"

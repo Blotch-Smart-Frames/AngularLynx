@@ -179,7 +179,13 @@ export const popoverArrow = (
   template: `
     <!-- The safe area's top edge, as wide as it and no taller, and an edge
          from the top of the page to the bottom of the safe area, no wider:
-         where the panel has to stay, measured without covering anything. -->
+         where the panel has to stay, measured without covering anything.
+         Each needs a native view to be measured: Lynx gives a view with
+         nothing but layout styles none (it's layout-only), and its
+         boundingClientRect fails. Any attribute or event keeps one: the
+         area's layoutchange, and the page's flatten. Without it the page
+         measured as nothing on iOS and Android, so the panel opened with no
+         height. -->
     <view
       #area
       style="position: fixed; top: env(safe-area-inset-top); left: env(safe-area-inset-left); right: env(safe-area-inset-right); height: 0;"
@@ -187,6 +193,7 @@ export const popoverArrow = (
     ></view>
     <view
       #page
+      flatten="false"
       style="position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;"
     ></view>
     @if (visible()) {

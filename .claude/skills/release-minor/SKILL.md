@@ -113,8 +113,9 @@ It moves:
   `^X.Y.0`
 - the `0.MMmm` ones (`@angular-devkit/architect`) to `^0.XXYY.0`
 
-The published packages' peer ranges on each other (the testing library's on `@blotch/angular-lynx`)
-aren't in it: `set-version` moves them to `^X.Y.0` with the version, as on every release.
+The published packages' exact peers on each other (the builders', the rsbuild plugin's and the
+testing library's on `@blotch/angular-lynx`) aren't in it: `set-version` moves them to `X.Y.0` with
+the version, as on every release.
 
 It leaves alone a range that isn't a plain `^` or `~` range, and lists it. The build's
 `>=0.2200.0 <0.2300.0` architect peer covers the whole major, and the matching bounds in
@@ -258,10 +259,10 @@ as `vX.Y.0`. Closes #<the angular-release issue>.
 
 - **Angular X.Y.** Every Angular range in the packages and the <n> examples is `^X.Y.0`. The
   lockfile has Angular X.Y.<p> and Angular CLI X.Y.<p>.
-- **Peer ranges.** The published packages now need Angular X.Y (`^X.Y.0`), and the testing library
-  needs AngularLynx X.Y. The full E2E matrix's lowest-Angular leg (`--angular lowest`) follows
-  them to X.Y.0.
-- **Versions.** All <n> published packages are at X.Y.0, and so are the exact pins between them.
+- **Peer ranges.** The published packages now need Angular X.Y (`^X.Y.0`). The full E2E matrix's
+  lowest-Angular leg (`--angular lowest`) follows them to X.Y.0.
+- **Versions.** All <n> published packages are at X.Y.0, and so are the exact pins and peers
+  between them.
 - **The benchmark app.** `benchmarks/apps/angular-lynx` pins Angular X.Y.<p>, so
   `use-local-packages.mjs` installs the X.Y.0 packages into it.
 - **`@angular/build`'s internals.** <What step 4's diff showed for the files the plugin loads, and

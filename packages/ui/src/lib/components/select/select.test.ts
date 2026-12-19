@@ -276,7 +276,7 @@ describe('UiSelect', () => {
 
     // Tapping the backdrop closes the sheet, which the select keeps track of:
     // the next tap on the trigger opens it again.
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForClose(overlay);
     expect(overlay.getAttribute('visible')).toBe('false');
     fireEvent.tap(trigger);
@@ -545,7 +545,7 @@ describe('UiSelect search', () => {
     const result = await render(SearchHost);
     const { container, getByRole } = result;
     const overlay = container.querySelector<HTMLElement>('overlay')!;
-    const backdrop = overlay.querySelector('view')!;
+    const backdrop = overlay.querySelector(':scope > view > view')!;
     const panel = backdrop.children[1] as HTMLElement;
     // Lynx reports the screen's layout after the first frame; jsdom never
     // does, so the test reports it.
@@ -671,7 +671,7 @@ describe('UiSelect search', () => {
     await openSheet();
     expect(invoke.mock.calls.map(([, method]) => method)).not.toContain('blur');
 
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForUpdate();
     expect(invoke.mock.calls.map(([, method]) => method)).toContain('blur');
   });
@@ -790,7 +790,7 @@ describe('UiSelect in a form', () => {
 
     fireEvent.tap(triggerOf(container));
     await waitForOpen();
-    fireEvent.tap(overlay.querySelector('view')!);
+    fireEvent.tap(overlay.querySelector(':scope > view > view')!);
     await waitForClose(overlay);
 
     expect(host.order.fruit().touched()).toBe(true);

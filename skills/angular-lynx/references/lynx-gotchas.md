@@ -42,7 +42,7 @@ Only `<scroll-view>` and `<list>` can scroll. `overflow` only supports `visible`
 
 ### `position: fixed` = absolute relative to root
 
-Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch").
+Does NOT stay fixed during scroll. Lynx lifts a fixed view to the page root, above the page, and hit-tests it like any other view, so it's also how to float a panel that leaves the rest of the screen usable (see "`<overlay>` takes every touch, unless `events-pass-through` is on").
 
 ### `position: sticky` only works in `<scroll-view>`
 
@@ -207,6 +207,8 @@ Use DOM ordering (earlier siblings = lower z-order, later = higher).
 `<image>` doesn't support SVG. Supported: png, jpg, jpeg, bmp, gif, webp. The `<svg>` element draws SVG markup passed as a string, `<svg [content]="markup">`, or a file's URL in `src`; its engine knows 17 SVG tags. Don't write SVG tags as its children in a template: `<svg>` has no children, so `<svg><path d="…" /></svg>` draws no path, each inner tag becoming an element of its own (an empty `<view>` for `<path>`, `<circle>`, `<g>`, with an `Unknown element tag "path"` warning, which the build reports too: `htmlElementChecks`).
 
 Write `xmlns="http://www.w3.org/2000/svg"` on the root of an `<svg content>` string. The phone draws it either way, but the web preview shows `content` as an SVG image, which a browser leaves blank without the namespace. SVG copied from an HTML page often leaves it out. `<ui-icon [svg]>`, and the `[svg]` of the tab bar's, dock's, menu's and toolbar's items and the empty state, add it for you.
+
+`currentColor` in the markup is the `<svg>`'s `current-color` attribute. Without one, Lynx 4.3 and later use the element's CSS `color`, which older Lynx ignores.
 
 ### No `<input type="file">`
 
@@ -619,9 +621,9 @@ If both are registered, `longpress` takes priority — `tap` won't fire on long 
 
 `width` and `height` agree everywhere, but `top` and `left` are measured from the page on iOS and from the parent on Android. Read only the size from `(bindlayoutchange)`, and measure a position with `boundingClientRect` (see `SelectorQuery` below).
 
-### `<overlay>` takes every touch
+### `<overlay>` takes every touch, unless `events-pass-through` is on
 
-While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
+While an `<overlay>` is shown, nothing else on screen gets touches: right for a modal, wrong for a popover or a toast. With `events-pass-through` on, only its content takes touches, and a touch anywhere else reaches what's under it (see [lynx-elements.md](lynx-elements.md)). Float those in a `position: fixed` view instead, and close a popover on a touch anywhere else with `(global-bindtouchstart)`, which runs for a touch on any element, before that element's own listeners. Android's back button doesn't reach it either, since only an overlay gets `requestclose`: subscribe to `LynxBackButton.presses` while it's open (see [routing.md](routing.md)). `npx @blotch/dolan add popover` adds one that does both.
 
 ### Android dims the whole page after a key press (ejected projects)
 
@@ -630,6 +632,10 @@ A key press (a hardware keyboard, a D-pad, the keyboard's Enter, a key sent with
 ### `capture-bind` listeners didn't run on iOS
 
 In Lynx Explorer 4.1 on iOS, `capture-bindtouchstart` and `capture-bindtap` on a view never ran, while a `bindtouchstart` on the same element did. Don't rely on the capture phase on iOS; a `global-bind` listener hears every touch first.
+
+### A view with only layout styles can't be measured
+
+Lynx gives no native view to a view whose styles only place it (position, size, flex, margins) and that has no attribute or event listener: it's layout-only. `boundingClientRect`, and any other UI method, then fails with `does not have a LynxUI`, on iOS and Android. A class doesn't count, as it's styles. Give a view you measure an attribute, such as `flatten="false"`, or a listener such as `(bindlayoutchange)`.
 
 ### `SelectorQuery` is async
 

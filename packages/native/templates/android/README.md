@@ -181,13 +181,13 @@ Android's GLES has no 2D uploads from a `PIXEL_UNPACK_BUFFER` and no `glGetVerte
 
 Pinned in `app/build.gradle.kts`, `build.gradle.kts` and `gradle/wrapper/gradle-wrapper.properties`:
 
-- Lynx 4.1.0 and PrimJS 4.1.1 (Maven Central), Fresco 2.3.0 (the version Lynx's image service is built against), OkHttp 4.12.
+- Lynx 4.3.0 and PrimJS 4.3.0 (Maven Central), Fresco 2.3.0 (the version Lynx's image service is built against), OkHttp 4.12.
 - `androidx.browser` 1.10.0, for the Custom Tabs `WebAuthModule` opens sign-in pages in and `LinkingModule` opens `openInApp()`'s pages in.
 - `androidx.exifinterface` 1.4.2, for the orientation `ImagePickerModule` turns a re-encoded photo by.
 - `androidx.biometric` 1.1.0, for `BiometricsModule`'s prompt, only in an app with `permissions.biometrics`.
 - `play-services-code-scanner` 16.1.0, Google's code scanner, which `BarcodeScannerModule` opens. Only an app with `permissions.camera` keeps it (the `// angular-lynx:barcode-scanner` lines).
 - `androidx.credentials` 1.6.0 with `credentials-play-services-auth` 1.6.0, and Google's `googleid` 1.2.0 (1.2.1 needs Kotlin 2.4), for `GoogleSignInModule`'s account chooser. Only an app with `googleSignIn` keeps them (the `// angular-lynx:google-sign-in` lines).
 - `play-services-ads-identifier` 18.3.0, for the advertising ID and its opt-out, which `TrackingModule` reads. Only an app with `permissions.tracking` keeps it (the `// angular-lynx:tracking` lines). It declares `AD_ID` too.
-- Lynx's XElement 4.1.0 (`<input>`, `<textarea>`, `<overlay>`, `<svg>`, `<blur-view>`, `<viewpager>`, `<refresh>`, the `<scroll-coordinator>` family, `<webview>`, `<video>`), without its AnimaX and Markdown modules, which the runtime doesn't support. `MainActivity` registers the elements with `XElementBehaviors`. XElement depends on appcompat and material 1.0.0, whose vectordrawable libraries share a namespace that AGP 9 rejects, so appcompat 1.8.0 and material 1.14.0 are pinned.
+- Lynx's XElement 4.3.0 (`<input>`, `<textarea>`, `<overlay>`, `<svg>`, `<blur-view>`, `<viewpager>`, `<refresh>`, the `<scroll-coordinator>` family, `<webview>`, `<video>`), without its AnimaX and Markdown modules, which the runtime doesn't support. `MainActivity` registers the elements with `XElementBehaviors`. XElement depends on appcompat and material 1.0.0, whose vectordrawable libraries share a namespace that AGP 9 rejects, so appcompat 1.8.0 and material 1.14.0 are pinned.
 - AGP 9.4.1 with its built-in Kotlin, Gradle 9.6.1 (AGP 9.4's minimum), JDK 17 or newer.
 - `compileSdk` 37 (androidx.core 1.19's minimum), `targetSdk` 36, `minSdk` 24. Google Play raises its target API requirement every August; bump `targetSdk` with it.

@@ -150,9 +150,11 @@ const runInExplorer = async (
   options: Parameters<typeof runFlows>[2],
 ): Promise<string[]> => {
   const { port } = options;
-  // Explorer 4.1.0 reads everything after `url=` as-is, so the bundle URL is
-  // passed unencoded. (The router on Lynx's main branch URL-decodes it;
-  // re-check when bumping EXPLORER.version.)
+  // The bundle URL is passed unencoded. Explorer 4.1.0 read everything after
+  // `url=` as-is; 4.3.0's router on iOS URL-decodes the `url` parameter
+  // unless it holds `://` and an `&`. This URL has neither an `&` nor a `%`,
+  // so it arrives the same either way. Re-check when bumping
+  // EXPLORER.version.
   const bundleUrl = `http://127.0.0.1:${port}/main.lynx.bundle`;
   // Only this host's requests: the shell may have run first.
   const logStart = readFileSync(requestLog, 'utf8').length;

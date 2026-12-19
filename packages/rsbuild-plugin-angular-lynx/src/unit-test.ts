@@ -23,6 +23,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import {
   findLibraryBackgroundModules,
   renderBackgroundEntry,
@@ -84,7 +85,10 @@ export type Esbuild = {
     outfile: string;
     bundle: true;
     write: true;
-    format: 'iife';
+    format: 'esm';
+    banner: { js: string };
+    footer: { js: string };
+    supported: Record<string, boolean>;
     platform: 'browser';
     target: string;
     sourcemap: boolean;
@@ -228,6 +232,16 @@ const RESOLVING_POLYFILL = Symbol('resolving a polyfill');
  * @param options.polyfills - The app's polyfills, as the background script
  *   loads them after the plugin's own: package names, or files by absolute
  *   path.
+ * @param options.appEntries - The app's own entry files by absolute path,
+ *   such as the `src/main.ts` angular.json's `browser` names. The script
+ *   marks one that defines a background function as the app's entry, as the
+ *   app's build marks it (see background-entry.ts), so the runtime waits for
+ *   it only until it bootstraps (issue #1521). Unmarked, a `main.ts` that
+ *   awaits `bootstrapApplication()`, whose promise never settles on the
+ *   background thread, never finished loading, and every call in the realm
+ *   waited for it for good; and a call to a function it defines below its
+ *   bootstrap waited with no time limit, where the app's fails after 10
+ *   seconds and says why.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
@@ -236,12 +250,14 @@ export const createBackgroundRealmBuild = ({
   outputPath,
   fileReplacements = [],
   polyfills = [],
+  appEntries = [],
 }: {
   esbuild: Esbuild;
   projectRoot: string;
   sourceRoot: string;
   fileReplacements?: readonly { replace: string; with: string }[];
   polyfills?: readonly string[];
+  appEntries?: readonly string[];
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
@@ -311,6 +327,15 @@ export const createBackgroundRealmBuild = ({
       ),
     ];
     const tagged = new Set(modules);
+    // By real path: a link in the path, to a folder above the entry or to the
+    // file itself, can make the path angular.json names other than the one
+    // the modules are listed by. Resolved on each build, as a watched test run
+    // may see a link point elsewhere. The entry marks modules by the path it
+    // lists them by.
+    const entries = new Set(appEntries.map(realPath));
+    const marked = new Set(
+      modules.filter((file) => entries.has(realPath(file))),
+    );
     fs.mkdirSync(outputPath, { recursive: true });
     fs.writeFileSync(
       entry,
@@ -332,7 +357,7 @@ export const createBackgroundRealmBuild = ({
         (resolvable('@angular/compiler', root)
           ? "import '@angular/compiler';\n"
           : '') +
-        renderBackgroundEntry({ modules, root }),
+        renderBackgroundEntry({ modules, root, appEntries: marked }),
     );
     const result = await esbuild
       .build({
@@ -340,8 +365,23 @@ export const createBackgroundRealmBuild = ({
         outfile: script,
         bundle: true,
         write: true,
-        // One script, which the testing library runs in a `vm` context.
-        format: 'iife',
+        // One script, which the testing library runs in a `vm` context. It's
+        // wrapped in a function, as esbuild's `iife` format wraps one, so its
+        // top-level declarations don't land on the realm's globals. That
+        // format refuses top-level await, though, which a `main.ts` that
+        // defines a background function and awaits its bootstrap has: the
+        // realm didn't build for it at all. As `esm`, a module that awaits at
+        // top level gets an async initializer the entry's `import()` waits
+        // for, as rspack's async modules do in the app's build. The script
+        // imports and exports nothing, but a module it imports up front can
+        // still await at top level, which the wrapper can't hold: see
+        // scriptSyntaxErrors (issue #1521).
+        format: 'esm',
+        banner: { js: '(() => {' },
+        footer: { js: '})();' },
+        // A classic script has no `import.meta`: each module gets an empty
+        // object of its own in its place, as `iife` gives it.
+        supported: { 'import-meta': false },
         platform: 'browser',
         target: 'es2022',
         sourcemap: true,
@@ -406,8 +446,10 @@ export const createBackgroundRealmBuild = ({
         errors: error.errors ?? [{ text: String(error) }],
         warnings: [],
       }));
+    const errors =
+      result.errors.length > 0 ? result.errors : scriptSyntaxErrors(script);
     const written: BackgroundRealmManifest =
-      result.errors.length > 0
+      errors.length > 0
         ? { keys: [] }
         : {
             script,
@@ -417,7 +459,7 @@ export const createBackgroundRealmBuild = ({
             }),
           };
     fs.writeFileSync(manifest, JSON.stringify(written));
-    return result.errors;
+    return errors;
   };
 
   return {
@@ -457,6 +499,32 @@ export const createBackgroundRealmBuild = ({
       },
     },
   };
+};
+
+/**
+ * Why the script doesn't parse as the classic script the testing library runs,
+ * if it doesn't. esbuild builds a module the script imports up front, such as
+ * a polyfill, that awaits at top level without an error, as its `esm` format
+ * allows, but the `await` lands in the script's wrapper function, where it's
+ * a syntax error. Reported as a build error, the specs run without the realm,
+ * as when `iife` refused it, rather than with a script that can't start, which
+ * would fail every call to the realm's functions.
+ */
+const scriptSyntaxErrors = (script: string): Message[] => {
+  try {
+    new vm.Script(fs.readFileSync(script, 'utf8'), { filename: script });
+    return [];
+  } catch (error) {
+    return [
+      {
+        text:
+          'its script, which runs as a classic script, ' +
+          `doesn't parse (${String(error)}). A module it imports as it ` +
+          'starts, such as a polyfill, may await at top level, which only ' +
+          'the modules that define background functions can',
+      },
+    ];
+  }
 };
 
 /**

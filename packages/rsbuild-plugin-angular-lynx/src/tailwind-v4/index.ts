@@ -1,13 +1,16 @@
-import type {
-  AtRule,
-  Declaration,
-  PluginCreator,
-  Result,
-  Root,
-  Rule,
+import fs from 'node:fs';
+import postcss, {
+  type AtRule,
+  type Container,
+  type Declaration,
+  type Document,
+  type PluginCreator,
+  type Result,
+  type Root,
+  type Rule,
 } from 'postcss';
 
-import { isTranslucent } from './colors.js';
+import { isTranslucent, lowerColors } from './colors.js';
 import {
   lowerDeclarations,
   lowerTransformVariables,
@@ -29,6 +32,27 @@ import { resolveNestedVariables } from './variables.js';
  * stylesheet it compiled.
  */
 const TAILWIND_POSTCSS = '@tailwindcss/postcss';
+
+/** Tailwind's own stylesheets: Preflight, its theme and its utilities. */
+export const TAILWIND_STYLESHEET = /[\\/]node_modules[\\/]tailwindcss[\\/]/;
+
+/**
+ * The CSS files a stylesheet read, from the `dependency` messages Tailwind 4
+ * leaves for each file it imported or referenced (`@import`, `@reference`,
+ * and the files those import), Tailwind's own left out.
+ *
+ * @param result - The stylesheet's PostCSS result.
+ * @returns The files' paths.
+ */
+export const stylesheetsRead = (result: Result): string[] =>
+  result.messages.flatMap((message) =>
+    message.type === 'dependency' &&
+    typeof message['file'] === 'string' &&
+    /\.css$/i.test(message['file']) &&
+    !TAILWIND_STYLESHEET.test(message['file'])
+      ? [message['file']]
+      : [],
+  );
 
 export type TailwindForLynxOptions = {
   /**
@@ -84,6 +108,10 @@ export const tailwindForLynx: PluginCreator<TailwindForLynxOptions> = ({
         };
         result.messages.push(message);
       },
+      // A component stylesheet that `@reference`s the global styles gets
+      // their theme but none of their rules, so the twins they set aren't in
+      // it. They are on the page all the same, set by the global stylesheet.
+      new Set(stylesheetsRead(result).flatMap(channelVariablesIn)),
     );
   },
 });
@@ -144,7 +172,8 @@ export type MissingColorChannelsMessage = {
  * dropped because Lynx doesn't take it, with the rule it was in, and
  * `onMissingChannels` of each color variable whose opacity modifier stays a
  * `color-mix()` for want of its channel variable, with the declaration and
- * the rule.
+ * the rule. `importedChannelVariables` are the colors the stylesheets it read
+ * set a `-rgb` channel variable for, which its own rules may not.
  */
 export const lowerForLynx = (
   root: Root,
@@ -155,12 +184,18 @@ export const lowerForLynx = (
     declaration: Declaration,
     rule: Rule,
   ) => void,
+  importedChannelVariables: ReadonlySet<string> = new Set(),
 ): void => {
   flattenNesting(root);
   unwrapLayers(root);
   const registrations = takePropertyRegistrations(root);
   const defaults = new Map(registrations);
-  const channelVariables = colorChannelVariables(root);
+  const channelVariables = new Set([
+    ...colorChannelVariables(root),
+    ...importedChannelVariables,
+  ]);
+  // Reported once the variables are resolved, which can lower the mix.
+  const missing: Array<[string, Declaration, Rule]> = [];
   root.walkRules((rule) => {
     const inKeyframes =
       rule.parent?.type === 'atrule' && /keyframes$/i.test(rule.parent.name);
@@ -174,7 +209,7 @@ export const lowerForLynx = (
       onDrop,
       (variable, declaration) => {
         if (!fallbackHasOpacity(declaration, rule)) {
-          onMissingChannels(variable, declaration, rule);
+          missing.push([variable, declaration, rule]);
         }
       },
     );
@@ -186,8 +221,30 @@ export const lowerForLynx = (
       }
     }
   });
-  unwrapLoweredColorMixSupports(root);
   resolveNestedVariables(root, registrations);
+  // Resolving can leave a mix of a literal color where there was a mix of a
+  // variable (`--tw-gradient-from` of `from-black/50`), which only now can
+  // be lowered. Only a mix that makes the color translucent is: a shadow
+  // color is a mix even without a modifier (`shadow-brand`, at the 100% its
+  // alpha variable resolves to), and lowering that gives the opaque color,
+  // which the fallback before its @supports already draws, and would stop
+  // it following the theme (`page.dark`).
+  root.walkDecls(/^--/, (declaration) => {
+    const lowered = lowerColors(declaration.value, channelVariables);
+    if (
+      isTranslucent(lowered) ||
+      !declaration.value.includes('color-mix(') ||
+      lowered.includes('color-mix(')
+    ) {
+      declaration.value = lowered;
+    }
+  });
+  unwrapLoweredColorMixSupports(root);
+  for (const [variable, declaration, rule] of missing) {
+    if (declaration.value.includes('color-mix(')) {
+      onMissingChannels(variable, declaration, rule);
+    }
+  }
   lowerTransformVariables(root);
   completeKeyframes(root);
   removeEmptyContainers(root);
@@ -217,13 +274,80 @@ export const lowerForLynx = (
 /**
  * The colors the stylesheet sets a `-rgb` channel variable for, without the
  * suffix: `--primary` for `--primary-rgb: 24, 24, 27`, which the @blotch/ui
- * theme sets beside each color.
+ * theme sets beside each color. One in `@theme` doesn't count: Tailwind
+ * leaves a theme variable out of its output unless a utility of the same
+ * stylesheet reads it, or the block is `@theme static`.
  */
 const colorChannelVariables = (root: Root): Set<string> => {
   const names = new Set<string>();
-  root.walkDecls(/^--.+-rgb$/, ({ prop }) => {
-    names.add(prop.slice(0, -'-rgb'.length));
+  root.walkDecls(/^--.+-rgb$/, (declaration) => {
+    if (!inTheme(declaration)) {
+      names.add(declaration.prop.slice(0, -'-rgb'.length));
+    }
   });
+  return names;
+};
+
+/**
+ * Whether a declaration is in an `@theme` block whose variables Tailwind
+ * writes only when a utility reads them.
+ */
+const inTheme = (declaration: Declaration): boolean => {
+  for (
+    let node: Container | Document | undefined = declaration.parent;
+    node;
+    node = node.parent
+  ) {
+    if (
+      node.type === 'atrule' &&
+      /^theme$/i.test((node as AtRule).name) &&
+      !/\bstatic\b/i.test((node as AtRule).params)
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * The channel variables each stylesheet read sets, by its path, with the
+ * time and size it had then: one stylesheet, such as the global styles, is
+ * read by every component stylesheet that `@reference`s it, in each
+ * environment, and is read again only once it changes (under `ng serve`).
+ */
+const channelVariablesRead = new Map<
+  string,
+  { readonly stamp: string; readonly names: readonly string[] }
+>();
+
+/**
+ * The colors a stylesheet the lowered one read sets a `-rgb` channel
+ * variable for, as {@link colorChannelVariables} finds them; none when it
+ * can't be read or parsed.
+ *
+ * @param file - The stylesheet's path.
+ * @returns The colors, without the suffix.
+ */
+const channelVariablesIn = (file: string): readonly string[] => {
+  const stats = fs.statSync(file, { throwIfNoEntry: false });
+  if (!stats) {
+    return [];
+  }
+  const stamp = `${stats.mtimeMs}:${stats.size}`;
+  const read = channelVariablesRead.get(file);
+  if (read?.stamp === stamp) {
+    return read.names;
+  }
+  let names: readonly string[] = [];
+  try {
+    names = [
+      ...colorChannelVariables(postcss.parse(fs.readFileSync(file, 'utf-8'))),
+    ];
+  } catch {
+    // Not CSS that PostCSS parses: its twins stay unknown, and a modifier
+    // that needs one is reported as missing it.
+  }
+  channelVariablesRead.set(file, { stamp, names });
   return names;
 };
 

@@ -172,7 +172,7 @@ page {
 
 - `bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)`, which Lynx reads. So do `text-brand/30`, `ring-brand/50` and `from-brand/50`.
 - **The twin is named for the variable inside the `color-mix()`:** `--ds-color-brand-rgb` with `@theme inline`, as above, and `--color-brand-rgb` with a plain `@theme`.
-- **Set it in a rule of the same stylesheet, not in `@theme`.** The build looks for it only in the stylesheet Tailwind compiled, and Tailwind leaves out a theme variable no utility reads. Where you set the color again, such as under `page.dark`, set the twin too.
+- **Set it in a rule, not in `@theme`,** in the stylesheet or in one it `@import`s or `@reference`s. Tailwind leaves out a theme variable no utility reads. Where you set the color again, such as under `page.dark`, set the twin too.
 - **Without the twin, the build warns** (see [`cssChecks`](/api/build#build-options)), once for each variable, at the line that sets it, with the classes and the line to add. The channels are filled in when the stylesheet sets the variable to one color:
 
 ```
@@ -180,8 +180,9 @@ File: src/styles.css:6:3
   ⚠ bg-brand/50 and ring-brand/50 make --ds-color-brand translucent with color-mix(), which Lynx can't read, so the phone draws them without their opacity. Set `--ds-color-brand-rgb: 225, 29, 72` beside --ds-color-brand (in a rule, not in @theme), and the build writes rgba(var(--ds-color-brand-rgb), …) instead, which Lynx reads.
 ```
 
-- A shadow color's modifier (`shadow-brand/20`) stays without its opacity even with the twin, since Tailwind mixes it again with a variable, so the build doesn't ask for one.
-- A component stylesheet that `@reference`s your styles doesn't see the twin, so its `@apply bg-brand/50` keeps the `color-mix()`. Put the class in the template instead.
+- A shadow color's modifier (`shadow-brand/20`) on a color set on `page` stays without its opacity even with the twin, since Tailwind mixes it again with a variable, so the build doesn't ask for one. On a color set on `:root`, it draws at its opacity (see the `:root` bullet below).
+- A component stylesheet that `@reference`s your styles sees their twins, so its `@apply bg-brand/50` becomes `rgba(var(--ds-color-brand-rgb), 0.5)` too, though Tailwind writes none of your styles' rules into it.
+- A modifier that sets a custom property (`from-brand/50`, `ring-brand/50`, `shadow-brand/20`) takes the color's value from `:root` when `:root` sets it, as the build does for any variable inside a function there, which Lynx can't resolve. It then draws at its opacity with or without the twin, but keeps that value where you set the color again (`page.dark`). Set the color on `page` to keep it following the theme. A shadow color without a modifier (`shadow-brand`, `inset-shadow-brand`, `drop-shadow-brand`) isn't affected: it follows the theme wherever the color is set.
 
 ### Run the lowering yourself
 

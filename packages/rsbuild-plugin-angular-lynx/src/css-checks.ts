@@ -20,6 +20,8 @@ import {
   type DroppedDeclarationMessage,
   MISSING_COLOR_CHANNELS,
   type MissingColorChannelsMessage,
+  stylesheetsRead,
+  TAILWIND_STYLESHEET,
 } from './tailwind-v4/index.js';
 import { canonicalColor, colorChannels } from './tailwind-v4/colors.js';
 import {
@@ -97,9 +99,6 @@ const COMPONENT_STYLESHEET = /[\\/]\.cache[\\/]angular-lynx-css[\\/]/;
  * library's, a hash of its text (see writeModuleStylesheets()).
  */
 const COMPONENT_CLASS = /\.([^./\\]+)\.\d+(?:\.[\da-f]{10})?\.css$/;
-
-/** Tailwind's own stylesheets: Preflight, its theme and its utilities. */
-const TAILWIND_STYLESHEET = /[\\/]node_modules[\\/]tailwindcss[\\/]/;
 
 /**
  * The directive whose place Tailwind 3 gives the rules it generates
@@ -869,17 +868,7 @@ export const cssChecksForLynx = (collector: CssFindingCollector): Plugin => ({
     const textOf = memoize((file: string) =>
       read(file)?.replace(/^\uFEFF/, ''),
     );
-    const written = [
-      stylesheet,
-      ...result.messages.flatMap((message) =>
-        message.type === 'dependency' &&
-        typeof message['file'] === 'string' &&
-        /\.css$/i.test(message['file']) &&
-        !TAILWIND_STYLESHEET.test(message['file'])
-          ? [message['file']]
-          : [],
-      ),
-    ];
+    const written = [stylesheet, ...stylesheetsRead(result)];
     let applied: ReadonlySet<string> | undefined;
     const context: StylesheetContext = {
       stylesheet,

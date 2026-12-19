@@ -18,6 +18,7 @@ import {
   __pendingResolvers,
   __workletMap,
   answerCall,
+  moduleRefIdsIn,
   nextResolveId,
   restoreRefs,
   transformParams,
@@ -35,14 +36,59 @@ import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
  * (issue #1169): a module that throws on the background thread leaves its
  * functions unregistered, and the hash alone pointed nowhere near the cause.
  */
-const callWorklet = (id: string, args: unknown[], kind: string): unknown => {
+const findWorklet = (id: string, kind: string): Function => {
   const fn = __workletMap[id];
   if (!fn) {
     throw new Error(
       `[angular-lynx] ${kind} not found: ${id}.${describeBackgroundModuleOf(id)}`,
     );
   }
-  return fn(...args);
+  return fn;
+};
+
+const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
+  findWorklet(id, kind)(...args);
+
+/**
+ * Runs `run` once this thread has each module-level MainThreadRef in `ids`,
+ * the refs a background call is passed: at once when it has them all, or
+ * when none can still come.
+ *
+ * The background thread swaps each ref's `{ _wvid }` marker for its own copy
+ * (restoreRefs). The app's entry can create one after the function it's
+ * passed to, such as below a later `await` (issue #1522), and a call arriving
+ * in between ran with the marker: a write to its `current` changed nothing,
+ * and the call still reported success. So the call waits for each ref the way
+ * it waits for its function (afterAppEntryDefines), and if one never comes,
+ * it fails with an error naming the ref rather than running without it.
+ */
+const afterRefsDefined = <T>(
+  ids: readonly string[],
+  run: () => T,
+): T | Promise<T> => {
+  const isDefined = (ref: string): boolean => ref in __mainThreadRefMap;
+  // Each wait ends without throwing, so none rejects unheard while another
+  // ref's error is sent; the check below throws once they're all done.
+  const held = ids
+    .map((ref) =>
+      afterAppEntryDefines(
+        ref,
+        () => isDefined(ref),
+        () => undefined,
+      ),
+    )
+    .filter((wait) => wait instanceof Promise);
+  const check = (): T => {
+    const missing = ids.find((ref) => !isDefined(ref));
+    if (missing !== undefined) {
+      throw new Error(
+        `[angular-lynx] MainThreadRef not found on the background thread: ` +
+          `${missing}.${describeBackgroundModuleOf(missing)}`,
+      );
+    }
+    return run();
+  };
+  return held.length > 0 ? Promise.all(held).then(check) : check();
 };
 
 /**
@@ -350,8 +396,10 @@ const listenForCalls = (context: ThreadContext): void => {
     // the function, and any MainThreadRef among the arguments, may be defined
     // in one that hasn't run yet. The app's entry counts as loaded once it
     // bootstraps, so a function it defines further down may still be on its
-    // way (issue #1494): the call waits for it too.
+    // way (issue #1494): the call waits for it too, and then for the refs it's
+    // passed, which the entry can create later still (issue #1522).
     const id: string = worklet._wkltId;
+    const refIds = moduleRefIdsIn(params);
     answerCall(
       resolveId,
       () =>
@@ -359,8 +407,13 @@ const listenForCalls = (context: ThreadContext): void => {
           afterAppEntryDefines(
             id,
             () => id in __workletMap,
-            () =>
-              callWorklet(id, params.map(restoreRefs), 'Background function'),
+            () => {
+              // A missing function fails at once, without waiting for refs.
+              const fn = findWorklet(id, 'Background function');
+              return afterRefsDefined(refIds, () =>
+                fn(...params.map(restoreRefs)),
+              );
+            },
           ),
         ),
       (data) => context.dispatchEvent({ type: RETURN_EVENT, data }),

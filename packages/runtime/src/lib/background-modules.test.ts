@@ -430,8 +430,8 @@ describe('afterAppEntryDefines', () => {
         'background thread after the call waited 10 seconds for it: it has ' +
         'called bootstrapApplication() but not finished loading there. Code below ' +
         'an awaited bootstrapApplication() never runs on that thread, where ' +
-        'its promise never settles: define background functions above the ' +
-        'bootstrapApplication() call.',
+        'its promise never settles: create background functions and ' +
+        'MainThreadRefs above the bootstrapApplication() call.',
     );
   });
 });

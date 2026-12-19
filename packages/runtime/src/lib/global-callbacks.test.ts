@@ -1143,6 +1143,158 @@ describe('global-callbacks', () => {
       );
     });
 
+    // Issue #1522: a call can find its function before the app's entry has
+    // created a MainThreadRef it's passed, such as one created below a later
+    // `await`. It ran with the ref's { _wvid } marker, so a write to the
+    // ref's `current` changed nothing and the call still reported success.
+    describe('a MainThreadRef the call is passed', () => {
+      /**
+       * Loads an entry that bootstraps, defines `mmmmmmmmmm:0`, which writes
+       * to the ref it's passed and answers with what it got, and creates the
+       * ref `mmmmmmmmmm:1` when the test calls `createRef()`.
+       */
+      const loadEntry = async (opts: { finishes: boolean }) => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+          await import('./background-modules');
+        const { MainThreadRef } = await import('./main-thread/main-thread-ref');
+        let createRef!: () => void;
+        let finish!: () => void;
+        let ref: InstanceType<typeof MainThreadRef<string>> | undefined;
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            () =>
+              new Promise<void>((resolve) => {
+                markAppEntryBootstrapped();
+                (globalThis as any).registerWorklet(
+                  'background',
+                  'mmmmmmmmmm:0',
+                  (passed: { current: string }) => {
+                    passed.current = 'written';
+                    return passed instanceof MainThreadRef;
+                  },
+                );
+                createRef = () => {
+                  ref = new MainThreadRef('initial', 'mmmmmmmmmm:1');
+                };
+                finish = opts.finishes ? resolve : () => {};
+              }),
+            true,
+          ],
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return {
+          fake,
+          createRef: () => createRef(),
+          finish: () => finish(),
+          ref: () => ref,
+        };
+      };
+
+      const callWithRef = (fake: ReturnType<typeof makeFakeJSContext>) =>
+        call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'mmmmmmmmmm:0',
+          [{ _wvid: 'mmmmmmmmmm:1' }],
+        );
+
+      it("waits for a ref the app's entry creates after the function", async () => {
+        const entry = await loadEntry({ finishes: false });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(entry.fake.dispatched).toEqual([]);
+        entry.createRef();
+
+        expect((await reply)['returnValue']).toBe(true);
+        expect(entry.ref()?.current).toBe('written');
+      });
+
+      it("fails, naming the ref, when the app's entry loads without creating it", async () => {
+        const entry = await loadEntry({ finishes: true });
+
+        const reply = callWithRef(entry.fake);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        entry.finish();
+
+        expect((await reply)['error']).toBe(
+          "[angular-lynx] MainThreadRef not found on the background thread: mmmmmmmmmm:1. It's defined in src/main.ts.",
+        );
+      });
+
+      it("fails, naming the ref, when the app's entry hasn't created it after the wait", async () => {
+        const entry = await loadEntry({ finishes: false });
+        vi.useFakeTimers();
+        try {
+          const reply = callWithRef(entry.fake);
+          await vi.advanceTimersByTimeAsync(10_000);
+
+          const { error } = await reply;
+          expect(error).toContain(
+            "[angular-lynx] MainThreadRef not found on the background thread: mmmmmmmmmm:1. It's defined in src/main.ts, which hadn't defined it",
+          );
+          expect(error).toContain(
+            'create background functions and MainThreadRefs above the bootstrapApplication() call',
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      });
+
+      it('fails, naming the file, when the module creating the ref failed to load', async () => {
+        const consoleError = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules } = await import('./background-modules');
+        (globalThis as any).registerWorklet(
+          'background',
+          'bg-uses-ref',
+          vi.fn(),
+        );
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/refs.ts',
+            () => Promise.reject(new Error('__CreateView is not defined')),
+          ],
+        ]);
+
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'bg-uses-ref',
+          [[{ nested: { _wvid: '3f9a1c2b7d:2' } }]],
+        );
+
+        expect(reply['error']).toBe(
+          "[angular-lynx] MainThreadRef not found on the background thread: 3f9a1c2b7d:2. It's defined in src/app/refs.ts, which failed to load on the background thread (Error: __CreateView is not defined): see the error logged when the app started.",
+        );
+        consoleError.mockRestore();
+      });
+
+      it("doesn't hold a call for a ref that already exists", async () => {
+        const entry = await loadEntry({ finishes: false });
+        entry.createRef();
+
+        expect((await callWithRef(entry.fake))['returnValue']).toBe(true);
+        expect(entry.ref()?.current).toBe('written');
+      });
+    });
+
     it('swallows a getCoreContext that throws during background listener setup', async () => {
       await expect(
         load({

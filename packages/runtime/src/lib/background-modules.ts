@@ -137,7 +137,9 @@ export const afterAppEntryDefines = <T>(
 
 /**
  * Runs the calls held for the value with `id`, now that this thread has it.
- * `registerWorklet` calls it for each function it registers.
+ * `registerWorklet` calls it for each function it registers, and
+ * `MainThreadRef` for each ref the build gave an ID, which a call may be
+ * waiting for as an argument (issue #1522).
  *
  * They run in a microtask, once the code defining the value has run on to its
  * next `await` or its end. `registerWorklet` runs inside the
@@ -281,8 +283,9 @@ export const describeBackgroundModuleOf = (id: string): string => {
       `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it: it has called ` +
       `bootstrapApplication() but not ` +
       `finished loading there. Code below an awaited bootstrapApplication() ` +
-      `never runs on that thread, where its promise never settles: define ` +
-      `background functions above the bootstrapApplication() call.`
+      `never runs on that thread, where its promise never settles: create ` +
+      `background functions and MainThreadRefs above the ` +
+      `bootstrapApplication() call.`
     );
   }
   if ('error' in state) {

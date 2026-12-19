@@ -107,6 +107,33 @@ export const transformParams = (value: unknown): unknown =>
 export const restoreRefs = (value: unknown): unknown => transform(value);
 
 /**
+ * The IDs the build gave the MainThreadRefs whose `{ _wvid }` markers `value`
+ * holds, each once: the refs created at module level, which the background
+ * thread creates too, so a call it's handed can wait for those it hasn't
+ * created yet. A numbered ref was made somewhere else, such as in a component,
+ * and exists only on the main thread.
+ */
+export const moduleRefIdsIn = (value: unknown): string[] => {
+  const ids = new Set<string>();
+  const visit = (item: unknown): void => {
+    if (typeof item !== 'object' || item === null) return;
+    if (Array.isArray(item)) {
+      item.forEach(visit);
+      return;
+    }
+    const obj = item as Record<string, unknown>;
+    // transform() swaps a marker for its ref without looking inside it.
+    if ('_wvid' in obj) {
+      if (typeof obj['_wvid'] === 'string') ids.add(obj['_wvid']);
+      return;
+    }
+    for (const key of Object.keys(obj)) visit(obj[key]);
+  };
+  visit(value);
+  return [...ids];
+};
+
+/**
  * Whether `value` is a promise, or any thenable an async function can return.
  */
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>

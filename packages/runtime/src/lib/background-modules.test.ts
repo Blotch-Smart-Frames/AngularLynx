@@ -382,8 +382,10 @@ describe('afterAppEntryDefines', () => {
   };
 
   // Issue #1578: such a module may import the entry, and never load, or
-  // await something of its own and define the value after it.
-  it('holds a call to a value of a module still loading when the entry bootstrapped, until it defines it or loads', async () => {
+  // await something of its own at top level. A function it defined above the
+  // await may read what it sets up below, so the call waits for the module,
+  // not just the function, as it did before the entry bootstrapped.
+  it('holds a call to a value of a module still loading when the entry bootstrapped until the module loads, even once the value is defined', async () => {
     const {
       afterAppEntryDefines,
       afterBackgroundModulesLoad,
@@ -393,14 +395,18 @@ describe('afterAppEntryDefines', () => {
     const run = vi.fn(() => 'ran');
 
     expect(afterBackgroundModulesLoad(() => 'free')).toBe('free');
-    const defined = afterAppEntryDefines('aaaaaaaaaa:0', () => false, run);
-    const loaded = afterAppEntryDefines('cccccccccc:0', () => false, run);
+    const defined = afterAppEntryDefines('aaaaaaaaaa:0', () => true, run);
+    const failed = afterAppEntryDefines('aaaaaaaaaa:1', () => false, run);
+    const later = afterAppEntryDefines('cccccccccc:0', () => false, run);
+    noteBackgroundValueDefined('aaaaaaaaaa:1');
     await settle();
     expect(run).not.toHaveBeenCalled();
-    noteBackgroundValueDefined('aaaaaaaaaa:0');
+    finish['a']!(new Error('boom'));
     await expect(defined).resolves.toBe('ran');
+    await expect(failed).resolves.toBe('ran');
+    expect(run).toHaveBeenCalledTimes(2);
     finish['c']!();
-    await expect(loaded).resolves.toBe('ran');
+    await expect(later).resolves.toBe('ran');
     // Loaded, it holds nothing.
     expect(
       afterAppEntryDefines(
@@ -409,6 +415,43 @@ describe('afterAppEntryDefines', () => {
         () => 'at once',
       ),
     ).toBe('at once');
+  });
+
+  // A hot update runs the background entry again, but not an entry it didn't
+  // change: that one's import() is the first round's, which never settles,
+  // and it doesn't bootstrap again.
+  it('takes the entry as bootstrapped in a round that starts after it bootstrapped', async () => {
+    const {
+      ɵloadBackgroundModules,
+      afterBackgroundModulesLoad,
+      afterAppEntryDefines,
+      markAppEntryBootstrapped,
+    } = await load();
+    const entry = new Promise<void>(() => {});
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', () => Promise.resolve()],
+      ['mmmmmmmmmm', 'src/main.ts', () => entry, true],
+    ]);
+    markAppEntryBootstrapped();
+    await settle();
+    let reloaded!: () => void;
+    ɵloadBackgroundModules([
+      [
+        'aaaaaaaaaa',
+        'src/app/a.ts',
+        () => new Promise<void>((resolve) => (reloaded = resolve)),
+      ],
+      ['mmmmmmmmmm', 'src/main.ts', () => entry, true],
+    ]);
+
+    await expect(afterBackgroundModulesLoad(() => 'ran')).resolves.toBe('ran');
+    // Its modules are still loading, as after a bootstrap in the round.
+    const run = vi.fn(() => 'ran');
+    const held = afterAppEntryDefines('aaaaaaaaaa:0', () => true, run);
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    reloaded();
+    await expect(held).resolves.toBe('ran');
   });
 
   it("gives up after the timeout on a module that isn't the entry, and the error says why it may never define the value", async () => {

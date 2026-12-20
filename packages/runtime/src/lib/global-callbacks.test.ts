@@ -1108,6 +1108,56 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('counted');
     });
 
+    // A module that awaits something of its own at top level may define a
+    // function above the await that reads what it sets up below.
+    it("answers a call to a function of a module still loading once the entry bootstraps, after the module's setup below an await", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      let setUp!: () => void;
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/settings.ts',
+          async () => {
+            let settings: { value: string } | undefined;
+            (globalThis as any).registerWorklet(
+              'background',
+              '3f9a1c2b7d:0',
+              () => settings!.value,
+            );
+            await new Promise<void>((resolve) => (setUp = resolve));
+            settings = { value: 'set up' };
+          },
+        ],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      setUp();
+
+      expect((await reply)['returnValue']).toBe('set up');
+    });
+
     it('says why a function in a module that imports the entry never came, after the timeout', async () => {
       const fake = makeFakeJSContext();
       await load({

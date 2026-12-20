@@ -63,6 +63,18 @@ let loading: Promise<unknown> | undefined;
 let entryBootstrapped: (() => void) | undefined;
 
 /**
+ * Whether the app's entry has bootstrapped on this thread, in any round.
+ *
+ * A hot update runs the background entry again, which starts a round of its
+ * own, but an entry the update didn't change isn't run again: its `import()`
+ * gives back the first round's, which never settles when it awaits its
+ * bootstrap, and it doesn't bootstrap a second time. So a round that starts
+ * after a bootstrap takes the entry as bootstrapped from the start, rather
+ * than holding every call for a signal that never comes.
+ */
+let appEntryHasBootstrapped = false;
+
+/**
  * Tells the loader that the app's entry has called `bootstrapApplication()`
  * on the background thread, where its promise never settles.
  *
@@ -80,12 +92,14 @@ let entryBootstrapped: (() => void) | undefined;
  * One that imports such an entry, directly or through another file, never
  * finishes loading either, as its code runs only once the entry's has, and
  * held every call to every module for good. The build doesn't know which
- * modules import the entry, so each one still loading is treated as the
- * entry is: a call to a value it hasn't defined yet waits for that value
- * alone, so one that awaits something of its own at top level and defines a
- * function after it still gets the call.
+ * modules import the entry, so a call to a value of one still loading waits
+ * for that module alone, with the entry's time limit: one that awaits
+ * something of its own at top level still finishes, and its functions run
+ * once it has, as they did before, so one that reads a binding set below the
+ * `await` finds it.
  */
 export const markAppEntryBootstrapped = (): void => {
+  appEntryHasBootstrapped = true;
   entryBootstrapped?.();
 };
 
@@ -100,20 +114,23 @@ export const APP_ENTRY_DEFINE_TIMEOUT_MS = 10_000;
 const awaitingDefinition = new Map<string, Set<() => void>>();
 
 /**
- * Runs `run` once the value with `id` is defined, when the module that
- * defines it is still loading past the app's `bootstrapApplication()` call:
- * the app's entry, or any other module still loading then. Otherwise at once.
+ * Runs `run` once the module that defines the value with `id` can give it,
+ * when that module is still loading past the app's `bootstrapApplication()`
+ * call: the app's entry, or any other module still loading then. Otherwise
+ * at once.
  *
  * Calls stop waiting for the modules when the entry bootstraps (see
  * {@link markAppEntryBootstrapped}), as one that awaits its bootstrap never
  * finishes loading here, nor does any module that imports it. One that doesn't
  * await it, then awaits something else and only then defines a background
- * function, still defines it (issue #1494), and so does any other module that
- * awaits something of its own at top level: a call that arrives in that gap
- * waits for it rather than failing to find it.
+ * function, still defines it (issue #1494): a call that arrives in that gap
+ * waits for it rather than failing to find it. Any other module that awaits
+ * something of its own at top level still finishes loading, and a call to one
+ * of its values waits for that, as a function it defined above the `await`
+ * may read what it sets up below.
  *
- * It waits until the value is defined, its module finishes loading, or
- * {@link APP_ENTRY_DEFINE_TIMEOUT_MS} passes, then runs. A value that never
+ * It waits until the value is defined (for the entry) or its module finishes
+ * loading, or {@link APP_ENTRY_DEFINE_TIMEOUT_MS} passes, then runs. A value that never
  * gets defined, such as one below an awaited bootstrap, or in a module that
  * imports an entry that awaits it, which never run here, still fails, and the
  * error explains why (see {@link describeBackgroundModuleOf}).
@@ -127,8 +144,15 @@ export const afterAppEntryDefines = <T>(
   isDefined: () => boolean,
   run: () => T,
 ): T | Promise<T> => {
-  const loading = stateOf(id)?.loading;
-  if (!loading || isDefined()) return run();
+  const state = stateOf(id);
+  const loading = state?.loading;
+  if (!loading) return run();
+  // The entry's values run once defined: one that awaits its bootstrap never
+  // finishes loading here. Another module's wait for its whole module, which
+  // may still set up below an `await` what a function it defined above reads,
+  // as calls waited for every module to load before the entry bootstrapped.
+  const untilDefined = state.appEntry;
+  if (untilDefined && isDefined()) return run();
   return new Promise<T>((resolve, reject) => {
     const proceed = (): void => {
       clearTimeout(timer);
@@ -144,6 +168,7 @@ export const afterAppEntryDefines = <T>(
     };
     const timer = setTimeout(proceed, APP_ENTRY_DEFINE_TIMEOUT_MS);
     loading.add(proceed);
+    if (!untilDefined) return;
     let waiting = awaitingDefinition.get(id);
     if (!waiting) {
       waiting = new Set();
@@ -196,10 +221,13 @@ export const ɵloadBackgroundModules = (
   // Once the app's entry bootstraps, calls stop waiting for any module, and
   // wait instead for the values of the ones still loading (see
   // markAppEntryBootstrapped). The flag covers a module whose load starts
-  // after that, which an entry bootstrapping as its import() is called allows.
+  // after that, which an entry bootstrapping as its import() is called allows,
+  // and every module of a round that starts after the entry bootstrapped in
+  // an earlier one.
   const states: ModuleState[] = [];
-  let hasBootstrapped = false;
+  let hasBootstrapped = appEntryHasBootstrapped;
   const bootstrapped = new Promise<void>((resolve) => {
+    if (hasBootstrapped) resolve();
     entryBootstrapped = () => {
       hasBootstrapped = true;
       for (const state of states) {

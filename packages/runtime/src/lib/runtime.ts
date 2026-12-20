@@ -22,7 +22,10 @@ import './polyfills';
 import { pageReady } from './global-callbacks';
 import './exposure/global-exposure-bridge';
 import './background-call';
-import { markAppEntryBootstrapped } from './background-modules';
+import {
+  markAppEntryBootstrapped,
+  type ɵModuleRun,
+} from './background-modules';
 import './lynx-logger/lynx-logger';
 import { installLazyBundleLoader } from './lazy-bundle/chunk-loader';
 import { handOverPageToNextApp } from './lynx-document/page-ref';
@@ -64,16 +67,38 @@ export const ɵstartBackgroundThread = (): void => {
  * settles on that thread. Booting a second copy there ran every constructor,
  * `ngOnInit` and `effect()` twice, and its views went nowhere (issue #81).
  */
-export const bootstrapApplication = async (
+export const bootstrapApplication = (
   rootComponent: Type<unknown>,
   options?: ApplicationConfig,
+): Promise<ApplicationRef> => bootstrapFrom(undefined, rootComponent, options);
+
+/**
+ * {@link bootstrapApplication} for one run of the app's entry. In a
+ * development build with hot updates, the build calls the background
+ * thread's `bootstrapApplication()` calls through this, with the entry's
+ * `import.meta.webpackHot` (hot-updates.ts in the build plugin), so a run a
+ * hot update has replaced doesn't end the wait for the updated entry to
+ * bootstrap (issue #1591; see markAppEntryBootstrapped).
+ *
+ * @param run - The run of the entry that calls it.
+ * @returns `bootstrapApplication`, for that run.
+ */
+export const ɵbootstrapApplicationFrom =
+  (run: ɵModuleRun | undefined): typeof bootstrapApplication =>
+  (rootComponent, options) =>
+    bootstrapFrom(run, rootComponent, options);
+
+const bootstrapFrom = async (
+  run: ɵModuleRun | undefined,
+  rootComponent: Type<unknown>,
+  options: ApplicationConfig | undefined,
 ): Promise<ApplicationRef> => {
   if (!__MAIN_THREAD__) {
     // The app's entry got this far, so the background functions it defines
     // above this call have registered, and calls that waited for the entry to
     // load can run: an entry that awaits this never finishes loading here. A
     // call to one it defines further down waits for it (issue #1494).
-    markAppEntryBootstrapped();
+    markAppEntryBootstrapped(run);
     // A pending promise rather than a rejected one: main.ts usually ends in
     // `.catch(console.error)`, which would log an error on every launch.
     // Nothing that needs an ApplicationRef can run here anyway.

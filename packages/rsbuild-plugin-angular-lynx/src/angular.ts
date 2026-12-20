@@ -1036,7 +1036,9 @@ export const applyAngularRules = async (
         resourcePath,
       ),
       resourcePath,
-      { root: api.context.rootPath },
+      // A package's values carry their module's run on the background
+      // thread too (see buildTransformedCode).
+      { root: api.context.rootPath, moduleRuns: background && hot },
     );
     if (!background) {
       // AngularLynx's classes, and the app's own, get their private

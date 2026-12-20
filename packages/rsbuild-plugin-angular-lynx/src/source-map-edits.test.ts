@@ -348,7 +348,9 @@ describe("the plugin's passes with a source map", () => {
       }),
     );
     expectMapFollows(input, (code) => addEntryHotAccept(code));
-    expectMapFollows(input, (code) => addBackgroundEntryDispose(code));
+    expectMapFollows(input, (code) =>
+      addBackgroundEntryDispose(code, '/proj/src/main.ts'),
+    );
     expectMapFollows(input, (code) =>
       addHotAccept(code, {
         components: ['Card'],

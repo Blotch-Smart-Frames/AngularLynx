@@ -19,7 +19,21 @@ const TAGGED_CLASSES = new Set(['MainThreadRef']);
 export type CrossThreadTransformOptions = {
   /** The directory the file keys are relative to, the same for both bundles. */
   root: string;
+  /**
+   * Set for the background thread's modules in a development build with hot
+   * updates. Each call then also gets the module's `import.meta.webpackHot`,
+   * after its ID: the run of the module that defines the value, which the
+   * runtime tells an updated module's values from its replaced run's by
+   * (`ɵModuleRun` in the runtime's background-modules.ts, issue #1591).
+   */
+  moduleRuns?: boolean;
 };
+
+/**
+ * The argument {@link CrossThreadTransformOptions.moduleRuns} adds, which is
+ * also how hot-updates.ts passes a run of the app's entry.
+ */
+export const MODULE_RUN = 'import.meta.webpackHot';
 
 /**
  * Gives each module-level `backgroundFn(fn)`, `createMainThreadRef(value)` and
@@ -56,8 +70,14 @@ export const transformCrossThread = (
   const fileKey = keyForFile(filename, options.root);
   const edits: Edit[] = [];
   // Numbered in source order, so both bundles give a call the same ID.
+  // The run goes after the ID, which keeps its place in every build.
+  const run = options.moduleRuns ? `, ${MODULE_RUN}` : '';
   calls.forEach((node, index) => {
-    const edit = tagEdit(node, JSON.stringify(`${fileKey}:${index}`), code);
+    const edit = tagEdit(
+      node,
+      JSON.stringify(`${fileKey}:${index}`) + run,
+      code,
+    );
     if (edit) edits.push(edit);
   });
 
@@ -110,6 +130,42 @@ export const findModuleLevelCalls = (
     ts.forEachChild(node, (child) => visit(child, childTopLevel));
   };
   visit(sourceFile, true);
+  return calls;
+};
+
+/**
+ * The calls of the runtime's functions named `names`, anywhere in the module,
+ * in source order, under whatever names the module imports them as.
+ *
+ * @param code - The module's JavaScript.
+ * @param filename - The module's path.
+ * @param names - The functions' exported names.
+ * @returns The calls.
+ */
+export const findRuntimeCalls = (
+  code: string,
+  filename: string,
+  names: ReadonlySet<string>,
+): ts.CallExpression[] => {
+  if (!code.includes(RUNTIME_MODULE)) return [];
+  const sourceFile = ts.createSourceFile(
+    filename,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const runtime = runtimeBindings(sourceFile);
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      isRuntimeReference(node.expression, runtime, names)
+    ) {
+      calls.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
   return calls;
 };
 
@@ -277,7 +333,8 @@ const isTaggedCall = (
 /**
  * The edit that inserts `id` after the call's arguments, or after an
  * `undefined` first argument when there are none (`new MainThreadRef()`).
- * `undefined` when the call can't take one.
+ * `undefined` when the call can't take one. `id` may carry more arguments
+ * after the ID, such as the module's run.
  */
 const tagEdit = (
   node: ts.CallExpression | ts.NewExpression,
@@ -337,19 +394,150 @@ const runtimeBindings = (sourceFile: ts.SourceFile): RuntimeBindings => {
 const isRuntimeReference = (
   expression: ts.Expression,
   runtime: RuntimeBindings,
-  exports: Set<string>,
+  exports: ReadonlySet<string>,
 ): boolean => {
   if (ts.isIdentifier(expression)) {
     const imported = runtime.named.get(expression.text);
-    return imported !== undefined && exports.has(imported);
+    return (
+      imported !== undefined && exports.has(imported) && !isShadowed(expression)
+    );
   }
   return (
     ts.isPropertyAccessExpression(expression) &&
     ts.isIdentifier(expression.expression) &&
     runtime.namespaces.has(expression.expression.text) &&
-    exports.has(expression.name.text)
+    exports.has(expression.name.text) &&
+    !isShadowed(expression.expression)
   );
 };
+
+/**
+ * Whether a declaration between `identifier` and the top of the module gives
+ * its name another value: a parameter, a variable, a function or a class
+ * declared in a function, a block, a loop or a `catch` around it. Such a
+ * name isn't the runtime's import, though it's spelled the same, so a call
+ * through it is the module's own: `async function prepare(boot) { await
+ * boot(); }` beside `import { bootstrapApplication as boot }`. Only the module
+ * itself declares the import, so the search stops below it.
+ */
+const isShadowed = (identifier: ts.Identifier): boolean => {
+  const name = identifier.text;
+  let child: ts.Node = identifier;
+  for (
+    let scope: ts.Node = identifier.parent;
+    !ts.isSourceFile(scope);
+    child = scope, scope = scope.parent
+  ) {
+    if (declaresName(scope, child, name)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether `scope` itself declares `name`, as {@link isShadowed} looks for,
+ * for a reference inside its `child`.
+ */
+const declaresName = (
+  scope: ts.Node,
+  child: ts.Node,
+  name: string,
+): boolean => {
+  if (ts.isFunctionLike(scope)) {
+    // A function expression's own name is bound inside it, parameters
+    // included. A `var` anywhere in its body, outside nested functions, is
+    // bound only in the body: a parameter's default value doesn't see it.
+    return (
+      scope.parameters.some((parameter) => bindsName(parameter.name, name)) ||
+      (ts.isFunctionExpression(scope) && scope.name?.text === name) ||
+      ('body' in scope && scope.body === child && declaresVar(scope.body, name))
+    );
+  }
+  // A static block keeps its `var`s to itself, as a function does.
+  if (ts.isClassStaticBlockDeclaration(scope)) {
+    return declaresVar(scope.body, name);
+  }
+  if (ts.isClassExpression(scope)) return scope.name?.text === name;
+  if (ts.isCatchClause(scope)) {
+    const declaration = scope.variableDeclaration;
+    return declaration !== undefined && bindsName(declaration.name, name);
+  }
+  if (
+    ts.isForStatement(scope) ||
+    ts.isForInStatement(scope) ||
+    ts.isForOfStatement(scope)
+  ) {
+    const initializer = scope.initializer;
+    return (
+      initializer !== undefined &&
+      ts.isVariableDeclarationList(initializer) &&
+      initializer.declarations.some((declaration) =>
+        bindsName(declaration.name, name),
+      )
+    );
+  }
+  if (ts.isBlock(scope) || ts.isCaseBlock(scope)) {
+    const statements = ts.isBlock(scope)
+      ? scope.statements
+      : scope.clauses.flatMap((clause) => [...clause.statements]);
+    return statements.some((statement) => declaresLexically(statement, name));
+  }
+  return false;
+};
+
+/**
+ * Whether `statement` declares `name` with `let`, `const`, `function` or `class`.
+ */
+const declaresLexically = (statement: ts.Statement, name: string): boolean => {
+  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+    return statement.name?.text === name;
+  }
+  return (
+    ts.isVariableStatement(statement) &&
+    (statement.declarationList.flags & ts.NodeFlags.BlockScoped) !== 0 &&
+    statement.declarationList.declarations.some((declaration) =>
+      bindsName(declaration.name, name),
+    )
+  );
+};
+
+/**
+ * Whether a function's body declares `name` with `var`, outside nested functions.
+ */
+const declaresVar = (body: ts.Node, name: string): boolean => {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    // A nested function's `var`s, and a class static block's, are its own.
+    if (
+      found ||
+      ts.isFunctionLike(node) ||
+      ts.isClassStaticBlockDeclaration(node)
+    ) {
+      return;
+    }
+    if (
+      ts.isVariableDeclarationList(node) &&
+      (node.flags & ts.NodeFlags.BlockScoped) === 0 &&
+      node.declarations.some((declaration) => bindsName(declaration.name, name))
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+};
+
+/**
+ * Whether a binding, such as a parameter or a destructuring pattern, names `name`.
+ */
+const bindsName = (binding: ts.BindingName, name: string): boolean =>
+  ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some(
+        (element) =>
+          !ts.isOmittedExpression(element) && bindsName(element.name, name),
+      );
 
 /**
  * The file's path from `root`, in POSIX form so a Windows build gives the

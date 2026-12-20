@@ -74,8 +74,9 @@ let entryBootstrapped: (() => void) | undefined;
  *
  * An update that replaces the entry clears it (see
  * {@link ɵnoteAppEntryReplaced}): that round runs the entry again, which
- * bootstraps again, and until then, the functions and refs registered under
- * its IDs are the old run's.
+ * bootstraps again. Until then its IDs hold nothing, since the update took
+ * away the old run's functions and refs (see {@link noteBackgroundValueRun}),
+ * and the new run may not have defined them yet.
  */
 let appEntryHasBootstrapped = false;
 
@@ -86,9 +87,9 @@ let appEntryHasBootstrapped = false;
  * modules again, and so before the background entry starts its next round.
  *
  * That round then waits for the new entry to bootstrap, as the first round
- * waited for the first: a call that arrived before would find the old run's
- * function or `MainThreadRef` under the same ID and run with it, where a
- * write to the old ref's `current` reaches nothing.
+ * waited for the first: a call that arrived before would find none of the
+ * entry's functions and `MainThreadRef`s, which the update took away with the
+ * old run (see {@link noteBackgroundValueRun}).
  */
 export const ɵnoteAppEntryReplaced = (): void => {
   appEntryHasBootstrapped = false;
@@ -108,6 +109,11 @@ export const ɵnoteAppEntryReplaced = (): void => {
  * to one it hasn't defined yet waits for it (see
  * {@link afterAppEntryDefines}).
  *
+ * A call from a run of the entry that a hot update has replaced doesn't count
+ * (issue #1591): one that awaited something before bootstrapping can resume
+ * after the update, and ended the wait for the updated entry before that had
+ * bootstrapped.
+ *
  * The wait for every other module still loading ends here too (issue #1578).
  * One that imports such an entry, directly or through another file, never
  * finishes loading either, as its code runs only once the entry's has, and
@@ -118,7 +124,8 @@ export const ɵnoteAppEntryReplaced = (): void => {
  * once it has, as they did before, so one that reads a binding set below the
  * `await` finds it.
  */
-export const markAppEntryBootstrapped = (): void => {
+export const markAppEntryBootstrapped = (run?: ɵModuleRun): void => {
+  if (isSupersededRun(run)) return;
   appEntryHasBootstrapped = true;
   entryBootstrapped?.();
 };
@@ -220,6 +227,74 @@ export const afterAppEntryDefines = <T>(
  */
 export const backgroundModuleRoundOf = (id: string): object | undefined =>
   stateOf(id);
+
+/**
+ * One run of a module's code: the module's `import.meta.webpackHot`, which
+ * the build passes to each module-level `backgroundFn()`,
+ * `createMainThreadRef()` and `new MainThreadRef()` on the background thread
+ * of a development build with hot updates (cross-thread-transform.ts in the
+ * build plugin), and to its `bootstrapApplication()` calls (hot-updates.ts
+ * there). Webpack gives each run of a module an object of its own, and when a
+ * hot update replaces the module, it runs the object's dispose handlers, then
+ * sets its `active` to `false`, before it runs the updated modules.
+ *
+ * The values a module defines live in maps every run shares, under IDs from
+ * the file and the call's place, so an update's run of a module defines its
+ * values under the IDs its last run used. The run tells the two apart (issue
+ * #1591): see {@link isSupersededRun} and {@link noteBackgroundValueRun}.
+ */
+export type ɵModuleRun = {
+  readonly active: boolean;
+  dispose(callback: () => void): void;
+};
+
+/** The run that defined each value, by ID, for the values a run was given for. */
+const runOfValue = new Map<string, ɵModuleRun>();
+
+/**
+ * Whether `run` is a module's run that a hot update has replaced. Such a run
+ * can still be running: one paused at a top-level `await` resumes after the
+ * update, and may then define a value or call `bootstrapApplication()`. Its
+ * value would take the ID of the one the update's run defined, and its
+ * bootstrap would end the wait for the updated entry's (see
+ * {@link markAppEntryBootstrapped}), so neither counts.
+ */
+export const isSupersededRun = (run: ɵModuleRun | undefined): boolean =>
+  run?.active === false;
+
+/**
+ * Records that `run` defined the value with `id`, and takes the value away
+ * with `forget` once a hot update replaces the module, unless a later run has
+ * defined it since.
+ *
+ * Without this, the value stayed under its ID after the update, and a call
+ * found it: when the module's new code failed to load on the background
+ * thread, or hadn't yet defined the value, the call ran the old code and
+ * reported success, and a write to an old ref's `current` reached nothing.
+ * Now the call finds nothing, and fails with why: the module failed to load
+ * (see {@link describeBackgroundModuleOf}), or it waits for the new value as
+ * it would on the first load.
+ *
+ * @param id - The value's cross-thread ID.
+ * @param run - The run that defined it, if the build passed one.
+ * @param forget - Takes the value out of its map.
+ */
+export const noteBackgroundValueRun = (
+  id: string,
+  run: ɵModuleRun | undefined,
+  forget: () => void,
+): void => {
+  if (!run) {
+    runOfValue.delete(id);
+    return;
+  }
+  runOfValue.set(id, run);
+  run.dispose(() => {
+    if (runOfValue.get(id) !== run) return;
+    runOfValue.delete(id);
+    forget();
+  });
+};
 
 /**
  * Runs the calls held for the value with `id`, now that this thread has it.

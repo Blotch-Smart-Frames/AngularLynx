@@ -206,6 +206,35 @@ describe('runtime bootstrapApplication', () => {
 
       await expect(call).resolves.toBe('ran');
     });
+
+    // Issue #1591: in a build with hot updates, the build routes the entry's
+    // bootstrap through its run, and a run an update replaced doesn't end the
+    // wait for the updated entry.
+    it("lets calls run when the entry's current run bootstraps, and not its replaced one", async () => {
+      const { ɵbootstrapApplicationFrom } = await import('./runtime');
+      const { ɵloadBackgroundModules, afterBackgroundModulesLoad } =
+        await import('./background-modules');
+      ɵloadBackgroundModules([
+        ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+      ]);
+      const ran = vi.fn();
+      void afterBackgroundModulesLoad(ran);
+      const settled = vi.fn();
+
+      void ɵbootstrapApplicationFrom({ active: false, dispose: () => {} })(
+        class App {},
+      ).then(settled, settled);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(ran).not.toHaveBeenCalled();
+      void ɵbootstrapApplicationFrom({ active: true, dispose: () => {} })(
+        class App {},
+      ).then(settled, settled);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(ran).toHaveBeenCalled();
+      expect(mockNgBootstrap).not.toHaveBeenCalled();
+      expect(settled).not.toHaveBeenCalled();
+    });
   });
 
   // The build's background entry calls it after importing the modules that

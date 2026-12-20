@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   definesCrossThreadValues,
+  findRuntimeCalls,
   transformCrossThread,
 } from './cross-thread-transform.js';
 
@@ -116,6 +117,42 @@ describe('transformCrossThread', () => {
       expect(tag(code)).toBe(code);
     });
   });
+
+  it('leaves a call through a local name in a block that shadows the import alone', () => {
+    const code = `${IMPORT}if (ready) { const backgroundFn = (f) => f; var a = backgroundFn(() => 1); }`;
+    expect(tag(code)).toBe(code);
+  });
+
+  // Issue #1591: on the background thread of a build with hot updates, the
+  // runtime tells an updated module's values from those of the run the
+  // update replaced by the module's run.
+  describe('module runs', () => {
+    const tagWithRuns = (code: string): string =>
+      transformCrossThread(code, FILE, { root: ROOT, moduleRuns: true });
+
+    it("passes each call the module's run after its ID", () => {
+      const result = tagWithRuns(
+        `${IMPORT}const a = backgroundFn(() => 1);\nconst b = createMainThreadRef();\nconst c = new MainThreadRef(3);`,
+      );
+
+      expect(result).toContain(
+        `backgroundFn(() => 1, "${KEY}:0", import.meta.webpackHot)`,
+      );
+      expect(result).toContain(
+        `createMainThreadRef(undefined, "${KEY}:1", import.meta.webpackHot)`,
+      );
+      expect(result).toContain(
+        `new MainThreadRef(3, "${KEY}:2", import.meta.webpackHot)`,
+      );
+    });
+
+    it('gives the calls the IDs it gives them without runs', () => {
+      const code = `${IMPORT}const a = backgroundFn(() => 1);`;
+      expect(tagWithRuns(code).replace(', import.meta.webpackHot', '')).toBe(
+        tag(code),
+      );
+    });
+  });
 });
 
 describe('definesCrossThreadValues', () => {
@@ -173,5 +210,65 @@ describe('definesCrossThreadValues', () => {
         FILE,
       ),
     ).toBe(false);
+  });
+});
+
+describe('findRuntimeCalls', () => {
+  const BOOT = new Set(['bootstrapApplication']);
+  const callsIn = (code: string): string[] =>
+    findRuntimeCalls(code, FILE, BOOT).map((call) => call.getText());
+
+  it('finds the calls anywhere in the module, under any local name or a namespace', () => {
+    expect(
+      callsIn(
+        `import { bootstrapApplication as boot } from '@blotch/angular-lynx';\nimport * as ng from '@blotch/angular-lynx';\nboot(A);\nasync function main(config) { let other; await ng.bootstrapApplication(B, config); }`,
+      ),
+    ).toEqual(['boot(A)', 'ng.bootstrapApplication(B, config)']);
+  });
+
+  it('skips names a parameter, variable, function, class, loop or catch around the call declares', () => {
+    const code = [
+      "import { bootstrapApplication } from '@blotch/angular-lynx';",
+      'function a(bootstrapApplication) { bootstrapApplication(); }',
+      'function b({ x: [, bootstrapApplication] }) { bootstrapApplication(); }',
+      'function c() { if (x) { var bootstrapApplication = f; } bootstrapApplication(); }',
+      'const d = function bootstrapApplication() { bootstrapApplication(); };',
+      '{ function bootstrapApplication() {} bootstrapApplication(); }',
+      '{ class bootstrapApplication {} bootstrapApplication(); }',
+      'for (const bootstrapApplication of fs) bootstrapApplication();',
+      'for (let bootstrapApplication = f; ; ) bootstrapApplication();',
+      'for (const k in o) bootstrapApplication(k);',
+      'try {} catch (bootstrapApplication) { bootstrapApplication(); }',
+      'try {} catch { bootstrapApplication(1); }',
+      'switch (x) { case 1: const bootstrapApplication = f; bootstrapApplication(); }',
+      'const e = class bootstrapApplication { m() { bootstrapApplication(); } };',
+      'const g = () => { var other; function inner() { var bootstrapApplication; } bootstrapApplication(2); };',
+      '{ let other; var kept; bootstrapApplication(3); }',
+      'class H { static { var bootstrapApplication; bootstrapApplication(); } }',
+    ].join('\n');
+    expect(callsIn(code)).toEqual([
+      'bootstrapApplication(k)',
+      'bootstrapApplication(1)',
+      'bootstrapApplication(2)',
+      'bootstrapApplication(3)',
+    ]);
+  });
+
+  // A function body's `var` isn't bound in its parameters' default values,
+  // and a class static block's `var` stays in the block.
+  it("finds a call a function's body `var` or a static block's doesn't reach", () => {
+    const code = [
+      "import { bootstrapApplication } from '@blotch/angular-lynx';",
+      'function launch(result = bootstrapApplication(1)) { var bootstrapApplication = () => result; return bootstrapApplication(); }',
+      'async function main() { class Helper { static { var bootstrapApplication = 0; } } bootstrapApplication(2); }',
+    ].join('\n');
+    expect(callsIn(code)).toEqual([
+      'bootstrapApplication(1)',
+      'bootstrapApplication(2)',
+    ]);
+  });
+
+  it('finds nothing in a module without the runtime', () => {
+    expect(callsIn('bootstrapApplication(A);')).toEqual([]);
   });
 });

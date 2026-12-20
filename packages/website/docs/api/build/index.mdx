@@ -216,11 +216,13 @@ export default defineConfig({
 | `'build'` | `ng build` and `ng test` |
 
 ```typescript title="lynx.config.ts"
+import { defineConfig } from '@blotch/angular-lynx-build';
+
 export default defineConfig(({ command }) => ({
-  plugins: [
-    pluginAngularLynx(),
-    ...(command === 'dev' ? [devOnlyPlugin()] : []),
-  ],
+  source: {
+    // `true` only under ng serve.
+    define: { __DEV_MENU__: JSON.stringify(command === 'dev') },
+  },
 }));
 ```
 

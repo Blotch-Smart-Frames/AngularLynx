@@ -161,11 +161,13 @@ export default defineConfig({
 A config can export a function instead, as rspeedy's does. The builders call it with rspeedy's command, not Angular CLI's: `command` is `'dev'` under `ng serve`, and `'build'` under `ng build` and `ng test`. `env` is `NODE_ENV`, which the builders set from `optimization` when it's unset (`'development'` or `'production'`):
 
 ```typescript
+import { defineConfig } from '@blotch/angular-lynx-build';
+
 export default defineConfig(({ command }) => ({
-  plugins: [
-    pluginAngularLynx(),
-    ...(command === 'dev' ? [devOnlyPlugin()] : []),
-  ],
+  source: {
+    // `true` only under ng serve.
+    define: { __DEV_MENU__: JSON.stringify(command === 'dev') },
+  },
 }));
 ```
 

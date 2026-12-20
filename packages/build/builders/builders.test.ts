@@ -1710,8 +1710,9 @@ describe('unit-test builder', () => {
         source: { define: { __DEV_MENU__: 'false', __NAME__: '"app"' } },
         environments: {
           lynx: { source: { define: { __DEV_MENU__: 'true' } } },
-          // Not the native bundle's, which the specs stand for.
-          web: { source: { define: { __WEB__: 'true' } } },
+          // Not the native bundle's, which the specs stand for. Not one of
+          // RUNTIME_FLAGS either, which are left out whatever sets them.
+          web: { source: { define: { __WEB_ONLY__: 'true' } } },
         },
       });
       const expected = { __DEV_MENU__: 'true', __NAME__: '"app"' };

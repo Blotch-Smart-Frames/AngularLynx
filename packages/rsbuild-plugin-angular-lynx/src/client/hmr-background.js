@@ -16,7 +16,9 @@ import { startBackgroundHotUpdates } from './background-hot-updates.js';
 if (!import.meta.webpackHot) {
   throw new Error('[HMR] Hot Module Replacement is disabled.');
 }
-startBackgroundHotUpdates({
+// The runtime's listener for the main thread's background calls asks it
+// whether each call may run yet (see AdmitCall).
+globalThis.__LYNX_ANGULAR_ADMIT_CALL__ = startBackgroundHotUpdates({
   hot: import.meta.webpackHot,
   emitter,
   currentHash: () => __webpack_hash__,

@@ -41,10 +41,27 @@ const setup = () => {
     log: vi.fn(),
     logApplyResult: vi.fn(),
   };
-  startBackgroundHotUpdates(options);
+  const admitCall = startBackgroundHotUpdates(options);
   return {
     ...channel,
     ...options,
+    /**
+     * A background call from the main thread, made on `build`: whether it
+     * has run, and the error it was refused with, if it was.
+     */
+    call: (build: string) => {
+      const outcome: { ran: boolean; refused?: string } = { ran: false };
+      admitCall(
+        build,
+        () => {
+          outcome.ran = true;
+        },
+        (reason) => {
+          outcome.refused = reason;
+        },
+      );
+      return outcome;
+    },
     setHash: (value: string) => {
       hash = value;
     },
@@ -151,6 +168,93 @@ describe('startBackgroundHotUpdates', () => {
       announce('new');
 
       expect(hot.check).not.toHaveBeenCalled();
+    });
+  });
+
+  // Issue #1592: between this thread's half of an update and the main
+  // thread's, a call from the main thread's old build would run the edited
+  // function under the ID it names.
+  describe("holding the main thread's calls while an update is half applied", () => {
+    it('runs a call from the build this thread runs at once', async () => {
+      const { announce, call } = setup();
+
+      expect(call('old').ran).toBe(true);
+      announce('new');
+      await settle();
+      // The main thread has applied its half and calls on the new build,
+      // which its half may wait on, such as while the updated app bootstraps.
+      expect(call('new').ran).toBe(true);
+    });
+
+    it('holds a call from the old build until the main thread has applied its half, then runs it', async () => {
+      const { announce, answer, call } = setup();
+
+      announce('new');
+      await settle();
+      const held = call('old');
+      expect(held.ran).toBe(false);
+
+      answer({ ok: true, updatedModules: 1 });
+      await settle();
+      expect(held).toEqual({ ran: true });
+    });
+
+    it('refuses the held calls, without running them, when the update falls back to a reload', async () => {
+      const { announce, answer, call, reloadPage } = setup();
+
+      announce('new');
+      await settle();
+      const held = call('old');
+      answer({ ok: false, reason: 'The app is not running.' });
+      await settle();
+
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(held.ran).toBe(false);
+      expect(held.refused).toContain('the page is reloading');
+      // One the old build makes while the page reloads is refused at once.
+      expect(call('old')).toEqual({
+        ran: false,
+        refused: expect.stringContaining('the page is reloading'),
+      });
+    });
+
+    it('refuses the held calls when the main thread never answers', async () => {
+      vi.useFakeTimers();
+      const { announce, call } = setup();
+
+      announce('new');
+      await vi.advanceTimersByTimeAsync(0);
+      const held = call('old');
+      await vi.advanceTimersByTimeAsync(MAIN_THREAD_TIMEOUT_MS);
+
+      expect(held.refused).toContain('the page is reloading');
+    });
+
+    it('runs the held calls when this thread fails to apply the update and keeps the old build', async () => {
+      const { announce, call, hot } = setup();
+      let finish: (error: Error) => void = () => {};
+      hot.check.mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            finish = reject;
+          }),
+      );
+
+      announce('new');
+      await settle();
+      // A call from a build this thread doesn't run, mid-update.
+      const held = call('other');
+      expect(held.ran).toBe(false);
+      finish(new Error('network'));
+      await settle();
+
+      expect(held).toEqual({ ran: true });
+    });
+
+    it('runs a call from another build at once while no update is under way', () => {
+      const { call } = setup();
+
+      expect(call('other')).toEqual({ ran: true });
     });
   });
 

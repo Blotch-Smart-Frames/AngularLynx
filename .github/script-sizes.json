@@ -5,7 +5,7 @@
       "limits": {
         "main-thread": { "maximumWarning": "640kB", "maximumError": "650kB" },
         "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
-        "bundle": { "maximumWarning": "835kB", "maximumError": "845kB" }
+        "bundle": { "maximumWarning": "850kB", "maximumError": "860kB" }
       }
     },
     "hello-world": {

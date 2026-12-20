@@ -1216,6 +1216,77 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('second');
     });
 
+    // An update that replaces the entry too starts a round in which a module
+    // still loading has no wait of its own until the new entry bootstraps.
+    it("waits for a replaced entry to bootstrap when a hot update runs the function's module again during the call's wait", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const {
+        ɵloadBackgroundModules,
+        ɵnoteAppEntryReplaced,
+        markAppEntryBootstrapped,
+      } = await import('./background-modules');
+      /**
+       * The module, which registers its function, then sets up `value`.
+       */
+      const settingsModule = (value: string) => {
+        let setUp!: () => void;
+        const load = async () => {
+          let settings: { value: string } | undefined;
+          globalThis.registerWorklet(
+            'background',
+            '3f9a1c2b7d:0',
+            () => settings!.value,
+          );
+          await new Promise<void>((resolve) => (setUp = resolve));
+          settings = { value };
+        };
+        return { load, setUp: () => setUp() };
+      };
+      const first = settingsModule('first');
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', first.load],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = settingsModule('second');
+
+      // The update replaces the entry too, which hasn't bootstrapped again
+      // when the first run finishes.
+      ɵnoteAppEntryReplaced();
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', second.load],
+        ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+      ]);
+      first.setUp();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fake.dispatched).toEqual([]);
+      second.setUp();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fake.dispatched).toEqual([]);
+      markAppEntryBootstrapped();
+
+      expect((await reply)['returnValue']).toBe('second');
+    });
+
     // The ref's wait ends at the limit without an error, with its module
     // still loading in the round the call waited for: that's no newer round
     // to wait for again, so the call fails, naming the ref.

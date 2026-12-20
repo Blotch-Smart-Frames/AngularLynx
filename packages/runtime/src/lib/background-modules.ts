@@ -218,24 +218,26 @@ export const backgroundModuleRoundOf = (id: string): object | undefined =>
   stateOf(id);
 
 /**
- * Whether the module that defines the value with `id` is one other than the
- * app's entry, loading past the entry's bootstrap in a round later than
- * `round` (from {@link backgroundModuleRoundOf}), where a call to the value
- * waits for it (see {@link afterAppEntryDefines}).
+ * Whether the module that defines the value with `id` is still loading in a
+ * round later than `round` (from {@link backgroundModuleRoundOf}).
  *
  * A call checks just before it runs. A hot update can start a round while the
- * call waits for something else, such as a ref it's passed, and run the
- * function's module again, which may register the function again before it
- * has finished setting up: the call then waits for that round. The round the
- * call waited for doesn't count, though its module may still be loading: the
- * call's wait for it timed out, and the call goes on to fail.
+ * call waits for something else, such as a ref it's passed or a module's
+ * top-level `await`, and run the function's module again, which may register
+ * the function again before it has finished setting up. The call then starts
+ * over, from the wait for the modules to load (afterBackgroundModulesLoad):
+ * the round may not have reached the entry's bootstrap yet, before which a
+ * module still loading has no wait of its own, as when the update replaced
+ * the entry too. The round the call waited for doesn't count, though its
+ * module may still be loading: the call's wait for it timed out, and the call
+ * goes on to fail.
  */
 export const isAwaitingNewerBackgroundModule = (
   id: string,
   round: object | undefined,
 ): boolean => {
   const state = stateOf(id);
-  return state !== round && state?.loading !== undefined && !state.appEntry;
+  return state !== undefined && state !== round && !state.settled;
 };
 
 /**

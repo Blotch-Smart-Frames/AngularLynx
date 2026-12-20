@@ -527,7 +527,7 @@ describe('afterAppEntryDefines', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('says whether the module of a value is loading past the bootstrap in a newer round, other than the entry', async () => {
+  it('says whether the module of a value is still loading in a newer round', async () => {
     const {
       ɵloadBackgroundModules,
       backgroundModuleRoundOf,
@@ -541,12 +541,9 @@ describe('afterAppEntryDefines', () => {
     expect(isAwaitingNewerBackgroundModule('aaaaaaaaaa:0', undefined)).toBe(
       true,
     );
-    expect(
-      isAwaitingNewerBackgroundModule(
-        'mmmmmmmmmm:0',
-        backgroundModuleRoundOf('dddddddddd:0'),
-      ),
-    ).toBe(false);
+    // The entry counts too: one an update replaced holds calls until it
+    // bootstraps again.
+    expect(isAwaitingNewerBackgroundModule('mmmmmmmmmm:0', first)).toBe(true);
     expect(isAwaitingNewerBackgroundModule('dddddddddd:0', first)).toBe(false);
     finish['a']!();
     await settle();

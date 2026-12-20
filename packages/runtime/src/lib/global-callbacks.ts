@@ -102,14 +102,15 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
   ].filter((wait) => wait instanceof Promise);
   const run = (): unknown => {
     // A hot update may have run the function's module, or a ref's, again
-    // while the call waited, and it may still be setting up: the call waits
-    // for it as for the first (isAwaitingNewerBackgroundModule). Only a newer
-    // round than the one the call waited for, whose wait may have timed out,
-    // so a ref that never came reaches the error below.
+    // while the call waited, and it may still be setting up: the call starts
+    // over, as if it had just arrived (isAwaitingNewerBackgroundModule). Only
+    // for a newer round than the one the call waited for, whose wait may have
+    // timed out, so a ref that never came reaches the error below. Each
+    // start records the rounds it sees, so this ends once no round starts.
     if (
       ids.some((value, i) => isAwaitingNewerBackgroundModule(value, rounds[i]))
     ) {
-      return runBackgroundCall(id, params);
+      return afterBackgroundModulesLoad(() => runBackgroundCall(id, params));
     }
     const fn = findWorklet(id, 'Background function');
     const missing = refIds.find((ref) => !isRef(ref));

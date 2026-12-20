@@ -43,6 +43,7 @@ import {
   type BackgroundRealmBuild,
   createBackgroundRealmBuild,
   hasTestingLibrary,
+  isDefinable,
   type RspeedyConfigModule,
   runUnitTest,
   type UnitTestBuilderDeps,
@@ -1424,6 +1425,9 @@ const angularSchema = (builder: string) =>
   );
 
 describe('unit-test builder', () => {
+  /** This repository's root, which has @angular/build and its esbuild. */
+  const REPOSITORY = path.resolve(import.meta.dirname, '../../..');
+
   /**
    * @angular/build's unit-test builder, recording what it was handed.
    */
@@ -1516,6 +1520,8 @@ describe('unit-test builder', () => {
         hasTestingLibrary: () => testingLibrary,
         createBackgroundRealmBuild: createRealm,
         importRspeedy: importRspeedyDep,
+        // This repository's esbuild, which Angular's build runs here.
+        isDefinable: (_, name, code) => isDefinable(REPOSITORY, name, code),
         v8Version,
       }),
     );
@@ -1682,6 +1688,162 @@ describe('unit-test builder', () => {
     });
   });
 
+  describe("lynx.config.ts's source.define (issue #1601)", () => {
+    /**
+     * The define Angular's test build is handed, and the realm's.
+     */
+    const definedFor = async (
+      rspeedyConfig: Record<string, unknown> | Error,
+      testingLibrary = true,
+    ) => {
+      const run = await test({}, { testingLibrary, rspeedyConfig });
+      return {
+        ...run,
+        define: (await run.context.getTargetOptions(buildTarget))['define'],
+        realm: run.createRealm.mock.calls[0]?.[0].define,
+      };
+    };
+
+    it("compiles the specs and the realm with it, the lynx environment's over the top level's", async () => {
+      const { define, realm } = await definedFor({
+        source: { define: { __DEV_MENU__: 'false', __NAME__: '"app"' } },
+        environments: {
+          lynx: { source: { define: { __DEV_MENU__: 'true' } } },
+          // Not the native bundle's, which the specs stand for.
+          web: { source: { define: { __WEB__: 'true' } } },
+        },
+      });
+      const expected = { __DEV_MENU__: 'true', __NAME__: '"app"' };
+      expect(define).toEqual(expected);
+      expect(realm).toEqual(expected);
+    });
+
+    it('compiles the specs with it without the testing library too', async () => {
+      const { define, createRealm } = await definedFor(
+        { source: { define: { __DEV_MENU__: 'true' } } },
+        false,
+      );
+      expect(define).toEqual({ __DEV_MENU__: 'true' });
+      expect(createRealm).not.toHaveBeenCalled();
+    });
+
+    it("writes the values that aren't code as rspack does, and defines an object's members by their paths", async () => {
+      const { define, raw } = await definedFor({
+        source: {
+          define: {
+            FLAG: true,
+            COUNT: 2,
+            NOTHING: null,
+            MISSING: undefined,
+            BIG: 10n,
+            LIST: [1, '"x"'],
+            'process.env': { MODE: '"dev"', HOST: 'globalThis.host' },
+            'import.meta.env.API': JSON.stringify('https://example.com'),
+            // Left out, as rspack can't write a symbol either.
+            ID: Symbol('id'),
+            // Written `[undefined, 1]`, which esbuild refuses: not a literal.
+            MIXED: [Symbol('item'), 1],
+            SHAPE: { kind: '"box"', id: Symbol('id') },
+          },
+        },
+      });
+      expect(define).toEqual({
+        FLAG: 'true',
+        COUNT: '2',
+        NOTHING: 'null',
+        MISSING: 'undefined',
+        BIG: '10n',
+        LIST: '[1, "x"]',
+        // The object as a whole isn't a literal, but its members are what
+        // code reads.
+        'process.env.MODE': '"dev"',
+        'process.env.HOST': 'globalThis.host',
+        'import.meta.env.API': '"https://example.com"',
+        SHAPE: '{"kind": "box"}',
+        'SHAPE.kind': '"box"',
+      });
+      const literal = await definedFor({
+        source: { define: { 'process.env': { MODE: '"dev"' } } },
+      });
+      expect(raw.logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(/: MIXED \(\[undefined, 1\]\)$/),
+      );
+      expect(literal.define).toEqual({
+        'process.env': '{"MODE": "dev"}',
+        'process.env.MODE': '"dev"',
+      });
+    });
+
+    it("leaves out what esbuild can't define, and names it", async () => {
+      const { define, raw } = await definedFor({
+        source: {
+          define: {
+            SUM: '1 + 2',
+            'typeof window': '"object"',
+            PATTERN: /a/g,
+            DOUBLE: (n: number) => n * 2,
+            OK: 'true',
+          },
+        },
+      });
+      expect(define).toEqual({ OK: 'true' });
+      expect(raw.logger.warn).toHaveBeenCalledWith(
+        expect.stringMatching(
+          /source\.define.*: SUM \(1 \+ 2\), typeof window \("object"\), PATTERN \(\/a\/g\), DOUBLE \(\(\(n\) => n \* 2\)\)$/,
+        ),
+      );
+    });
+
+    it('hands Angular no define when the config sets none, or has none', async () => {
+      expect((await definedFor({ source: {} })).define).toBeUndefined();
+      const { context, importRspeedy } = await test(
+        {},
+        { testingLibrary: false, config: null },
+      );
+      expect(importRspeedy).not.toHaveBeenCalled();
+      expect(
+        (await context.getTargetOptions(buildTarget))['define'],
+      ).toBeUndefined();
+    });
+
+    it("runs the specs without it, and says why, when the config doesn't load", async () => {
+      const { result, define, raw } = await definedFor(
+        new Error('Cannot find module tailwindcss'),
+        false,
+      );
+      expect(result).toEqual({ success: true });
+      expect(define).toBeUndefined();
+      expect(raw.logger.warn).toHaveBeenCalledWith(
+        "ng test couldn't load the project's rspeedy config, so the specs " +
+          'get none of its source.define: Cannot find module tailwindcss',
+      );
+    });
+
+    it("runs the specs without it, or the realm, when the build target's options can't be read", async () => {
+      for (const failure of [new Error('No build target'), 'No build target']) {
+        const run = await test({}, { testingLibrary: true });
+        run.raw.getTargetOptions.mockImplementationOnce(async () => {
+          throw failure;
+        });
+        run.raw.logger.warn.mockClear();
+        const result = await firstOutput(
+          runUnitTest({}, run.context, {
+            importAngularBuild: async () => fakeAngularBuild().angularBuild,
+            hasTestingLibrary: () => true,
+            createBackgroundRealmBuild: run.createRealm,
+            importRspeedy: run.importRspeedy,
+            isDefinable: () => true,
+            v8Version: '14.6.202.34',
+          }),
+        );
+        expect(result).toEqual({ success: true });
+        expect(run.raw.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('No build target'),
+        );
+      }
+    });
+  });
+
   // The realm the testing library runs the background thread's modules in
   // (issue #1276).
   describe("Node's compile cache", () => {
@@ -1728,6 +1890,7 @@ describe('unit-test builder', () => {
         fileReplacements: [],
         polyfills: [],
         appEntries: [],
+        define: {},
       });
       expect(extensions).toEqual({ codePlugins: [REALM.plugin] });
       expect(process.env['ANGULAR_LYNX_BACKGROUND_REALM']).toBe(REALM.manifest);
@@ -2119,14 +2282,14 @@ describe('unit-test builder', () => {
 
     it("builds it with the esbuild of the project's @angular/build", async () => {
       // This repository's own, which has @angular/build.
-      const projectRoot = path.resolve(import.meta.dirname, '../../..');
       const realm = await createBackgroundRealmBuild({
-        projectRoot,
+        projectRoot: REPOSITORY,
         sourceRoot: path.join(root, 'src'),
         outputPath: path.join(root, 'realm'),
         fileReplacements: [],
         polyfills: [],
         appEntries: [],
+        define: {},
       });
       expect(realm.manifest).toBe(path.join(root, 'realm', 'manifest.json'));
       expect(realm.plugin.name).toBe('angular-lynx-background-realm');
@@ -2144,6 +2307,7 @@ describe('unit-test builder', () => {
         importRspeedy: async () => {
           throw new Error('Not loaded without the testing library.');
         },
+        isDefinable: () => true,
         v8Version: '14.6.202.34',
       }),
     );

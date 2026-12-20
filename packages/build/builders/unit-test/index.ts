@@ -64,9 +64,19 @@ export type UnitTestBuilderDeps = {
     fileReplacements: { replace: string; with: string }[];
     polyfills: string[];
     appEntries: string[];
+    define: Record<string, string>;
   }) => Promise<BackgroundRealmBuild>;
   /** Loaded only when the project has an rspeedy config. */
   readonly importRspeedy: () => Promise<RspeedyConfigModule>;
+  /**
+   * Whether the esbuild Angular's test build compiles with takes `code` as
+   * the value of a define named `name`.
+   */
+  readonly isDefinable: (
+    projectRoot: string,
+    name: string,
+    code: string,
+  ) => boolean;
   /** The V8 version Node runs on (`process.versions.v8`). */
   readonly v8Version: string;
 };
@@ -90,20 +100,48 @@ export const hasTestingLibrary = (projectRoot: string): boolean => {
 };
 
 /**
- * The realm's build, with the esbuild Angular's build runs: @angular/build's
- * own, which the project installs.
+ * The esbuild Angular's build runs: @angular/build's own, which the project
+ * installs.
+ */
+const projectEsbuild = <T>(projectRoot: string): T =>
+  createRequire(
+    createRequire(path.join(projectRoot, 'package.json')).resolve(
+      '@angular/build/package.json',
+    ),
+  )('esbuild') as T;
+
+/**
+ * The realm's build, with the esbuild Angular's build runs.
  */
 export const createBackgroundRealmBuild: UnitTestBuilderDeps['createBackgroundRealmBuild'] =
-  async (options) => {
-    const angularBuild = createRequire(
-      path.join(options.projectRoot, 'package.json'),
-    ).resolve('@angular/build/package.json');
-    const esbuild = createRequire(angularBuild)('esbuild');
-    return (await importUnitTestTools()).createBackgroundRealmBuild({
-      esbuild,
+  async (options) =>
+    (await importUnitTestTools()).createBackgroundRealmBuild({
+      esbuild: projectEsbuild(options.projectRoot),
       ...options,
     });
-  };
+
+/**
+ * Asks the project's esbuild, which refuses a define it can't take (`Invalid
+ * define value (must be an entity name or JS literal)`) before it compiles
+ * anything.
+ */
+export const isDefinable: UnitTestBuilderDeps['isDefinable'] = (
+  projectRoot,
+  name,
+  code,
+) => {
+  try {
+    projectEsbuild<{
+      transformSync: (
+        code: string,
+        options: { define: Record<string, string> },
+      ) => unknown;
+    }>(projectRoot).transformSync('', { define: { [name]: code } });
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 const defaultDeps: UnitTestBuilderDeps = {
   importAngularBuild: (projectRoot) =>
@@ -112,6 +150,7 @@ const defaultDeps: UnitTestBuilderDeps = {
   createBackgroundRealmBuild,
   importRspeedy: () =>
     importRspeedy() as unknown as Promise<RspeedyConfigModule>,
+  isDefinable,
   v8Version: process.versions.v8,
 };
 
@@ -184,7 +223,9 @@ const testTargetPolyfills = async (
  * ahead of time like the app. Two modules load first: one defines the
  * compile-time flags the AngularLynx runtime reads, and, when the project has
  * @blotch/angular-lynx-testing-library, its setup prepares the Lynx
- * environment its `render()` needs.
+ * environment its `render()` needs. The specs compile with the constants
+ * lynx.config.ts defines for the app's build (`source.define`), as the app's
+ * code does.
  *
  * With the testing library, the build also compiles the modules the app's
  * background thread loads into a script of their own, which the library runs
@@ -239,6 +280,25 @@ export const runUnitTest = async function* (
     '@blotch/angular-lynx-build/unit-test/lynx-globals',
     ...(testingLibrary ? ['@blotch/angular-lynx-testing-library/setup'] : []),
   ];
+  // The build target and lynx.config.ts, as the app's build reads them:
+  // loaded once, for the specs' defines and the realm's entries.
+  let app: AppBuild | Error;
+  try {
+    app = await readAppBuild(
+      deps,
+      context,
+      target.project,
+      projectRoot,
+      options.buildTarget,
+      testingLibrary,
+    );
+  } catch (error) {
+    app = error instanceof Error ? error : new Error(String(error));
+  }
+  const define =
+    app instanceof Error || app.config === undefined
+      ? {}
+      : specDefines(deps, context, projectRoot, app.config);
   const realm = testingLibrary
     ? await backgroundRealm(
         deps,
@@ -246,7 +306,8 @@ export const runUnitTest = async function* (
         target.project,
         metadata,
         projectRoot,
-        options.buildTarget,
+        app,
+        define,
       )
     : undefined;
   if (realm) {
@@ -268,9 +329,50 @@ export const runUnitTest = async function* (
       ...withoutEmptyLists(options),
       ...(ownPolyfills && { polyfills: [...ownPolyfills, ...lynxPolyfills] }),
     },
-    asAngularBuildTargets(context, lynxPolyfills, ownPolyfills),
+    asAngularBuildTargets(context, lynxPolyfills, ownPolyfills, define),
     realm && { codePlugins: [realm.plugin] },
   );
+};
+
+/** The project's lynx.config.ts as rspeedy loaded it, and that rspeedy. */
+type LoadedConfig = {
+  readonly content: RspeedyConfig;
+  readonly rspeedy: RspeedyConfigModule;
+};
+
+/**
+ * What `ng test` reads of the app's build: the build target's options, and
+ * lynx.config.ts when the project has one that loads.
+ */
+type AppBuild = {
+  readonly options: Record<string, unknown>;
+  readonly config?: LoadedConfig;
+};
+
+/**
+ * The build target's options, as Angular's unit-test builder picks it (its
+ * development configuration by default) and builds the specs with, and the
+ * project's lynx.config.ts.
+ */
+const readAppBuild = async (
+  deps: UnitTestBuilderDeps,
+  context: BuilderContext,
+  project: string,
+  projectRoot: string,
+  buildTarget: string | undefined,
+  testingLibrary: boolean,
+): Promise<AppBuild> => {
+  const options = await context.getTargetOptions(
+    targetFromTargetString(buildTarget ?? '::development', project, 'build'),
+  );
+  const config = await loadTestConfig(
+    deps,
+    context,
+    projectRoot,
+    options,
+    testingLibrary,
+  );
+  return config === undefined ? { options } : { options, config };
 };
 
 /**
@@ -284,14 +386,14 @@ const backgroundRealm = async (
   project: string,
   metadata: Record<string, unknown>,
   projectRoot: string,
-  buildTarget: string | undefined,
+  app: AppBuild | Error,
+  define: Record<string, string>,
 ): Promise<BackgroundRealmBuild | undefined> => {
   try {
-    // The build target's options, as Angular's unit-test builder picks it
-    // (its development configuration by default) and builds the specs with.
-    const buildOptions = await context.getTargetOptions(
-      targetFromTargetString(buildTarget ?? '::development', project, 'build'),
-    );
+    if (app instanceof Error) {
+      throw app;
+    }
+    const buildOptions = app.options;
     const replacements = Array.isArray(buildOptions['fileReplacements'])
       ? (buildOptions['fileReplacements'] as {
           replace: string;
@@ -325,7 +427,9 @@ const backgroundRealm = async (
       ),
       // The app's build marks its entry in the background entry, so the
       // realm does too: see createBackgroundRealmBuild (issue #1521).
-      appEntries: await appEntries(deps, context, projectRoot, buildOptions),
+      appEntries: appEntries(context, projectRoot, buildOptions, app.config),
+      // The app's background thread is compiled with them too.
+      define,
     });
   } catch (error) {
     context.logger.warn(
@@ -338,41 +442,28 @@ const backgroundRealm = async (
 };
 
 /**
- * The app's entry files by absolute path, as the app's build has them in its
- * native bundle (the `lynx` environment): the entry lynx.config.ts sets
- * (`source.entry`, which the environment's own `source.entry` merges into),
- * or angular.json's `browser`, which the application builder makes the entry
- * when lynx.config.ts sets none (`createRspeedy` in rspeedy.ts). Reading only
- * `browser` marked the wrong file for a project whose lynx.config.ts names
- * another (issue #1582): a background call in the specs then waited for good
- * on an entry that awaits its bootstrap, while the app worked.
- *
- * A config that doesn't load leaves `browser`, with a warning, rather than
- * losing the realm: the specs still run, and the build reports the config's
- * error itself.
+ * The project's lynx.config.ts, loaded as the app's build loads it, or
+ * undefined when it has none or it doesn't load. A config that doesn't load
+ * is left out with a warning rather than failing the specs, which still run:
+ * the realm takes angular.json's `browser` as the app's entry, and the build
+ * reports the config's error itself.
  */
-const appEntries = async (
+const loadTestConfig = async (
   deps: UnitTestBuilderDeps,
   context: BuilderContext,
   projectRoot: string,
   buildOptions: Record<string, unknown>,
-): Promise<string[]> => {
-  const browser =
-    typeof buildOptions['browser'] === 'string'
-      ? path.join(context.workspaceRoot, buildOptions['browser'])
-      : undefined;
-  const fallback = browser === undefined ? [] : [browser];
+  testingLibrary: boolean,
+): Promise<LoadedConfig | undefined> => {
   // Relative to the project root, as the application builder reads it.
   const config =
     typeof buildOptions['config'] === 'string'
       ? buildOptions['config']
       : undefined;
   if (!hasProjectConfig(projectRoot, config)) {
-    return fallback;
+    return undefined;
   }
-  let rspeedy: RspeedyConfigModule;
-  let content: RspeedyConfig;
-  // A config can pick its entry by NODE_ENV: at its top level, or as the
+  // A config can pick its settings by NODE_ENV: at its top level, or as the
   // `env` rspeedy passes a function config, `production` when it's unset.
   // The app's build sets it to the build target's mode before loading the
   // config (createRspeedy), so the config loads here under that mode too.
@@ -386,21 +477,27 @@ const appEntries = async (
     );
   }
   try {
-    rspeedy = await deps.importRspeedy();
+    const rspeedy = await deps.importRspeedy();
     // As the app's build loads it (`ng test` builds the app, as
     // `ng build` does), not with Angular CLI's `test` command.
-    ({ content } = await loadConfigAs(
+    const { content } = await loadConfigAs(
       rspeedy,
       { cwd: projectRoot, configPath: config },
       'build',
-    ));
+    );
+    return { content, rspeedy };
   } catch (error) {
     context.logger.warn(
-      "ng test couldn't load the project's rspeedy config, so the background " +
-        "thread's realm takes angular.json's browser as the app's entry: " +
+      "ng test couldn't load the project's rspeedy config, so the specs get " +
+        'none of its source.define' +
+        (testingLibrary
+          ? ", and the background thread's realm takes angular.json's " +
+            "browser as the app's entry"
+          : '') +
+        ': ' +
         (error instanceof Error ? error.message : String(error)),
     );
-    return fallback;
+    return undefined;
   } finally {
     if (nodeEnv === undefined) {
       delete process.env['NODE_ENV'];
@@ -408,6 +505,32 @@ const appEntries = async (
       process.env['NODE_ENV'] = nodeEnv;
     }
   }
+};
+
+/**
+ * The app's entry files by absolute path, as the app's build has them in its
+ * native bundle (the `lynx` environment): the entry lynx.config.ts sets
+ * (`source.entry`, which the environment's own `source.entry` merges into),
+ * or angular.json's `browser`, which the application builder makes the entry
+ * when lynx.config.ts sets none (`createRspeedy` in rspeedy.ts). Reading only
+ * `browser` marked the wrong file for a project whose lynx.config.ts names
+ * another (issue #1582): a background call in the specs then waited for good
+ * on an entry that awaits its bootstrap, while the app worked.
+ */
+const appEntries = (
+  context: BuilderContext,
+  projectRoot: string,
+  buildOptions: Record<string, unknown>,
+  config: LoadedConfig | undefined,
+): string[] => {
+  const browser =
+    typeof buildOptions['browser'] === 'string'
+      ? path.join(context.workspaceRoot, buildOptions['browser'])
+      : undefined;
+  if (config === undefined) {
+    return browser === undefined ? [] : [browser];
+  }
+  const { content, rspeedy } = config;
   const entry = (content['source'] as { entry?: unknown } | undefined)?.entry;
   const lynx = (
     content['environments'] as
@@ -430,6 +553,127 @@ const appEntries = async (
     (merged['source'] as { entry?: unknown } | undefined)?.entry,
     projectRoot,
   );
+};
+
+/**
+ * The constants the app's native bundle is compiled with (lynx.config.ts's
+ * `source.define`, which the `lynx` environment's merges into, as Rsbuild
+ * merges it), for the specs' build and the realm's: without them, code that
+ * reads one, such as `__DEV_MENU__` from
+ * `define: { __DEV_MENU__: JSON.stringify(command === 'dev') }`, threw a
+ * ReferenceError under `ng test` while the app worked (issue #1601).
+ *
+ * Rsbuild hands them to rspack's DefinePlugin, which takes any code, and
+ * Angular's build to esbuild, which takes only a name or a literal: a define
+ * esbuild refuses would fail every spec, so it's left out, with a warning
+ * that names it.
+ */
+const specDefines = (
+  deps: UnitTestBuilderDeps,
+  context: BuilderContext,
+  projectRoot: string,
+  { content, rspeedy }: LoadedConfig,
+): Record<string, string> => {
+  const lynx = (
+    content['environments'] as
+      | Record<string, { source?: { define?: unknown } } | undefined>
+      | undefined
+  )?.['lynx'];
+  const merged = rspeedy.mergeRspeedyConfig(
+    {
+      source: {
+        define: (content['source'] as { define?: unknown } | undefined)?.define,
+      },
+    },
+    { source: { define: lynx?.source?.define } },
+  );
+  const define = (merged['source'] as { define?: unknown } | undefined)?.define;
+  if (typeof define !== 'object' || define === null) {
+    return {};
+  }
+  const definable: Record<string, string> = {};
+  const refused: string[] = [];
+  for (const { name, code, member } of defineEntries(define, '')) {
+    if (deps.isDefinable(projectRoot, name, code)) {
+      definable[name] = code;
+    } else if (!member) {
+      refused.push(`${name} (${code})`);
+    }
+  }
+  if (refused.length > 0) {
+    context.logger.warn(
+      'ng test leaves out the source.define values in lynx.config.ts that ' +
+        "esbuild, which Angular's test build compiles with, can't take as a " +
+        'constant (it takes a name or a literal), so a spec that reads one ' +
+        'throws a ReferenceError: ' +
+        refused.join(', '),
+    );
+  }
+  return definable;
+};
+
+/**
+ * Each define as rspack's DefinePlugin makes it: a string is code, any other
+ * value is turned into code (its `toCode`), and an object also defines each
+ * of its own members by its path (`process.env` and `process.env.MODE`).
+ * `member` marks an object whose members are defined too, which esbuild
+ * refuses as a whole when a member is code rather than a literal: its
+ * members are what code reads.
+ */
+const defineEntries = (
+  values: object,
+  prefix: string,
+): { name: string; code: string; member: boolean }[] =>
+  Object.entries(values).flatMap(([key, value]) => {
+    const name = prefix + key;
+    const code = defineCode(value);
+    if (code === undefined) {
+      return [];
+    }
+    // An array is defined whole, as esbuild can't name its items
+    // (`LIST.0`): code reads them as `LIST[0]`, which the whole covers.
+    return isDefineObject(value) && !Array.isArray(value)
+      ? [{ name, code, member: true }, ...defineEntries(value, `${name}.`)]
+      : [{ name, code, member: false }];
+  });
+
+/**
+ * A value DefinePlugin defines member by member: an object or array.
+ */
+const isDefineObject = (value: unknown): value is object =>
+  typeof value === 'object' && value !== null && !(value instanceof RegExp);
+
+/**
+ * A define's value as code, as DefinePlugin writes it (`toCode` in webpack's
+ * DefinePlugin, which rspack's follows). Undefined for a symbol, which it
+ * can't write.
+ */
+const defineCode = (value: unknown): string | undefined => {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (typeof value === 'bigint') {
+    return `${value}n`;
+  }
+  if (typeof value === 'function') {
+    return `(${value.toString()})`;
+  }
+  if (typeof value === 'symbol') {
+    return undefined;
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => defineCode(item) ?? 'undefined').join(', ')}]`;
+  }
+  if (isDefineObject(value)) {
+    return `{${Object.entries(value)
+      .flatMap(([key, item]) => {
+        const code = defineCode(item);
+        return code === undefined ? [] : [`${JSON.stringify(key)}: ${code}`];
+      })
+      .join(', ')}}`;
+  }
+  // null, undefined, a boolean, a number or a RegExp.
+  return String(value);
 };
 
 /** Rspeedy's entry when its config sets none (`DEFAULT_ENTRY` in @lynx-js/rspeedy). */

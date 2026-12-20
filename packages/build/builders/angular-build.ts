@@ -98,11 +98,16 @@ export const ASSET_LOADERS: Readonly<Record<string, 'file'>> =
  * the ones a test target names for itself. Angular 22.3's unit-test builder
  * has an option for those, but 22.2's reads the build target's only, so
  * replacing them here makes the option work on both.
+ *
+ * `define` is Angular's `define` option, the constants the code is compiled
+ * with: the ones lynx.config.ts gives the app's build, which a Lynx build
+ * target has no option for.
  */
 export const asAngularBuildTargets = (
   context: BuilderContext,
   lynxPolyfills: readonly string[] = [],
   appPolyfills?: readonly string[],
+  define: Readonly<Record<string, string>> = {},
 ): BuilderContext => {
   const isLynxApplication = async (target: Target): Promise<boolean> =>
     (await context.getBuilderNameForTarget(target)) ===
@@ -125,6 +130,7 @@ export const asAngularBuildTargets = (
           ),
         ),
         loader: ASSET_LOADERS,
+        ...(Object.keys(define).length > 0 && { define: { ...define } }),
         // Angular leaves packages for Vitest to load, except in the polyfills
         // once one of them is a local file (`src/polyfills.ts`): then it
         // bundles them all, for a browser. The testing library's setup runs

@@ -228,7 +228,7 @@ export default defineConfig(({ command }) => ({
 
 `env` is `NODE_ENV`. The builders set it from `optimization` when it's unset: `'development'` or `'production'`.
 
-**`ng test` reads only the entry from it.** It loads the config to find your app's entry (`source.entry`, and the `lynx` environment's), and nothing else reaches the specs. So a spec doesn't get this `define`: code that reads `__DEV_MENU__` throws a `ReferenceError` there unless it checks `typeof __DEV_MENU__` first.
+**`ng test` reads its entry and its `define`.** It loads the config to find your app's entry (`source.entry`, and the `lynx` environment's), and compiles the specs and the background functions they call with the constants the native bundle gets (`source.define`, with the `lynx` environment's over it). So a spec reads `__DEV_MENU__` as the app does: `false`, since `ng test` runs the config as `'build'`. Angular's test build compiles with esbuild, which takes a define only when its value is a name or a literal (`'true'`, `'"text"'`, `'process.env.MODE'`): `ng test` leaves out one that's an expression, such as `'1 + 2'`, and names it in a warning. Nothing else in the config reaches the specs.
 
 The builders use the plugin you list instead of adding their own. Import from `@blotch/angular-lynx-build`, not `@lynx-js/rspeedy` or `@blotch/rsbuild-plugin-angular-lynx`. Those are its dependencies, not your app's, so strict package managers (pnpm, Yarn PnP) can't resolve them.
 

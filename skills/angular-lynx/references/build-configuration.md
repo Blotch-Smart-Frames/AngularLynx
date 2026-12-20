@@ -158,6 +158,17 @@ export default defineConfig({
 });
 ```
 
+A config can export a function instead, as rspeedy's does. The builders call it with rspeedy's command, not Angular CLI's: `command` is `'dev'` under `ng serve`, and `'build'` under `ng build` and `ng test`. `env` is `NODE_ENV`, which the builders set from `optimization` when it's unset (`'development'` or `'production'`):
+
+```typescript
+export default defineConfig(({ command }) => ({
+  plugins: [
+    pluginAngularLynx(),
+    ...(command === 'dev' ? [devOnlyPlugin()] : []),
+  ],
+}));
+```
+
 ### Code splitting: `experimental_isLazyBundle`
 
 By default, `loadComponent()` routes and `@defer` blocks are built into the main bundle, and their `import()` only runs modules that are already there (the `eagerImports` build option, above, makes the routes' `import()`s static imports instead, for a smaller main-thread script). `pluginAngularLynx({ experimental_isLazyBundle: true })` makes each one a lazy bundle of its own (`dist/lazy-bundle/`), which the main thread downloads the first time the route or block needs it, while the router or the `@defer` block's `@loading` waits:

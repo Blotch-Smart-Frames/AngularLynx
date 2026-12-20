@@ -101,6 +101,8 @@ export default defineConfig({
 });
 ```
 
+A config that exports a function is called as rspeedy's CLI calls it, with rspeedy's command rather than Angular CLI's: `command` is `'dev'` under `ng serve`, and `'build'` under `ng build` and `ng test`. `env` is `NODE_ENV`, which the builders set from `optimization` when it's unset.
+
 For the types of what the bundler handles (asset and CSS module imports, `import.meta.env`), name them from here too, in the `types` of `tsconfig.app.json` and `tsconfig.spec.json`, as `ng add` does:
 
 ```json

@@ -144,6 +144,41 @@ export const modeFromOptimization = (
 };
 
 /**
+ * The rspeedy command a config that exports a function is told runs
+ * (`ConfigParams['command']` in @lynx-js/rspeedy).
+ */
+export type RspeedyCommand = 'build' | 'dev';
+
+/**
+ * Loads an rspeedy config as `rspeedy <command>` would. A config that exports
+ * a function is called with `command`, which `loadConfig` reads from
+ * `process.argv[2]`, where the rspeedy CLI has its command. Under Angular CLI
+ * that's Angular CLI's own (`serve`, `test`), so a config that turns
+ * something on for `dev` never saw it under `ng serve` (#1594). The command
+ * is put there only while the config loads, and the arguments are put back
+ * after, for anything else in the process that reads them.
+ */
+export const loadConfigAs = async (
+  rspeedy: Pick<RspeedyModule, 'loadConfig'>,
+  options: Parameters<RspeedyModule['loadConfig']>[0],
+  command: RspeedyCommand,
+): ReturnType<RspeedyModule['loadConfig']> => {
+  const { argv } = process;
+  const length = argv.length;
+  const saved = argv[2];
+  argv[2] = command;
+  try {
+    return await rspeedy.loadConfig(options);
+  } finally {
+    if (length > 2) {
+      argv[2] = saved!;
+    } else {
+      argv.length = length;
+    }
+  }
+};
+
+/**
  * Loads lynx.config.ts as `rspeedy build` and `rspeedy dev` would. Unlike
  * them, a project without one builds too, from the defaults
  * {@link createRspeedy} fills in: angular.json holds what the config would
@@ -154,11 +189,16 @@ const loadProjectConfig = async (
   rspeedy: RspeedyModule,
   projectRoot: string,
   config: string | undefined,
+  command: RspeedyCommand,
 ): Promise<{ content: RspeedyConfig; configPath?: string }> => {
   if (!hasProjectConfig(projectRoot, config)) {
     return { content: {} };
   }
-  return rspeedy.loadConfig({ cwd: projectRoot, configPath: config });
+  return loadConfigAs(
+    rspeedy,
+    { cwd: projectRoot, configPath: config },
+    command,
+  );
 };
 
 /**
@@ -359,6 +399,9 @@ export const createRspeedy = async ({
     rspeedy,
     projectRoot,
     config,
+    // `ng serve` is `rspeedy dev`, and `ng build`, watching or not, is
+    // `rspeedy build`.
+    command === 'serve' ? 'dev' : 'build',
   );
   // As `rspeedy build` does: a persistent build cache must be invalidated
   // when lynx.config.ts itself changes.

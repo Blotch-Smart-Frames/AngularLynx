@@ -102,19 +102,22 @@ export const transformParams = (value: unknown): unknown =>
  * Resolves the `{ _wvid }` markers in the arguments the main thread sends a
  * background function to this thread's MainThreadRef, the copy the function
  * would also see through its closure. Element handles are left alone: a
- * MainThreadElement only works on the main thread.
+ * MainThreadElement only works on the main thread. The call never gets here
+ * with a numbered ref, which has no copy on this thread: runBackgroundCall
+ * (global-callbacks.ts) fails it first, naming the ref.
  */
 export const restoreRefs = (value: unknown): unknown => transform(value);
 
 /**
- * The IDs the build gave the MainThreadRefs whose `{ _wvid }` markers `value`
- * holds, each once: the refs created at module level, which the background
- * thread creates too, so a call it's handed can wait for those it hasn't
- * created yet. A numbered ref was made somewhere else, such as in a component,
- * and exists only on the main thread.
+ * The IDs of the MainThreadRefs whose `{ _wvid }` markers `value` holds, each
+ * once, in the order they first appear. An ID the build gave (a string) names
+ * a ref created at module level, which the background thread creates too, so
+ * a call it's handed can wait for those it hasn't created yet. A numbered ID
+ * names a ref made somewhere else, such as in a component, which exists only
+ * on the main thread (issue #1587).
  */
-export const moduleRefIdsIn = (value: unknown): string[] => {
-  const ids = new Set<string>();
+export const refIdsIn = (value: unknown): (string | number)[] => {
+  const ids = new Set<string | number>();
   const visit = (item: unknown): void => {
     if (typeof item !== 'object' || item === null) return;
     if (Array.isArray(item)) {
@@ -124,7 +127,7 @@ export const moduleRefIdsIn = (value: unknown): string[] => {
     const obj = item as Record<string, unknown>;
     // transform() swaps a marker for its ref without looking inside it.
     if ('_wvid' in obj) {
-      if (typeof obj['_wvid'] === 'string') ids.add(obj['_wvid']);
+      ids.add(obj['_wvid'] as string | number);
       return;
     }
     for (const key of Object.keys(obj)) visit(obj[key]);

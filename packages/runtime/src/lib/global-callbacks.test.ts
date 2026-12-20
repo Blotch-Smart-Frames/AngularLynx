@@ -904,8 +904,10 @@ describe('global-callbacks', () => {
         mainThread: false,
         lynx: { getCoreContext: () => fake.ctx },
       });
+      // A module-level ref, with the ID the build gives it: the only kind the
+      // background thread has a copy of.
       const ref = { current: 'bg-copy' };
-      globalThis.__workletRefMap[4] = ref;
+      globalThis.__workletRefMap['a1b2c3d4e5:0'] = ref;
       const fn = vi.fn();
       globalThis.registerWorklet('background', 'bg-ref', fn);
 
@@ -914,7 +916,7 @@ describe('global-callbacks', () => {
         'Lynx.Worklet.runOnBackground',
         'Lynx.Worklet.BgFunctionCallRet',
         'bg-ref',
-        [{ _wvid: 4 }, { elementRefptr: 1 }],
+        [{ _wvid: 'a1b2c3d4e5:0' }, { elementRefptr: 1 }],
       );
 
       expect(fn.mock.calls[0]![0]).toBe(ref);
@@ -1844,6 +1846,89 @@ describe('global-callbacks', () => {
 
         expect((await callWithRef(entry.fake))['returnValue']).toBe(true);
         expect(entry.ref()?.current).toBe('written');
+      });
+    });
+
+    // Issue #1587: a ref created outside module level, such as in a
+    // component, takes a number and exists only on the main thread. A call
+    // passed one ran with its { _wvid } marker, or with whatever unrelated
+    // ref the background thread had numbered the same.
+    describe('a MainThreadRef created outside module level', () => {
+      const numberedRefError =
+        '[angular-lynx] MainThreadRef not found on the background thread: 0. ' +
+        'Only the main thread has it: the build gives a ref an ID both ' +
+        'threads share only where createMainThreadRef() or new ' +
+        'MainThreadRef() is called by name at module level, so a ref created ' +
+        'in a component or a service, or through an alias of either, has ' +
+        'none. Create it that way, next to the functions that use it.';
+
+      const loadWith = async (fn: (...args: unknown[]) => unknown) => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        (globalThis as any).registerWorklet('background', 'bg-numbered', fn);
+        return fake;
+      };
+
+      it('fails the call, naming the ref, instead of running it with the marker', async () => {
+        const fn = vi.fn();
+        const fake = await loadWith(fn);
+
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'bg-numbered',
+          ['a', { nested: [{ _wvid: 0 }] }],
+        );
+
+        expect(reply['error']).toBe(numberedRefError);
+        expect(fn).not.toHaveBeenCalled();
+      });
+
+      it("doesn't run it with the background thread's own ref numbered the same", async () => {
+        const fn = vi.fn();
+        const fake = await loadWith(fn);
+        const { MainThreadRef } = await import('./main-thread/main-thread-ref');
+        // The background thread's own first numbered ref takes 0 too.
+        const unrelated = new MainThreadRef('background-only');
+        expect(unrelated._wvid).toBe(0);
+
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'bg-numbered',
+          [{ _wvid: 0 }],
+        );
+
+        expect(reply['error']).toBe(numberedRefError);
+        expect(fn).not.toHaveBeenCalled();
+      });
+
+      // No module the background thread is still loading can create it, so
+      // the call isn't held for them first.
+      it('fails the call at once while a module is still loading', async () => {
+        const fn = vi.fn();
+        const fake = await loadWith(fn);
+        const { ɵloadBackgroundModules } = await import('./background-modules');
+        ɵloadBackgroundModules([
+          ['5a6b7c8d9e', 'src/app/slow.ts', () => new Promise<void>(() => {})],
+        ]);
+
+        fake.listeners['Lynx.Worklet.runOnBackground']({
+          data: JSON.stringify({
+            worklet: { _wkltId: 'bg-numbered' },
+            params: [{ _wvid: 0 }],
+            resolveId: 9,
+          }),
+        });
+
+        const [reply] = fake.dispatched;
+        expect(JSON.parse(reply!.data)['error']).toBe(numberedRefError);
+        expect(fn).not.toHaveBeenCalled();
       });
     });
 

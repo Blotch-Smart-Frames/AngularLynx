@@ -238,7 +238,9 @@ if (import.meta.webpackHot) {
 
 /**
  * Makes the background thread's copy of the app's entry tell the runtime
- * when a hot update replaces it, from its dispose handler.
+ * when a hot update replaces it, from its dispose handler, which it registers
+ * before its own code runs: on the background thread, code below an awaited
+ * `bootstrapApplication()` never runs, as its promise never settles there.
  *
  * The background thread's modules don't take updates themselves: they pass
  * them on to the generated background entry, which runs again and starts a
@@ -253,12 +255,14 @@ if (import.meta.webpackHot) {
  * @returns The code with the dispose handler appended.
  */
 export const addBackgroundEntryDispose = (code: string): string =>
-  appendCode(
-    code,
-    `
-import { ɵnoteAppEntryReplaced as ${REPLACED} } from '@blotch/angular-lynx';
+  applyEdits(code, [
+    {
+      start: 0,
+      end: 0,
+      text: `import { ɵnoteAppEntryReplaced as ${REPLACED} } from '@blotch/angular-lynx';
 if (import.meta.webpackHot) {
   import.meta.webpackHot.dispose(${REPLACED});
 }
 `,
-  );
+    },
+  ]);

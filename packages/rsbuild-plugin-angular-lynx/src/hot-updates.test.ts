@@ -220,12 +220,15 @@ describe('addHotAccept', () => {
 });
 
 describe('addBackgroundEntryDispose', () => {
-  it('tells the runtime when an update replaces the module', () => {
-    expect(addBackgroundEntryDispose('bootstrap();')).toBe(`bootstrap();
-import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced } from '@blotch/angular-lynx';
+  // Code below an awaited bootstrapApplication() never runs on the
+  // background thread, so the handler comes before the module's code.
+  it('tells the runtime when an update replaces the module, from above its code', () => {
+    expect(addBackgroundEntryDispose('await bootstrap();\n'))
+      .toBe(`import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced } from '@blotch/angular-lynx';
 if (import.meta.webpackHot) {
   import.meta.webpackHot.dispose(ɵɵangularLynxAppEntryReplaced);
 }
+await bootstrap();
 `);
   });
 });

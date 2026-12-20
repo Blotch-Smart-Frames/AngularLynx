@@ -71,8 +71,28 @@ let entryBootstrapped: (() => void) | undefined;
  * bootstrap, and it doesn't bootstrap a second time. So a round that starts
  * after a bootstrap takes the entry as bootstrapped from the start, rather
  * than holding every call for a signal that never comes.
+ *
+ * An update that replaces the entry clears it (see
+ * {@link ɵnoteAppEntryReplaced}): that round runs the entry again, which
+ * bootstraps again, and until then, the functions and refs registered under
+ * its IDs are the old run's.
  */
 let appEntryHasBootstrapped = false;
+
+/**
+ * Tells the loader that a hot update is replacing the app's entry on the
+ * background thread. In a development build, the build plugin calls it from
+ * the entry's dispose handler, which webpack runs before it runs the updated
+ * modules again, and so before the background entry starts its next round.
+ *
+ * That round then waits for the new entry to bootstrap, as the first round
+ * waited for the first: a call that arrived before would find the old run's
+ * function or `MainThreadRef` under the same ID and run with it, where a
+ * write to the old ref's `current` reaches nothing.
+ */
+export const ɵnoteAppEntryReplaced = (): void => {
+  appEntryHasBootstrapped = false;
+};
 
 /**
  * Tells the loader that the app's entry has called `bootstrapApplication()`

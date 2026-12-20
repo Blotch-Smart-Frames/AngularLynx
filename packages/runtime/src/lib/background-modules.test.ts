@@ -481,6 +481,35 @@ describe('afterAppEntryDefines', () => {
     );
   });
 
+  // A hot update that replaces the entry runs it again, and it bootstraps
+  // again: until then, the IDs it defines hold the old run's values.
+  it('waits for the entry to bootstrap again in a round after an update replaced it', async () => {
+    const {
+      ɵloadBackgroundModules,
+      ɵnoteAppEntryReplaced,
+      afterBackgroundModulesLoad,
+      afterAppEntryDefines,
+      markAppEntryBootstrapped,
+    } = await load();
+    const entry = () => new Promise<void>(() => {});
+    ɵloadBackgroundModules([['mmmmmmmmmm', 'src/main.ts', entry, true]]);
+    markAppEntryBootstrapped();
+    await settle();
+    ɵnoteAppEntryReplaced();
+    ɵloadBackgroundModules([['mmmmmmmmmm', 'src/main.ts', entry, true]]);
+    const run = vi.fn(() => 'ran');
+
+    const result = afterBackgroundModulesLoad(() =>
+      // The old run's function is still registered under the ID.
+      afterAppEntryDefines('mmmmmmmmmm:0', () => true, run),
+    );
+    await settle();
+    expect(run).not.toHaveBeenCalled();
+    markAppEntryBootstrapped();
+
+    await expect(result).resolves.toBe('ran');
+  });
+
   it("runs at once for a module that isn't the app's entry, or no module", async () => {
     const { ɵloadBackgroundModules, afterAppEntryDefines } = await load();
     ɵloadBackgroundModules([

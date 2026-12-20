@@ -207,6 +207,31 @@ describe('buildTransformedCode', () => {
       );
     });
 
+    // Issue #1578: the runtime takes an entry an update didn't run again as
+    // bootstrapped, so it must hear about one the update replaces.
+    it("gives the background thread's copy of an app entry a dispose handler, and no other module anything", () => {
+      const entry = buildTransformedCode({
+        ...base,
+        code: 'bootstrapApplication(App);',
+        hot: { entry: true, source: () => '', background: true },
+      });
+      expect(entry).toContain(
+        "import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced } from '@blotch/angular-lynx';",
+      );
+      expect(entry).toContain(
+        'import.meta.webpackHot.dispose(ɵɵangularLynxAppEntryReplaced);',
+      );
+      expect(entry).not.toContain('accept(');
+
+      expect(
+        buildTransformedCode({
+          ...base,
+          code: component,
+          hot: { entry: false, source: () => component, background: true },
+        }),
+      ).toBe(component);
+    });
+
     it('leaves a module without components to pass its updates on', () => {
       const code = 'export const x = 1;';
       expect(

@@ -171,6 +171,13 @@ export const componentClassNames = (
 const ACCEPT = 'ɵɵangularLynxHmrAccept';
 
 /**
+ * The local name the appended code imports the runtime's
+ * `ɵnoteAppEntryReplaced` as, chosen not to collide with the module's own
+ * names.
+ */
+const REPLACED = 'ɵɵangularLynxAppEntryReplaced';
+
+/**
  * `code` with `text` after it, made with applyEdits as the other passes'
  * edits are, so a source map follows it (see source-map-edits.ts).
  */
@@ -225,6 +232,33 @@ export const addEntryHotAccept = (code: string): string =>
     `
 if (import.meta.webpackHot) {
   import.meta.webpackHot.accept();
+}
+`,
+  );
+
+/**
+ * Makes the background thread's copy of the app's entry tell the runtime
+ * when a hot update replaces it, from its dispose handler.
+ *
+ * The background thread's modules don't take updates themselves: they pass
+ * them on to the generated background entry, which runs again and starts a
+ * round of loading (background-entry.ts). An entry the update didn't touch
+ * isn't run again, and doesn't bootstrap again, so the runtime takes it as
+ * bootstrapped from the start of that round. One it replaces does run again,
+ * and until it bootstraps, its IDs still hold the old run's functions and
+ * refs: told here, the round waits for it, as the first round did (issue
+ * #1578). Webpack runs dispose handlers before it runs the updated modules.
+ *
+ * @param code - The entry module's code.
+ * @returns The code with the dispose handler appended.
+ */
+export const addBackgroundEntryDispose = (code: string): string =>
+  appendCode(
+    code,
+    `
+import { ɵnoteAppEntryReplaced as ${REPLACED} } from '@blotch/angular-lynx';
+if (import.meta.webpackHot) {
+  import.meta.webpackHot.dispose(${REPLACED});
 }
 `,
   );

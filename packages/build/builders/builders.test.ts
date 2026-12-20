@@ -42,6 +42,7 @@ import {
   type BackgroundRealmBuild,
   createBackgroundRealmBuild,
   hasTestingLibrary,
+  type RspeedyConfigModule,
   runUnitTest,
   type UnitTestBuilderDeps,
 } from './unit-test/index';
@@ -1360,19 +1361,39 @@ describe('unit-test builder', () => {
       metadata = { root: '' } as Record<string, unknown>,
       fileReplacements = undefined as unknown,
       browser = undefined as string | undefined,
+      // The build target's `config` option; null leaves it out.
+      config = 'lynx.config.ts' as string | null,
+      rspeedyConfig = {} as Record<string, unknown> | Error,
       createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
         async () => REALM,
       ),
       v8Version = '14.6.202.34',
     } = {},
   ) => {
+    // The project's lynx.config.ts, as rspeedy loads it.
+    const loadConfig = vi.fn<RspeedyModule['loadConfig']>(async () => {
+      if (rspeedyConfig instanceof Error) {
+        throw rspeedyConfig;
+      }
+      return {
+        content: rspeedyConfig,
+        configPath: path.join(root, 'lynx.config.ts'),
+      };
+    });
+    const { mergeRspeedyConfig } = (await importRspeedy()) as unknown as {
+      mergeRspeedyConfig: RspeedyConfigModule['mergeRspeedyConfig'];
+    };
+    const importRspeedyDep = vi.fn(async () => ({
+      loadConfig,
+      mergeRspeedyConfig,
+    }));
     const { angularBuild, calls } = fakeAngularBuild();
     const ctx = fakeContext('my-app', {
       'my-app:build:development': {
         tsConfig: 'tsconfig.app.json',
         appId: 'com.example.app',
         platform: 'ios',
-        config: 'lynx.config.ts',
+        ...(config !== null && { config }),
         environment: ['lynx'],
         ...(appPolyfills && { polyfills: appPolyfills }),
         ...(fileReplacements !== undefined && { fileReplacements }),
@@ -1388,10 +1409,18 @@ describe('unit-test builder', () => {
         importAngularBuild: async () => angularBuild,
         hasTestingLibrary: () => testingLibrary,
         createBackgroundRealmBuild: createRealm,
+        importRspeedy: importRspeedyDep,
         v8Version,
       }),
     );
-    return { ...ctx, result, createRealm, ...calls[0]! };
+    return {
+      ...ctx,
+      result,
+      createRealm,
+      loadConfig,
+      importRspeedy: importRspeedyDep,
+      ...calls[0]!,
+    };
   };
 
   const buildTarget = {
@@ -1581,7 +1610,7 @@ describe('unit-test builder', () => {
     it('builds it with the testing library, and names it to the specs', async () => {
       const { createRealm, extensions } = await test(
         {},
-        { testingLibrary: true },
+        { testingLibrary: true, config: null },
       );
       expect(createRealm).toHaveBeenCalledWith({
         projectRoot: root,
@@ -1636,6 +1665,160 @@ describe('unit-test builder', () => {
           appEntries: [path.join(root, 'projects/app/src/main.ts')],
         }),
       );
+    });
+
+    describe("the app's entry in lynx.config.ts (issue #1582)", () => {
+      /**
+       * The entries the realm marks, for a project with these settings.
+       */
+      const markedFor = async (
+        settings: Parameters<typeof test>[1],
+      ): Promise<unknown> => {
+        const { createRealm } = await test(
+          {},
+          { testingLibrary: true, browser: 'src/main.ts', ...settings },
+        );
+        return createRealm.mock.calls[0]![0].appEntries;
+      };
+
+      it("marks the entry lynx.config.ts sets in browser's place, relative to the project root", async () => {
+        const { createRealm, loadConfig } = await test(
+          {},
+          {
+            testingLibrary: true,
+            metadata: { root: 'projects/app' },
+            browser: 'projects/app/src/main.ts',
+            rspeedyConfig: { source: { entry: './src/lynx-main.ts' } },
+          },
+        );
+        expect(loadConfig).toHaveBeenCalledWith({
+          cwd: path.join(root, 'projects/app'),
+          configPath: 'lynx.config.ts',
+        });
+        expect(createRealm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appEntries: [path.join(root, 'projects/app/src/lynx-main.ts')],
+          }),
+        );
+      });
+
+      it('marks each file of a list, and of named entries, but no package', async () => {
+        expect(
+          await markedFor({
+            rspeedyConfig: {
+              source: { entry: ['some-polyfill', './src/a.ts', '/abs/b.ts'] },
+            },
+          }),
+        ).toEqual([path.join(root, 'src/a.ts'), '/abs/b.ts']);
+        expect(
+          await markedFor({
+            rspeedyConfig: {
+              source: {
+                entry: {
+                  main: './src/main.ts',
+                  second: ['some-polyfill', './src/second.ts'],
+                  third: { import: './src/third.ts', publicPath: '/' },
+                  fourth: {},
+                },
+              },
+            },
+          }),
+        ).toEqual([
+          path.join(root, 'src/main.ts'),
+          path.join(root, 'src/second.ts'),
+          path.join(root, 'src/third.ts'),
+        ]);
+      });
+
+      it("merges the lynx environment's entries, as Rsbuild does", async () => {
+        // Another name adds an entry to browser's, which is named `main`.
+        expect(
+          await markedFor({
+            rspeedyConfig: {
+              environments: {
+                lynx: { source: { entry: { other: './src/other.ts' } } },
+                web: { source: { entry: { web: './src/web.ts' } } },
+              },
+            },
+          }),
+        ).toEqual([
+          path.join(root, 'src/main.ts'),
+          path.join(root, 'src/other.ts'),
+        ]);
+        // The same name replaces it.
+        expect(
+          await markedFor({
+            rspeedyConfig: {
+              source: { entry: './src/shared.ts' },
+              environments: {
+                lynx: { source: { entry: { main: './src/lynx.ts' } } },
+              },
+            },
+          }),
+        ).toEqual([path.join(root, 'src/lynx.ts')]);
+      });
+
+      it("marks browser when lynx.config.ts sets no entry, and rspeedy's default without browser", async () => {
+        expect(await markedFor({ rspeedyConfig: { source: {} } })).toEqual([
+          path.join(root, 'src/main.ts'),
+        ]);
+        expect(
+          await markedFor({ browser: undefined, rspeedyConfig: {} }),
+        ).toEqual([path.join(root, 'src/index.js')]);
+      });
+
+      it('reads lynx.config.ts when no config option names it', async () => {
+        writeFileSync(path.join(root, 'lynx.config.ts'), 'export default {};');
+        const { createRealm, loadConfig } = await test(
+          {},
+          {
+            testingLibrary: true,
+            config: null,
+            rspeedyConfig: { source: { entry: './src/lynx-main.ts' } },
+          },
+        );
+        expect(loadConfig).toHaveBeenCalledWith({
+          cwd: root,
+          configPath: undefined,
+        });
+        expect(createRealm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appEntries: [path.join(root, 'src/lynx-main.ts')],
+          }),
+        );
+      });
+
+      it("doesn't load rspeedy for a project without a config", async () => {
+        const { createRealm, importRspeedy } = await test(
+          {},
+          { testingLibrary: true, browser: 'src/main.ts', config: null },
+        );
+        expect(importRspeedy).not.toHaveBeenCalled();
+        expect(createRealm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appEntries: [path.join(root, 'src/main.ts')],
+          }),
+        );
+      });
+
+      it("marks browser, and warns, when the config doesn't load", async () => {
+        const { createRealm, raw } = await test(
+          {},
+          {
+            testingLibrary: true,
+            browser: 'src/main.ts',
+            rspeedyConfig: new Error('Cannot find module tailwindcss'),
+          },
+        );
+        expect(createRealm).toHaveBeenCalledWith(
+          expect.objectContaining({
+            appEntries: [path.join(root, 'src/main.ts')],
+          }),
+        );
+        expect(raw.logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining('Cannot find module tailwindcss'),
+        );
+      });
     });
 
     it("loads the build target's polyfills as the background script does", async () => {
@@ -1753,6 +1936,9 @@ describe('unit-test builder', () => {
         },
         hasTestingLibrary: () => false,
         createBackgroundRealmBuild: async () => REALM,
+        importRspeedy: async () => {
+          throw new Error('Not loaded without the testing library.');
+        },
         v8Version: '14.6.202.34',
       }),
     );

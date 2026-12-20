@@ -101,11 +101,14 @@ const moduleRefIdsOf = (params: unknown[]): string[] => {
  * function along with the new refs.
  *
  * `refIds` are the module-level refs among the arguments (moduleRefIdsOf).
+ * `readmit` passes a start-over back through the hot update client's gate
+ * (see HotUpdateHooks), which admitted the call when it arrived.
  */
 const runBackgroundCall = (
   id: string,
   params: unknown[],
   refIds: string[],
+  readmit: (start: () => unknown) => unknown,
 ): unknown => {
   const ids = [id, ...refIds];
   const rounds = ids.map(backgroundModuleRoundOf);
@@ -143,11 +146,20 @@ const runBackgroundCall = (
    * again. Only for a round newer than the one the call waited for: a ref
    * whose wait timed out in that one reaches its error below. Each start
    * records the rounds it sees, so this ends once no round starts.
+   *
+   * The round may be a hot update's that the main thread hasn't applied yet,
+   * so the start-over goes back through the gate that admitted the call
+   * (issue #1592): it would otherwise run the edited function before the
+   * update reaches the main thread, or after it fell back to a reload.
    */
   const roundChanged = (): boolean =>
     ids.some((value, i) => backgroundModuleRoundOf(value) !== rounds[i]);
   const startOver = (): unknown =>
-    afterBackgroundModulesLoad(() => runBackgroundCall(id, params, refIds));
+    readmit(() =>
+      afterBackgroundModulesLoad(() =>
+        runBackgroundCall(id, params, refIds, readmit),
+      ),
+    );
   const run = (): unknown => {
     if (roundChanged()) return startOver();
     const fn = findWorklet(id, 'Background function');
@@ -504,6 +516,24 @@ const listenForCalls = (context: ThreadContext): void => {
     const id: string = worklet._wkltId;
     const send = (data: string) =>
       context.dispatchEvent({ type: RETURN_EVENT, data });
+    /**
+     * A call that starts over, when a hot update starts a round while it
+     * waits (runBackgroundCall), asks the gate again, with the build it came
+     * from. The gate is read then, not now: it's what decides that moment.
+     */
+    const readmit = (start: () => unknown): unknown => {
+      const admitAgain = hotUpdateHooks().__LYNX_ANGULAR_ADMIT_CALL__;
+      if (typeof build !== 'string' || !admitAgain) return start();
+      return new Promise((resolve, reject) =>
+        admitAgain(
+          build,
+          // A start that throws, for a function no round defines, rejects
+          // rather than throwing into the gate.
+          () => resolve(new Promise((settle) => settle(start()))),
+          (reason) => reject(new Error(reason)),
+        ),
+      );
+    };
     const run = () =>
       answerCall(
         resolveId,
@@ -514,7 +544,7 @@ const listenForCalls = (context: ThreadContext): void => {
           // listening.
           const refIds = moduleRefIdsOf(params);
           return afterBackgroundModulesLoad(() =>
-            runBackgroundCall(id, params, refIds),
+            runBackgroundCall(id, params, refIds, readmit),
           );
         },
         send,

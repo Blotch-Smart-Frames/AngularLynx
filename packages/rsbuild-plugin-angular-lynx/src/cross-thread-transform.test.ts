@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   definesCrossThreadValues,
+  findRuntimeCalls,
   transformCrossThread,
 } from './cross-thread-transform.js';
 
@@ -117,6 +118,11 @@ describe('transformCrossThread', () => {
     });
   });
 
+  it('leaves a call through a local name in a block that shadows the import alone', () => {
+    const code = `${IMPORT}if (ready) { const backgroundFn = (f) => f; var a = backgroundFn(() => 1); }`;
+    expect(tag(code)).toBe(code);
+  });
+
   // Issue #1591: on the background thread of a build with hot updates, the
   // runtime tells an updated module's values from those of the run the
   // update replaced by the module's run.
@@ -204,5 +210,50 @@ describe('definesCrossThreadValues', () => {
         FILE,
       ),
     ).toBe(false);
+  });
+});
+
+describe('findRuntimeCalls', () => {
+  const BOOT = new Set(['bootstrapApplication']);
+  const callsIn = (code: string): string[] =>
+    findRuntimeCalls(code, FILE, BOOT).map((call) => call.getText());
+
+  it('finds the calls anywhere in the module, under any local name or a namespace', () => {
+    expect(
+      callsIn(
+        `import { bootstrapApplication as boot } from '@blotch/angular-lynx';\nimport * as ng from '@blotch/angular-lynx';\nboot(A);\nasync function main(config) { let other; await ng.bootstrapApplication(B, config); }`,
+      ),
+    ).toEqual(['boot(A)', 'ng.bootstrapApplication(B, config)']);
+  });
+
+  it('skips names a parameter, variable, function, class, loop or catch around the call declares', () => {
+    const code = [
+      "import { bootstrapApplication } from '@blotch/angular-lynx';",
+      'function a(bootstrapApplication) { bootstrapApplication(); }',
+      'function b({ x: [, bootstrapApplication] }) { bootstrapApplication(); }',
+      'function c() { if (x) { var bootstrapApplication = f; } bootstrapApplication(); }',
+      'const d = function bootstrapApplication() { bootstrapApplication(); };',
+      '{ function bootstrapApplication() {} bootstrapApplication(); }',
+      '{ class bootstrapApplication {} bootstrapApplication(); }',
+      'for (const bootstrapApplication of fs) bootstrapApplication();',
+      'for (let bootstrapApplication = f; ; ) bootstrapApplication();',
+      'for (const k in o) bootstrapApplication(k);',
+      'try {} catch (bootstrapApplication) { bootstrapApplication(); }',
+      'try {} catch { bootstrapApplication(1); }',
+      'switch (x) { case 1: const bootstrapApplication = f; bootstrapApplication(); }',
+      'const e = class bootstrapApplication { m() { bootstrapApplication(); } };',
+      'const g = () => { var other; function inner() { var bootstrapApplication; } bootstrapApplication(2); };',
+      '{ let other; var kept; bootstrapApplication(3); }',
+    ].join('\n');
+    expect(callsIn(code)).toEqual([
+      'bootstrapApplication(k)',
+      'bootstrapApplication(1)',
+      'bootstrapApplication(2)',
+      'bootstrapApplication(3)',
+    ]);
+  });
+
+  it('finds nothing in a module without the runtime', () => {
+    expect(callsIn('bootstrapApplication(A);')).toEqual([]);
   });
 });

@@ -398,15 +398,130 @@ const isRuntimeReference = (
 ): boolean => {
   if (ts.isIdentifier(expression)) {
     const imported = runtime.named.get(expression.text);
-    return imported !== undefined && exports.has(imported);
+    return (
+      imported !== undefined && exports.has(imported) && !isShadowed(expression)
+    );
   }
   return (
     ts.isPropertyAccessExpression(expression) &&
     ts.isIdentifier(expression.expression) &&
     runtime.namespaces.has(expression.expression.text) &&
-    exports.has(expression.name.text)
+    exports.has(expression.name.text) &&
+    !isShadowed(expression.expression)
   );
 };
+
+/**
+ * Whether a declaration between `identifier` and the top of the module gives
+ * its name another value: a parameter, a variable, a function or a class
+ * declared in a function, a block, a loop or a `catch` around it. Such a
+ * name isn't the runtime's import, though it's spelled the same, so a call
+ * through it is the module's own: `async function prepare(boot) { await
+ * boot(); }` beside `import { bootstrapApplication as boot }`. Only the module
+ * itself declares the import, so the search stops below it.
+ */
+const isShadowed = (identifier: ts.Identifier): boolean => {
+  const name = identifier.text;
+  for (
+    let scope: ts.Node = identifier.parent;
+    !ts.isSourceFile(scope);
+    scope = scope.parent
+  ) {
+    if (declaresName(scope, name)) return true;
+  }
+  return false;
+};
+
+/**
+ * Whether `scope` itself declares `name`, as {@link isShadowed} looks for.
+ */
+const declaresName = (scope: ts.Node, name: string): boolean => {
+  if (ts.isFunctionLike(scope)) {
+    // A function expression's or a class's own name is bound inside it, and
+    // a `var` anywhere in its body, outside nested functions.
+    return (
+      scope.parameters.some((parameter) => bindsName(parameter.name, name)) ||
+      (ts.isFunctionExpression(scope) && scope.name?.text === name) ||
+      ('body' in scope &&
+        scope.body !== undefined &&
+        declaresVar(scope.body, name))
+    );
+  }
+  if (ts.isClassExpression(scope)) return scope.name?.text === name;
+  if (ts.isCatchClause(scope)) {
+    const declaration = scope.variableDeclaration;
+    return declaration !== undefined && bindsName(declaration.name, name);
+  }
+  if (
+    ts.isForStatement(scope) ||
+    ts.isForInStatement(scope) ||
+    ts.isForOfStatement(scope)
+  ) {
+    const initializer = scope.initializer;
+    return (
+      initializer !== undefined &&
+      ts.isVariableDeclarationList(initializer) &&
+      initializer.declarations.some((declaration) =>
+        bindsName(declaration.name, name),
+      )
+    );
+  }
+  if (ts.isBlock(scope) || ts.isCaseBlock(scope)) {
+    const statements = ts.isBlock(scope)
+      ? scope.statements
+      : scope.clauses.flatMap((clause) => [...clause.statements]);
+    return statements.some((statement) => declaresLexically(statement, name));
+  }
+  return false;
+};
+
+/**
+ * Whether `statement` declares `name` with `let`, `const`, `function` or `class`.
+ */
+const declaresLexically = (statement: ts.Statement, name: string): boolean => {
+  if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+    return statement.name?.text === name;
+  }
+  return (
+    ts.isVariableStatement(statement) &&
+    (statement.declarationList.flags & ts.NodeFlags.BlockScoped) !== 0 &&
+    statement.declarationList.declarations.some((declaration) =>
+      bindsName(declaration.name, name),
+    )
+  );
+};
+
+/**
+ * Whether a function's body declares `name` with `var`, outside nested functions.
+ */
+const declaresVar = (body: ts.Node, name: string): boolean => {
+  let found = false;
+  const visit = (node: ts.Node): void => {
+    if (found || ts.isFunctionLike(node)) return;
+    if (
+      ts.isVariableDeclarationList(node) &&
+      (node.flags & ts.NodeFlags.BlockScoped) === 0 &&
+      node.declarations.some((declaration) => bindsName(declaration.name, name))
+    ) {
+      found = true;
+      return;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(body);
+  return found;
+};
+
+/**
+ * Whether a binding, such as a parameter or a destructuring pattern, names `name`.
+ */
+const bindsName = (binding: ts.BindingName, name: string): boolean =>
+  ts.isIdentifier(binding)
+    ? binding.text === name
+    : binding.elements.some(
+        (element) =>
+          !ts.isOmittedExpression(element) && bindsName(element.name, name),
+      );
 
 /**
  * The file's path from `root`, in POSIX form so a Windows build gives the

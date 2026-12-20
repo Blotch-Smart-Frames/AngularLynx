@@ -268,6 +268,26 @@ async function main() { await lynx.bootstrapApplication(App); }
     );
   });
 
+  // A local name spelled like the import is the module's own value, and
+  // rewriting a call through it dropped the call.
+  it('leaves a call through a local name that shadows the import alone', () => {
+    const code = `import { bootstrapApplication as boot } from '@blotch/angular-lynx';
+import * as lynx from '@blotch/angular-lynx';
+async function prepare(boot) { await boot(); }
+const later = ({ lynx }) => lynx.bootstrapApplication();
+await prepare(loadConfig);
+await boot(App);
+`;
+    const result = addBackgroundEntryDispose(code, FILE);
+    expect(result).toContain('async function prepare(boot) { await boot(); }');
+    expect(result).toContain(
+      'const later = ({ lynx }) => lynx.bootstrapApplication();',
+    );
+    expect(result).toContain(
+      'await ɵɵangularLynxBootstrapApplicationFrom(import.meta.webpackHot)(App);',
+    );
+  });
+
   it("leaves a bootstrapApplication() that isn't the runtime's alone", () => {
     const code = `import { bootstrapApplication } from '@angular/platform-browser';
 bootstrapApplication(App);

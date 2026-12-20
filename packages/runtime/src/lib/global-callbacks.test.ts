@@ -76,6 +76,8 @@ describe('global-callbacks', () => {
     delete (globalThis as any).__LYNX_IS_HYDRATING__;
     delete (globalThis as any).__LYNX_HYDRATE_PAGE__;
     delete (globalThis as any).__LYNX_HYDRATE_QUEUE__;
+    delete (globalThis as any).__LYNX_ANGULAR_HOT_BUILD__;
+    delete (globalThis as any).__LYNX_ANGULAR_ADMIT_CALL__;
   });
 
   describe('lifecycle callbacks', () => {
@@ -584,6 +586,26 @@ describe('global-callbacks', () => {
       await expect(promise).resolves.toBe('done');
     });
 
+    // Issue #1592: the background thread holds a call from a build it has
+    // replaced until the main thread applies the same hot update.
+    it('stamps each call with the build this thread runs, in a build with hot updates', async () => {
+      const fake = makeFakeJSContext();
+      await load({ mainThread: true, lynx: { getJSContext: () => fake.ctx } });
+      let build = 'first';
+      (globalThis as any).__LYNX_ANGULAR_HOT_BUILD__ = () => build;
+
+      void (globalThis as any).runOnBackground({ _wkltId: 'bg' });
+      build = 'second';
+      void (globalThis as any).runOnBackground({ _wkltId: 'bg' });
+      delete (globalThis as any).__LYNX_ANGULAR_HOT_BUILD__;
+      void (globalThis as any).runOnBackground({ _wkltId: 'bg' });
+
+      const builds = fake.dispatched
+        .filter((e) => e.type === 'Lynx.Worklet.runOnBackground')
+        .map((e) => JSON.parse(e.data).build);
+      expect(builds).toEqual(['first', 'second', undefined]);
+    });
+
     it('rejects a pending runOnBackground promise when the response has an error', async () => {
       const fake = makeFakeJSContext();
       await load({ mainThread: true, lynx: { getJSContext: () => fake.ctx } });
@@ -803,6 +825,92 @@ describe('global-callbacks', () => {
       expect(JSON.parse(ret.data)).toMatchObject({
         resolveId: 3,
         returnValue: 'bg-result',
+      });
+    });
+
+    describe('in a build with hot updates (issue #1592)', () => {
+      const request = (build?: string) => ({
+        data: JSON.stringify({
+          worklet: { _wkltId: 'bg-fn' },
+          params: ['a'],
+          resolveId: 5,
+          build,
+        }),
+      });
+
+      it('asks the hot update client whether a call may run, with its build', async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const worklet = vi.fn().mockReturnValue('bg-result');
+        globalThis.registerWorklet('background', 'bg-fn', worklet);
+        const held: Array<() => void> = [];
+        const admit = vi.fn((_build: string, run: () => void) => {
+          held.push(run);
+        });
+        (globalThis as any).__LYNX_ANGULAR_ADMIT_CALL__ = admit;
+
+        fake.listeners['Lynx.Worklet.runOnBackground'](request('old'));
+
+        // Held: nothing runs or replies until the client lets it.
+        expect(admit).toHaveBeenCalledWith(
+          'old',
+          expect.any(Function),
+          expect.any(Function),
+        );
+        expect(worklet).not.toHaveBeenCalled();
+        expect(fake.dispatched).toEqual([]);
+
+        held[0]();
+        expect(worklet).toHaveBeenCalledWith('a');
+        expect(JSON.parse(fake.dispatched[0].data)).toMatchObject({
+          resolveId: 5,
+          returnValue: 'bg-result',
+        });
+      });
+
+      it("replies with the client's error for a call it refuses, without running it", async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const worklet = vi.fn();
+        globalThis.registerWorklet('background', 'bg-fn', worklet);
+        (globalThis as any).__LYNX_ANGULAR_ADMIT_CALL__ = (
+          _build: string,
+          _run: () => void,
+          refuse: (reason: string) => void,
+        ) => refuse('reloading');
+
+        fake.listeners['Lynx.Worklet.runOnBackground'](request('old'));
+
+        expect(worklet).not.toHaveBeenCalled();
+        expect(fake.dispatched).toEqual([
+          {
+            type: 'Lynx.Worklet.BgFunctionCallRet',
+            data: JSON.stringify({ resolveId: 5, error: 'reloading' }),
+          },
+        ]);
+      });
+
+      it('runs a call that carries no build at once', async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const worklet = vi.fn();
+        globalThis.registerWorklet('background', 'bg-fn', worklet);
+        const admit = vi.fn();
+        (globalThis as any).__LYNX_ANGULAR_ADMIT_CALL__ = admit;
+
+        fake.listeners['Lynx.Worklet.runOnBackground'](request());
+
+        expect(admit).not.toHaveBeenCalled();
+        expect(worklet).toHaveBeenCalledWith('a');
       });
     });
 
@@ -1162,6 +1270,104 @@ describe('global-callbacks', () => {
 
     // A hot update can run the function's module again while a call waits,
     // and the module can register the function again before it has set up.
+    // Issue #1592: the round a call starts over in can be a hot update's that
+    // the main thread hasn't applied yet.
+    it.each([
+      ['runs it once the gate lets it', 'release', { returnValue: 'second' }],
+      [
+        "replies with the gate's error, without running it, when the gate refuses it",
+        'refuse',
+        { error: 'reloading' },
+      ],
+    ] as const)(
+      'asks the hot update gate again before a call starts over in a new round, and %s',
+      async (_name, outcome, expected) => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+          await import('./background-modules');
+        const entry = () =>
+          new Promise<void>(() => {
+            markAppEntryBootstrapped();
+          });
+        const ran: string[] = [];
+        const settingsModule = (value: string) => {
+          let setUp!: () => void;
+          const load = async () => {
+            globalThis.registerWorklet('background', '3f9a1c2b7d:0', () => {
+              ran.push(value);
+              return value;
+            });
+            await new Promise<void>((resolve) => (setUp = resolve));
+          };
+          return { load, setUp: () => setUp() };
+        };
+        // The gate admits the call as it arrives, and holds it after that.
+        const held: Array<{
+          build: string;
+          run: () => void;
+          refuse: (reason: string) => void;
+        }> = [];
+        let admitted = false;
+        (globalThis as any).__LYNX_ANGULAR_ADMIT_CALL__ = (
+          build: string,
+          run: () => void,
+          refuse: (reason: string) => void,
+        ) => {
+          if (admitted) {
+            held.push({ build, run, refuse });
+            return;
+          }
+          admitted = true;
+          run();
+        };
+        const first = settingsModule('first');
+        ɵloadBackgroundModules([
+          ['3f9a1c2b7d', 'src/app/settings.ts', first.load],
+          ['mmmmmmmmmm', 'src/main.ts', entry, true],
+        ]);
+        fake.listeners['Lynx.Worklet.runOnBackground']({
+          data: JSON.stringify({
+            worklet: { _wkltId: '3f9a1c2b7d:0' },
+            params: [],
+            resolveId: 9,
+            build: 'old',
+          }),
+        });
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        const second = settingsModule('second');
+
+        // A hot update starts the next round while the call waits.
+        first.setUp();
+        ɵloadBackgroundModules([
+          ['3f9a1c2b7d', 'src/app/settings.ts', second.load],
+          ['mmmmmmmmmm', 'src/main.ts', entry, true],
+        ]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        second.setUp();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(held.map((call) => call.build)).toEqual(['old']);
+        expect(ran).toEqual([]);
+        expect(fake.dispatched).toEqual([]);
+
+        if (outcome === 'release') held[0].run();
+        else held[0].refuse('reloading');
+        const reply = await vi.waitFor(() => {
+          const event = fake.dispatched.find(
+            (e) => e.type === 'Lynx.Worklet.BgFunctionCallRet',
+          );
+          if (!event) throw new Error('no reply yet');
+          return JSON.parse(event.data);
+        });
+        expect(reply).toEqual({ resolveId: 9, ...expected });
+        expect(ran).toEqual(outcome === 'release' ? ['second'] : []);
+      },
+    );
+
     it("waits again for the function's module when a hot update runs it again during the call's wait", async () => {
       const fake = makeFakeJSContext();
       await load({

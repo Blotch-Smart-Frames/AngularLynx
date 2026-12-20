@@ -25,6 +25,24 @@ export const MAIN_THREAD_TIMEOUT_MS = 60_000;
 
 type Log = (level: 'info' | 'warning', message: string) => void;
 
+/**
+ * Lets a background call from the main thread run, or holds it while a hot
+ * update is half applied: see {@link startBackgroundHotUpdates}. The runtime
+ * calls it from its `runOnBackground()` listener (global-callbacks.ts), as
+ * `globalThis.__LYNX_ANGULAR_ADMIT_CALL__`.
+ *
+ * @param build - The hash of the build the main thread ran when it made the
+ *   call, which hmr-main-thread.js stamps on it.
+ * @param run - Runs the call and replies to it.
+ * @param refuse - Replies to the call with this error instead, without
+ *   running it.
+ */
+export type AdmitCall = (
+  build: string,
+  run: () => void,
+  refuse: (reason: string) => void,
+) => void;
+
 export type BackgroundHotUpdatesOptions = {
   /** The background thread's `import.meta.webpackHot`. */
   hot: HotApi;
@@ -65,6 +83,20 @@ export type BackgroundHotUpdatesOptions = {
  *
  * The background thread goes first so that a background function the updated
  * app calls straight away is already the new one.
+ *
+ * Between the two halves, the main thread still runs the old build, and its
+ * background calls name a function and its refs by IDs that a module keeps
+ * across edits (cross-thread-transform.ts). Run then, a call from the old
+ * build would run the edited function with the edited module's refs, and if
+ * the main thread's half failed, a write it made, such as to storage, would
+ * outlive the reload that throws the rest of that build away (issue #1592).
+ * So the returned {@link AdmitCall} holds a call made on an older build than
+ * this thread's until the main thread has applied its half, then runs it, or
+ * refuses it if the update falls back to a reload. A call the updated main
+ * thread makes carries the new hash and runs at once, which the main thread's
+ * half may wait on: it waits for the updated app to bootstrap.
+ *
+ * @returns The gate for the main thread's background calls.
  */
 export const startBackgroundHotUpdates = ({
   hot,
@@ -75,7 +107,7 @@ export const startBackgroundHotUpdates = ({
   reloadPage,
   log,
   logApplyResult,
-}: BackgroundHotUpdatesOptions): void => {
+}: BackgroundHotUpdatesOptions): AdmitCall => {
   listen<FetchRequest>(context, HMR_FETCH, ({ id, url }) => {
     fetch(url)
       .then(async (response) => ({
@@ -115,9 +147,41 @@ export const startBackgroundHotUpdates = ({
     });
   };
 
+  // The calls held while an update is half applied, in the order they came.
+  let held: Array<{ run: () => void; refuse: (reason: string) => void }> = [];
+  // Whether an update is under way: from this thread's check until the main
+  // thread has answered. Only then does a call from another build wait, so a
+  // hash the two threads didn't share couldn't hold calls for good.
+  let updating = false;
+  // Set once the page is reloading, which throws the main thread's build
+  // away: from then on no call runs, whatever its build. One from the build
+  // this thread runs is refused too, since a check that failed with `abort` or
+  // `fail` can leave this thread's modules part updated under the old hash.
+  // Cleared once both threads apply a later update, in case the page didn't
+  // reload: they run the same build again then.
+  let reloading = false;
+
+  /**
+   * Ends the update in progress, and runs the calls it held.
+   */
+  const finishUpdate = () => {
+    updating = false;
+    const calls = held;
+    held = [];
+    for (const call of calls) call.run();
+  };
+
   const fullReload = (reason: string) => {
     log('warning', '[HMR] Cannot apply update. Need to do a full reload!');
     log('warning', `[HMR] ${reason}`);
+    // The held calls came from the build the reload replaces, so none runs.
+    // They're refused rather than dropped in case the reload doesn't happen,
+    // such as with no DevTool connection, so no caller waits forever.
+    reloading = true;
+    updating = false;
+    const calls = held;
+    held = [];
+    for (const call of calls) call.refuse(refusal);
     reloadPage();
   };
   listen<ReloadRequest>(context, HMR_RELOAD, ({ reason }) =>
@@ -131,6 +195,7 @@ export const startBackgroundHotUpdates = ({
 
   const check = async (): Promise<void> => {
     const hash = lastHash;
+    updating = true;
     let updatedModules: (string | number)[] | null;
     try {
       updatedModules = await hot.check(true);
@@ -143,6 +208,7 @@ export const startBackgroundHotUpdates = ({
         fullReload(formatError(error));
       } else {
         log('warning', `[HMR] Update failed: ${formatError(error)}`);
+        finishUpdate();
       }
       return;
     }
@@ -157,6 +223,10 @@ export const startBackgroundHotUpdates = ({
       fullReload(`Main thread: ${mainThread.reason}`);
       return;
     }
+    // The main thread runs this thread's build now, so the calls it made on
+    // the old one run with the code they'll run with from now on.
+    reloading = false;
+    finishUpdate();
     logApplyResult(updatedModules, updatedModules);
     if (!upToDate()) {
       await check();
@@ -175,4 +245,20 @@ export const startBackgroundHotUpdates = ({
     });
   });
   log('info', '[HMR] Waiting for update signal from WDS...');
+
+  return (build, run, refuse) => {
+    if (reloading) {
+      refuse(refusal);
+    } else if (build === currentHash()) {
+      run();
+    } else if (updating) {
+      held.push({ run, refuse });
+    } else {
+      run();
+    }
+  };
 };
+
+/** The error a call held for an update that fell back to a reload gets. */
+const refusal =
+  "[HMR] The page is reloading for a hot update that couldn't be applied, so the main thread's call didn't run.";

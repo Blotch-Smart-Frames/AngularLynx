@@ -1727,6 +1727,8 @@ describe('unit-test builder', () => {
           path.join(root, 'src/main.ts'),
           path.join(root, 'src/second.ts'),
           path.join(root, 'src/third.ts'),
+          // A named entry without an import builds rspeedy's default.
+          path.join(root, 'src/index.js'),
         ]);
       });
 
@@ -1756,6 +1758,21 @@ describe('unit-test builder', () => {
             },
           }),
         ).toEqual([path.join(root, 'src/lynx.ts')]);
+        // The same name adds to a list: rspeedy keeps it as `main`'s value,
+        // and Rsbuild concatenates.
+        expect(
+          await markedFor({
+            rspeedyConfig: {
+              source: { entry: ['./src/main.ts'] },
+              environments: {
+                lynx: { source: { entry: { main: './src/extra.ts' } } },
+              },
+            },
+          }),
+        ).toEqual([
+          path.join(root, 'src/main.ts'),
+          path.join(root, 'src/extra.ts'),
+        ]);
       });
 
       it("marks browser when lynx.config.ts sets no entry, and rspeedy's default without browser", async () => {

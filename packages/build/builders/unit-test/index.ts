@@ -413,12 +413,15 @@ const RSPEEDY_DEFAULT_ENTRY = './src/index.js';
 
 /**
  * Rspeedy's `source.entry` in Rsbuild's shape, as rspeedy hands it to Rsbuild
- * (`toRsbuildEntry` in @lynx-js/rspeedy): one entry named `main` for a path
- * or a list of them, and each named entry's paths as its `import`.
+ * (`toRsbuildEntry` in @lynx-js/rspeedy), which decides how an environment's
+ * entry merges into it: a path or a list of them is the entry named `main`,
+ * kept as it is, so an environment's `main` adds its paths to a list and
+ * replaces a path. A named entry's paths become its `import`, and a named
+ * entry without one imports rspeedy's default entry.
  */
 const asRsbuildEntry = (entry: unknown): unknown => {
   if (typeof entry === 'string' || Array.isArray(entry)) {
-    return { main: { import: entry } };
+    return { main: entry };
   }
   // Never null: an entry the config leaves out is browser's.
   return Object.fromEntries(
@@ -426,7 +429,9 @@ const asRsbuildEntry = (entry: unknown): unknown => {
       name,
       typeof value === 'string' || Array.isArray(value)
         ? { import: value }
-        : value,
+        : (value as { import?: unknown }).import === undefined
+          ? { ...(value as object), import: RSPEEDY_DEFAULT_ENTRY }
+          : value,
     ]),
   );
 };

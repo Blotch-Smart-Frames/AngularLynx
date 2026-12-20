@@ -527,15 +527,36 @@ describe('afterAppEntryDefines', () => {
     expect(run).not.toHaveBeenCalled();
   });
 
-  it('says whether the module of a value is still loading past the bootstrap, other than the entry', async () => {
-    const { isAwaitingBackgroundModule, finish } = await loadWithOthers();
+  it('says whether the module of a value is loading past the bootstrap in a newer round, other than the entry', async () => {
+    const {
+      ɵloadBackgroundModules,
+      backgroundModuleRoundOf,
+      isAwaitingNewerBackgroundModule,
+      finish,
+    } = await loadWithOthers();
+    const first = backgroundModuleRoundOf('aaaaaaaaaa:0');
 
-    expect(isAwaitingBackgroundModule('aaaaaaaaaa:0')).toBe(true);
-    expect(isAwaitingBackgroundModule('mmmmmmmmmm:0')).toBe(false);
-    expect(isAwaitingBackgroundModule('dddddddddd:0')).toBe(false);
+    // The round a call waited for doesn't count, still loading or not.
+    expect(isAwaitingNewerBackgroundModule('aaaaaaaaaa:0', first)).toBe(false);
+    expect(isAwaitingNewerBackgroundModule('aaaaaaaaaa:0', undefined)).toBe(
+      true,
+    );
+    expect(
+      isAwaitingNewerBackgroundModule(
+        'mmmmmmmmmm:0',
+        backgroundModuleRoundOf('dddddddddd:0'),
+      ),
+    ).toBe(false);
+    expect(isAwaitingNewerBackgroundModule('dddddddddd:0', first)).toBe(false);
     finish['a']!();
     await settle();
-    expect(isAwaitingBackgroundModule('aaaaaaaaaa:0')).toBe(false);
+    expect(isAwaitingNewerBackgroundModule('aaaaaaaaaa:0', undefined)).toBe(
+      false,
+    );
+    ɵloadBackgroundModules([
+      ['aaaaaaaaaa', 'src/app/a.ts', () => new Promise(() => {})],
+    ]);
+    expect(isAwaitingNewerBackgroundModule('aaaaaaaaaa:0', first)).toBe(true);
   });
 
   it("runs at once for a module that isn't the app's entry, or no module", async () => {

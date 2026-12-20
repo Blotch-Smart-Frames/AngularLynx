@@ -2,7 +2,8 @@ import {
   afterAppEntryDefines,
   afterBackgroundModulesLoad,
   describeBackgroundModuleOf,
-  isAwaitingBackgroundModule,
+  backgroundModuleRoundOf,
+  isAwaitingNewerBackgroundModule,
   noteBackgroundValueDefined,
 } from './background-modules';
 import {
@@ -75,6 +76,8 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
   // Read first: if it throws, no wait has started, so none can reject later
   // with nothing listening, and answerCall sends the error.
   const refIds = moduleRefIdsIn(params);
+  const ids = [id, ...refIds];
+  const rounds = ids.map(backgroundModuleRoundOf);
   // The function's wait checks for it as it ends, so a missing one fails
   // then, at once when it isn't on its way, rather than after the refs'
   // waits: Promise.all rejects as soon as it does. The refs' waits end
@@ -100,9 +103,12 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
   const run = (): unknown => {
     // A hot update may have run the function's module, or a ref's, again
     // while the call waited, and it may still be setting up: the call waits
-    // for it as for the first (isAwaitingBackgroundModule). Only a wait that
-    // ended with each module loaded gets here, so this ends.
-    if ([id, ...refIds].some(isAwaitingBackgroundModule)) {
+    // for it as for the first (isAwaitingNewerBackgroundModule). Only a newer
+    // round than the one the call waited for, whose wait may have timed out,
+    // so a ref that never came reaches the error below.
+    if (
+      ids.some((value, i) => isAwaitingNewerBackgroundModule(value, rounds[i]))
+    ) {
       return runBackgroundCall(id, params);
     }
     const fn = findWorklet(id, 'Background function');

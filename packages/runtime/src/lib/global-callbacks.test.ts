@@ -1216,6 +1216,63 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('second');
     });
 
+    // The ref's wait ends at the limit without an error, with its module
+    // still loading in the round the call waited for: that's no newer round
+    // to wait for again, so the call fails, naming the ref.
+    it('fails, naming the ref, when a module still loading never creates a ref the call is passed', async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/counter.ts',
+          async () => {
+            globalThis.registerWorklet(
+              'background',
+              '3f9a1c2b7d:0',
+              () => 'ran',
+            );
+          },
+        ],
+        // Imports src/main.ts, so it waits for the entry, which never ends.
+        ['5e6f7a8b9c', 'src/app/uses-main.ts', () => new Promise(() => {})],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      vi.useFakeTimers();
+      try {
+        const reply = call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [{ _wvid: '5e6f7a8b9c:0' }],
+        );
+        await vi.advanceTimersByTimeAsync(10_000);
+        // Not a second wait.
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect((await reply)['error']).toMatch(
+          /^\[angular-lynx\] MainThreadRef not found on the background thread: 5e6f7a8b9c:0\. It's defined in src\/app\/uses-main\.ts/,
+        );
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('says why a function in a module that imports the entry never came, after the timeout', async () => {
       const fake = makeFakeJSContext();
       await load({

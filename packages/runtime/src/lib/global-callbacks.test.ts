@@ -1077,7 +1077,7 @@ describe('global-callbacks', () => {
           '3f9a1c2b7d',
           'src/app/counter.ts',
           async () => {
-            (globalThis as any).registerWorklet(
+            globalThis.registerWorklet(
               'background',
               '3f9a1c2b7d:0',
               () => 'counted',
@@ -1125,7 +1125,7 @@ describe('global-callbacks', () => {
           'src/app/settings.ts',
           async () => {
             let settings: { value: string } | undefined;
-            (globalThis as any).registerWorklet(
+            globalThis.registerWorklet(
               'background',
               '3f9a1c2b7d:0',
               () => settings!.value,
@@ -1179,7 +1179,7 @@ describe('global-callbacks', () => {
         let setUp!: () => void;
         const load = async () => {
           let settings: { value: string } | undefined;
-          (globalThis as any).registerWorklet(
+          globalThis.registerWorklet(
             'background',
             '3f9a1c2b7d:0',
             () => settings!.value,

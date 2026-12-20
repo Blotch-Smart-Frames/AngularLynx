@@ -171,6 +171,8 @@ export default defineConfig(({ command }) => ({
 }));
 ```
 
+`ng test` loads the config only for the app's entry (`source.entry`, and the `lynx` environment's), so nothing else in it reaches the specs: under `ng test`, code that reads `__DEV_MENU__` throws a `ReferenceError` unless it checks `typeof __DEV_MENU__` first.
+
 ### Code splitting: `experimental_isLazyBundle`
 
 By default, `loadComponent()` routes and `@defer` blocks are built into the main bundle, and their `import()` only runs modules that are already there (the `eagerImports` build option, above, makes the routes' `import()`s static imports instead, for a smaller main-thread script). `pluginAngularLynx({ experimental_isLazyBundle: true })` makes each one a lazy bundle of its own (`dist/lazy-bundle/`), which the main thread downloads the first time the route or block needs it, while the router or the `@defer` block's `@loading` waits:

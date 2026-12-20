@@ -559,6 +559,14 @@ const tagSpecBundles = (files: readonly OutputFile[], root: string): void => {
  * app's build finds them in its compiled output: every TypeScript file under
  * `sourceRoot` but the specs and declarations, by real path.
  *
+ * A file that is itself a link, such as `src/main.ts -> ../shared/main.ts`,
+ * is listed by the path it points to (issue #1585). esbuild hands the realm's
+ * `onLoad` that path, the specs' source maps name it, and rspack resolves it
+ * in the app's build, so the IDs the app's calls carry are keyed by it: listed
+ * by the link's path, the realm loaded the file untagged and the manifest
+ * named a key no call has, so the specs ran its functions alongside them.
+ * Two links to one file are one module, as they are to esbuild.
+ *
  * @param read - Reads a file as the build sees it, replaced or not.
  */
 export const findAppBackgroundModules = (
@@ -567,7 +575,7 @@ export const findAppBackgroundModules = (
 ): string[] => {
   if (!fs.existsSync(sourceRoot)) return [];
   const root = fs.realpathSync(sourceRoot);
-  return fs
+  const files = fs
     .readdirSync(root, { recursive: true, encoding: 'utf8' })
     .filter(
       (file) =>
@@ -575,7 +583,8 @@ export const findAppBackgroundModules = (
         !/\.d\.[cm]?ts$|\.(spec|test)\.[cm]?ts$/.test(file) &&
         !file.split(path.sep).includes('node_modules'),
     )
-    .map((file) => path.join(root, file))
+    .map((file) => realPath(path.join(root, file)));
+  return [...new Set(files)]
     .filter((file) => definesCrossThreadValues(read(file), file))
     .sort();
 };

@@ -181,6 +181,43 @@ describe('createBackgroundRealmBuild', () => {
     ]);
   });
 
+  it("tags a linked file's calls by its real path, as the spec's are, so they register under the IDs the spec calls", async () => {
+    // A file of the source root that's a link to one outside it: esbuild,
+    // like the app's build, loads it by the real path.
+    fs.mkdirSync(file('shared'));
+    fs.renameSync(file('src/app/counter.ts'), file('shared/counter.ts'));
+    fs.renameSync(file('src/app/counter.css'), file('shared/counter.css'));
+    fs.symlinkSync('../../shared/counter.ts', file('src/app/counter.ts'));
+    // A second link to the same file is still one module.
+    fs.symlinkSync('../../shared/counter.ts', file('src/app/again.ts'));
+    const realm = createBackgroundRealmBuild({
+      esbuild: esbuild as unknown as Esbuild,
+      projectRoot: root,
+      sourceRoot: file('src'),
+      outputPath,
+    });
+    const result = await buildSpec(realm.plugin);
+
+    const spec = result.outputFiles.find((output) =>
+      output.path.endsWith('.js'),
+    )!;
+    expect(spec.text).toContain(
+      `backgroundFn((n) => n + 1, ${JSON.stringify(id('shared/counter.ts', 0))})`,
+    );
+    const manifest = readManifest(realm.manifest);
+    expect(manifest.keys).toEqual([
+      keyForFile(file('shared/counter.ts'), root),
+      keyForFile(file('src/app/broken.ts'), root),
+    ]);
+    const events = await runRealm(manifest.script!);
+    expect(events).toEqual([
+      'started',
+      `registered ${id('shared/counter.ts', 0)}`,
+      `registered ${id('shared/counter.ts', 1)}`,
+      'failed src/app/broken.ts: ReferenceError',
+    ]);
+  });
+
   it('loads the background modules of the packages the app installs, as the app’s build does', async () => {
     fs.writeFileSync(
       file('package.json'),
@@ -275,7 +312,7 @@ await Promise.resolve();
     }
   });
 
-  it("marks the app's entry when the file itself is a link, as the modules are listed by the link's path", async () => {
+  it("marks the app's entry when the file itself is a link, by the path it points to, as the modules are listed", async () => {
     fs.mkdirSync(file('shared'));
     fs.writeFileSync(
       file('shared/main.ts'),
@@ -294,9 +331,11 @@ export const ready = backgroundFn(() => 'ready');
     });
     await buildSpec(realm.plugin);
 
-    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
-      'app entry src/main.ts',
-    );
+    const events = await runRealm(readManifest(realm.manifest).script!);
+    expect(events).toContain('app entry shared/main.ts');
+    // Tagged, so a spec's call reaches it (issue #1585).
+    expect(events).toContain(`registered ${id('shared/main.ts', 0)}`);
+    expect(events).not.toContain('registered undefined');
   });
 
   it("follows a linked entry to where it points on each build, as a watched test run's are", async () => {
@@ -323,9 +362,9 @@ export const ready = backgroundFn(() => '${name}');
     fs.symlinkSync('../shared/b.ts', file('src/main.ts'));
     await buildSpec(realm.plugin);
 
-    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
-      'app entry src/main.ts',
-    );
+    const events = await runRealm(readManifest(realm.manifest).script!);
+    expect(events).toContain('app entry shared/b.ts');
+    expect(events).not.toContain('app entry shared/a.ts');
   });
 
   it('marks no module when the app names no entry, or one that defines no background function', async () => {

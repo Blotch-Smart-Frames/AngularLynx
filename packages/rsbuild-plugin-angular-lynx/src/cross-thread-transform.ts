@@ -422,30 +422,39 @@ const isRuntimeReference = (
  */
 const isShadowed = (identifier: ts.Identifier): boolean => {
   const name = identifier.text;
+  let child: ts.Node = identifier;
   for (
     let scope: ts.Node = identifier.parent;
     !ts.isSourceFile(scope);
-    scope = scope.parent
+    child = scope, scope = scope.parent
   ) {
-    if (declaresName(scope, name)) return true;
+    if (declaresName(scope, child, name)) return true;
   }
   return false;
 };
 
 /**
- * Whether `scope` itself declares `name`, as {@link isShadowed} looks for.
+ * Whether `scope` itself declares `name`, as {@link isShadowed} looks for,
+ * for a reference inside its `child`.
  */
-const declaresName = (scope: ts.Node, name: string): boolean => {
+const declaresName = (
+  scope: ts.Node,
+  child: ts.Node,
+  name: string,
+): boolean => {
   if (ts.isFunctionLike(scope)) {
-    // A function expression's or a class's own name is bound inside it, and
-    // a `var` anywhere in its body, outside nested functions.
+    // A function expression's own name is bound inside it, parameters
+    // included. A `var` anywhere in its body, outside nested functions, is
+    // bound only in the body: a parameter's default value doesn't see it.
     return (
       scope.parameters.some((parameter) => bindsName(parameter.name, name)) ||
       (ts.isFunctionExpression(scope) && scope.name?.text === name) ||
-      ('body' in scope &&
-        scope.body !== undefined &&
-        declaresVar(scope.body, name))
+      ('body' in scope && scope.body === child && declaresVar(scope.body, name))
     );
+  }
+  // A static block keeps its `var`s to itself, as a function does.
+  if (ts.isClassStaticBlockDeclaration(scope)) {
+    return declaresVar(scope.body, name);
   }
   if (ts.isClassExpression(scope)) return scope.name?.text === name;
   if (ts.isCatchClause(scope)) {
@@ -497,7 +506,14 @@ const declaresLexically = (statement: ts.Statement, name: string): boolean => {
 const declaresVar = (body: ts.Node, name: string): boolean => {
   let found = false;
   const visit = (node: ts.Node): void => {
-    if (found || ts.isFunctionLike(node)) return;
+    // A nested function's `var`s, and a class static block's, are its own.
+    if (
+      found ||
+      ts.isFunctionLike(node) ||
+      ts.isClassStaticBlockDeclaration(node)
+    ) {
+      return;
+    }
     if (
       ts.isVariableDeclarationList(node) &&
       (node.flags & ts.NodeFlags.BlockScoped) === 0 &&

@@ -244,12 +244,27 @@ describe('findRuntimeCalls', () => {
       'const e = class bootstrapApplication { m() { bootstrapApplication(); } };',
       'const g = () => { var other; function inner() { var bootstrapApplication; } bootstrapApplication(2); };',
       '{ let other; var kept; bootstrapApplication(3); }',
+      'class H { static { var bootstrapApplication; bootstrapApplication(); } }',
     ].join('\n');
     expect(callsIn(code)).toEqual([
       'bootstrapApplication(k)',
       'bootstrapApplication(1)',
       'bootstrapApplication(2)',
       'bootstrapApplication(3)',
+    ]);
+  });
+
+  // A function body's `var` isn't bound in its parameters' default values,
+  // and a class static block's `var` stays in the block.
+  it("finds a call a function's body `var` or a static block's doesn't reach", () => {
+    const code = [
+      "import { bootstrapApplication } from '@blotch/angular-lynx';",
+      'function launch(result = bootstrapApplication(1)) { var bootstrapApplication = () => result; return bootstrapApplication(); }',
+      'async function main() { class Helper { static { var bootstrapApplication = 0; } } bootstrapApplication(2); }',
+    ].join('\n');
+    expect(callsIn(code)).toEqual([
+      'bootstrapApplication(1)',
+      'bootstrapApplication(2)',
     ]);
   });
 

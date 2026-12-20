@@ -136,11 +136,16 @@ export const buildTransformedCode = (params: {
     resourcePath,
     {
       root,
+      // The background thread's values carry the run of the module that
+      // defined them, so a hot update can take a replaced run's away.
+      moduleRuns: hot?.background,
     },
   );
   if (!hot) return transformed;
   if (hot.background) {
-    return hot.entry ? addBackgroundEntryDispose(transformed) : transformed;
+    return hot.entry
+      ? addBackgroundEntryDispose(transformed, resourcePath)
+      : transformed;
   }
   if (hot.entry) return addEntryHotAccept(transformed);
   const components = componentClassNames(params.code, resourcePath);

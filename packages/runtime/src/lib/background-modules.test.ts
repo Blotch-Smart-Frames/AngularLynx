@@ -645,3 +645,54 @@ describe('afterAppEntryDefines', () => {
     );
   });
 });
+
+// Issue #1591: a hot update takes away the values of the module's run it
+// replaced, so a call can't find them.
+describe('noteBackgroundValueRun', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * A run of a module, as webpack's `import.meta.webpackHot` is one.
+   */
+  const moduleRun = () => {
+    const handlers: Array<() => void> = [];
+    return {
+      run: {
+        active: true,
+        dispose: (handler: () => void) => handlers.push(handler),
+      },
+      replace: () => handlers.forEach((handler) => handler()),
+    };
+  };
+
+  it('forgets the value when an update replaces the run that defined it', async () => {
+    const { noteBackgroundValueRun } = await load();
+    const first = moduleRun();
+    const forget = vi.fn();
+    noteBackgroundValueRun('3f9a1c2b7d:0', first.run, forget);
+
+    first.replace();
+
+    expect(forget).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a value defined since by another run, or by none', async () => {
+    const { noteBackgroundValueRun } = await load();
+    const first = moduleRun();
+    const forgetFirst = vi.fn();
+    noteBackgroundValueRun('3f9a1c2b7d:0', first.run, forgetFirst);
+    noteBackgroundValueRun('3f9a1c2b7d:0', moduleRun().run, vi.fn());
+    const unowned = moduleRun();
+    const forgetUnowned = vi.fn();
+    noteBackgroundValueRun('3f9a1c2b7d:1', unowned.run, forgetUnowned);
+    noteBackgroundValueRun('3f9a1c2b7d:1', undefined, vi.fn());
+
+    first.replace();
+    unowned.replace();
+
+    expect(forgetFirst).not.toHaveBeenCalled();
+    expect(forgetUnowned).not.toHaveBeenCalled();
+  });
+});

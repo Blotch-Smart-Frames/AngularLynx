@@ -116,6 +116,37 @@ describe('transformCrossThread', () => {
       expect(tag(code)).toBe(code);
     });
   });
+
+  // Issue #1591: on the background thread of a build with hot updates, the
+  // runtime tells an updated module's values from those of the run the
+  // update replaced by the module's run.
+  describe('module runs', () => {
+    const tagWithRuns = (code: string): string =>
+      transformCrossThread(code, FILE, { root: ROOT, moduleRuns: true });
+
+    it("passes each call the module's run after its ID", () => {
+      const result = tagWithRuns(
+        `${IMPORT}const a = backgroundFn(() => 1);\nconst b = createMainThreadRef();\nconst c = new MainThreadRef(3);`,
+      );
+
+      expect(result).toContain(
+        `backgroundFn(() => 1, "${KEY}:0", import.meta.webpackHot)`,
+      );
+      expect(result).toContain(
+        `createMainThreadRef(undefined, "${KEY}:1", import.meta.webpackHot)`,
+      );
+      expect(result).toContain(
+        `new MainThreadRef(3, "${KEY}:2", import.meta.webpackHot)`,
+      );
+    });
+
+    it('gives the calls the IDs it gives them without runs', () => {
+      const code = `${IMPORT}const a = backgroundFn(() => 1);`;
+      expect(tagWithRuns(code).replace(', import.meta.webpackHot', '')).toBe(
+        tag(code),
+      );
+    });
+  });
 });
 
 describe('definesCrossThreadValues', () => {

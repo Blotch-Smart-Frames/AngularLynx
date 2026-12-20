@@ -568,11 +568,16 @@ export type {
   StackBottomBar,
   StackBottomBarDefault,
 } from './lib/router/stack/stack-chrome';
-export { bootstrapApplication, ɵstartBackgroundThread } from './lib/runtime';
+export {
+  bootstrapApplication,
+  ɵbootstrapApplicationFrom,
+  ɵstartBackgroundThread,
+} from './lib/runtime';
 export {
   ɵloadBackgroundModules,
   ɵnoteAppEntryReplaced,
   type ɵBackgroundModule,
+  type ɵModuleRun,
 } from './lib/background-modules';
 import './lib/types/runtime-types';
 import './lib/types/lynx';

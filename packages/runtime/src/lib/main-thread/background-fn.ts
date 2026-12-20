@@ -1,4 +1,10 @@
+import {
+  isSupersededRun,
+  noteBackgroundValueRun,
+  type ɵModuleRun,
+} from '../background-modules';
 import { MAY_BE_TESTING, testingEnvironment } from '../testing-environment';
+import { __workletMap } from '../worklet-bridge';
 
 /**
  * The main thread calls a background function by its `_wkltId`, and the
@@ -37,11 +43,15 @@ export type BackgroundFnHandle<
  * @param fn - The function to run on the background thread.
  * @param id - Set by the build for a module-level call, so the handle has the
  *   same ID on both threads. Don't pass it yourself.
+ * @param run - Set by the build on the background thread of a development
+ *   build with hot updates: the run of the module that makes the call (see
+ *   {@link ɵModuleRun}). Don't pass it yourself.
  * @returns The handle.
  */
 export const backgroundFn = <TArgs extends unknown[], TReturn>(
   fn: (...args: TArgs) => TReturn,
   id?: string,
+  run?: ɵModuleRun,
 ): BackgroundFnHandle<TArgs, TReturn> => {
   const workletId = id ?? '__angular_bg_' + nextBgWorkletId++;
 
@@ -52,7 +62,19 @@ export const backgroundFn = <TArgs extends unknown[], TReturn>(
   // `ng test`, a module the background thread loads also loads in a realm of
   // its own, which answers for its functions instead (issue #1276); this copy
   // answers for the rest, such as a spec's own.
-  if (!__MAIN_THREAD__ || (MAY_BE_TESTING && testingEnvironment())) {
+  //
+  // A run a hot update has replaced registers nothing: it's one that resumed
+  // from a top-level `await` after the update, and its function would take
+  // the place of the updated module's (issue #1591). The update takes the
+  // function a run registered away with the run, so a call can't run the old
+  // code once the module has changed, such as when its new code fails to load.
+  if (
+    (!__MAIN_THREAD__ || (MAY_BE_TESTING && testingEnvironment())) &&
+    !isSupersededRun(run)
+  ) {
+    noteBackgroundValueRun(workletId, run, () => {
+      delete __workletMap[workletId];
+    });
     globalThis.registerWorklet('background', workletId, fn);
   }
 

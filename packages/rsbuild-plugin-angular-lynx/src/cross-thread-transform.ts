@@ -19,7 +19,21 @@ const TAGGED_CLASSES = new Set(['MainThreadRef']);
 export type CrossThreadTransformOptions = {
   /** The directory the file keys are relative to, the same for both bundles. */
   root: string;
+  /**
+   * Set for the background thread's modules in a development build with hot
+   * updates. Each call then also gets the module's `import.meta.webpackHot`,
+   * after its ID: the run of the module that defines the value, which the
+   * runtime tells an updated module's values from its replaced run's by
+   * (`ɵModuleRun` in the runtime's background-modules.ts, issue #1591).
+   */
+  moduleRuns?: boolean;
 };
+
+/**
+ * The argument {@link CrossThreadTransformOptions.moduleRuns} adds, which is
+ * also how hot-updates.ts passes a run of the app's entry.
+ */
+export const MODULE_RUN = 'import.meta.webpackHot';
 
 /**
  * Gives each module-level `backgroundFn(fn)`, `createMainThreadRef(value)` and
@@ -56,8 +70,14 @@ export const transformCrossThread = (
   const fileKey = keyForFile(filename, options.root);
   const edits: Edit[] = [];
   // Numbered in source order, so both bundles give a call the same ID.
+  // The run goes after the ID, which keeps its place in every build.
+  const run = options.moduleRuns ? `, ${MODULE_RUN}` : '';
   calls.forEach((node, index) => {
-    const edit = tagEdit(node, JSON.stringify(`${fileKey}:${index}`), code);
+    const edit = tagEdit(
+      node,
+      JSON.stringify(`${fileKey}:${index}`) + run,
+      code,
+    );
     if (edit) edits.push(edit);
   });
 
@@ -110,6 +130,42 @@ export const findModuleLevelCalls = (
     ts.forEachChild(node, (child) => visit(child, childTopLevel));
   };
   visit(sourceFile, true);
+  return calls;
+};
+
+/**
+ * The calls of the runtime's functions named `names`, anywhere in the module,
+ * in source order, under whatever names the module imports them as.
+ *
+ * @param code - The module's JavaScript.
+ * @param filename - The module's path.
+ * @param names - The functions' exported names.
+ * @returns The calls.
+ */
+export const findRuntimeCalls = (
+  code: string,
+  filename: string,
+  names: ReadonlySet<string>,
+): ts.CallExpression[] => {
+  if (!code.includes(RUNTIME_MODULE)) return [];
+  const sourceFile = ts.createSourceFile(
+    filename,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const runtime = runtimeBindings(sourceFile);
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isCallExpression(node) &&
+      isRuntimeReference(node.expression, runtime, names)
+    ) {
+      calls.push(node);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
   return calls;
 };
 
@@ -277,7 +333,8 @@ const isTaggedCall = (
 /**
  * The edit that inserts `id` after the call's arguments, or after an
  * `undefined` first argument when there are none (`new MainThreadRef()`).
- * `undefined` when the call can't take one.
+ * `undefined` when the call can't take one. `id` may carry more arguments
+ * after the ID, such as the module's run.
  */
 const tagEdit = (
   node: ts.CallExpression | ts.NewExpression,
@@ -337,7 +394,7 @@ const runtimeBindings = (sourceFile: ts.SourceFile): RuntimeBindings => {
 const isRuntimeReference = (
   expression: ts.Expression,
   runtime: RuntimeBindings,
-  exports: Set<string>,
+  exports: ReadonlySet<string>,
 ): boolean => {
   if (ts.isIdentifier(expression)) {
     const imported = runtime.named.get(expression.text);

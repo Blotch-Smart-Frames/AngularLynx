@@ -1,4 +1,9 @@
-import { noteBackgroundValueDefined } from '../background-modules';
+import {
+  isSupersededRun,
+  noteBackgroundValueDefined,
+  noteBackgroundValueRun,
+  type ɵModuleRun,
+} from '../background-modules';
 import { __mainThreadRefMap } from '../worklet-bridge';
 
 /**
@@ -28,17 +33,30 @@ export class MainThreadRef<T> {
    * @param initValue - The ref's starting value.
    * @param id - Set by the build for a ref created at module level, so the
    *   ref has the same ID on both threads. Don't pass it yourself.
+   * @param run - Set by the build on the background thread of a development
+   *   build with hot updates: the run of the module that creates the ref (see
+   *   {@link ɵModuleRun}). Don't pass it yourself.
    */
-  constructor(initValue: T, id?: string) {
+  constructor(initValue: T, id?: string, run?: ɵModuleRun) {
     this._wvid = id ?? nextRefId++;
     this.#_value = initValue;
 
+    // A run a hot update has replaced, which resumed from a top-level `await`
+    // after the update, registers nothing: its ref would take the place of
+    // the updated module's, and a call passed the ref would write to one the
+    // module no longer reads (issue #1591).
+    if (isSupersededRun(run)) return;
     // Both threads register: a ref passed to the other thread arrives as a
     // { _wvid } marker that the receiving thread resolves here.
     __mainThreadRefMap[this._wvid] = this;
+    if (id === undefined) return;
+    // The update takes the ref away with the run that created it.
+    noteBackgroundValueRun(id, run, () => {
+      delete __mainThreadRefMap[id];
+    });
     // A background call passed this ref may be waiting for it (issue #1522):
     // the app's entry can create it after the function it's passed to.
-    if (id !== undefined) noteBackgroundValueDefined(id);
+    noteBackgroundValueDefined(id);
   }
 
   get current(): T {
@@ -66,9 +84,13 @@ export class MainThreadRef<T> {
  * @param initValue - The ref's starting value.
  * @param id - Set by the build for a ref created at module level. Don't pass
  *   it yourself.
+ * @param run - Set by the build on the background thread of a development
+ *   build with hot updates: the run of the module that creates the ref. Don't
+ *   pass it yourself.
  * @returns The new ref.
  */
 export const createMainThreadRef = <T>(
   initValue: T,
   id?: string,
-): MainThreadRef<T> => new MainThreadRef(initValue, id);
+  run?: ɵModuleRun,
+): MainThreadRef<T> => new MainThreadRef(initValue, id, run);

@@ -9,6 +9,8 @@ import {
   hotUpdatesEnabled,
 } from './hot-updates';
 
+const FILE = '/proj/src/main.ts';
+
 describe('hotUpdatesEnabled', () => {
   const environment = (
     name: string,
@@ -223,13 +225,56 @@ describe('addBackgroundEntryDispose', () => {
   // Code below an awaited bootstrapApplication() never runs on the
   // background thread, so the handler comes before the module's code.
   it('tells the runtime when an update replaces the module, from above its code', () => {
-    expect(addBackgroundEntryDispose('await bootstrap();\n'))
+    expect(addBackgroundEntryDispose('await bootstrap();\n', FILE))
       .toBe(`import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced } from '@blotch/angular-lynx';
 if (import.meta.webpackHot) {
   import.meta.webpackHot.dispose(ɵɵangularLynxAppEntryReplaced);
 }
 await bootstrap();
 `);
+  });
+
+  // Issue #1591: a run of the entry that an update replaced while it awaited
+  // something can bootstrap after the update, which must not end the wait
+  // for the updated entry's bootstrap.
+  it("calls the runtime's bootstrapApplication() with the entry's run", () => {
+    const code = `import { bootstrapApplication } from '@blotch/angular-lynx';
+await ready;
+await bootstrapApplication(App, appConfig).catch(console.error);
+`;
+    expect(addBackgroundEntryDispose(code, FILE))
+      .toBe(`import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced, ɵbootstrapApplicationFrom as ɵɵangularLynxBootstrapApplicationFrom } from '@blotch/angular-lynx';
+if (import.meta.webpackHot) {
+  import.meta.webpackHot.dispose(ɵɵangularLynxAppEntryReplaced);
+}
+import { bootstrapApplication } from '@blotch/angular-lynx';
+await ready;
+await ɵɵangularLynxBootstrapApplicationFrom(import.meta.webpackHot)(App, appConfig).catch(console.error);
+`);
+  });
+
+  it('finds bootstrapApplication() under any local name, a namespace, or in a function', () => {
+    const code = `import { bootstrapApplication as boot } from '@blotch/angular-lynx';
+import * as lynx from '@blotch/angular-lynx';
+boot(App);
+async function main() { await lynx.bootstrapApplication(App); }
+`;
+    const result = addBackgroundEntryDispose(code, FILE);
+    expect(result).toContain(
+      'ɵɵangularLynxBootstrapApplicationFrom(import.meta.webpackHot)(App);\nasync',
+    );
+    expect(result).toContain(
+      'await ɵɵangularLynxBootstrapApplicationFrom(import.meta.webpackHot)(App); }',
+    );
+  });
+
+  it("leaves a bootstrapApplication() that isn't the runtime's alone", () => {
+    const code = `import { bootstrapApplication } from '@angular/platform-browser';
+bootstrapApplication(App);
+`;
+    const result = addBackgroundEntryDispose(code, FILE);
+    expect(result).not.toContain('ɵbootstrapApplicationFrom');
+    expect(result).toContain('\nbootstrapApplication(App);');
   });
 });
 

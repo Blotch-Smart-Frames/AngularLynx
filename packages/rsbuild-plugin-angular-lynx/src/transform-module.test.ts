@@ -157,6 +157,32 @@ describe('buildTransformedCode', () => {
       expect(result).toMatch(/backgroundFn\(\(\) => 1, "[0-9a-f]{10}:0"\)/);
       expect(result).toContain("loadComponent: () => import('./home')");
     });
+
+    // Issue #1591: a hot update takes a replaced run's values away on the
+    // background thread, which needs the run of the module that defined them.
+    it("passes the background thread's values their module's run in a build with hot updates, and the main thread's none", () => {
+      const code = [
+        "import { backgroundFn } from '@blotch/angular-lynx';",
+        'const save = backgroundFn(() => 1);',
+      ].join('\n');
+      const hot = { entry: false, source: () => code };
+
+      expect(
+        buildTransformedCode({
+          ...base,
+          code,
+          hot: { ...hot, background: true },
+        }),
+      ).toMatch(
+        /backgroundFn\(\(\) => 1, "[0-9a-f]{10}:0", import\.meta\.webpackHot\)/,
+      );
+      expect(buildTransformedCode({ ...base, code, hot })).not.toContain(
+        'import.meta.webpackHot)',
+      );
+      expect(buildTransformedCode({ ...base, code })).not.toContain(
+        'import.meta.webpackHot',
+      );
+    });
   });
 
   it('applies imports, scope id and worklet together in order', () => {

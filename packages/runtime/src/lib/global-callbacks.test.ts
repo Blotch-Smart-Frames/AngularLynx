@@ -1604,6 +1604,311 @@ describe('global-callbacks', () => {
     // created a MainThreadRef it's passed, such as one created below a later
     // `await`. It ran with the ref's { _wvid } marker, so a write to the
     // ref's `current` changed nothing and the call still reported success.
+    // Issue #1591: the values a module defines share their IDs with those
+    // of the run a hot update replaced, which a call ran when the module's
+    // new code failed to load, or which overwrote the new values when the
+    // old run resumed from a top-level `await`.
+    describe("a hot update that replaces a module's run", () => {
+      /**
+       * A run of a module, as webpack's `import.meta.webpackHot` is one.
+       * `replace()` does what webpack's hot update runtime does to it when an
+       * update replaces the module: it runs the dispose handlers, then marks
+       * it inactive.
+       */
+      const moduleRun = () => {
+        const handlers: Array<() => void> = [];
+        const run = {
+          active: true,
+          dispose: (handler: () => void) => {
+            handlers.push(handler);
+          },
+        };
+        return {
+          run,
+          replace: () => {
+            for (const handler of handlers) handler();
+            run.active = false;
+          },
+        };
+      };
+
+      const loadBackground = async () => {
+        const fake = makeFakeJSContext();
+        await load({
+          mainThread: false,
+          lynx: { getCoreContext: () => fake.ctx },
+        });
+        return {
+          fake,
+          ...(await import('./background-modules')),
+          ...(await import('./main-thread/background-fn')),
+          ...(await import('./main-thread/main-thread-ref')),
+        };
+      };
+
+      const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+      it("fails a call to a function of the replaced run when the module's new code fails to load", async () => {
+        const consoleError = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const { fake, ɵloadBackgroundModules, backgroundFn } =
+          await loadBackground();
+        const first = moduleRun();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              backgroundFn(() => 'old', '3f9a1c2b7d:0', first.run);
+            },
+          ],
+        ]);
+        await settle();
+
+        first.replace();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            () => Promise.reject(new Error('__CreateView is not defined')),
+          ],
+        ]);
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [],
+        );
+
+        expect(reply['returnValue']).toBeUndefined();
+        expect(reply['error']).toContain(
+          "Background function not found: 3f9a1c2b7d:0. It's defined in src/app/b.ts, which failed to load on the background thread (Error: __CreateView is not defined)",
+        );
+        consoleError.mockRestore();
+      });
+
+      it("fails a call passed a ref of the replaced run when the module's new code fails to load", async () => {
+        const consoleError = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const { fake, ɵloadBackgroundModules, MainThreadRef } =
+          await loadBackground();
+        globalThis.registerWorklet('background', 'fn', () => 'ran');
+        const first = moduleRun();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              new MainThreadRef('old', '3f9a1c2b7d:0', first.run);
+            },
+          ],
+        ]);
+        await settle();
+
+        first.replace();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            () => Promise.reject(new Error('__CreateView is not defined')),
+          ],
+        ]);
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'fn',
+          [{ _wvid: '3f9a1c2b7d:0' }],
+        );
+
+        expect(reply['error']).toContain(
+          "MainThreadRef not found on the background thread: 3f9a1c2b7d:0. It's defined in src/app/b.ts, which failed to load on the background thread",
+        );
+        consoleError.mockRestore();
+      });
+
+      // On the first load, a function a module registers before it throws
+      // stays, as it does on a device: only a replaced run's values go.
+      it('runs a function the replacement registered before it threw', async () => {
+        const consoleError = vi
+          .spyOn(console, 'error')
+          .mockImplementation(() => {});
+        const { fake, ɵloadBackgroundModules, backgroundFn } =
+          await loadBackground();
+        const first = moduleRun();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              backgroundFn(() => 'old', '3f9a1c2b7d:0', first.run);
+            },
+          ],
+        ]);
+        await settle();
+
+        first.replace();
+        const second = moduleRun();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              backgroundFn(() => 'new', '3f9a1c2b7d:0', second.run);
+              throw new Error('__CreateView is not defined');
+            },
+          ],
+        ]);
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [],
+        );
+
+        expect(reply['returnValue']).toBe('new');
+        consoleError.mockRestore();
+      });
+
+      it('keeps the values of a module the update left alone', async () => {
+        const { fake, ɵloadBackgroundModules, backgroundFn } =
+          await loadBackground();
+        const kept = moduleRun();
+        const loadKept = async () => {
+          backgroundFn(() => 'kept', '3f9a1c2b7d:0', kept.run);
+        };
+        ɵloadBackgroundModules([['3f9a1c2b7d', 'src/app/b.ts', loadKept]]);
+        await settle();
+
+        // The update's round gets the module's first load back, which
+        // doesn't run its code again.
+        const loaded = Promise.resolve();
+        ɵloadBackgroundModules([['3f9a1c2b7d', 'src/app/b.ts', () => loaded]]);
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [],
+        );
+
+        expect(reply['returnValue']).toBe('kept');
+      });
+
+      it('keeps the function of the run that replaced a run paused at a top-level await, when the paused run resumes', async () => {
+        const { fake, ɵloadBackgroundModules, backgroundFn, MainThreadRef } =
+          await loadBackground();
+        const first = moduleRun();
+        let resume!: () => void;
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              await new Promise<void>((resolve) => (resume = resolve));
+              backgroundFn(
+                (ref: { current: string }) => `old ${ref.current}`,
+                '3f9a1c2b7d:0',
+                first.run,
+              );
+              new MainThreadRef('old ref', '3f9a1c2b7d:1', first.run);
+            },
+          ],
+        ]);
+        await settle();
+
+        first.replace();
+        const second = moduleRun();
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/b.ts',
+            async () => {
+              backgroundFn(
+                (ref: { current: string }) => `new ${ref.current}`,
+                '3f9a1c2b7d:0',
+                second.run,
+              );
+              new MainThreadRef('new ref', '3f9a1c2b7d:1', second.run);
+            },
+          ],
+        ]);
+        await settle();
+        resume();
+        await settle();
+        const reply = await call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [{ _wvid: '3f9a1c2b7d:1' }],
+        );
+
+        expect(reply['returnValue']).toBe('new new ref');
+      });
+
+      it("holds calls until the updated entry bootstraps, when the entry's replaced run bootstraps first", async () => {
+        const {
+          fake,
+          ɵloadBackgroundModules,
+          ɵnoteAppEntryReplaced,
+          backgroundFn,
+          markAppEntryBootstrapped,
+        } = await loadBackground();
+        globalThis.registerWorklet('background', 'fn', () => 'ran');
+        const first = moduleRun();
+        let resumeFirst!: () => void;
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            async () => {
+              await new Promise<void>((resolve) => (resumeFirst = resolve));
+              markAppEntryBootstrapped(first.run);
+              await new Promise(() => {});
+            },
+            true,
+          ],
+        ]);
+        await settle();
+
+        ɵnoteAppEntryReplaced();
+        first.replace();
+        const second = moduleRun();
+        let bootstrapSecond!: () => void;
+        ɵloadBackgroundModules([
+          [
+            'mmmmmmmmmm',
+            'src/main.ts',
+            async () => {
+              backgroundFn(() => 'new', 'mmmmmmmmmm:0', second.run);
+              await new Promise<void>((resolve) => (bootstrapSecond = resolve));
+              markAppEntryBootstrapped(second.run);
+              await new Promise(() => {});
+            },
+            true,
+          ],
+        ]);
+        const reply = call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          'fn',
+          [],
+        );
+        resumeFirst();
+        await settle();
+        expect(fake.dispatched).toEqual([]);
+        bootstrapSecond();
+
+        expect((await reply)['returnValue']).toBe('ran');
+      });
+    });
+
     describe('a MainThreadRef the call is passed', () => {
       /**
        * Loads an entry that bootstraps, defines `mmmmmmmmmm:0`, which writes

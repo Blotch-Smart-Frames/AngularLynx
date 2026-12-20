@@ -1,6 +1,7 @@
 // cspell:words ɵɵdefine
 import { createHash } from 'node:crypto';
 import * as ts from 'typescript';
+import { findRuntimeCalls, MODULE_RUN } from './cross-thread-transform.js';
 import { applyEdits } from './source-map-edits.js';
 
 /**
@@ -178,6 +179,16 @@ const ACCEPT = 'ɵɵangularLynxHmrAccept';
 const REPLACED = 'ɵɵangularLynxAppEntryReplaced';
 
 /**
+ * The local name the prepended code imports the runtime's
+ * `ɵbootstrapApplicationFrom` as, chosen not to collide with the module's own
+ * names.
+ */
+const BOOTSTRAP_FROM = 'ɵɵangularLynxBootstrapApplicationFrom';
+
+/** The runtime's functions whose calls {@link addBackgroundEntryDispose} routes through {@link BOOTSTRAP_FROM}. */
+const BOOTSTRAP_CALLS = new Set(['bootstrapApplication']);
+
+/**
  * `code` with `text` after it, made with applyEdits as the other passes'
  * edits are, so a source map follows it (see source-map-edits.ts).
  */
@@ -251,18 +262,41 @@ if (import.meta.webpackHot) {
  * refs: told here, the round waits for it, as the first round did (issue
  * #1578). Webpack runs dispose handlers before it runs the updated modules.
  *
+ * Each call of the runtime's `bootstrapApplication()` goes through its
+ * `ɵbootstrapApplicationFrom()`, with the entry's `import.meta.webpackHot`,
+ * the run of the entry that makes it (issue #1591). A run that awaited
+ * something before bootstrapping can resume after an update replaced it, and
+ * its bootstrap ended the round's wait for the updated entry, before that had
+ * bootstrapped and defined its values. The runtime now ignores it.
+ *
  * @param code - The entry module's code.
- * @returns The code with the dispose handler appended.
+ * @param fileName - The module's path, for the parser.
+ * @returns The code with the dispose handler prepended.
  */
-export const addBackgroundEntryDispose = (code: string): string =>
-  applyEdits(code, [
+export const addBackgroundEntryDispose = (
+  code: string,
+  fileName: string,
+): string => {
+  const bootstraps = findRuntimeCalls(code, fileName, BOOTSTRAP_CALLS);
+  const imports = [`ɵnoteAppEntryReplaced as ${REPLACED}`];
+  if (bootstraps.length > 0) {
+    imports.push(`ɵbootstrapApplicationFrom as ${BOOTSTRAP_FROM}`);
+  }
+  return applyEdits(code, [
     {
       start: 0,
       end: 0,
-      text: `import { ɵnoteAppEntryReplaced as ${REPLACED} } from '@blotch/angular-lynx';
+      text: `import { ${imports.join(', ')} } from '@blotch/angular-lynx';
 if (import.meta.webpackHot) {
   import.meta.webpackHot.dispose(${REPLACED});
 }
 `,
     },
+    // Only the callee changes, so the arguments keep their place.
+    ...bootstraps.map((call) => ({
+      start: call.expression.getStart(),
+      end: call.expression.getEnd(),
+      text: `${BOOTSTRAP_FROM}(${MODULE_RUN})`,
+    })),
   ]);
+};

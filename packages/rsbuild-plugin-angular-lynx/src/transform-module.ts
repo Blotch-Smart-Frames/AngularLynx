@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { transformCrossThread } from './cross-thread-transform.js';
 import {
+  addBackgroundEntryDispose,
   addEntryHotAccept,
   addHotAccept,
   componentClassNames,
@@ -104,9 +105,10 @@ export const buildTransformedCode = (params: {
   /**
    * Set in a development build with hot updates. `entry` says whether the
    * module is one of the app's entries, and `source` reads its TypeScript
-   * source.
+   * source. `background` says the module is the background thread's copy,
+   * which passes its updates on, except for an entry's dispose handler.
    */
-  hot?: { entry: boolean; source: () => string };
+  hot?: { entry: boolean; source: () => string; background?: boolean };
 }): string => {
   const { resourcePath, stylesheets, root, hot } = params;
   let code = params.code;
@@ -137,6 +139,9 @@ export const buildTransformedCode = (params: {
     },
   );
   if (!hot) return transformed;
+  if (hot.background) {
+    return hot.entry ? addBackgroundEntryDispose(transformed) : transformed;
+  }
   if (hot.entry) return addEntryHotAccept(transformed);
   const components = componentClassNames(params.code, resourcePath);
   if (components.length === 0) return transformed;

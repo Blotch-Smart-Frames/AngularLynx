@@ -1,6 +1,7 @@
 // cspell:words ɵɵdefine
 import { describe, expect, it } from 'vitest';
 import {
+  addBackgroundEntryDispose,
   addEntryHotAccept,
   addHotAccept,
   componentClassNames,
@@ -215,6 +216,20 @@ describe('addHotAccept', () => {
       )![1];
     expect(hashOf('a')).toBe(hashOf('a'));
     expect(hashOf('a')).not.toBe(hashOf('b'));
+  });
+});
+
+describe('addBackgroundEntryDispose', () => {
+  // Code below an awaited bootstrapApplication() never runs on the
+  // background thread, so the handler comes before the module's code.
+  it('tells the runtime when an update replaces the module, from above its code', () => {
+    expect(addBackgroundEntryDispose('await bootstrap();\n'))
+      .toBe(`import { ɵnoteAppEntryReplaced as ɵɵangularLynxAppEntryReplaced } from '@blotch/angular-lynx';
+if (import.meta.webpackHot) {
+  import.meta.webpackHot.dispose(ɵɵangularLynxAppEntryReplaced);
+}
+await bootstrap();
+`);
   });
 });
 

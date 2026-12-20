@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest';
 import { extractComponentStyles } from './component-styles.js';
 import { transformCrossThread } from './cross-thread-transform.js';
 import { importEsBuiltinsWhereNamed } from './es-builtins.js';
-import { addEntryHotAccept, addHotAccept } from './hot-updates.js';
+import {
+  addBackgroundEntryDispose,
+  addEntryHotAccept,
+  addHotAccept,
+} from './hot-updates.js';
 import { enableOnDemand } from './on-demand.js';
 import { wrapPureClasses } from './pure-classes.js';
 import { markHostElementsPure } from './pure-host-elements.js';
@@ -344,6 +348,7 @@ describe("the plugin's passes with a source map", () => {
       }),
     );
     expectMapFollows(input, (code) => addEntryHotAccept(code));
+    expectMapFollows(input, (code) => addBackgroundEntryDispose(code));
     expectMapFollows(input, (code) =>
       addHotAccept(code, {
         components: ['Card'],

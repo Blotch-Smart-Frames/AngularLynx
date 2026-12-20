@@ -29,12 +29,18 @@ export type ɵBackgroundModule = readonly [
 
 type ModuleState = {
   file: string;
+  /** Whether it's the app's own entry. */
+  appEntry: boolean;
+  /** Set once the module has loaded or failed. */
+  settled?: true;
   /** Set once the module failed to load. */
   error?: unknown;
   /**
-   * Set for the app's own entry until it finishes loading, which one that
-   * awaits its bootstrap never does: see {@link afterAppEntryDefines}. It
-   * runs each call held for one of its values.
+   * Set until the module finishes loading, for the app's own entry and for
+   * any module still loading when the entry bootstraps, which one that
+   * imports an entry that awaits its bootstrap never does: see
+   * {@link afterAppEntryDefines}. It runs each call held for one of its
+   * values.
    */
   loading?: Set<() => void>;
 };
@@ -57,6 +63,38 @@ let loading: Promise<unknown> | undefined;
 let entryBootstrapped: (() => void) | undefined;
 
 /**
+ * Whether the app's entry has bootstrapped on this thread, in any round.
+ *
+ * A hot update runs the background entry again, which starts a round of its
+ * own, but an entry the update didn't change isn't run again: its `import()`
+ * gives back the first round's, which never settles when it awaits its
+ * bootstrap, and it doesn't bootstrap a second time. So a round that starts
+ * after a bootstrap takes the entry as bootstrapped from the start, rather
+ * than holding every call for a signal that never comes.
+ *
+ * An update that replaces the entry clears it (see
+ * {@link ɵnoteAppEntryReplaced}): that round runs the entry again, which
+ * bootstraps again, and until then, the functions and refs registered under
+ * its IDs are the old run's.
+ */
+let appEntryHasBootstrapped = false;
+
+/**
+ * Tells the loader that a hot update is replacing the app's entry on the
+ * background thread. In a development build, the build plugin calls it from
+ * the entry's dispose handler, which webpack runs before it runs the updated
+ * modules again, and so before the background entry starts its next round.
+ *
+ * That round then waits for the new entry to bootstrap, as the first round
+ * waited for the first: a call that arrived before would find the old run's
+ * function or `MainThreadRef` under the same ID and run with it, where a
+ * write to the old ref's `current` reaches nothing.
+ */
+export const ɵnoteAppEntryReplaced = (): void => {
+  appEntryHasBootstrapped = false;
+};
+
+/**
  * Tells the loader that the app's entry has called `bootstrapApplication()`
  * on the background thread, where its promise never settles.
  *
@@ -69,36 +107,53 @@ let entryBootstrapped: (() => void) | undefined;
  * still define a function further down, after awaiting something else: a call
  * to one it hasn't defined yet waits for it (see
  * {@link afterAppEntryDefines}).
+ *
+ * The wait for every other module still loading ends here too (issue #1578).
+ * One that imports such an entry, directly or through another file, never
+ * finishes loading either, as its code runs only once the entry's has, and
+ * held every call to every module for good. The build doesn't know which
+ * modules import the entry, so a call to a value of one still loading waits
+ * for that module alone, with the entry's time limit: one that awaits
+ * something of its own at top level still finishes, and its functions run
+ * once it has, as they did before, so one that reads a binding set below the
+ * `await` finds it.
  */
 export const markAppEntryBootstrapped = (): void => {
+  appEntryHasBootstrapped = true;
   entryBootstrapped?.();
 };
 
 /**
- * How long a call to a value the app's entry hasn't defined yet waits for it,
- * once the entry has bootstrapped: see {@link afterAppEntryDefines}.
+ * How long a call to a value the app's entry, or another module still
+ * loading, hasn't defined yet waits for it, once the entry has bootstrapped:
+ * see {@link afterAppEntryDefines}.
  */
 export const APP_ENTRY_DEFINE_TIMEOUT_MS = 10_000;
 
-/** The calls held for each value the app's entry hasn't defined yet, by ID. */
+/** The calls held for each value a module hasn't defined yet, by ID. */
 const awaitingDefinition = new Map<string, Set<() => void>>();
 
 /**
- * Runs `run` once the value with `id` is defined, when the app's entry, which
- * defines it, is still loading past its `bootstrapApplication()` call;
- * otherwise at once.
+ * Runs `run` once the module that defines the value with `id` can give it,
+ * when that module is still loading past the app's `bootstrapApplication()`
+ * call: the app's entry, or any other module still loading then. Otherwise
+ * at once.
  *
- * Calls stop waiting for the entry when it bootstraps (see
+ * Calls stop waiting for the modules when the entry bootstraps (see
  * {@link markAppEntryBootstrapped}), as one that awaits its bootstrap never
- * finishes loading here. One that doesn't await it, then awaits something else
- * and only then defines a background function, still defines it (issue #1494):
- * a call that arrives in that gap waits for it rather than failing to find it.
+ * finishes loading here, nor does any module that imports it. One that doesn't
+ * await it, then awaits something else and only then defines a background
+ * function, still defines it (issue #1494): a call that arrives in that gap
+ * waits for it rather than failing to find it. Any other module that awaits
+ * something of its own at top level still finishes loading, and a call to one
+ * of its values waits for that, as a function it defined above the `await`
+ * may read what it sets up below.
  *
- * It waits until the value is defined, the entry finishes loading, or
- * {@link APP_ENTRY_DEFINE_TIMEOUT_MS} passes, then runs. A value that never
- * gets defined, such as one below an awaited bootstrap, which never runs here,
- * still fails, and the error explains why (see
- * {@link describeBackgroundModuleOf}).
+ * It waits until the value is defined (for the entry) or its module finishes
+ * loading, or {@link APP_ENTRY_DEFINE_TIMEOUT_MS} passes, then runs. A value that never
+ * gets defined, such as one below an awaited bootstrap, or in a module that
+ * imports an entry that awaits it, which never run here, still fails, and the
+ * error explains why (see {@link describeBackgroundModuleOf}).
  *
  * @param id - The value's cross-thread ID.
  * @param isDefined - Whether this thread has the value now.
@@ -109,23 +164,43 @@ export const afterAppEntryDefines = <T>(
   isDefined: () => boolean,
   run: () => T,
 ): T | Promise<T> => {
-  const loading = stateOf(id)?.loading;
-  if (!loading || isDefined()) return run();
+  const state = stateOf(id);
+  const loading = state?.loading;
+  if (!loading) return run();
+  // The entry's values run once defined: one that awaits its bootstrap never
+  // finishes loading here. Another module's wait for its whole module, which
+  // may still set up below an `await` what a function it defined above reads,
+  // as calls waited for every module to load before the entry bootstrapped.
+  const untilDefined = state.appEntry;
+  if (untilDefined && isDefined()) return run();
   return new Promise<T>((resolve, reject) => {
-    const proceed = (): void => {
+    const proceed = (timedOut = false): void => {
       clearTimeout(timer);
       loading.delete(proceed);
       const waiting = awaitingDefinition.get(id);
       waiting?.delete(proceed);
       if (waiting?.size === 0) awaitingDefinition.delete(id);
+      // Another module that defined the value but is still loading may not
+      // have set up below its `await` what the value needs: the call fails
+      // rather than run it half set up. One it never defined fails in run(),
+      // with the error a value that isn't there gets.
+      if (timedOut && !untilDefined && isDefined()) {
+        reject(
+          new Error(
+            `[angular-lynx] ${id} isn't ready.${describeUnsettled(state)}`,
+          ),
+        );
+        return;
+      }
       try {
         resolve(run());
       } catch (error) {
         reject(error);
       }
     };
-    const timer = setTimeout(proceed, APP_ENTRY_DEFINE_TIMEOUT_MS);
+    const timer = setTimeout(() => proceed(true), APP_ENTRY_DEFINE_TIMEOUT_MS);
     loading.add(proceed);
+    if (!untilDefined) return;
     let waiting = awaitingDefinition.get(id);
     if (!waiting) {
       waiting = new Set();
@@ -134,6 +209,17 @@ export const afterAppEntryDefines = <T>(
     waiting.add(proceed);
   });
 };
+
+/**
+ * The latest round's load of the module that defines the value with `id`, as
+ * a token to compare: each round loads each module anew, so the token changes
+ * when a hot update starts a round. A background call compares the tokens it
+ * saw as it started waiting with these as it ends, and starts over when a
+ * round has started meanwhile (runBackgroundCall in global-callbacks.ts).
+ * `undefined` for a value no module the entry loads defines.
+ */
+export const backgroundModuleRoundOf = (id: string): object | undefined =>
+  stateOf(id);
 
 /**
  * Runs the calls held for the value with `id`, now that this thread has it.
@@ -175,16 +261,28 @@ export const noteBackgroundValueDefined = (id: string): void => {
 export const ɵloadBackgroundModules = (
   list: readonly ɵBackgroundModule[],
 ): void => {
-  // Only the app's entry bootstraps; any other module is waited for until it
-  // settles, as one that awaits something of its own at top level may still
-  // register a function after it.
+  // Once the app's entry bootstraps, calls stop waiting for any module, and
+  // wait instead for the values of the ones still loading (see
+  // markAppEntryBootstrapped). The flag covers a module whose load starts
+  // after that, which an entry bootstrapping as its import() is called allows,
+  // and every module of a round that starts after the entry bootstrapped in
+  // an earlier one.
+  const states: ModuleState[] = [];
+  let hasBootstrapped = appEntryHasBootstrapped;
   const bootstrapped = new Promise<void>((resolve) => {
-    entryBootstrapped = resolve;
+    if (hasBootstrapped) resolve();
+    entryBootstrapped = () => {
+      hasBootstrapped = true;
+      for (const state of states) {
+        if (!state.settled) state.loading ??= new Set();
+      }
+      resolve();
+    };
   });
-  const loads = list.map(([key, file, load, appEntry]) => {
-    const state: ModuleState = appEntry
-      ? { file, loading: new Set() }
-      : { file };
+  const loads = list.map(([key, file, load, appEntry = false]) => {
+    const state: ModuleState = { file, appEntry };
+    if (appEntry || hasBootstrapped) state.loading = new Set();
+    states.push(state);
     // A hot update runs the entry again, and a module that failed may load
     // now: the newest attempt is the one to report.
     modules.set(key, state);
@@ -199,13 +297,14 @@ export const ɵloadBackgroundModules = (
         }
       })
       .then(() => {
-        // Whatever the entry defines is there now: the calls still held for
+        // Whatever the module defines is there now: the calls still held for
         // one of its values run, and find it or fail.
+        state.settled = true;
         const held = state.loading;
         delete state.loading;
         for (const proceed of held ?? []) proceed();
       });
-    return appEntry ? Promise.race([loaded, bootstrapped]) : loaded;
+    return Promise.race([loaded, bootstrapped]);
   });
   const current = Promise.all(loads).then(() => {
     // A hot update may have started another round meanwhile.
@@ -261,6 +360,25 @@ const stateOf = (id: string): ModuleState | undefined => {
   return colon < 0 ? undefined : modules.get(id.slice(0, colon));
 };
 
+/**
+ * Why a module other than the app's entry hadn't finished loading when a call
+ * that waited for it gave up.
+ *
+ * Only the entry bootstraps, so the module was still loading when it did.
+ * The build doesn't know whether it imports the entry, which keeps it from
+ * ever loading here, so the text names both reasons.
+ */
+const describeUnsettled = (state: ModuleState): string =>
+  ` It's defined in ${state.file}, which hadn't finished loading on the ` +
+  `background thread after the call waited ` +
+  `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it, since the app's ` +
+  `entry called bootstrapApplication(). A module that imports the app's ` +
+  `entry, directly or through another file, never runs on that thread when ` +
+  `the entry awaits bootstrapApplication(), whose promise never settles ` +
+  `there: move what it imports from the entry into a file of its own. ` +
+  `Otherwise, a top-level await in it, or in a file it imports, hasn't ` +
+  `settled, and a call doesn't run what it defines before it has.`;
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
@@ -277,6 +395,7 @@ export const describeBackgroundModuleOf = (id: string): string => {
     // The call waited for it (afterAppEntryDefines) until it timed out. The
     // wait starts once the call may run (afterBackgroundModulesLoad), which
     // can be later than its arrival, so the text doesn't count from that.
+    if (!state.appEntry) return describeUnsettled(state);
     return (
       ` It's defined in ${state.file}, which hadn't defined it on the ` +
       `background thread after the call waited ` +

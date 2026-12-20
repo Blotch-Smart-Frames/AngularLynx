@@ -1160,14 +1160,15 @@ export const applyAngularRules = async (
         stylesheets: moduleStylesheets.get(context.resourcePath),
         root: api.context.rootPath,
         // Only the main thread's modules take hot updates themselves; the
-        // background thread's pass theirs on to its entry (above).
-        hot:
-          hot && !background
-            ? {
-                entry: appEntries.has(path.normalize(context.resourcePath)),
-                source: () => fs.readFileSync(context.resourcePath, 'utf-8'),
-              }
-            : undefined,
+        // background thread's pass theirs on to its entry (above). The app's
+        // entry there only tells the runtime when an update replaces it.
+        hot: hot
+          ? {
+              entry: appEntries.has(path.normalize(context.resourcePath)),
+              source: () => fs.readFileSync(context.resourcePath, 'utf-8'),
+              background,
+            }
+          : undefined,
       }),
     );
     if (!background) {

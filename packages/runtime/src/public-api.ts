@@ -571,6 +571,7 @@ export type {
 export { bootstrapApplication, ɵstartBackgroundThread } from './lib/runtime';
 export {
   ɵloadBackgroundModules,
+  ɵnoteAppEntryReplaced,
   type ɵBackgroundModule,
 } from './lib/background-modules';
 import './lib/types/runtime-types';

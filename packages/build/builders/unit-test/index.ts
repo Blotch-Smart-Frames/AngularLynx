@@ -10,6 +10,13 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { asAngularBuildTargets, importAngularBuild } from '../angular-build';
+import {
+  hasProjectConfig,
+  importRspeedy,
+  modeFromOptimization,
+  type RspeedyConfig,
+  type RspeedyModule,
+} from '../rspeedy';
 import type { UnitTestBuilderOptions } from './schema';
 
 /**
@@ -34,6 +41,16 @@ export type AngularBuildModule = {
   ) => AsyncIterable<BuilderOutput>;
 };
 
+/**
+ * The part of rspeedy `ng test` uses, to find the app's entry in
+ * lynx.config.ts: `loadConfig`, and `mergeRspeedyConfig` (Rsbuild's
+ * `mergeRsbuildConfig`, which merges an environment's config into the
+ * top-level one), both `@public` in its API report.
+ */
+export type RspeedyConfigModule = Pick<RspeedyModule, 'loadConfig'> & {
+  readonly mergeRspeedyConfig: (...configs: RspeedyConfig[]) => RspeedyConfig;
+};
+
 export type UnitTestBuilderDeps = {
   readonly importAngularBuild: (
     projectRoot: string,
@@ -47,6 +64,8 @@ export type UnitTestBuilderDeps = {
     polyfills: string[];
     appEntries: string[];
   }) => Promise<BackgroundRealmBuild>;
+  /** Loaded only when the project has an rspeedy config. */
+  readonly importRspeedy: () => Promise<RspeedyConfigModule>;
   /** The V8 version Node runs on (`process.versions.v8`). */
   readonly v8Version: string;
 };
@@ -90,6 +109,8 @@ const defaultDeps: UnitTestBuilderDeps = {
     importAngularBuild<AngularBuildModule>(projectRoot),
   hasTestingLibrary,
   createBackgroundRealmBuild,
+  importRspeedy: () =>
+    importRspeedy() as unknown as Promise<RspeedyConfigModule>,
   v8Version: process.versions.v8,
 };
 
@@ -301,13 +322,9 @@ const backgroundRealm = async (
         metadata,
         context.workspaceRoot,
       ),
-      // The app's entry, as the application builder gives it to rspeedy
-      // (rspeedy.ts). The app's build marks it in the background entry, so
-      // the realm does too: see createBackgroundRealmBuild (issue #1521).
-      appEntries:
-        typeof buildOptions['browser'] === 'string'
-          ? [path.join(context.workspaceRoot, buildOptions['browser'])]
-          : [],
+      // The app's build marks its entry in the background entry, so the
+      // realm does too: see createBackgroundRealmBuild (issue #1521).
+      appEntries: await appEntries(deps, context, projectRoot, buildOptions),
     });
   } catch (error) {
     context.logger.warn(
@@ -317,6 +334,151 @@ const backgroundRealm = async (
     );
     return undefined;
   }
+};
+
+/**
+ * The app's entry files by absolute path, as the app's build has them in its
+ * native bundle (the `lynx` environment): the entry lynx.config.ts sets
+ * (`source.entry`, which the environment's own `source.entry` merges into),
+ * or angular.json's `browser`, which the application builder makes the entry
+ * when lynx.config.ts sets none (`createRspeedy` in rspeedy.ts). Reading only
+ * `browser` marked the wrong file for a project whose lynx.config.ts names
+ * another (issue #1582): a background call in the specs then waited for good
+ * on an entry that awaits its bootstrap, while the app worked.
+ *
+ * A config that doesn't load leaves `browser`, with a warning, rather than
+ * losing the realm: the specs still run, and the build reports the config's
+ * error itself.
+ */
+const appEntries = async (
+  deps: UnitTestBuilderDeps,
+  context: BuilderContext,
+  projectRoot: string,
+  buildOptions: Record<string, unknown>,
+): Promise<string[]> => {
+  const browser =
+    typeof buildOptions['browser'] === 'string'
+      ? path.join(context.workspaceRoot, buildOptions['browser'])
+      : undefined;
+  const fallback = browser === undefined ? [] : [browser];
+  // Relative to the project root, as the application builder reads it.
+  const config =
+    typeof buildOptions['config'] === 'string'
+      ? buildOptions['config']
+      : undefined;
+  if (!hasProjectConfig(projectRoot, config)) {
+    return fallback;
+  }
+  let rspeedy: RspeedyConfigModule;
+  let content: RspeedyConfig;
+  // A config can pick its entry by NODE_ENV: at its top level, or as the
+  // `env` rspeedy passes a function config, `production` when it's unset.
+  // The app's build sets it to the build target's mode before loading the
+  // config (createRspeedy), so the config loads here under that mode too.
+  // Only while it loads: Vitest sets NODE_ENV to `test` when it's unset,
+  // which the specs would otherwise lose. An empty one counts as unset, as
+  // there.
+  const nodeEnv = process.env['NODE_ENV'];
+  if (!nodeEnv) {
+    process.env['NODE_ENV'] = modeFromOptimization(
+      buildOptions['optimization'],
+    );
+  }
+  try {
+    rspeedy = await deps.importRspeedy();
+    ({ content } = await rspeedy.loadConfig({
+      cwd: projectRoot,
+      configPath: config,
+    }));
+  } catch (error) {
+    context.logger.warn(
+      "ng test couldn't load the project's rspeedy config, so the background " +
+        "thread's realm takes angular.json's browser as the app's entry: " +
+        (error instanceof Error ? error.message : String(error)),
+    );
+    return fallback;
+  } finally {
+    if (nodeEnv === undefined) {
+      delete process.env['NODE_ENV'];
+    } else {
+      process.env['NODE_ENV'] = nodeEnv;
+    }
+  }
+  const entry = (content['source'] as { entry?: unknown } | undefined)?.entry;
+  const lynx = (
+    content['environments'] as
+      | Record<string, { source?: { entry?: unknown } } | undefined>
+      | undefined
+  )?.['lynx'];
+  // Merged as Rsbuild merges an environment's config into the top-level
+  // one, after rspeedy turns its own entry shapes into Rsbuild's: by entry
+  // name, so an environment adds entries, or replaces one of the same name.
+  // With neither an entry nor `browser`, rspeedy builds its default entry.
+  const merged = rspeedy.mergeRspeedyConfig(
+    {
+      source: {
+        entry: asRsbuildEntry(entry ?? browser ?? RSPEEDY_DEFAULT_ENTRY),
+      },
+    },
+    { source: { entry: lynx?.source?.entry } },
+  );
+  return entryFiles(
+    (merged['source'] as { entry?: unknown } | undefined)?.entry,
+    projectRoot,
+  );
+};
+
+/** Rspeedy's entry when its config sets none (`DEFAULT_ENTRY` in @lynx-js/rspeedy). */
+const RSPEEDY_DEFAULT_ENTRY = './src/index.js';
+
+/**
+ * Rspeedy's `source.entry` in Rsbuild's shape, as rspeedy hands it to Rsbuild
+ * (`toRsbuildEntry` in @lynx-js/rspeedy), which decides how an environment's
+ * entry merges into it: a path or a list of them is the entry named `main`,
+ * kept as it is, so an environment's `main` adds its paths to a list and
+ * replaces a path. A named entry's paths become its `import`, and a named
+ * entry without one imports rspeedy's default entry.
+ */
+const asRsbuildEntry = (entry: unknown): unknown => {
+  if (typeof entry === 'string' || Array.isArray(entry)) {
+    return { main: entry };
+  }
+  // Never null: an entry the config leaves out is browser's.
+  return Object.fromEntries(
+    Object.entries(entry as object).map(([name, value]) => [
+      name,
+      typeof value === 'string' || Array.isArray(value)
+        ? { import: value }
+        : (value as { import?: unknown }).import === undefined
+          ? { ...(value as object), import: RSPEEDY_DEFAULT_ENTRY }
+          : value,
+    ]),
+  );
+};
+
+/**
+ * The files an Rsbuild entry (or rspeedy's, which is a path or a list of
+ * them) names, by absolute path. As the plugin marks them (applyEntry in its
+ * entry.ts): only paths, relative to the project root, as packages such as
+ * polyfills aren't the app's.
+ */
+const entryFiles = (entry: unknown, projectRoot: string): string[] => {
+  const values =
+    typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+      ? Object.values(entry)
+      : [entry];
+  return values
+    .flatMap((value) =>
+      typeof value === 'object' && value !== null && !Array.isArray(value)
+        ? (value as { import?: unknown }).import
+        : value,
+    )
+    .filter(
+      (file): file is string =>
+        typeof file === 'string' &&
+        (file.startsWith('.') || path.isAbsolute(file)),
+    )
+    .map((file) => path.resolve(projectRoot, file));
 };
 
 /**

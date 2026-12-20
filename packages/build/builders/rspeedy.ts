@@ -155,16 +155,23 @@ const loadProjectConfig = async (
   projectRoot: string,
   config: string | undefined,
 ): Promise<{ content: RspeedyConfig; configPath?: string }> => {
-  if (
-    !config &&
-    !DEFAULT_CONFIG_FILES.some((file) =>
-      existsSync(path.join(projectRoot, file)),
-    )
-  ) {
+  if (!hasProjectConfig(projectRoot, config)) {
     return { content: {} };
   }
   return rspeedy.loadConfig({ cwd: projectRoot, configPath: config });
 };
+
+/**
+ * Whether the builders load an rspeedy config for the project: the file the
+ * `config` option names, or else lynx.config.ts (or .js, .mts, .mjs) when the
+ * project has one.
+ */
+export const hasProjectConfig = (
+  projectRoot: string,
+  config: string | undefined,
+): boolean =>
+  !!config ||
+  DEFAULT_CONFIG_FILES.some((file) => existsSync(path.join(projectRoot, file)));
 
 /**
  * Angular's `baseHref`, the URL path the app is served under, becomes the web

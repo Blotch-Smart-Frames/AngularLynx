@@ -174,19 +174,31 @@ export const afterAppEntryDefines = <T>(
   const untilDefined = state.appEntry;
   if (untilDefined && isDefined()) return run();
   return new Promise<T>((resolve, reject) => {
-    const proceed = (): void => {
+    const proceed = (timedOut = false): void => {
       clearTimeout(timer);
       loading.delete(proceed);
       const waiting = awaitingDefinition.get(id);
       waiting?.delete(proceed);
       if (waiting?.size === 0) awaitingDefinition.delete(id);
+      // Another module that defined the value but is still loading may not
+      // have set up below its `await` what the value needs: the call fails
+      // rather than run it half set up. One it never defined fails in run(),
+      // with the error a value that isn't there gets.
+      if (timedOut && !untilDefined && isDefined()) {
+        reject(
+          new Error(
+            `[angular-lynx] ${id} isn't ready.${describeUnsettled(state)}`,
+          ),
+        );
+        return;
+      }
       try {
         resolve(run());
       } catch (error) {
         reject(error);
       }
     };
-    const timer = setTimeout(proceed, APP_ENTRY_DEFINE_TIMEOUT_MS);
+    const timer = setTimeout(() => proceed(true), APP_ENTRY_DEFINE_TIMEOUT_MS);
     loading.add(proceed);
     if (!untilDefined) return;
     let waiting = awaitingDefinition.get(id);
@@ -196,6 +208,21 @@ export const afterAppEntryDefines = <T>(
     }
     waiting.add(proceed);
   });
+};
+
+/**
+ * Whether the module that defines the value with `id` is one other than the
+ * app's entry that is loading past the entry's bootstrap, where a call to the
+ * value waits for it (see {@link afterAppEntryDefines}).
+ *
+ * A call checks again just before it runs. A hot update can start a round
+ * while the call waits for something else, such as a ref it's passed, and run
+ * the function's module again, which may register the function again before
+ * it has finished setting up: the call then waits for that round.
+ */
+export const isAwaitingBackgroundModule = (id: string): boolean => {
+  const state = stateOf(id);
+  return state?.loading !== undefined && !state.appEntry;
 };
 
 /**
@@ -337,6 +364,25 @@ const stateOf = (id: string): ModuleState | undefined => {
   return colon < 0 ? undefined : modules.get(id.slice(0, colon));
 };
 
+/**
+ * Why a module other than the app's entry hadn't finished loading when a call
+ * that waited for it gave up.
+ *
+ * Only the entry bootstraps, so the module was still loading when it did.
+ * The build doesn't know whether it imports the entry, which keeps it from
+ * ever loading here, so the text names both reasons.
+ */
+const describeUnsettled = (state: ModuleState): string =>
+  ` It's defined in ${state.file}, which hadn't finished loading on the ` +
+  `background thread after the call waited ` +
+  `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it, since the app's ` +
+  `entry called bootstrapApplication(). A module that imports the app's ` +
+  `entry, directly or through another file, never runs on that thread when ` +
+  `the entry awaits bootstrapApplication(), whose promise never settles ` +
+  `there: move what it imports from the entry into a file of its own. ` +
+  `Otherwise, a top-level await in it, or in a file it imports, hasn't ` +
+  `settled, and a call doesn't run what it defines before it has.`;
+
 const describeError = (error: unknown): string =>
   error instanceof Error ? `${error.name}: ${error.message}` : String(error);
 
@@ -353,23 +399,7 @@ export const describeBackgroundModuleOf = (id: string): string => {
     // The call waited for it (afterAppEntryDefines) until it timed out. The
     // wait starts once the call may run (afterBackgroundModulesLoad), which
     // can be later than its arrival, so the text doesn't count from that.
-    if (!state.appEntry) {
-      // Only the entry bootstraps, so this module was still loading when it
-      // did. The build doesn't know whether it imports the entry, the usual
-      // reason, so the text names both.
-      return (
-        ` It's defined in ${state.file}, which hadn't defined it on the ` +
-        `background thread after the call waited ` +
-        `${APP_ENTRY_DEFINE_TIMEOUT_MS / 1000} seconds for it: it hasn't ` +
-        `finished loading there since the app's entry called ` +
-        `bootstrapApplication(). A module that imports the app's entry, ` +
-        `directly or through another file, never runs on that thread when ` +
-        `the entry awaits bootstrapApplication(), whose promise never ` +
-        `settles there: move what it imports from the entry into a file of ` +
-        `its own. Otherwise, a top-level await in it, or in a file it ` +
-        `imports, hasn't settled.`
-      );
-    }
+    if (!state.appEntry) return describeUnsettled(state);
     return (
       ` It's defined in ${state.file}, which hadn't defined it on the ` +
       `background thread after the call waited ` +

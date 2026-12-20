@@ -469,15 +469,15 @@ describe('afterAppEntryDefines', () => {
     vi.advanceTimersByTime(1);
 
     await expect(result).resolves.toBe(
-      " It's defined in src/app/a.ts, which hadn't defined it on the " +
-        'background thread after the call waited 10 seconds for it: it ' +
-        "hasn't finished loading there since the app's entry called " +
-        "bootstrapApplication(). A module that imports the app's entry, " +
-        'directly or through another file, never runs on that thread when ' +
-        'the entry awaits bootstrapApplication(), whose promise never ' +
-        'settles there: move what it imports from the entry into a file of ' +
-        'its own. Otherwise, a top-level await in it, or in a file it ' +
-        "imports, hasn't settled.",
+      " It's defined in src/app/a.ts, which hadn't finished loading on the " +
+        'background thread after the call waited 10 seconds for it, since ' +
+        "the app's entry called bootstrapApplication(). A module that " +
+        "imports the app's entry, directly or through another file, never " +
+        'runs on that thread when the entry awaits bootstrapApplication(), ' +
+        'whose promise never settles there: move what it imports from the ' +
+        'entry into a file of its own. Otherwise, a top-level await in it, ' +
+        "or in a file it imports, hasn't settled, and a call doesn't run " +
+        'what it defines before it has.',
     );
   });
 
@@ -508,6 +508,34 @@ describe('afterAppEntryDefines', () => {
     markAppEntryBootstrapped();
 
     await expect(result).resolves.toBe('ran');
+  });
+
+  // Its setup below the await may not be there: running it could fail in a
+  // way that points nowhere near the cause.
+  it("fails a call to a value a module that isn't the entry defined, once it times out still loading, without running it", async () => {
+    const { afterAppEntryDefines, APP_ENTRY_DEFINE_TIMEOUT_MS } =
+      await loadWithOthers();
+    vi.useFakeTimers();
+    const run = vi.fn(() => 'ran');
+
+    const result = afterAppEntryDefines('aaaaaaaaaa:0', () => true, run);
+    vi.advanceTimersByTime(APP_ENTRY_DEFINE_TIMEOUT_MS);
+
+    await expect(result).rejects.toThrow(
+      "[angular-lynx] aaaaaaaaaa:0 isn't ready. It's defined in src/app/a.ts, which hadn't finished loading",
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('says whether the module of a value is still loading past the bootstrap, other than the entry', async () => {
+    const { isAwaitingBackgroundModule, finish } = await loadWithOthers();
+
+    expect(isAwaitingBackgroundModule('aaaaaaaaaa:0')).toBe(true);
+    expect(isAwaitingBackgroundModule('mmmmmmmmmm:0')).toBe(false);
+    expect(isAwaitingBackgroundModule('dddddddddd:0')).toBe(false);
+    finish['a']!();
+    await settle();
+    expect(isAwaitingBackgroundModule('aaaaaaaaaa:0')).toBe(false);
   });
 
   it("runs at once for a module that isn't the app's entry, or no module", async () => {

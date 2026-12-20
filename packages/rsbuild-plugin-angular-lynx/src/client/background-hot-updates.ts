@@ -153,7 +153,12 @@ export const startBackgroundHotUpdates = ({
   // thread has answered. Only then does a call from another build wait, so a
   // hash the two threads didn't share couldn't hold calls for good.
   let updating = false;
-  // Set once the page is reloading, which throws the main thread's build away.
+  // Set once the page is reloading, which throws the main thread's build
+  // away: from then on no call runs, whatever its build. One from the build
+  // this thread runs is refused too, since a check that failed with `abort` or
+  // `fail` can leave this thread's modules part updated under the old hash.
+  // Cleared once both threads apply a later update, in case the page didn't
+  // reload: they run the same build again then.
   let reloading = false;
 
   /**
@@ -220,6 +225,7 @@ export const startBackgroundHotUpdates = ({
     }
     // The main thread runs this thread's build now, so the calls it made on
     // the old one run with the code they'll run with from now on.
+    reloading = false;
     finishUpdate();
     logApplyResult(updatedModules, updatedModules);
     if (!upToDate()) {
@@ -241,10 +247,10 @@ export const startBackgroundHotUpdates = ({
   log('info', '[HMR] Waiting for update signal from WDS...');
 
   return (build, run, refuse) => {
-    if (build === currentHash()) {
-      run();
-    } else if (reloading) {
+    if (reloading) {
       refuse(refusal);
+    } else if (build === currentHash()) {
+      run();
     } else if (updating) {
       held.push({ run, refuse });
     } else {
@@ -255,4 +261,4 @@ export const startBackgroundHotUpdates = ({
 
 /** The error a call held for an update that fell back to a reload gets. */
 const refusal =
-  "[HMR] The main thread made this call on the build before a hot update it couldn't apply, so the page is reloading, and the call didn't run.";
+  "[HMR] The page is reloading for a hot update that couldn't be applied, so the main thread's call didn't run.";

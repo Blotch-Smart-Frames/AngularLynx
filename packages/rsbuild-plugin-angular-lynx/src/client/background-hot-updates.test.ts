@@ -210,12 +210,48 @@ describe('startBackgroundHotUpdates', () => {
 
       expect(reloadPage).toHaveBeenCalledTimes(1);
       expect(held.ran).toBe(false);
-      expect(held.refused).toContain('the page is reloading');
+      expect(held.refused).toContain('The page is reloading');
       // One the old build makes while the page reloads is refused at once.
       expect(call('old')).toEqual({
         ran: false,
-        refused: expect.stringContaining('the page is reloading'),
+        refused: expect.stringContaining('The page is reloading'),
       });
+    });
+
+    it("refuses a call from this thread's build once the page is reloading", async () => {
+      const { announce, call, hot, reloadPage } = setup();
+      // The server has no update from this build, so this thread's hash
+      // stays the old one.
+      hot.check.mockResolvedValueOnce(null);
+
+      announce('new');
+      await settle();
+
+      expect(reloadPage).toHaveBeenCalledTimes(1);
+      expect(call('old')).toEqual({
+        ran: false,
+        refused: expect.stringContaining('The page is reloading'),
+      });
+    });
+
+    it("admits calls again once both threads apply a later update, if the page didn't reload", async () => {
+      const { announce, answer, call, setHash } = setup();
+
+      announce('new');
+      await settle();
+      answer({ ok: false, reason: 'The app is not running.' });
+      await settle();
+      expect(call('new').refused).toBeDefined();
+
+      announce('third');
+      await settle();
+      // Until the main thread has applied it, the page may still reload.
+      expect(call('new').refused).toBeDefined();
+      setHash('third');
+      answer({ ok: true, updatedModules: 1 });
+      await settle();
+
+      expect(call('third')).toEqual({ ran: true });
     });
 
     it('refuses the held calls when the main thread never answers', async () => {
@@ -227,7 +263,7 @@ describe('startBackgroundHotUpdates', () => {
       const held = call('old');
       await vi.advanceTimersByTimeAsync(MAIN_THREAD_TIMEOUT_MS);
 
-      expect(held.refused).toContain('the page is reloading');
+      expect(held.refused).toContain('The page is reloading');
     });
 
     it('runs the held calls when this thread fails to apply the update and keeps the old build', async () => {

@@ -44,6 +44,7 @@ import {
   createBackgroundRealmBuild,
   hasTestingLibrary,
   isDefinable,
+  RUNTIME_FLAGS,
   type RspeedyConfigModule,
   runUnitTest,
   type UnitTestBuilderDeps,
@@ -1766,7 +1767,7 @@ describe('unit-test builder', () => {
         source: { define: { 'process.env': { MODE: '"dev"' } } },
       });
       expect(raw.logger.warn).toHaveBeenCalledWith(
-        expect.stringMatching(/: MIXED \(\[undefined, 1\]\)$/),
+        expect.stringMatching(/: MIXED$/),
       );
       expect(literal.define).toEqual({
         'process.env': '{"MODE": "dev"}',
@@ -1789,8 +1790,80 @@ describe('unit-test builder', () => {
       expect(define).toEqual({ OK: 'true' });
       expect(raw.logger.warn).toHaveBeenCalledWith(
         expect.stringMatching(
-          /source\.define.*: SUM \(1 \+ 2\), typeof window \("object"\), PATTERN \(\/a\/g\), DOUBLE \(\(\(n\) => n \* 2\)\)$/,
+          /source\.define.*: SUM, typeof window, PATTERN, DOUBLE$/,
         ),
+      );
+    });
+
+    it('leaves out the flags the build sets for each thread, which the tests set as globals', async () => {
+      const { define, realm } = await definedFor({
+        source: {
+          define: { __MAIN_THREAD__: 'false', __DEV__: 'false', OK: 'true' },
+        },
+      });
+      // `false` would send the specs into the background thread's branches.
+      expect(define).toEqual({ OK: 'true' });
+      expect(realm).toEqual({ OK: 'true' });
+      // The globals the tests get, which the list follows.
+      const globals = readFileSync(
+        path.join(import.meta.dirname, 'unit-test/lynx-globals.mjs'),
+        'utf8',
+      );
+      expect(
+        [...globals.matchAll(/^\s+(__\w+__):/gm)].map((m) => m[1]),
+      ).toEqual(RUNTIME_FLAGS);
+    });
+
+    it("loads the config of the project the build target belongs to, as that project's build does", async () => {
+      const run = await test({}, { testingLibrary: true });
+      run.raw.getProjectMetadata.mockImplementation((async (name: string) =>
+        name === 'app' ? { root: 'projects/app' } : { root: '' }) as never);
+      run.raw.getTargetOptions.mockImplementation((async (target: {
+        project: string;
+      }) =>
+        target.project === 'app'
+          ? {
+              browser: 'projects/app/src/main.ts',
+              config: 'lynx.config.ts',
+            }
+          : {}) as never);
+      run.loadConfig.mockClear();
+      run.createRealm.mockClear();
+      run.loadConfig.mockImplementation(async () => ({
+        content: {
+          source: {
+            entry: './src/lynx-main.ts',
+            define: { __DEV_MENU__: 'true' },
+          },
+        },
+        configPath: path.join(root, 'projects/app/lynx.config.ts'),
+      }));
+      await firstOutput(
+        runUnitTest(
+          { buildTarget: 'app:build:development' },
+          run.raw as unknown as BuilderContext,
+          {
+            importAngularBuild: async () => fakeAngularBuild().angularBuild,
+            hasTestingLibrary: () => true,
+            createBackgroundRealmBuild: run.createRealm,
+            importRspeedy: run.importRspeedy,
+            isDefinable: () => true,
+            v8Version: '14.6.202.34',
+          },
+        ),
+      );
+      expect(run.loadConfig).toHaveBeenCalledWith({
+        cwd: path.join(root, 'projects/app'),
+        configPath: 'lynx.config.ts',
+      });
+      expect(run.createRealm).toHaveBeenCalledWith(
+        expect.objectContaining({
+          // The test project's, which the specs are built for.
+          projectRoot: root,
+          // Relative to the app's project, as its build has it.
+          appEntries: [path.join(root, 'projects/app/src/lynx-main.ts')],
+          define: { __DEV_MENU__: 'true' },
+        }),
       );
     });
 
@@ -1827,7 +1900,7 @@ describe('unit-test builder', () => {
         });
         run.raw.logger.warn.mockClear();
         const result = await firstOutput(
-          runUnitTest({}, run.context, {
+          runUnitTest({}, run.raw as unknown as BuilderContext, {
             importAngularBuild: async () => fakeAngularBuild().angularBuild,
             hasTestingLibrary: () => true,
             createBackgroundRealmBuild: run.createRealm,

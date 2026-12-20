@@ -341,18 +341,23 @@ type LoadedConfig = {
 };
 
 /**
- * What `ng test` reads of the app's build: the build target's options, and
- * lynx.config.ts when the project has one that loads.
+ * What `ng test` reads of the app's build: the build target's options, the
+ * root of the project the build target belongs to, and that project's
+ * lynx.config.ts when it has one that loads.
  */
 type AppBuild = {
   readonly options: Record<string, unknown>;
+  readonly root: string;
   readonly config?: LoadedConfig;
 };
 
 /**
  * The build target's options, as Angular's unit-test builder picks it (its
  * development configuration by default) and builds the specs with, and the
- * project's lynx.config.ts.
+ * lynx.config.ts its build loads. That's the build target's project's: a test
+ * target can build another project's app (`--build-target=app:build`), whose
+ * build loads the config from that project's root, as the application
+ * builder does.
  */
 const readAppBuild = async (
   deps: UnitTestBuilderDeps,
@@ -362,17 +367,29 @@ const readAppBuild = async (
   buildTarget: string | undefined,
   testingLibrary: boolean,
 ): Promise<AppBuild> => {
-  const options = await context.getTargetOptions(
-    targetFromTargetString(buildTarget ?? '::development', project, 'build'),
+  const target = targetFromTargetString(
+    buildTarget ?? '::development',
+    project,
+    'build',
   );
+  const options = await context.getTargetOptions(target);
+  const root =
+    target.project === project
+      ? projectRoot
+      : path.join(
+          context.workspaceRoot,
+          ((await context.getProjectMetadata(target.project))['root'] as
+            | string
+            | undefined) ?? '',
+        );
   const config = await loadTestConfig(
     deps,
     context,
-    projectRoot,
+    root,
     options,
     testingLibrary,
   );
-  return config === undefined ? { options } : { options, config };
+  return config === undefined ? { options, root } : { options, root, config };
 };
 
 /**
@@ -427,7 +444,7 @@ const backgroundRealm = async (
       ),
       // The app's build marks its entry in the background entry, so the
       // realm does too: see createBackgroundRealmBuild (issue #1521).
-      appEntries: appEntries(context, projectRoot, buildOptions, app.config),
+      appEntries: appEntries(context, app.root, buildOptions, app.config),
       // The app's background thread is compiled with them too.
       define,
     });
@@ -594,10 +611,15 @@ const specDefines = (
   const definable: Record<string, string> = {};
   const refused: string[] = [];
   for (const { name, code, member } of defineEntries(define, '')) {
+    if (RUNTIME_FLAGS.includes(name)) {
+      continue;
+    }
     if (deps.isDefinable(projectRoot, name, code)) {
       definable[name] = code;
     } else if (!member) {
-      refused.push(`${name} (${code})`);
+      // By name only: the value can be long (a function), and the name is
+      // what finds it in the config.
+      refused.push(name);
     }
   }
   if (refused.length > 0) {
@@ -611,6 +633,22 @@ const specDefines = (
   }
   return definable;
 };
+
+/**
+ * The flags the AngularLynx build sets for each thread, which the tests get
+ * as globals (lynx-globals.mjs, which a test keeps in step): a define of one
+ * in lynx.config.ts is left out of the specs. The app's build gives each
+ * thread its own `__MAIN_THREAD__` whatever the config defines (SWC replaces
+ * it per layer, see the plugin's layers.ts), and one value compiled into both
+ * the specs and the realm would send each into the other thread's branches.
+ */
+export const RUNTIME_FLAGS: readonly string[] = [
+  '__DEV__',
+  '__MAIN_THREAD__',
+  '__WEB__',
+  '__PROFILE__',
+  '__ENABLE_SSR__',
+];
 
 /**
  * Each define as rspack's DefinePlugin makes it: a string is code, any other

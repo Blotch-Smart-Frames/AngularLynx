@@ -1158,6 +1158,64 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('set up');
     });
 
+    // A hot update can run the function's module again while a call waits,
+    // and the module can register the function again before it has set up.
+    it("waits again for the function's module when a hot update runs it again during the call's wait", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      const entry = () =>
+        new Promise<void>(() => {
+          markAppEntryBootstrapped();
+        });
+      /**
+       * The module, which registers its function, then sets up `value`.
+       */
+      const settingsModule = (value: string) => {
+        let setUp!: () => void;
+        const load = async () => {
+          let settings: { value: string } | undefined;
+          (globalThis as any).registerWorklet(
+            'background',
+            '3f9a1c2b7d:0',
+            () => settings!.value,
+          );
+          await new Promise<void>((resolve) => (setUp = resolve));
+          settings = { value };
+        };
+        return { load, setUp: () => setUp() };
+      };
+      const first = settingsModule('first');
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', first.load],
+        ['mmmmmmmmmm', 'src/main.ts', entry, true],
+      ]);
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = settingsModule('second');
+
+      // The first run finishes as the update starts the next round.
+      first.setUp();
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', second.load],
+        ['mmmmmmmmmm', 'src/main.ts', entry, true],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      second.setUp();
+
+      expect((await reply)['returnValue']).toBe('second');
+    });
+
     it('says why a function in a module that imports the entry never came, after the timeout', async () => {
       const fake = makeFakeJSContext();
       await load({

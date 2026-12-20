@@ -2,6 +2,7 @@ import {
   afterAppEntryDefines,
   afterBackgroundModulesLoad,
   describeBackgroundModuleOf,
+  isAwaitingBackgroundModule,
   noteBackgroundValueDefined,
 } from './background-modules';
 import {
@@ -97,6 +98,13 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
     ),
   ].filter((wait) => wait instanceof Promise);
   const run = (): unknown => {
+    // A hot update may have run the function's module, or a ref's, again
+    // while the call waited, and it may still be setting up: the call waits
+    // for it as for the first (isAwaitingBackgroundModule). Only a wait that
+    // ended with each module loaded gets here, so this ends.
+    if ([id, ...refIds].some(isAwaitingBackgroundModule)) {
+      return runBackgroundCall(id, params);
+    }
     const fn = findWorklet(id, 'Background function');
     const missing = refIds.find((ref) => !isRef(ref));
     if (missing !== undefined) {

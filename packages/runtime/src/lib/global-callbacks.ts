@@ -51,6 +51,35 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
   findWorklet(id, kind)(...args);
 
 /**
+ * The IDs the build gave the MainThreadRefs among a background call's
+ * arguments: the module-level refs, which the background thread creates too,
+ * so the call can wait for them.
+ *
+ * A numbered ref fails the call instead (issue #1587). The build gives a ref
+ * its ID only where `createMainThreadRef()` or `new MainThreadRef()` is called
+ * by name at module level (cross-thread-transform.ts in the build plugin), so
+ * a numbered one exists only on the main thread, and nothing it waits for
+ * will create it. Running the call gave the function the ref's marker, where
+ * a write to `current` changed nothing, or the unrelated ref the background
+ * thread numbered the same: each thread counts from 0.
+ */
+const moduleRefIdsOf = (params: unknown[]): string[] => {
+  const ids = refIdsIn(params);
+  const numbered = ids.find((ref) => typeof ref === 'number');
+  if (numbered !== undefined) {
+    throw new Error(
+      `[angular-lynx] MainThreadRef not found on the background thread: ` +
+        `${numbered}. Only the main thread has it: the build gives a ref an ` +
+        `ID both threads share only where createMainThreadRef() or new ` +
+        `MainThreadRef() is called by name at module level, so a ref created ` +
+        `in a component or a service, or through an alias of either, has ` +
+        `none. Create it that way, next to the functions that use it.`,
+    );
+  }
+  return ids.filter((ref): ref is string => typeof ref === 'string');
+};
+
+/**
  * Runs the background function `id` with `params` once this thread has it and
  * each module-level MainThreadRef among the arguments: at once when it has
  * them all, or when none can still come.
@@ -71,29 +100,13 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
  * update that runs the entry again during them gives the call the new
  * function along with the new refs.
  *
- * A numbered ref, one created outside module level such as in a component or
- * a service, fails the call at once (issue #1587): the background thread never
- * creates it, so there's nothing to wait for, and running the call gave the
- * function the ref's marker, where a write to `current` changed nothing. It
- * also stops a numbered marker from resolving to whichever unrelated ref the
- * background thread numbered the same: each thread counts from 0.
+ * `refIds` are the module-level refs among the arguments (moduleRefIdsOf).
  */
-const runBackgroundCall = (id: string, params: unknown[]): unknown => {
-  // Read first: if it throws, no wait has started, so none can reject later
-  // with nothing listening, and answerCall sends the error.
-  const allRefIds = refIdsIn(params);
-  const numbered = allRefIds.find((ref) => typeof ref === 'number');
-  if (numbered !== undefined) {
-    throw new Error(
-      `[angular-lynx] MainThreadRef not found on the background thread: ` +
-        `${numbered}. It was created outside module level, such as in a ` +
-        `component or a service, so only the main thread has it: create it ` +
-        `at module level, next to the functions that use it.`,
-    );
-  }
-  const refIds = allRefIds.filter(
-    (ref): ref is string => typeof ref === 'string',
-  );
+const runBackgroundCall = (
+  id: string,
+  params: unknown[],
+  refIds: string[],
+): unknown => {
   const ids = [id, ...refIds];
   const rounds = ids.map(backgroundModuleRoundOf);
   // The function's wait checks for it as it ends, so a missing one fails
@@ -134,7 +147,7 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
   const roundChanged = (): boolean =>
     ids.some((value, i) => backgroundModuleRoundOf(value) !== rounds[i]);
   const startOver = (): unknown =>
-    afterBackgroundModulesLoad(() => runBackgroundCall(id, params));
+    afterBackgroundModulesLoad(() => runBackgroundCall(id, params, refIds));
   const run = (): unknown => {
     if (roundChanged()) return startOver();
     const fn = findWorklet(id, 'Background function');
@@ -466,7 +479,15 @@ const listenForCalls = (context: ThreadContext): void => {
     const id: string = worklet._wkltId;
     answerCall(
       resolveId,
-      () => afterBackgroundModulesLoad(() => runBackgroundCall(id, params)),
+      () => {
+        // Read first, before any wait: arguments it can't read, or a
+        // MainThreadRef no wait will bring (moduleRefIdsOf), fail the call at
+        // once, and no wait is left to reject later with nothing listening.
+        const refIds = moduleRefIdsOf(params);
+        return afterBackgroundModulesLoad(() =>
+          runBackgroundCall(id, params, refIds),
+        );
+      },
       (data) => context.dispatchEvent({ type: RETURN_EVENT, data }),
     );
   });

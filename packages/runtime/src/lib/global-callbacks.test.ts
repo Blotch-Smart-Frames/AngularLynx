@@ -1856,9 +1856,11 @@ describe('global-callbacks', () => {
     describe('a MainThreadRef created outside module level', () => {
       const numberedRefError =
         '[angular-lynx] MainThreadRef not found on the background thread: 0. ' +
-        'It was created outside module level, such as in a component or a ' +
-        'service, so only the main thread has it: create it at module level, ' +
-        'next to the functions that use it.';
+        'Only the main thread has it: the build gives a ref an ID both ' +
+        'threads share only where createMainThreadRef() or new ' +
+        'MainThreadRef() is called by name at module level, so a ref created ' +
+        'in a component or a service, or through an alias of either, has ' +
+        'none. Create it that way, next to the functions that use it.';
 
       const loadWith = async (fn: (...args: unknown[]) => unknown) => {
         const fake = makeFakeJSContext();
@@ -1903,6 +1905,29 @@ describe('global-callbacks', () => {
         );
 
         expect(reply['error']).toBe(numberedRefError);
+        expect(fn).not.toHaveBeenCalled();
+      });
+
+      // No module the background thread is still loading can create it, so
+      // the call isn't held for them first.
+      it('fails the call at once while a module is still loading', async () => {
+        const fn = vi.fn();
+        const fake = await loadWith(fn);
+        const { ɵloadBackgroundModules } = await import('./background-modules');
+        ɵloadBackgroundModules([
+          ['5a6b7c8d9e', 'src/app/slow.ts', () => new Promise<void>(() => {})],
+        ]);
+
+        fake.listeners['Lynx.Worklet.runOnBackground']({
+          data: JSON.stringify({
+            worklet: { _wkltId: 'bg-numbered' },
+            params: [{ _wvid: 0 }],
+            resolveId: 9,
+          }),
+        });
+
+        const [reply] = fake.dispatched;
+        expect(JSON.parse(reply!.data)['error']).toBe(numberedRefError);
         expect(fn).not.toHaveBeenCalled();
       });
     });

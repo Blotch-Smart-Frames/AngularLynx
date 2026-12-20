@@ -376,11 +376,14 @@ const appEntries = async (
   // The app's build sets it to the build target's mode before loading the
   // config (createRspeedy), so the config loads here under that mode too.
   // Only while it loads: Vitest sets NODE_ENV to `test` when it's unset,
-  // which the specs would otherwise lose.
+  // which the specs would otherwise lose. An empty one counts as unset, as
+  // there.
   const nodeEnv = process.env['NODE_ENV'];
-  process.env['NODE_ENV'] ??= modeFromOptimization(
-    buildOptions['optimization'],
-  );
+  if (!nodeEnv) {
+    process.env['NODE_ENV'] = modeFromOptimization(
+      buildOptions['optimization'],
+    );
+  }
   try {
     rspeedy = await deps.importRspeedy();
     ({ content } = await rspeedy.loadConfig({
@@ -397,6 +400,8 @@ const appEntries = async (
   } finally {
     if (nodeEnv === undefined) {
       delete process.env['NODE_ENV'];
+    } else {
+      process.env['NODE_ENV'] = nodeEnv;
     }
   }
   const entry = (content['source'] as { entry?: unknown } | undefined)?.entry;

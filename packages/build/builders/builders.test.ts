@@ -1865,6 +1865,14 @@ describe('unit-test builder', () => {
           });
         });
 
+        it('takes an empty NODE_ENV for unset, as the app build does, and puts it back after', async () => {
+          process.env['NODE_ENV'] = '';
+          expect(await nodeEnvFor(false)).toEqual({
+            loading: 'development',
+            after: '',
+          });
+        });
+
         it('keeps a NODE_ENV that is set', async () => {
           process.env['NODE_ENV'] = 'test';
           expect(await nodeEnvFor()).toEqual({

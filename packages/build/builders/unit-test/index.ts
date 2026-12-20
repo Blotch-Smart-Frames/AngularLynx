@@ -13,6 +13,7 @@ import { asAngularBuildTargets, importAngularBuild } from '../angular-build';
 import {
   hasProjectConfig,
   importRspeedy,
+  loadConfigAs,
   modeFromOptimization,
   type RspeedyConfig,
   type RspeedyModule,
@@ -386,10 +387,13 @@ const appEntries = async (
   }
   try {
     rspeedy = await deps.importRspeedy();
-    ({ content } = await rspeedy.loadConfig({
-      cwd: projectRoot,
-      configPath: config,
-    }));
+    // As the app's build loads it (`ng test` builds the app, as
+    // `ng build` does), not with Angular CLI's `test` command.
+    ({ content } = await loadConfigAs(
+      rspeedy,
+      { cwd: projectRoot, configPath: config },
+      'build',
+    ));
   } catch (error) {
     context.logger.warn(
       "ng test couldn't load the project's rspeedy config, so the background " +

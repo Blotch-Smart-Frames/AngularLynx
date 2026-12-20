@@ -29,6 +29,7 @@ import { importFromProject } from './project-import';
 import {
   addWatchIgnored,
   importRspeedy,
+  loadConfigAs,
   type pluginIgnoreWatch,
   type RspeedyBuildResult,
   type RspeedyInstance,
@@ -844,6 +845,107 @@ describe('NODE_ENV', () => {
       }),
     );
     expect(process.env['NODE_ENV']).toBe('development');
+  });
+});
+
+describe("the command a function lynx.config.ts is given, rspeedy's rather than Angular CLI's", () => {
+  /**
+   * `process.argv[2]` as rspeedy's `loadConfig` reads it for the command,
+   * while the builder loads the config, and after.
+   */
+  const commandFor = async (
+    run: (rspeedy: RspeedyModule) => AsyncIterable<unknown>,
+  ) => {
+    const { rspeedy } = fakeRspeedy({});
+    let loading: string | undefined;
+    vi.mocked(rspeedy.loadConfig).mockImplementationOnce(async () => {
+      loading = process.argv[2];
+      return { content: {}, configPath: path.join(root, 'lynx.config.ts') };
+    });
+    const before = [...process.argv];
+    await firstOutput(run(rspeedy));
+    expect(process.argv).toEqual(before);
+    return loading;
+  };
+
+  it('is `build` under ng build', async () => {
+    expect(
+      await commandFor((rspeedy) =>
+        runApplication({}, fakeContext().context, {
+          importRspeedy: async () => rspeedy,
+          importPlugin,
+          importNative: vi.fn(),
+        }),
+      ),
+    ).toBe('build');
+  });
+
+  it('is `dev` under ng serve, where Angular CLI has `serve`', async () => {
+    vi.stubEnv('PORT', '');
+    try {
+      expect(
+        await commandFor((rspeedy) =>
+          runDevServer({}, fakeContext().context, {
+            importRspeedy: async () => rspeedy,
+            importPlugin,
+            importQRCodePlugin,
+          }),
+        ),
+      ).toBe('dev');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('loadConfigAs', () => {
+  const argv = process.argv;
+  afterEach(() => {
+    process.argv = argv;
+  });
+
+  /**
+   * A lynx.config.mjs that exports a function, as rspeedy documents.
+   */
+  const writeFunctionConfig = () =>
+    writeFileSync(
+      path.join(root, 'lynx.config.mjs'),
+      'export default ({ command }) => ({ source: { entry: `./${command}.ts` } });',
+    );
+
+  it("calls a function config with the command through rspeedy's own loadConfig", async () => {
+    writeFunctionConfig();
+    const rspeedy = await importRspeedy();
+    process.argv = ['node', 'ng', 'serve', '--port', '4200'];
+    const { content } = await loadConfigAs(rspeedy, { cwd: root }, 'dev');
+    expect(content['source']).toEqual({ entry: './dev.ts' });
+    expect(process.argv).toEqual(['node', 'ng', 'serve', '--port', '4200']);
+  });
+
+  it('leaves arguments that had no command as they were', async () => {
+    writeFunctionConfig();
+    const rspeedy = await importRspeedy();
+    process.argv = ['node', 'ng'];
+    const { content } = await loadConfigAs(rspeedy, { cwd: root }, 'build');
+    expect(content['source']).toEqual({ entry: './build.ts' });
+    expect(process.argv).toEqual(['node', 'ng']);
+  });
+
+  it("puts the arguments back when the config doesn't load", async () => {
+    process.argv = ['node', 'ng', 'test'];
+    const failing = new Error('lynx.config.ts threw');
+    await expect(
+      loadConfigAs(
+        {
+          loadConfig: async () => {
+            throw failing;
+          },
+        },
+        { cwd: root },
+        'build',
+      ),
+    ).rejects.toBe(failing);
+    expect(process.argv).toEqual(['node', 'ng', 'test']);
   });
 });
 
@@ -1880,6 +1982,28 @@ describe('unit-test builder', () => {
             after: 'test',
           });
         });
+      });
+
+      it("gives a function config rspeedy's `build` command, as the app's build does, rather than Angular CLI's `test`", async () => {
+        const argv = process.argv;
+        process.argv = ['node', 'ng', 'test', '--watch=false'];
+        try {
+          let loading: string | undefined;
+          const { createRealm } = await test(
+            {},
+            {
+              testingLibrary: true,
+              onLoadConfig: () => {
+                loading = process.argv[2];
+              },
+            },
+          );
+          expect(createRealm).toHaveBeenCalled();
+          expect(loading).toBe('build');
+          expect(process.argv).toEqual(['node', 'ng', 'test', '--watch=false']);
+        } finally {
+          process.argv = argv;
+        }
       });
 
       it("marks browser, and warns, when the config doesn't load", async () => {

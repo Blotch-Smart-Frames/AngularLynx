@@ -208,6 +208,28 @@ export default defineConfig({
 });
 ```
 
+**A config can export a function**, as RSpeedy's can. It's called with RSpeedy's command, not Angular CLI's:
+
+| `command` | Under                    |
+| --------- | ------------------------ |
+| `'dev'`   | `ng serve`               |
+| `'build'` | `ng build` and `ng test` |
+
+```typescript title="lynx.config.ts"
+import { defineConfig } from '@blotch/angular-lynx-build';
+
+export default defineConfig(({ command }) => ({
+  source: {
+    // `true` only under ng serve.
+    define: { __DEV_MENU__: JSON.stringify(command === 'dev') },
+  },
+}));
+```
+
+`env` is `NODE_ENV`. The builders set it from `optimization` when it's unset: `'development'` or `'production'`.
+
+**`ng test` reads only the entry from it.** It loads the config to find your app's entry (`source.entry`, and the `lynx` environment's), and nothing else reaches the specs. So a spec doesn't get this `define`: code that reads `__DEV_MENU__` throws a `ReferenceError` there unless it checks `typeof __DEV_MENU__` first.
+
 The builders use the plugin you list instead of adding their own. Import from `@blotch/angular-lynx-build`, not `@lynx-js/rspeedy` or `@blotch/rsbuild-plugin-angular-lynx`. Those are its dependencies, not your app's, so strict package managers (pnpm, Yarn PnP) can't resolve them.
 
 ### Plugin options

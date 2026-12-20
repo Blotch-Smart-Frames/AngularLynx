@@ -1364,6 +1364,8 @@ describe('unit-test builder', () => {
       // The build target's `config` option; null leaves it out.
       config = 'lynx.config.ts' as string | null,
       rspeedyConfig = {} as Record<string, unknown> | Error,
+      onLoadConfig = () => {},
+      optimization = undefined as boolean | undefined,
       createRealm = vi.fn<UnitTestBuilderDeps['createBackgroundRealmBuild']>(
         async () => REALM,
       ),
@@ -1372,6 +1374,7 @@ describe('unit-test builder', () => {
   ) => {
     // The project's lynx.config.ts, as rspeedy loads it.
     const loadConfig = vi.fn<RspeedyModule['loadConfig']>(async () => {
+      onLoadConfig();
       if (rspeedyConfig instanceof Error) {
         throw rspeedyConfig;
       }
@@ -1398,6 +1401,7 @@ describe('unit-test builder', () => {
         ...(appPolyfills && { polyfills: appPolyfills }),
         ...(fileReplacements !== undefined && { fileReplacements }),
         ...(browser !== undefined && { browser }),
+        ...(optimization !== undefined && { optimization }),
       },
       'my-app:lib:development': { project: 'ng-package.json' },
       'my-app:test': configured,
@@ -1816,6 +1820,58 @@ describe('unit-test builder', () => {
             appEntries: [path.join(root, 'src/main.ts')],
           }),
         );
+      });
+
+      describe('NODE_ENV', () => {
+        const saved = process.env['NODE_ENV'];
+        afterEach(() => {
+          if (saved === undefined) {
+            delete process.env['NODE_ENV'];
+          } else {
+            process.env['NODE_ENV'] = saved;
+          }
+        });
+
+        /**
+         * NODE_ENV as the config sees it while it loads, and after.
+         */
+        const nodeEnvFor = async (optimization?: boolean) => {
+          let loading: string | undefined;
+          const { createRealm } = await test(
+            {},
+            {
+              testingLibrary: true,
+              onLoadConfig: () => {
+                loading = process.env['NODE_ENV'];
+              },
+              ...(optimization !== undefined && { optimization }),
+            },
+          );
+          expect(createRealm).toHaveBeenCalled();
+          return { loading, after: process.env['NODE_ENV'] };
+        };
+
+        it("loads the config in the build target's mode, as the app's build does, and clears it after", async () => {
+          delete process.env['NODE_ENV'];
+          // `ng test` builds with the development configuration, which turns
+          // optimization off.
+          expect(await nodeEnvFor(false)).toEqual({
+            loading: 'development',
+            after: undefined,
+          });
+          expect(await nodeEnvFor(true)).toEqual({
+            loading: 'production',
+            after: undefined,
+          });
+        });
+
+        it('keeps a NODE_ENV that is set', async () => {
+          process.env['NODE_ENV'] = 'test';
+          expect(await nodeEnvFor()).toEqual({
+            loading: 'test',
+            after: 'test',
+          });
+        });
       });
 
       it("marks browser, and warns, when the config doesn't load", async () => {

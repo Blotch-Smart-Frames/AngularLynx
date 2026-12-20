@@ -13,6 +13,7 @@ import { asAngularBuildTargets, importAngularBuild } from '../angular-build';
 import {
   hasProjectConfig,
   importRspeedy,
+  modeFromOptimization,
   type RspeedyConfig,
   type RspeedyModule,
 } from '../rspeedy';
@@ -370,6 +371,16 @@ const appEntries = async (
   }
   let rspeedy: RspeedyConfigModule;
   let content: RspeedyConfig;
+  // A config can pick its entry by NODE_ENV: at its top level, or as the
+  // `env` rspeedy passes a function config, `production` when it's unset.
+  // The app's build sets it to the build target's mode before loading the
+  // config (createRspeedy), so the config loads here under that mode too.
+  // Only while it loads: Vitest sets NODE_ENV to `test` when it's unset,
+  // which the specs would otherwise lose.
+  const nodeEnv = process.env['NODE_ENV'];
+  process.env['NODE_ENV'] ??= modeFromOptimization(
+    buildOptions['optimization'],
+  );
   try {
     rspeedy = await deps.importRspeedy();
     ({ content } = await rspeedy.loadConfig({
@@ -383,6 +394,10 @@ const appEntries = async (
         (error instanceof Error ? error.message : String(error)),
     );
     return fallback;
+  } finally {
+    if (nodeEnv === undefined) {
+      delete process.env['NODE_ENV'];
+    }
   }
   const entry = (content['source'] as { entry?: unknown } | undefined)?.entry;
   const lynx = (

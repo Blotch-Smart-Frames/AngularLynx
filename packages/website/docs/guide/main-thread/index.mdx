@@ -115,7 +115,7 @@ const dragMove = mainThreadFn((event: MainThread.TouchEvent) => {
 
 - **On the main thread, a ref works like a module-level variable** that's labeled as script state.
 - **The background thread has a copy of its own.** It also loads each file that creates a ref at module level. The two copies aren't synced.
-- **Pass a ref to a background function,** and it arrives as the background thread's copy.
+- **Pass a ref to a background function,** and it arrives as the background thread's copy. Only a ref created at module level has one: a call passed a ref created in a component or a service fails, naming the ref.
 
 ## Call the background thread
 

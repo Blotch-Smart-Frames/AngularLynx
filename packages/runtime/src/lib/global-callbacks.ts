@@ -19,8 +19,8 @@ import {
   __pendingResolvers,
   __workletMap,
   answerCall,
-  moduleRefIdsIn,
   nextResolveId,
+  refIdsIn,
   restoreRefs,
   transformParams,
 } from './worklet-bridge';
@@ -70,11 +70,30 @@ const callWorklet = (id: string, args: unknown[], kind: string): unknown =>
  * without waiting on the refs'. It's looked up again after the waits, so a hot
  * update that runs the entry again during them gives the call the new
  * function along with the new refs.
+ *
+ * A numbered ref, one created outside module level such as in a component or
+ * a service, fails the call at once (issue #1587): the background thread never
+ * creates it, so there's nothing to wait for, and running the call gave the
+ * function the ref's marker, where a write to `current` changed nothing. It
+ * also stops a numbered marker from resolving to whichever unrelated ref the
+ * background thread numbered the same: each thread counts from 0.
  */
 const runBackgroundCall = (id: string, params: unknown[]): unknown => {
   // Read first: if it throws, no wait has started, so none can reject later
   // with nothing listening, and answerCall sends the error.
-  const refIds = moduleRefIdsIn(params);
+  const allRefIds = refIdsIn(params);
+  const numbered = allRefIds.find((ref) => typeof ref === 'number');
+  if (numbered !== undefined) {
+    throw new Error(
+      `[angular-lynx] MainThreadRef not found on the background thread: ` +
+        `${numbered}. It was created outside module level, such as in a ` +
+        `component or a service, so only the main thread has it: create it ` +
+        `at module level, next to the functions that use it.`,
+    );
+  }
+  const refIds = allRefIds.filter(
+    (ref): ref is string => typeof ref === 'string',
+  );
   const ids = [id, ...refIds];
   const rounds = ids.map(backgroundModuleRoundOf);
   // The function's wait checks for it as it ends, so a missing one fails

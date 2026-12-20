@@ -212,33 +212,14 @@ export const afterAppEntryDefines = <T>(
 
 /**
  * The latest round's load of the module that defines the value with `id`, as
- * a token to compare: see {@link isAwaitingNewerBackgroundModule}.
+ * a token to compare: each round loads each module anew, so the token changes
+ * when a hot update starts a round. A background call compares the tokens it
+ * saw as it started waiting with these as it ends, and starts over when a
+ * round has started meanwhile (runBackgroundCall in global-callbacks.ts).
+ * `undefined` for a value no module the entry loads defines.
  */
 export const backgroundModuleRoundOf = (id: string): object | undefined =>
   stateOf(id);
-
-/**
- * Whether the module that defines the value with `id` is still loading in a
- * round later than `round` (from {@link backgroundModuleRoundOf}).
- *
- * A call checks just before it runs. A hot update can start a round while the
- * call waits for something else, such as a ref it's passed or a module's
- * top-level `await`, and run the function's module again, which may register
- * the function again before it has finished setting up. The call then starts
- * over, from the wait for the modules to load (afterBackgroundModulesLoad):
- * the round may not have reached the entry's bootstrap yet, before which a
- * module still loading has no wait of its own, as when the update replaced
- * the entry too. The round the call waited for doesn't count, though its
- * module may still be loading: the call's wait for it timed out, and the call
- * goes on to fail.
- */
-export const isAwaitingNewerBackgroundModule = (
-  id: string,
-  round: object | undefined,
-): boolean => {
-  const state = stateOf(id);
-  return state !== undefined && state !== round && !state.settled;
-};
 
 /**
  * Runs the calls held for the value with `id`, now that this thread has it.

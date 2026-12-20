@@ -1287,6 +1287,138 @@ describe('global-callbacks', () => {
       expect((await reply)['returnValue']).toBe('second');
     });
 
+    // The function's module can finish loading in the new round before the
+    // replaced entry bootstraps: that round still holds new calls, and so
+    // the call that waited.
+    it("waits for a replaced entry to bootstrap though the function's module has loaded in the update's round", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const {
+        ɵloadBackgroundModules,
+        ɵnoteAppEntryReplaced,
+        markAppEntryBootstrapped,
+      } = await import('./background-modules');
+      /**
+       * The module, which registers its function, then sets up `value`.
+       */
+      const settingsModule = (value: string) => {
+        let setUp!: () => void;
+        const load = async () => {
+          let settings: { value: string } | undefined;
+          globalThis.registerWorklet(
+            'background',
+            '3f9a1c2b7d:0',
+            () => settings!.value,
+          );
+          await new Promise<void>((resolve) => (setUp = resolve));
+          settings = { value };
+        };
+        return { load, setUp: () => setUp() };
+      };
+      const first = settingsModule('first');
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', first.load],
+        [
+          'mmmmmmmmmm',
+          'src/main.ts',
+          () =>
+            new Promise<void>(() => {
+              markAppEntryBootstrapped();
+            }),
+          true,
+        ],
+      ]);
+      const reply = call(
+        fake,
+        'Lynx.Worklet.runOnBackground',
+        'Lynx.Worklet.BgFunctionCallRet',
+        '3f9a1c2b7d:0',
+        [],
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const second = settingsModule('second');
+      ɵnoteAppEntryReplaced();
+      ɵloadBackgroundModules([
+        ['3f9a1c2b7d', 'src/app/settings.ts', second.load],
+        ['mmmmmmmmmm', 'src/main.ts', () => new Promise(() => {}), true],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      second.setUp();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      first.setUp();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(fake.dispatched).toEqual([]);
+      markAppEntryBootstrapped();
+
+      expect((await reply)['returnValue']).toBe('second');
+    });
+
+    // The old round's wait can run out after a newer round has defined the
+    // function: the newer round answers the call.
+    it("answers from the update's round when the call's wait in the old round times out", async () => {
+      const fake = makeFakeJSContext();
+      await load({
+        mainThread: false,
+        lynx: { getCoreContext: () => fake.ctx },
+      });
+      const { ɵloadBackgroundModules, markAppEntryBootstrapped } =
+        await import('./background-modules');
+      const entry = () =>
+        new Promise<void>(() => {
+          markAppEntryBootstrapped();
+        });
+      ɵloadBackgroundModules([
+        [
+          '3f9a1c2b7d',
+          'src/app/settings.ts',
+          () =>
+            new Promise<void>(() => {
+              globalThis.registerWorklet(
+                'background',
+                '3f9a1c2b7d:0',
+                () => 'first',
+              );
+            }),
+        ],
+        ['mmmmmmmmmm', 'src/main.ts', entry, true],
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      vi.useFakeTimers();
+      try {
+        const reply = call(
+          fake,
+          'Lynx.Worklet.runOnBackground',
+          'Lynx.Worklet.BgFunctionCallRet',
+          '3f9a1c2b7d:0',
+          [],
+        );
+        await vi.advanceTimersByTimeAsync(0);
+        ɵloadBackgroundModules([
+          [
+            '3f9a1c2b7d',
+            'src/app/settings.ts',
+            async () => {
+              globalThis.registerWorklet(
+                'background',
+                '3f9a1c2b7d:0',
+                () => 'second',
+              );
+            },
+          ],
+          ['mmmmmmmmmm', 'src/main.ts', entry, true],
+        ]);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect((await reply)['returnValue']).toBe('second');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     // The ref's wait ends at the limit without an error, with its module
     // still loading in the round the call waited for: that's no newer round
     // to wait for again, so the call fails, naming the ref.

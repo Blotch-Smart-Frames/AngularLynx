@@ -3,7 +3,6 @@ import {
   afterBackgroundModulesLoad,
   describeBackgroundModuleOf,
   backgroundModuleRoundOf,
-  isAwaitingNewerBackgroundModule,
   noteBackgroundValueDefined,
 } from './background-modules';
 import {
@@ -100,18 +99,25 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
       ),
     ),
   ].filter((wait) => wait instanceof Promise);
+  /**
+   * A hot update can start a round while the call waits, such as for a ref
+   * it's passed or a module's top-level `await`, and run one of the modules
+   * it waits for again, or replace the entry, which holds the round until it
+   * bootstraps again. Then neither how the call's waits ended nor what's
+   * registered under its IDs says whether the new round is ready, so the
+   * call starts over, as if it had just arrived: from the wait for the
+   * modules to load (afterBackgroundModulesLoad), which holds it until that
+   * round's entry bootstraps or its modules settle, then waits for each module
+   * again. Only for a round newer than the one the call waited for: a ref
+   * whose wait timed out in that one reaches its error below. Each start
+   * records the rounds it sees, so this ends once no round starts.
+   */
+  const roundChanged = (): boolean =>
+    ids.some((value, i) => backgroundModuleRoundOf(value) !== rounds[i]);
+  const startOver = (): unknown =>
+    afterBackgroundModulesLoad(() => runBackgroundCall(id, params));
   const run = (): unknown => {
-    // A hot update may have run the function's module, or a ref's, again
-    // while the call waited, and it may still be setting up: the call starts
-    // over, as if it had just arrived (isAwaitingNewerBackgroundModule). Only
-    // for a newer round than the one the call waited for, whose wait may have
-    // timed out, so a ref that never came reaches the error below. Each
-    // start records the rounds it sees, so this ends once no round starts.
-    if (
-      ids.some((value, i) => isAwaitingNewerBackgroundModule(value, rounds[i]))
-    ) {
-      return afterBackgroundModulesLoad(() => runBackgroundCall(id, params));
-    }
+    if (roundChanged()) return startOver();
     const fn = findWorklet(id, 'Background function');
     const missing = refIds.find((ref) => !isRef(ref));
     if (missing !== undefined) {
@@ -122,7 +128,14 @@ const runBackgroundCall = (id: string, params: unknown[]): unknown => {
     }
     return fn(...params.map(restoreRefs));
   };
-  return held.length > 0 ? Promise.all(held).then(run) : run();
+  // A wait that gave up in an old round, such as at its time limit, doesn't
+  // decide a call that a newer round may answer.
+  return held.length > 0
+    ? Promise.all(held).then(run, (error: unknown) => {
+        if (roundChanged()) return startOver();
+        throw error;
+      })
+    : run();
 };
 
 /**

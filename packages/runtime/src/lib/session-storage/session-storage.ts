@@ -5,12 +5,23 @@ import {
   Injectable,
   signal,
 } from '@angular/core';
+import { Observable, type Subscriber, type Subscription } from 'rxjs';
 import {
   subscribeSessionStorageFromMainThread,
   unsubscribeSessionStorageFromMainThread,
 } from '../background-call';
+import { completeSubscribers, currentTeardown } from '../complete-subscribers';
 import type { PlatformType } from '../system-info/system-info';
 import type { SessionStorageSubscription } from './session-storage.types';
+
+/**
+ * The subscribers to one key's changes, and what ends the subscription to
+ * Lynx's session storage that passes each change on to all of them.
+ */
+type KeyChanges = {
+  readonly subscribers: Set<Subscriber<unknown>>;
+  readonly stop: () => void;
+};
 
 /**
  * Wraps Lynx's session storage API for sharing data across multiple LynxViews.
@@ -49,19 +60,52 @@ import type { SessionStorageSubscription } from './session-storage.types';
  * // Reactive signal (auto-subscribes, auto-cleans up with injection context)
  * const theme = sessionStorage.watch<{ mode: string }>('theme');
  * // theme() updates whenever another LynxView calls setItem('theme', ...)
+ *
+ * // Each change, until the component is destroyed
+ * sessionStorage
+ *   .changes<{ mode: string }>('theme')
+ *   .pipe(takeUntilDestroyed())
+ *   .subscribe((theme) => console.log(theme.mode));
  * ```
  */
 @Injectable({ providedIn: 'root' })
 export class LynxSessionStorage {
   // In-memory fallback when native session storage is unavailable (web preview, tests, SSR).
   readonly #store = new Map<string, unknown>();
-  readonly #listeners = new Map<
-    string,
-    Map<number, (value: unknown) => void>
+  /**
+   * The subscribers to each key's {@link changes}, by key, while it has any.
+   * They share the key's one native (or relayed) subscription, which ends
+   * with the last of them.
+   */
+  readonly #keyChanges = new Map<string, KeyChanges>();
+  /**
+   * What the deprecated {@link subscribe} handed out, by its listener ID,
+   * with the key it was for: {@link unsubscribe} ends one only for a handle
+   * whose key matches too, as it did when each key had its own listeners.
+   */
+  readonly #callbackSubscriptions = new Map<
+    number,
+    { readonly key: string; readonly subscription: Subscription }
   >();
   #nextId = 0;
-  /** Background-thread subscriptions made for main-thread listeners, by listener ID. */
-  readonly #relayIds = new Map<number, number>();
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app: the app's subscriptions have
+   * completed, and a new one completes at once.
+   */
+  #destroyed = false;
+
+  constructor() {
+    const teardown = currentTeardown();
+    teardown?.destroyRef.onDestroy(() => {
+      this.#destroyed = true;
+      const subscribers = new Set<Subscriber<unknown>>();
+      for (const { subscribers: some } of this.#keyChanges.values()) {
+        for (const subscriber of some) subscribers.add(subscriber);
+      }
+      completeSubscribers(subscribers, teardown.errorHandler);
+    });
+  }
 
   /**
    * Lynx for Web's background `lynx` declares the session storage methods
@@ -89,8 +133,8 @@ export class LynxSessionStorage {
   /**
    * The main thread's `lynx` global never registers subscribe/unsubscribe
    * (only setSessionStorageItem/getSessionStorageItem exist there), so pub/sub
-   * there uses the local listener map, plus a subscription made through the
-   * background thread (see {@link subscribe}).
+   * there uses the local subscribers, plus a subscription made through the
+   * background thread (see {@link changes}).
    */
   #hasNativeSubscription(): boolean {
     return this.#hasNativeSessionStorage() && !this.#isMainThread();
@@ -122,21 +166,49 @@ export class LynxSessionStorage {
   }
 
   /**
-   * Notifies every locally-registered listener for a key. Extracted so the
-   * two callers that must drive the local pub/sub layer — the in-memory
-   * fallback and the main-thread native path — share one implementation
-   * instead of duplicating the map walk (the main-thread path originally
-   * omitted it entirely, which is what left watched signals stale).
+   * Notifies every subscriber to a key's {@link changes} of this thread's own
+   * write. Extracted so the two callers that must drive the local pub/sub
+   * layer — the in-memory fallback and the main-thread native path — share
+   * one implementation (the main-thread path originally omitted it entirely,
+   * which is what left watched signals stale).
    *
-   * On the main thread native pub/sub does not exist, so {@link watch}'s
-   * subscription lives entirely in this local map and only this call reaches
-   * it.
+   * On the main thread native pub/sub does not exist, so this call is the
+   * only way a write there reaches this page's subscribers right away.
    */
   #notifyLocalListeners(key: string, value: unknown): void {
-    const keyListeners = this.#listeners.get(key);
-    if (keyListeners) {
-      for (const [, cb] of keyListeners) cb(value);
+    const subscribers = this.#keyChanges.get(key)?.subscribers;
+    // Over a copy: a subscriber can end itself, or another, as it hears the
+    // change, such as with take(1).
+    for (const each of Array.from(subscribers ?? [])) each.next(value);
+  }
+
+  /**
+   * Subscribes `listener` to Lynx's notifications of writes to `key`, and
+   * returns what ends that subscription. On the background thread they cover
+   * every LynxView's writes, this one's included. On the main thread they
+   * come through the background thread, and this thread's own writes also
+   * reach subscribers at once through {@link #notifyLocalListeners}, which
+   * is all the in-memory store has.
+   */
+  #listen(key: string, listener: (value: unknown) => void): () => void {
+    if (this.#hasNativeSubscription()) {
+      const listenerId: number = (lynx as any).subscribeSessionStorage(
+        key,
+        (value: unknown) => listener(this.#unwrap(value)),
+      );
+      return () => (lynx as any).unsubscribeSessionStorage(key, listenerId);
     }
+    // On the main thread, another LynxView's writes reach only a native
+    // subscription, which only the background thread can make, so subscribe
+    // there.
+    if (this.#isMainThread() && this.#hasNativeSessionStorage()) {
+      const relayId = subscribeSessionStorageFromMainThread(key, (value) =>
+        listener(this.#unwrap(value)),
+      );
+      return () => unsubscribeSessionStorageFromMainThread(relayId);
+    }
+    // The in-memory store has no other LynxViews to hear.
+    return () => {};
   }
 
   /**
@@ -154,14 +226,14 @@ export class LynxSessionStorage {
    *
    * 2. **No native pub/sub.** The main thread registers only get/set — there
    *    is no subscribeSessionStorage — so {@link watch}'s subscription falls
-   *    back to the local listener map (see {@link subscribe}). A native write
+   *    back to the local subscribers (see {@link changes}). A native write
    *    alone therefore never reaches those listeners: the counter signal stays
    *    on its seed value and the UI shows "not set" no matter how many times
    *    the user taps Increment. We bridge the gap by firing the local
    *    listeners ourselves right after the native write.
    *
    * The background thread deliberately does NOT call #notifyLocalListeners:
-   * there, watch() subscribes through native subscribeSessionStorage, and the
+   * there, changes() subscribes through native subscribeSessionStorage, and the
    * native layer already fans the change out to every LynxView (including this
    * one). Firing local listeners too would double-notify. There is no infinite
    * loop in either case — #notifyLocalListeners only invokes stored callbacks,
@@ -177,7 +249,7 @@ export class LynxSessionStorage {
             : { __data: value };
         (lynx as any).setSessionStorageItem(key, wrapped);
         // Native subscribe/unsubscribe don't exist on the main thread, so
-        // bridge the write to the local listener map that watch() relies on —
+        // bridge the write to the local subscribers that watch() relies on —
         // without this the watched signal never updates and the UI stays stale.
         this.#notifyLocalListeners(key, value);
         return;
@@ -220,64 +292,93 @@ export class LynxSessionStorage {
   }
 
   /**
+   * Emits the new value each time any LynxView sets `key` with `setItem()`.
+   *
+   * Every subscription to a key shares one subscription to Lynx's session
+   * storage, made by the first. Once the last of them ends, it's ended too,
+   * with what reached the subscriptions through it.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe with
+   * `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it.
+   *
+   * @usageNotes
+   * ```typescript
+   * constructor() {
+   *   inject(LynxSessionStorage)
+   *     .changes<number>('count')
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe((count) => console.log('count is now', count));
+   * }
+   * ```
+   */
+  changes<T = unknown>(key: string): Observable<T> {
+    return new Observable<unknown>((subscriber) => {
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      let changes = this.#keyChanges.get(key);
+      if (!changes) {
+        const subscribers = new Set<Subscriber<unknown>>();
+        changes = {
+          subscribers,
+          // The listener walks the set it was made for, over a copy: a
+          // subscriber can end itself, or another, as it hears the change,
+          // such as with take(1).
+          stop: this.#listen(key, (value) => {
+            for (const each of Array.from(subscribers)) each.next(value);
+          }),
+        };
+        this.#keyChanges.set(key, changes);
+      }
+      const { subscribers, stop } = changes;
+      subscribers.add(subscriber);
+      return () => {
+        subscribers.delete(subscriber);
+        if (subscribers.size > 0) return;
+        // A change already on its way finds this set empty, and a later
+        // subscription makes a set and a listener of its own, so nothing
+        // hears a change twice.
+        this.#keyChanges.delete(key);
+        stop();
+      };
+    }) as Observable<T>;
+  }
+
+  /**
    * Subscribes to changes for a session storage key. The callback fires
    * whenever any LynxView calls `setItem` with the same key.
    *
    * Returns the subscription needed for {@link unsubscribe}.
+   *
+   * @deprecated Subscribe to {@link changes} instead, and end the
+   * subscription with `takeUntilDestroyed()` or `unsubscribe()`, as for any
+   * `Observable`: this one isn't ended when the component that made it is
+   * destroyed.
    */
   subscribe<T = unknown>(
     key: string,
-    // oxlint-disable-next-line @blotch/prefer-observable-events -- copies Lynx's subscribeSessionStorage(); an Observable is #1603
     callback: (value: T) => void,
   ): SessionStorageSubscription {
-    if (this.#hasNativeSubscription()) {
-      const listenerId: number = (lynx as any).subscribeSessionStorage(
-        key,
-        (value: unknown) => callback(this.#unwrap<T>(value)),
-      );
-      return { key, listenerId };
-    }
-
-    const id = this.#nextId++;
-    let keyListeners = this.#listeners.get(key);
-    if (!keyListeners) {
-      keyListeners = new Map();
-      this.#listeners.set(key, keyListeners);
-    }
-    keyListeners.set(id, callback as (value: unknown) => void);
-
-    // The local map only sees this thread's own writes. On the main thread,
-    // another LynxView's writes reach only a native subscription, which only
-    // the background thread can make, so subscribe there too.
-    if (this.#isMainThread() && this.#hasNativeSessionStorage()) {
-      this.#relayIds.set(
-        id,
-        subscribeSessionStorageFromMainThread(key, (value) =>
-          callback(this.#unwrap<T>(value)),
-        ),
-      );
-    }
-    return { key, listenerId: id };
+    const listenerId = this.#nextId++;
+    const subscription = this.changes<T>(key).subscribe(callback);
+    this.#callbackSubscriptions.set(listenerId, { key, subscription });
+    // Forgets it however it ends: here, or when the app is destroyed. One
+    // that has already ended, made after that, runs this at once.
+    subscription.add(() => this.#callbackSubscriptions.delete(listenerId));
+    return { key, listenerId };
   }
 
   /**
    * Cancels a session storage subscription created by {@link subscribe}.
+   *
+   * @deprecated Use {@link changes}, whose subscription ends with
+   * `unsubscribe()`.
    */
   unsubscribe(subscription: SessionStorageSubscription): void {
-    if (this.#hasNativeSubscription()) {
-      (lynx as any).unsubscribeSessionStorage(
-        subscription.key,
-        subscription.listenerId,
-      );
-      return;
-    }
-
-    this.#listeners.get(subscription.key)?.delete(subscription.listenerId);
-    const relayId = this.#relayIds.get(subscription.listenerId);
-    if (relayId !== undefined) {
-      this.#relayIds.delete(subscription.listenerId);
-      unsubscribeSessionStorageFromMainThread(relayId);
-    }
+    const issued = this.#callbackSubscriptions.get(subscription.listenerId);
+    if (issued?.key === subscription.key) issued.subscription.unsubscribe();
   }
 
   /**
@@ -296,20 +397,30 @@ export class LynxSessionStorage {
   ): ReturnType<typeof signal<T | undefined>> {
     const value = signal<T | undefined>(undefined);
 
-    // Seed with current value.
-    this.getItem<T>(key).then((v) => value.set(v));
+    // Seed with current value. The read resolves a microtask or more after
+    // it's made, so a change that arrives first is newer than the seed, which
+    // then leaves it alone: a setItem() in the same tick would otherwise be
+    // overwritten by the value it replaced.
+    let changed = false;
+    this.getItem<T>(key).then((v) => {
+      if (!changed) value.set(v);
+    });
 
     // Subscribe to future changes.
-    const subscription = this.subscribe<T>(key, (v) => value.set(v));
+    const subscription = this.changes<T>(key).subscribe((v) => {
+      changed = true;
+      value.set(v);
+    });
 
-    // Auto-cleanup when the caller's injection context is destroyed.      // The `inject(DestroyRef)` fallback fires only from a live injection
+    // Auto-cleanup when the caller's injection context is destroyed.
+    // The `inject(DestroyRef)` fallback fires only from a live injection
     // context, which the spec doesn't set up — every unit test passes an
     // explicit injector. Consumers exercise the fallback in real Angular
     // apps that call watch() from a component constructor.
     /* v8 ignore next 3 */ const destroyRef = options?.injector
       ? options.injector.get(DestroyRef)
       : inject(DestroyRef);
-    destroyRef.onDestroy(() => this.unsubscribe(subscription));
+    destroyRef.onDestroy(() => subscription.unsubscribe());
 
     return value;
   }

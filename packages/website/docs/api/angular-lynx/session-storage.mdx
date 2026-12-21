@@ -1,6 +1,6 @@
 # LynxSessionStorage
 
-A key-value store that every page of your app shares while the app runs. `import { LynxSessionStorage, type SessionStorageSubscription } from '@blotch/angular-lynx';`
+A key-value store that every page of your app shares while the app runs. `import { LynxSessionStorage } from '@blotch/angular-lynx';`
 
 Each page is a separate [LynxView](/guide/glossary#lynxview) (one Lynx screen inside the host app), and this store is how they share state.
 
@@ -58,24 +58,41 @@ getItem<T = unknown>(key: string): Promise<T>;
 
 Resolves with the value stored under `key`.
 
-### `LynxSessionStorage.subscribe()`
+### `LynxSessionStorage.changes()`
 
 ```typescript
-subscribe<T = unknown>(
-  key: string,
-  callback: (value: T) => void,
-): SessionStorageSubscription;
+changes<T = unknown>(key: string): Observable<T>;
 ```
 
-Calls `callback` with the new value each time `key` is set. Returns the subscription to pass to `unsubscribe()`.
+Emits the new value each time any page sets `key`. End the subscription as you'd end any `Observable`, with `takeUntilDestroyed()` or `unsubscribe()`:
 
-### `LynxSessionStorage.unsubscribe()`
+```typescript title="src/app/count-log.ts"
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { LYNX_ELEMENTS, LynxSessionStorage } from '@blotch/angular-lynx';
 
-```typescript
-unsubscribe(subscription: SessionStorageSubscription): void;
+@Component({
+  selector: 'app-count-log',
+  imports: [LYNX_ELEMENTS],
+  template: `<text>Changed {{ times() }} times</text>`,
+})
+export class CountLog {
+  readonly times = signal(0);
+
+  constructor() {
+    inject(LynxSessionStorage)
+      .changes<number>('count')
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.times.update((n) => n + 1));
+  }
+}
 ```
 
-Stops a subscription.
+The subscriptions to one key share a single subscription to Lynx's session storage, which ends with the last of them.
+
+It never errors, and completes when the app is destroyed.
+
+**`subscribe(key, callback)` and `unsubscribe(subscription)` are deprecated.** `subscribe()` calls `callback` with each new value and returns a `SessionStorageSubscription`, which keeps listening, even after the component that made it is destroyed, until you pass it to `unsubscribe()`. Subscribe to `changes(key)` instead.
 
 ### `LynxSessionStorage.watch()`
 
@@ -91,7 +108,7 @@ Returns a signal that holds the key's value. It starts as `undefined`, fills in 
 - **Injection context:** call it in a constructor or field initializer, or pass `options.injector`. The subscription ends when that injector is destroyed.
 - **Read it, don't set it.** Setting the signal doesn't write to storage. Use `setItem()`.
 
-**Lynx notifies subscribers only on the [background thread](/guide/glossary#background-thread).** On the main thread, which draws the UI, `subscribe()` and `watch()` subscribe through the background thread, so they hear about other pages' writes too.
+**Lynx notifies subscribers only on the [background thread](/guide/glossary#background-thread).** On the main thread, which draws the UI, `changes()` and `watch()` subscribe through the background thread, so they hear about other pages' writes too.
 
 So a write from this page reaches its own subscribers twice: right away, and again when Lynx's notification arrives.
 
@@ -106,7 +123,7 @@ type SessionStorageSubscription = {
 };
 ```
 
-The handle that `subscribe()` returns. Treat it as opaque.
+The handle that the deprecated `subscribe()` returns. Treat it as opaque.
 
 ## Related
 

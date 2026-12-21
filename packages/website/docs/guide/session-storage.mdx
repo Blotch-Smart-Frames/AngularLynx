@@ -56,20 +56,20 @@ A `watch()` signal updates when any page writes the key:
 - **Right away** when the same page calls `setItem()`.
 - **Shortly after** another page writes it. Lynx sends change notifications only to the [background thread](/guide/glossary#background-thread), so AngularLynx passes them on to the copy of your app that draws the UI.
 
-## Subscribe with a callback
+## Hear each change
 
-For code that doesn't use signals, `subscribe()` calls you back when the key changes:
+For code that doesn't use signals, `changes()` emits the new value each time the key changes. End it with the component, with `takeUntilDestroyed()`:
 
 ```typescript
-const subscription = this.#sessionStorage.subscribe<number>('count', (value) =>
-  console.log('count is now', value),
-);
-
-// When you no longer need it:
-this.#sessionStorage.unsubscribe(subscription);
+constructor() {
+  this.#sessionStorage
+    .changes<number>('count')
+    .pipe(takeUntilDestroyed())
+    .subscribe((value) => console.log('count is now', value));
+}
 ```
 
-Unsubscribe yourself: unlike `watch()`, a subscription doesn't end with the component.
+`takeUntilDestroyed()` comes from `@angular/core/rxjs-interop`, and needs an injection context: outside a constructor or field initializer, pass it an injected `DestroyRef`. `subscribe(key, callback)` is deprecated: its subscription doesn't end with the component.
 
 ## Related
 

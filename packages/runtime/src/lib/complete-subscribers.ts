@@ -1,4 +1,4 @@
-import type { ErrorHandler } from '@angular/core';
+import { DestroyRef, ErrorHandler, inject } from '@angular/core';
 import type { Subscriber } from 'rxjs';
 
 /**
@@ -24,4 +24,24 @@ export const completeSubscribers = <T>(
     }
   }
   for (const error of errors) errorHandler.handleError(error);
+};
+
+/**
+ * What the service completes its subscriptions with when the app is
+ * destroyed, or null when it's made outside an injection context, with
+ * `new`. Angular has no public check for one, and `inject()` throws outside
+ * it.
+ */
+export const currentTeardown = (): {
+  readonly destroyRef: DestroyRef;
+  readonly errorHandler: ErrorHandler;
+} | null => {
+  try {
+    return {
+      destroyRef: inject(DestroyRef),
+      errorHandler: inject(ErrorHandler),
+    };
+  } catch {
+    return null;
+  }
 };

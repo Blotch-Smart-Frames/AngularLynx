@@ -1,6 +1,29 @@
-import { type EnvironmentInjector, DestroyRef } from '@angular/core';
+import {
+  type EnvironmentInjector,
+  DestroyRef,
+  ErrorHandler,
+  Injector,
+  runInInjectionContext,
+} from '@angular/core';
+import { take } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxSessionStorage } from './session-storage';
+
+/**
+ * Makes the service in an injection context, as `providedIn: 'root'` does,
+ * so it completes its streams when the injector is destroyed, as the app's
+ * is.
+ */
+const inInjector = (handleError = vi.fn()) => {
+  const injector = Injector.create({
+    providers: [{ provide: ErrorHandler, useValue: { handleError } }],
+  }) as Injector & { destroy(): void };
+  const service = runInInjectionContext(
+    injector,
+    () => new LynxSessionStorage(),
+  );
+  return { service, destroy: () => injector.destroy(), handleError };
+};
 
 const createMockInjector = () => {
   const destroyCallbacks: (() => void)[] = [];
@@ -69,6 +92,31 @@ describe('LynxSessionStorage', () => {
       service.setItem('key', 99);
 
       expect(callback).not.toHaveBeenCalled();
+    });
+
+    it("changes emits this page's writes, and stops once unsubscribed", () => {
+      const service = new LynxSessionStorage();
+      const next = vi.fn();
+
+      const subscription = service.changes<number>('count').subscribe(next);
+      service.setItem('count', 1);
+      service.setItem('other', 2);
+      subscription.unsubscribe();
+      service.setItem('count', 3);
+
+      expect(next.mock.calls).toEqual([[1]]);
+    });
+
+    it('watch keeps a write made before its seed arrives, rather than the older seed', async () => {
+      const service = new LynxSessionStorage();
+      service.setItem('counter', 1);
+      const { injector } = createMockInjector();
+
+      const counter = service.watch<number>('counter', { injector });
+      service.setItem('counter', 2);
+      await Promise.resolve();
+
+      expect(counter()).toBe(2);
     });
 
     it('watch returns a functional signal', async () => {
@@ -274,20 +322,200 @@ describe('LynxSessionStorage', () => {
       expect(callback).toHaveBeenCalledWith(7);
     });
 
-    it('subscribe returns a subscription with the listener ID', () => {
+    it('subscribe returns a subscription for the key', () => {
       const service = new LynxSessionStorage();
 
       const sub = service.subscribe('key', vi.fn());
 
-      expect(sub).toEqual({ key: 'key', listenerId: 42 });
+      expect(sub).toEqual({ key: 'key', listenerId: expect.any(Number) });
     });
 
     it('unsubscribe calls lynx.unsubscribeSessionStorage', () => {
       const service = new LynxSessionStorage();
+      const sub = service.subscribe('theme', vi.fn());
+
+      service.unsubscribe(sub);
+      service.unsubscribe(sub);
+
+      expect(unsubscribeSessionStorageMock).toHaveBeenCalledOnce();
+      expect(unsubscribeSessionStorageMock).toHaveBeenCalledWith('theme', 42);
+    });
+
+    it('unsubscribe ignores a handle whose key differs from the one handed out', () => {
+      const service = new LynxSessionStorage();
+      const sub = service.subscribe('count', vi.fn());
+
+      service.unsubscribe({ key: 'other', listenerId: sub.listenerId });
+
+      expect(unsubscribeSessionStorageMock).not.toHaveBeenCalled();
+    });
+
+    it("unsubscribe ignores a subscription it didn't hand out", () => {
+      const service = new LynxSessionStorage();
 
       service.unsubscribe({ key: 'theme', listenerId: 7 });
 
-      expect(unsubscribeSessionStorageMock).toHaveBeenCalledWith('theme', 7);
+      expect(unsubscribeSessionStorageMock).not.toHaveBeenCalled();
+    });
+
+    describe('changes', () => {
+      const notify = (call: number, value: unknown) =>
+        (
+          subscribeSessionStorageMock.mock.calls[call]![1] as (
+            v: unknown,
+          ) => void
+        )(value);
+
+      it("emits each change Lynx notifies, unwrapping the main thread's primitives", () => {
+        const service = new LynxSessionStorage();
+        const next = vi.fn();
+
+        service.changes('count').subscribe(next);
+        notify(0, 1);
+        notify(0, { __data: 2 });
+
+        expect(subscribeSessionStorageMock).toHaveBeenCalledWith(
+          'count',
+          expect.any(Function),
+        );
+        expect(next.mock.calls).toEqual([[1], [2]]);
+      });
+
+      it("shares one of Lynx's subscriptions per key, ended with the last subscription", () => {
+        const service = new LynxSessionStorage();
+        const first = vi.fn();
+        const second = vi.fn();
+
+        const one = service.changes('count').subscribe(first);
+        const two = service.changes('count').subscribe(second);
+        notify(0, 3);
+        one.unsubscribe();
+        notify(0, 4);
+
+        expect(subscribeSessionStorageMock).toHaveBeenCalledOnce();
+        expect(unsubscribeSessionStorageMock).not.toHaveBeenCalled();
+        expect(first.mock.calls).toEqual([[3]]);
+        expect(second.mock.calls).toEqual([[3], [4]]);
+
+        two.unsubscribe();
+
+        expect(unsubscribeSessionStorageMock).toHaveBeenCalledWith('count', 42);
+      });
+
+      it('gives each key a subscription of its own', () => {
+        const service = new LynxSessionStorage();
+
+        service.changes('a').subscribe();
+        service.changes('b').subscribe();
+
+        expect(
+          subscribeSessionStorageMock.mock.calls.map(([key]) => key),
+        ).toEqual(['a', 'b']);
+      });
+
+      it('lets a change already on its way after the last subscription ended reach nothing, even a later subscription', () => {
+        const service = new LynxSessionStorage();
+        const before = vi.fn();
+        const after = vi.fn();
+
+        service.changes('count').subscribe(before).unsubscribe();
+        service.changes('count').subscribe(after);
+        notify(0, 5);
+        notify(1, 6);
+
+        expect(subscribeSessionStorageMock).toHaveBeenCalledTimes(2);
+        expect(before).not.toHaveBeenCalled();
+        expect(after.mock.calls).toEqual([[6]]);
+      });
+
+      it('lets a subscription end itself as it hears a change, without keeping the others from it', () => {
+        const service = new LynxSessionStorage();
+        const once = vi.fn();
+        const always = vi.fn();
+
+        service.changes('count').pipe(take(1)).subscribe(once);
+        service.changes('count').subscribe(always);
+        notify(0, 1);
+        notify(0, 2);
+
+        expect(once.mock.calls).toEqual([[1]]);
+        expect(always.mock.calls).toEqual([[1], [2]]);
+      });
+
+      it('subscribes to Lynx only once subscribed to', () => {
+        const service = new LynxSessionStorage();
+
+        service.changes('count');
+
+        expect(subscribeSessionStorageMock).not.toHaveBeenCalled();
+      });
+
+      it("doesn't emit this page's own write a second time: Lynx notifies it", () => {
+        const service = new LynxSessionStorage();
+        const next = vi.fn();
+        service.changes('count').subscribe(next);
+
+        service.setItem('count', 1);
+
+        expect(next).not.toHaveBeenCalled();
+      });
+
+      it('completes the subscriptions when the app is destroyed, and new ones at once', () => {
+        const { service, destroy } = inInjector();
+        const complete = vi.fn();
+        service.changes('a').subscribe({ complete });
+        service.changes('b').subscribe({ complete });
+
+        destroy();
+
+        expect(complete).toHaveBeenCalledTimes(2);
+        expect(unsubscribeSessionStorageMock).toHaveBeenCalledTimes(2);
+
+        const late = vi.fn();
+        service.changes('a').subscribe({ complete: late });
+
+        expect(late).toHaveBeenCalledOnce();
+        expect(subscribeSessionStorageMock).toHaveBeenCalledTimes(2);
+      });
+
+      it("reports a subscription's teardown that throws as the app is destroyed, and completes the others", () => {
+        const { service, destroy, handleError } = inInjector();
+        const error = new Error('teardown');
+        const complete = vi.fn();
+        service
+          .changes('a')
+          .subscribe()
+          .add(() => {
+            throw error;
+          });
+        service.changes('b').subscribe({ complete });
+
+        destroy();
+
+        expect(complete).toHaveBeenCalledOnce();
+        expect(handleError).toHaveBeenCalledOnce();
+      });
+
+      it('ends a deprecated subscribe() subscription when the app is destroyed', () => {
+        const { service, destroy } = inInjector();
+        const sub = service.subscribe('count', vi.fn());
+
+        destroy();
+        service.unsubscribe(sub);
+
+        expect(unsubscribeSessionStorageMock).toHaveBeenCalledOnce();
+      });
+
+      it('hands out a subscription that has already ended after the app is destroyed', () => {
+        const { service, destroy } = inInjector();
+        destroy();
+
+        const sub = service.subscribe('count', vi.fn());
+        service.unsubscribe(sub);
+
+        expect(sub).toEqual({ key: 'count', listenerId: expect.any(Number) });
+        expect(subscribeSessionStorageMock).not.toHaveBeenCalled();
+      });
     });
 
     describe('watch', () => {
@@ -556,6 +784,22 @@ describe('LynxSessionStorage', () => {
         args: ['counter', expect.any(Number)],
       });
       expect(callback).toHaveBeenCalledWith(3);
+    });
+
+    it("changes shares one background subscription per key, and emits this page's write at once too", async () => {
+      const { service, sent, change } = await loadMainThread();
+      const first = vi.fn();
+      const second = vi.fn();
+
+      const one = service.changes('counter').subscribe(first);
+      service.changes('counter').subscribe(second);
+      service.setItem('counter', 1);
+      change(sent[0]!.args[1] as number, { __data: 1 });
+      one.unsubscribe();
+
+      expect(sent.map((m) => m.name)).toEqual(['subscribeSessionStorage']);
+      expect(first.mock.calls).toEqual([[1], [1]]);
+      expect(second.mock.calls).toEqual([[1], [1]]);
     });
 
     it('unsubscribes through the background thread', async () => {

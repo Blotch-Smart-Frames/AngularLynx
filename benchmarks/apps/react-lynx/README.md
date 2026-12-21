@@ -32,13 +32,13 @@ xcrun simctl launch <udid> com.angularlynx.bench.reactlynx
 
 ### The mount benchmark screen
 
-The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of the tabs, and never renders them or fetches the list, when its launch names one with `BENCH_SCREEN` in its environment: the benchmark's probe hands it to the page as the `benchScreen` global prop (`src/App.tsx`), so one build opens on every screen, as `ios_session.py` launches it. A launch that names none (Instruments', Android's) opens on the one the build was made with:
+The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of the tabs, and never renders them or fetches the list, when its launch names one with `BENCH_SCREEN` in its environment: the benchmark's probe hands it to the page as the `benchScreen` global prop (`src/App.tsx`), so one build opens on every screen, as the iOS harnesses launch it. A launch that names none (Android's) opens on the one the build was made with:
 
 ```sh
 BENCH_SCREEN='mount?kind=view&count=1500' APP_ID=com.angularlynx.bench.reactlynx.mount npm run build:ios
 ```
 
-A screen with no name, `?handler=main-thread`, opens the tabs with a main-thread heart on each row (`src/components/FavoriteButton.tsx`), for the first-tap benchmark's main-thread build (`harness/ios_tap_session.py --handler main-thread`).
+A screen with no name, `?handler=main-thread`, opens the tabs with a main-thread heart on each row (`src/components/FavoriteButton.tsx`), which `harness/ios_tap_session.py --handler main-thread` launches the first-tap benchmark on.
 
 `kind` is `view`, `text` or `image`, `count` any number (the SPEC uses 1500 and 5000; on the Simulator, `harness/ios_mount.py` runs 1500 and 15000). The screen marks `MountStart` as it starts rendering and `Fully Drawn` after the commit that shows all `count` elements (see "Marks" below). A different `APP_ID` per variant lets them sit beside the Pokédex build on one device.
 

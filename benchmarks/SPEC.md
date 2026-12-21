@@ -117,10 +117,10 @@ its own native code: the Expo apps' startup module as a constant
 app's view controller as a global its page reads, Flutter's runner through
 `dart:ffi` (Dart's `Platform.environment` is empty on iOS), and for the Lynx apps the probe, which adds it to
 the shell's global props as `benchScreen` (`harness/probe/BenchProbe.m`,
-"Screen"). `ios_session.py` launches the apps that way.
+"Screen"). The iOS harnesses launch the apps that way (`ios_session.py`,
+`ios_mount.py`, `ios_tap.py`, xctrace's `--env` for the last two).
 
-A launch that names none, such as Instruments' (`ios_mount.py`,
-`ios_tap.py`) or Android's, opens on the screen the app was built with:
+A launch that names none, such as Android's, opens on the screen the app was built with:
 `BENCH_SCREEN` set at build time (`EXPO_PUBLIC_BENCH_SCREEN` for the Expo
 apps), or the tabs. The rows screen is always a build of its own
 (`BENCH_SCREEN=rows` when it's built): its instrument wraps the renderer

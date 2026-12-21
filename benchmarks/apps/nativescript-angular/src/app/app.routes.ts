@@ -17,7 +17,7 @@ const launched = isIOS
 /**
  * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`: the launch's,
  * or else the one fixed when webpack bundles (BENCH_SCREEN), for the harnesses that launch the app
- * with nothing to say which (Instruments, Android). Neither, and the app starts on the tabs as the
+ * with nothing to say which (a launch from the home screen, Android). Neither, and the app starts on the tabs as the
  * reference does.
  */
 const BENCH_SCREEN = (launched || __BENCH_SCREEN__).replace(/^\/+/, '');

@@ -125,7 +125,7 @@ xcrun devicectl device install app --device <device UDID> \
 A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
 mount screen: `ios/App/App/ViewController.swift` puts it in the page as a global before the page's
 scripts run, which `src/app/data/config.ts` reads, so one build opens on every mount screen, as
-`ios_session.py` launches it. A launch that names none, such as Instruments', opens on the screen
+`ios_session.py` launches it. A launch that names none, such as a launch from the home screen, opens on the screen
 the web app was built with: `BENCH_SCREEN` set when the web app is built, such as
 `BENCH_SCREEN='mount?kind=view&count=1500' node scripts/build.mjs`, then the same `xcodebuild`.
 `kind` is `view`, `text` or `image`, and `count` any number (the benchmark uses 1500 and 5000).

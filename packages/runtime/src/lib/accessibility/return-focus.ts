@@ -95,9 +95,25 @@ const firstStop = (root: ElementRef): ElementRef | undefined => {
  * The element a reader stops on for `element`. A control's tap is often
  * handled beside its stop: `ui-button`'s host listens, and the `<text>` in it
  * is what TalkBack and VoiceOver focus. Android refuses any other element.
+ *
+ * A stop around `element` is looked for no higher than `boundary`, the modal
+ * still open over the rest. One above it is under that modal on the screen:
+ * an overlay's content is drawn in a window of its own, not inside the
+ * elements around it, so sending the reader there would take it out of the
+ * modal, to something the modal covers.
  */
-const stopFor = (element: ElementRef): ElementRef | undefined =>
-  firstStop(element) ?? upFrom(element).find(isStop);
+const stopFor = (
+  element: ElementRef,
+  boundary?: LynxElement,
+): ElementRef | undefined => {
+  const inside = firstStop(element);
+  if (inside) return inside;
+  for (const el of upFrom(element)) {
+    if (isStop(el)) return el;
+    if (boundary && __GetElementUniqueID(el) === boundary.uniqueId) break;
+  }
+  return undefined;
+};
 
 const matches = (selector: string): ElementRef[] => {
   writePendingClasses();
@@ -208,7 +224,7 @@ class ModalFocus implements ReturnFocus {
     ].find(
       (element) => isShowing(element) && (!top || isWithin(top.#host, element)),
     );
-    return found && stopFor(found);
+    return found && stopFor(found, top && top.#host);
   }
 
   /**

@@ -147,7 +147,7 @@ exist in such a launch, and the screen reports `TTFD` (and `MountEnd`) after the
 all `count` elements. The rows screen still needs a build of its own (`EXPO_PUBLIC_BENCH_SCREEN=rows`),
 whose bundle has the instrument.
 
-A launch that names no screen, such as Instruments', opens on the one the bundle was built with:
+A launch that names no screen, such as a launch from the home screen, opens on the one the bundle was built with:
 `EXPO_PUBLIC_BENCH_SCREEN`. Give such a build its own bundle ID so it installs beside the main
 app:
 

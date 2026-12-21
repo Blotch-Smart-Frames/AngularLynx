@@ -1,6 +1,6 @@
 """Tests for how ios_launch.py reads a trace's Points of Interest events into
-fully drawn and the mount's duration (python3 -m unittest discover -s
-benchmarks/harness -p '*_test.py')."""
+fully drawn and the mount's duration, and for the screens its launches name
+(python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 
 import os
 import sys
@@ -64,6 +64,38 @@ class MarksTest(unittest.TestCase):
         self.assertEqual(ios_launch.mount_ms(500_000_000, None), "")
         self.assertEqual(ios_launch.mount_ms(None, 200_000_000), "")
         self.assertEqual(ios_launch.mount_ms(200_000_000, 500_000_000), "")
+
+
+class ParseScreensTest(unittest.TestCase):
+    APPS = [("angular-lynx:1500", "com.angularlynx.bench.angularlynx"), ("react-lynx", "com.angularlynx.bench.rival")]
+
+    def test_each_apps_screen_up_to_the_first_equals_sign(self):
+        envs = ios_launch.parse_screens(
+            ["angular-lynx:1500=mount?kind=view&count=1500", "react-lynx=tap?handler=main-thread"], self.APPS
+        )
+        self.assertEqual(
+            envs,
+            {
+                "angular-lynx:1500": {"BENCH_SCREEN": "mount?kind=view&count=1500"},
+                "react-lynx": {"BENCH_SCREEN": "tap?handler=main-thread"},
+            },
+        )
+
+    def test_none_leaves_every_app_on_its_builds_screen(self):
+        self.assertEqual(ios_launch.parse_screens(None, self.APPS), {})
+
+    def test_refuses_a_name_no_app_has(self):
+        with self.assertRaises(SystemExit):
+            ios_launch.parse_screens(["angular-lynx=tap"], self.APPS)
+
+    def test_refuses_one_without_a_screen(self):
+        for value in ("react-lynx", "react-lynx="):
+            with self.assertRaises(SystemExit):
+                ios_launch.parse_screens([value], self.APPS)
+
+    def test_names_the_screen_in_the_recordings_options(self):
+        env = ios_launch.parse_screens(["react-lynx=mount?kind=view&count=1500"], self.APPS)["react-lynx"]
+        self.assertEqual(ios_launch.env_args(env), ["--env", "BENCH_SCREEN=mount?kind=view&count=1500"])
 
 
 if __name__ == "__main__":

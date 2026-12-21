@@ -4,6 +4,8 @@ import {
   FirstTapTable,
   LaunchCharts,
   MountTable,
+  RowsCharts,
+  RowsTable,
   ScrollCharts,
   SessionTable,
   SizeTable,
@@ -14,7 +16,7 @@ import {
 
 # Benchmarks
 
-How AngularLynx compares with the same app built in seven other frameworks, on a real iPhone: how fast it starts, builds a big screen and scrolls.
+How AngularLynx compares with the same app built in seven other frameworks, on a real iPhone: how fast it starts, builds a big screen, changes a long list and scrolls.
 
 - **Each app** is the same Pokédex app, built for release.
 - **Each chart** has a bar for every app, and one for AngularLynx, from the session that measured the most of them.
@@ -42,6 +44,15 @@ How much memory each app takes once its first screen is up.
 How long until a screen of 5,000 elements is drawn, from launch. Pick a kind of element.
 
 <Comparison measure="mount" />
+
+### Changing a list of 1,000 rows
+
+Angular Native's own benchmark, from its repository: 1,000 rows, then js-framework-benchmark's steps (replace, update, select, swap, remove, append, clear).
+
+- **AngularLynx is faster on eight of the nine steps,** taking 8% (replace 1,000) to 80% (change one label) less time.
+- **Clearing the list takes it 48% longer:** about 55 ms against Angular Native's 37 ms.
+
+See [every step](#rows) below.
 
 ### Scrolling {#scrolling-at-a-glance}
 
@@ -117,6 +128,43 @@ Each app was built to open on a screen of 1,500 or 5,000 plain views, texts or i
 - **The phone was warmer for some apps on 18 December.** iOS said "fair", a little warm, through NativeScript Angular's and Ionic Angular's screens, and half of Angular Native's. AngularLynx's and Flutter's ran at "nominal".
 
 Ionic Angular's mark comes from its web page. So it may come before WebKit has drawn every element (see [Limits](#limits)).
+
+</Accordion>
+
+### Angular Native's 1,000-row benchmark {#rows}
+
+<Accordion heading="rows" title="Every step of every launch, AngularLynx against Angular Native">
+
+The benchmark Angular Native uses for its own renderer, from its canary app. The screen builds 1,000 rows, each a view holding a text. Then, every 400 ms, it takes [js-framework-benchmark](https://github.com/krausest/js-framework-benchmark)'s steps:
+
+1. Replace all 1,000 rows
+2. Update every 10th row's label
+3. Select a row
+4. Change one row's label
+5. Swap two rows
+6. Remove a row
+7. Append 1,000 rows
+8. Clear the list
+
+Each step is timed in the app, from its start to the commit that hands its changes to native. AngularLynx's app ports the screen line for line (see [Method](#method-rows)).
+
+- **AngularLynx is faster on every step but clearing the list,** taking 8% to 80% less time. Building 1,000 rows took it about 136 ms, against Angular Native's 185 ms.
+- **The small changes show the biggest gap.** Changing one label took AngularLynx about 11 ms, against 56 ms. Selecting, swapping and removing a row each take it about half as long.
+- **Clearing takes AngularLynx 48% longer:** about 55 ms, against 37 ms.
+  - AngularLynx removes each row with its own native call: about 2,000 calls.
+  - Angular Native draws with Fabric, React Native's renderer, which empties the list in 9.
+- **AngularLynx spends less time in its renderer on every step but clearing.** On the mount, 67 ms against 140 ms.
+- **It spends more time in native calls on the big steps.** On the mount, 70 ms against 45 ms. It makes about 3 times as many calls: 19 per row, against Fabric's 6. So the native column isn't a like-for-like split.
+
+<RowsCharts />
+
+<RowsTable />
+
+- **Times are in milliseconds.** **Renderer** is the step's time outside the native calls, and **Native** the time inside them. **Calls** counts the native calls.
+- **Both apps stop the clock at their own commit:** Fabric's `completeRoot` in Angular Native, and in AngularLynx Lynx's flush, the call that hands native the step's changes. What either does after it, on other threads, such as drawing, is in neither number.
+- **Each app's instrument times every call it wraps,** which adds to its native column. It adds more to AngularLynx's, with three times as many calls.
+
+The CSV, with each step's created and cloned nodes, is [`rows-2026-12-18-angular-native.csv`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/results/ios/rows-2026-12-18-angular-native.csv).
 
 </Accordion>
 
@@ -344,6 +392,7 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 | **Memory**                  | Instruments' **Activity Monitor**: the app's physical footprint, in the last sample before the eight-second recording ends                         |
 | **Rendering many elements** | From dyld launching the app to the screen's fully-drawn mark, on a screen of 1,500 or 5,000 views, texts or images                                 |
 | **Scrolling**               | A UI test swipes the list up fast eleven times, and measures ten of them                                                                           |
+| **The 1,000-row benchmark** | Each step timed in the app, from its start to its commit to native, split into the time inside the native calls and the rest                       |
 | **Size**                    | The release `.app` for a phone, installed and zipped                                                                                               |
 
 **Time to fully drawn:**
@@ -374,6 +423,14 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 - Each of the other ten is measured from the finger landing until 4 seconds later, when every list has come to rest.
 - It records Apple's own scroll metric, from UIKit's signposts for a scroll view's drag and deceleration: frame rate and hitches.
 - It also records the app's CPU time on every thread, and its physical footprint.
+
+### The 1,000-row benchmark {#method-rows}
+
+- **The screen is Angular Native's,** from its repository's canary app ([`examples/canary/src/bench`](https://github.com/ng-native/ng-native/tree/8f07bba/examples/canary/src/bench), MIT). The Angular Native app runs it as it is, with the canary's own instrument.
+- **AngularLynx's app ports it line for line,** with Lynx's elements and the same styles written as CSS.
+- **Each instrument wraps the framework's native calls.** Angular Native's wraps Fabric's (`createNode`, the `clone*` methods, `appendChild`, `completeRoot`). AngularLynx's wraps Lynx's element functions on the [main thread](/guide/glossary#main-thread), up to the flush.
+- **Each launch counts only if it reports every step once, in order.** The apps take turns, ten launches each.
+- **Both apps are built for release,** in their own native app. The full description is in [what each app does](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/SPEC.md), under "Rows".
 
 ### Rules
 

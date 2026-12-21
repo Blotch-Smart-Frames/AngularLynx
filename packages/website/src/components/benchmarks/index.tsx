@@ -5,6 +5,11 @@ import {
   LAUNCHES,
   MOUNTS,
   percentile,
+  ROWS_SESSIONS,
+  ROWS_STEPS,
+  type RowsPhase,
+  type RowsSession,
+  type RowsStep,
   SCROLL_SESSIONS,
   SESSIONS,
   SIZES,
@@ -624,5 +629,205 @@ export const TapCaption = () => {
       Each row is one session, the two apps launched in turn. Release builds.{' '}
       <a href="/guide/benchmarks#responding-to-a-tap">How we measured</a>
     </p>
+  );
+};
+
+/** The rows screen's steps that build or replace all 1,000 rows. */
+const BIG_STEPS: readonly RowsPhase[] = ['mount', 'replace', 'append'];
+
+const STEP_NAMES = Object.fromEntries(ROWS_STEPS) as Record<RowsPhase, string>;
+
+/**
+ * "12.3", or "211" from 100 up, as the charts write a median.
+ */
+const decimals = (value: number) =>
+  `${value < 100 ? value.toFixed(1) : Math.round(value)}`;
+
+/**
+ * One value of every launch's step, for one app.
+ */
+const stepValues = (
+  steps: readonly RowsStep[],
+  app: string,
+  phase: RowsPhase,
+  value: (step: RowsStep) => number | undefined,
+) =>
+  steps.flatMap((step) => {
+    const v =
+      step.app === app && step.phase === phase ? value(step) : undefined;
+    return v === undefined ? [] : [v];
+  });
+
+/**
+ * One chart of some of the rows screen's steps: a row per step and app, a dot
+ * per launch, the median marked. The steps that build 1,000 rows take ten
+ * times as long as the rest, so they get a chart of their own, and the small
+ * steps' differences don't shrink to nothing on the big ones' axis.
+ */
+const RowsStepChart = ({
+  session,
+  phases,
+  step,
+}: {
+  readonly session: RowsSession;
+  readonly phases: readonly RowsPhase[];
+  /** The axis is rounded up to a whole one of these. */
+  readonly step: number;
+}) => {
+  const order = ['angular-lynx', session.rival];
+  const label = (phase: RowsPhase, app: string) =>
+    `${STEP_NAMES[phase]}, ${APPS[app]?.label ?? app}`;
+  const steps = session.steps.filter((s) => phases.includes(s.phase));
+  const xMax =
+    Math.ceil(Math.max(...steps.map((s) => s.phaseMs), step) / step) * step;
+  return (
+    <MetricChart
+      points={steps.map((s) => ({
+        app: s.app,
+        label: label(s.phase, s.app),
+        value: s.phaseMs,
+        key: `${s.app} ${s.timestamp} ${s.run} ${s.phase}`,
+      }))}
+      labels={phases.flatMap((phase) => order.map((app) => label(phase, app)))}
+      unit="ms"
+      axisLabel="Milliseconds to the step's commit"
+      xMax={xMax}
+    />
+  );
+};
+
+/**
+ * Where and when the rows sessions ran, and how many launches.
+ */
+const RowsCaption = ({ session }: { readonly session: RowsSession }) => {
+  const devices = [...new Set(session.steps.map((s) => deviceName(s.device)))];
+  const builds = [...new Set(session.steps.map((s) => s.osBuild))];
+  const thermal = [...new Set(session.steps.map((s) => s.thermalState))];
+  const battery = session.steps.flatMap((s) =>
+    s.batteryPercent === undefined ? [] : [s.batteryPercent],
+  );
+  const plugged = session.steps.some((s) => s.charging);
+  const perApp = ['angular-lynx', session.rival].map((app) => {
+    // A launch is a run and its timestamp: run numbers start again at 1 each
+    // time the harness appends to a CSV.
+    const launches = new Set(
+      session.steps
+        .filter((s) => s.app === app)
+        .map((s) => `${s.run} ${s.timestamp}`),
+    );
+    return `${APPS[app]?.label ?? app} ${launches.size}`;
+  });
+  return (
+    <p className={styles['caption']}>
+      {devices.join(', ')}, iOS {builds.join(', ')},{' '}
+      {dateRange(session.steps.map((s) => s.timestamp))}. Launches per app:{' '}
+      {perApp.join(', ')}, taking turns. Thermal state{' '}
+      {thermal.join(', ').toLowerCase()}
+      {battery.length > 0 &&
+        `, battery ${Math.min(...battery)}${
+          Math.min(...battery) === Math.max(...battery)
+            ? ''
+            : ` to ${Math.max(...battery)}`
+        }%`}
+      {plugged ? ', plugged in' : ''}. Each dot is one launch's step, timed in
+      the app from the step's start to its commit to native. Release builds.{' '}
+      <a href="/guide/benchmarks#method-rows">How we measured</a>
+    </p>
+  );
+};
+
+/**
+ * Angular Native's own 1,000-row benchmark: every step of every launch, the
+ * steps that build 1,000 rows apart from the rest.
+ */
+export const RowsCharts = () => {
+  const [session] = ROWS_SESSIONS;
+  if (!session) return null;
+  const small = ROWS_STEPS.map(([phase]) => phase).filter(
+    (phase) => !BIG_STEPS.includes(phase),
+  );
+  return (
+    <div className={styles['charts']}>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>Building 1,000 rows</figcaption>
+        <p className={styles['summary']}>
+          Mounting the first 1,000 rows, replacing them with 1,000 new ones, and
+          appending 1,000 more. Lower is better.
+        </p>
+        <RowsStepChart session={session} phases={BIG_STEPS} step={50} />
+      </figure>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          Changing rows in a list of 1,000
+        </figcaption>
+        <p className={styles['summary']}>
+          Updating every 10th row's label, selecting a row, changing one label,
+          swapping two rows, removing one, and clearing the list's 1,999 rows at
+          the end. Lower is better.
+        </p>
+        <RowsStepChart session={session} phases={small} step={10} />
+      </figure>
+      <RowsCaption session={session} />
+    </div>
+  );
+};
+
+/**
+ * The rows benchmark as a table: each step's median and p90 per app, and the
+ * medians of its time outside and inside the native calls, with how many
+ * calls it made.
+ */
+export const RowsTable = () => {
+  const [session] = ROWS_SESSIONS;
+  if (!session) return null;
+  const median = (values: readonly number[]) =>
+    values.length > 0 ? decimals(percentile(values, 0.5)) : '–';
+  return (
+    <table>
+      <thead>
+        <tr>
+          <th>App</th>
+          <th>Median / p90</th>
+          <th>Renderer</th>
+          <th>Native</th>
+          <th>Calls</th>
+        </tr>
+      </thead>
+      <tbody>
+        {/* Each step's name on a row of its own, over its apps' rows: a
+            column of names would push the native columns off a phone's
+            screen. */}
+        {ROWS_STEPS.flatMap(([phase, name]) => [
+          <tr key={phase}>
+            <th colSpan={5} scope="colgroup">
+              {name}
+            </th>
+          </tr>,
+          ...['angular-lynx', session.rival].map((app) => {
+            const values = (value: (step: RowsStep) => number | undefined) =>
+              stepValues(session.steps, app, phase, value);
+            const total = values((s) => s.phaseMs);
+            const calls = values((s) => s.nativeCalls);
+            return (
+              <tr key={`${phase}-${app}`}>
+                <td>{APPS[app]?.label ?? app}</td>
+                <td>
+                  {total.length > 0
+                    ? `${decimals(percentile(total, 0.5))} / ${decimals(percentile(total, 0.9))}`
+                    : '–'}
+                </td>
+                <td>{median(values((s) => s.rendererMs))}</td>
+                <td>{median(values((s) => s.nativeMs))}</td>
+                <td>
+                  {calls.length > 0
+                    ? Math.round(percentile(calls, 0.5)).toLocaleString('en-US')
+                    : '–'}
+                </td>
+              </tr>
+            );
+          }),
+        ])}
+      </tbody>
+    </table>
   );
 };

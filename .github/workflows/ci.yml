@@ -76,8 +76,8 @@ jobs:
   # pass (#1605). Each package's `typecheck` script runs the compiler over its
   # tests and the code they test (the runtime's tsconfig.spec.json). In a
   # newest-angular run too: Angular's types are what most of them check.
-  # After build-packages, whose turbo cache holds the package builds the E2E
-  # package's check reads the types of (packages/e2e/turbo.json).
+  # After build-packages, whose turbo cache holds the package builds most
+  # packages' checks read the types of (turbo.json's `typecheck`).
   typecheck:
     needs: build-packages
     runs-on: ubuntu-latest

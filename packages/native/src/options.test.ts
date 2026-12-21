@@ -823,7 +823,7 @@ describe('resolveAppOptions', () => {
     ['1st', 'a digit first'],
     ['', 'nothing'],
     [undefined, 'no ID at all'],
-  ])('rejects the shortcut ID %j: %s', (id) => {
+  ])('rejects the shortcut ID %j: %s', (id, _why) => {
     expect(() =>
       resolveAppOptions(
         { shortcuts: [{ id, title: 'Show photos' }] } as never,

@@ -33,6 +33,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
     "test:android": "node scripts/android-unit-tests.ts",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",

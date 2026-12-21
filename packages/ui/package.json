@@ -14,6 +14,7 @@
     "test": "ng test --no-watch",
     "test:coverage": "node scripts/test-coverage.ts",
     "test:ci:coverage": "node scripts/test-coverage.ts",
+    "typecheck": "tsc -p tsconfig.spec.json --noEmit",
     "test:ui": "ng test --ui --coverage",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",

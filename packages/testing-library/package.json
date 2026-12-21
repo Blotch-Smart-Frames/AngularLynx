@@ -33,6 +33,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:ci:coverage": "vitest run --coverage",
+    "typecheck": "tsc --noEmit",
     "test:ui": "vitest --ui --coverage.enabled=true",
     "lint": "oxlint .",
     "lint:fix": "oxlint --fix .",

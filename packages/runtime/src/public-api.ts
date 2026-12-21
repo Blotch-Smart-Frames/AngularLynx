@@ -322,6 +322,7 @@ export type {
   WithPrefixes,
 } from './lib/types/lynx-event';
 export type {
+  BeforeInputDetail,
   FrameLoadDetail,
   FrameLoadMetricsDetail,
   ImageErrorDetail,
@@ -329,6 +330,8 @@ export type {
   InputDetail,
   InputSelectionDetail,
   InputValueDetail,
+  KeyboardDetail,
+  KeyboardHeightDetail,
   ListAttachedCell,
   ListItemInfo,
   ListLayoutCompleteDetail,
@@ -344,6 +347,7 @@ export type {
   ScrollDetail,
   TextLayoutDetail,
   TextSelectionChangeDetail,
+  TextareaLineDetail,
   VideoBufferingDetail,
   VideoErrorDetail,
   VideoFirstFrameDetail,

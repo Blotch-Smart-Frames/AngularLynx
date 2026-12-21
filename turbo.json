@@ -23,8 +23,10 @@
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
+    // A package's types for another package are in that one's build (dist/),
+    // which the build, testing library, UI, rsbuild plugin and E2E checks read.
     "typecheck": {
-      "dependsOn": [],
+      "dependsOn": ["^build"],
       "outputs": []
     },
     "lint": {

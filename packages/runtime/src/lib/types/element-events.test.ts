@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
@@ -545,4 +546,25 @@ describe('element event types', () => {
       expect(reported).toEqual(errors);
     },
   );
+});
+
+describe('the event detail types', () => {
+  // The element events page tells an app to import each detail type from
+  // the package, for a handler declared apart from its template. Four of
+  // them were left out of the public API, so importing one failed to compile
+  // (issue #1609).
+  it('are all exported from the public API', () => {
+    const declared = ['element-events.ts', 'lynx-event.ts'].flatMap((file) =>
+      [
+        ...readFileSync(join(here, file), 'utf8').matchAll(
+          /^export type (\w+Detail)\b/gm,
+        ),
+      ].map(([, name]) => name!),
+    );
+    const api = readFileSync(publicApi, 'utf8');
+    expect(declared.length).toBeGreaterThan(30);
+    expect(
+      declared.filter((name) => !new RegExp(`^  ${name},$`, 'm').test(api)),
+    ).toEqual([]);
+  });
 });

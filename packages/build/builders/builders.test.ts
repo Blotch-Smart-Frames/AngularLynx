@@ -296,7 +296,9 @@ describe('application builder', () => {
     expect(passedConfig()).toMatchObject({
       environments: { lynx: {}, web: { output: { assetPrefix: '/shop/' } } },
     });
-    expect(passedConfig().environments!['lynx']).not.toHaveProperty('output');
+    expect(
+      (passedConfig()['environments'] as Record<string, unknown>)['lynx'],
+    ).not.toHaveProperty('output');
   });
 
   it('keeps the asset prefix lynx.config.ts sets over baseHref, and adds none to an app without a web environment', async () => {
@@ -314,7 +316,7 @@ describe('application builder', () => {
     await firstOutput(
       build({ browser: 'src/main.ts', baseHref: '/shop/' }, lynxOnly.rspeedy),
     );
-    expect(lynxOnly.passedConfig().environments).toEqual({
+    expect(lynxOnly.passedConfig()['environments']).toEqual({
       lynx: { dev: { assetPrefix: '/' } },
     });
   });
@@ -326,7 +328,7 @@ describe('application builder', () => {
       },
     });
     await firstOutput(build({ optimization: false }, rspeedy));
-    expect(passedConfig().environments).toEqual({
+    expect(passedConfig()['environments']).toEqual({
       lynx: { dev: { hmr: false, assetPrefix: '/' } },
     });
   });
@@ -716,7 +718,17 @@ describe("a build's asset URLs", () => {
       runApplication(
         { browser: 'src/main.ts', ...options } as never,
         fakeContext().context,
-        { importRspeedy: async () => rspeedy, importPlugin: plugin },
+        {
+          importRspeedy: async () => rspeedy,
+          importPlugin: plugin,
+          // None of these builds names a platform or a native plugin, so the
+          // builder never loads the native builder: a call fails the test.
+          importNative: async () => {
+            throw new Error(
+              'a build without --platform loaded the native builder',
+            );
+          },
+        },
       ),
     );
     expect(result).toEqual({ success: true });
@@ -1569,9 +1581,11 @@ describe('unit-test builder', () => {
       const { result, createRealm, loadConfig } = await test(
         {},
         {
-          assertSameRelease: async () => {
-            throw new Error('the app has @blotch/angular-lynx 0.0.1');
-          },
+          assertSameRelease: vi.fn<UnitTestBuilderDeps['assertSameRelease']>(
+            async () => {
+              throw new Error('the app has @blotch/angular-lynx 0.0.1');
+            },
+          ),
         },
       );
       expect(result).toEqual({
@@ -1586,9 +1600,11 @@ describe('unit-test builder', () => {
       const { result } = await test(
         {},
         {
-          assertSameRelease: async () => {
-            throw 'mismatch';
-          },
+          assertSameRelease: vi.fn<UnitTestBuilderDeps['assertSameRelease']>(
+            async () => {
+              throw 'mismatch';
+            },
+          ),
         },
       );
       expect(result).toEqual({ success: false, error: 'mismatch' });

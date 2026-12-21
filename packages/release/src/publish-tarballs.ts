@@ -6,6 +6,7 @@ import {
   parsePublishedIntegrity,
   planTarballs,
   publishPlanned,
+  registryArgs,
 } from './publish-plan.ts';
 
 /**
@@ -15,7 +16,8 @@ import {
  *   node packages/release/src/publish-tarballs.ts <dir> [--dry-run]
  *
  * Packages are published in PUBLISHABLE_PACKAGES order. Extra arguments
- * (such as --provenance) are passed through to `npm publish`.
+ * (such as --provenance) are passed through to `npm publish`, and the ones
+ * that choose a registry (--registry) to the lookup as well.
  *
  * A package whose version npm already has, from the same tarball, is
  * skipped, so running it again finishes a release that stopped part-way
@@ -47,11 +49,11 @@ const npmOptions = {
 publishPlanned(plan, {
   publishedIntegrity: (name, version) => {
     const spec = `${name}@${version}`;
-    // npm view asks the registry the workflow's setup-node points npm at,
-    // the one npm publish writes to.
+    // The same registry npm publish writes to: the one setup-node points npm
+    // at, unless the options passed through choose another.
     const result = spawnSync(
       'npm',
-      ['view', spec, 'dist.integrity', '--json'],
+      ['view', spec, 'dist.integrity', '--json', ...registryArgs(npmArgs)],
       { ...npmOptions, encoding: 'utf8' },
     );
     if (result.error) {

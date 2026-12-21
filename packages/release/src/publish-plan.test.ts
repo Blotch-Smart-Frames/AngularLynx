@@ -7,6 +7,7 @@ import {
   parsePublishedIntegrity,
   planTarballs,
   publishPlanned,
+  registryArgs,
   tarballIntegrity,
   type PlannedTarball,
 } from './publish-plan.ts';
@@ -82,6 +83,41 @@ describe('tarballIntegrity', () => {
     // `printf abc | openssl dgst -sha512 -binary | base64`
     expect(tarballIntegrity(new TextEncoder().encode('abc'))).toBe(
       'sha512-3a81oZNherrMQXNJriBBMRLm+k6JqX6iCp7u5ktV05ohkpkqJ0/BqDa6PCOj/uu9RU1EI2Q86A4qmslPpUyknw==',
+    );
+  });
+});
+
+describe('registryArgs', () => {
+  it('keeps the options that choose a registry, in both forms', () => {
+    expect(
+      registryArgs([
+        '--provenance',
+        '--registry=https://one.example/',
+        '--tag',
+        'next',
+        '--@blotch:registry',
+        'https://two.example/',
+        '--userconfig',
+        '/tmp/npmrc',
+        '--dry-run',
+      ]),
+    ).toEqual([
+      '--registry=https://one.example/',
+      '--@blotch:registry',
+      'https://two.example/',
+      '--userconfig',
+      '/tmp/npmrc',
+    ]);
+  });
+
+  it("doesn't take the next option as a registry's value", () => {
+    expect(registryArgs(['--registry', '--dry-run'])).toEqual(['--registry']);
+    expect(registryArgs(['--registry'])).toEqual(['--registry']);
+  });
+
+  it('leaves out the rest', () => {
+    expect(registryArgs(['--provenance', 'stray', '--access=public'])).toEqual(
+      [],
     );
   });
 });

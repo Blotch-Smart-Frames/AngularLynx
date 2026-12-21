@@ -62,6 +62,42 @@ export const planTarballs = (
 export const tarballIntegrity = (bytes: Uint8Array) =>
   `sha512-${createHash('sha512').update(bytes).digest('base64')}`;
 
+/**
+ * The options among `npmArgs` (the ones the script passes to `npm publish`)
+ * that choose which registry npm talks to: `--registry`, a scope's
+ * `--@scope:registry`, and `--userconfig`, whose .npmrc can set either.
+ * Both forms are kept, `--registry=<url>` and `--registry <url>`.
+ *
+ * The lookup has to ask the registry the publish writes to. Asking another
+ * would skip the packages it has, and the release would finish without them
+ * ever reaching the one it names.
+ */
+export const registryArgs = (npmArgs: readonly string[]): string[] => {
+  const picked: string[] = [];
+  for (let index = 0; index < npmArgs.length; index++) {
+    const arg = npmArgs[index]!;
+    const name = /^--([^=]+)/.exec(arg)?.[1];
+    if (
+      name === undefined ||
+      !(
+        name === 'registry' ||
+        name.endsWith(':registry') ||
+        name === 'userconfig'
+      )
+    ) {
+      continue;
+    }
+    picked.push(arg);
+    // The value is the next argument unless it was written with `=`.
+    const next = npmArgs[index + 1];
+    if (!arg.includes('=') && next !== undefined && !next.startsWith('-')) {
+      picked.push(next);
+      index++;
+    }
+  }
+  return picked;
+};
+
 /** What `npm view <name>@<version> dist.integrity --json` gave back. */
 export type NpmViewResult = {
   readonly status: number | null;

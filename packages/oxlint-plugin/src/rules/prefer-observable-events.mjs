@@ -145,11 +145,12 @@ export default {
       context.sourceCode.getCommentsBefore(member).some(
         // TSDoc only (`/** @deprecated */`): TypeScript and editors don't
         // read the tag in a plain block comment, so nothing warns the
-        // caller.
+        // caller. And only as a tag, at the start of a line, as TSDoc reads
+        // one, not a mention of it in a sentence.
         (comment) =>
           comment.type === 'Block' &&
           comment.value.startsWith('*') &&
-          /@deprecated\b/.test(comment.value),
+          /^\s*\*?\s*@deprecated\b/m.test(comment.value),
       );
 
     const check = (node) => {

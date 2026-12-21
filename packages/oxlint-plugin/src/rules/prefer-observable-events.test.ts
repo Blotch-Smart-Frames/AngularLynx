@@ -226,6 +226,15 @@ class Events {
       errors: [error('on')],
     },
     {
+      name: 'a TSDoc comment that mentions the tag without being one',
+      code: `@Injectable()
+class Modules {
+  /** Use \`@deprecated\` to flag members, once events() replaces on(). */
+  on(callback: () => void): void {}
+}`,
+      errors: [error('on')],
+    },
+    {
       name: 'a plain block comment saying deprecated is not TSDoc',
       code: `@Injectable()
 class Modules {

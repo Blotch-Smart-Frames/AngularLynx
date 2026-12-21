@@ -329,6 +329,15 @@ describe('LynxSessionStorage', () => {
       expect(unsubscribeSessionStorageMock).toHaveBeenCalledWith('theme', 42);
     });
 
+    it('unsubscribe ignores a handle whose key differs from the one handed out', () => {
+      const service = new LynxSessionStorage();
+      const sub = service.subscribe('count', vi.fn());
+
+      service.unsubscribe({ key: 'other', listenerId: sub.listenerId });
+
+      expect(unsubscribeSessionStorageMock).not.toHaveBeenCalled();
+    });
+
     it("unsubscribe ignores a subscription it didn't hand out", () => {
       const service = new LynxSessionStorage();
 

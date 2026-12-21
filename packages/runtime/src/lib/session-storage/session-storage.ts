@@ -78,8 +78,15 @@ export class LynxSessionStorage {
    * with the last of them.
    */
   readonly #keyChanges = new Map<string, KeyChanges>();
-  /** What the deprecated {@link subscribe} handed out, by its listener ID. */
-  readonly #callbackSubscriptions = new Map<number, Subscription>();
+  /**
+   * What the deprecated {@link subscribe} handed out, by its listener ID,
+   * with the key it was for: {@link unsubscribe} ends one only for a handle
+   * whose key matches too, as it did when each key had its own listeners.
+   */
+  readonly #callbackSubscriptions = new Map<
+    number,
+    { readonly key: string; readonly subscription: Subscription }
+  >();
   #nextId = 0;
   /**
    * Set once the injector that made the service is destroyed, such as when
@@ -356,7 +363,7 @@ export class LynxSessionStorage {
   ): SessionStorageSubscription {
     const listenerId = this.#nextId++;
     const subscription = this.changes<T>(key).subscribe(callback);
-    this.#callbackSubscriptions.set(listenerId, subscription);
+    this.#callbackSubscriptions.set(listenerId, { key, subscription });
     // Forgets it however it ends: here, or when the app is destroyed. One
     // that has already ended, made after that, runs this at once.
     subscription.add(() => this.#callbackSubscriptions.delete(listenerId));
@@ -370,7 +377,8 @@ export class LynxSessionStorage {
    * `unsubscribe()`.
    */
   unsubscribe(subscription: SessionStorageSubscription): void {
-    this.#callbackSubscriptions.get(subscription.listenerId)?.unsubscribe();
+    const issued = this.#callbackSubscriptions.get(subscription.listenerId);
+    if (issued?.key === subscription.key) issued.subscription.unsubscribe();
   }
 
   /**

@@ -42,7 +42,8 @@ Lynx provides native modules and the module registry only on the [background thr
 - **Results are copied as JSON**, and arrive as a promise.
 - **Callbacks you pass,** such as a listener or a native method's callback, are called back on the main thread with their arguments copied as JSON. Setting a signal in one updates the screen.
 - **A listener you remove is let go.** This holds for a function you pass only to a module's `addListener()`, such as `GlobalEventEmitter`'s. Each `addListener(event, listener)` counts once, on every event. Once `removeListener(event, listener)` or `removeAllListeners()` has removed them all, the main thread forgets the listener. Then it, and what it holds, can be garbage collected, and an event already on its way doesn't call it.
-- **Every other function you pass is kept while the page is open,** since the host can call it at any time. That covers a native method's callback, `on()`'s callback and a registered module's methods. A listener you've also passed one of those ways is kept too. Once the host won't call one again, such as a callback that has answered its request, [`release()`](#lynxnativemodulerelease) lets it go.
+- **A bridge event's listener goes with its last subscription.** Once nothing is subscribed to [`events(name)`](#lynxnativemoduleevents), the main thread lets go of the listener, as it does a removed one.
+- **Every other function you pass is kept while the page is open,** since the host can call it at any time. That covers a native method's callback, the deprecated `on()`'s callback and a registered module's methods. A listener you've also passed one of those ways is kept too. Once the host won't call one again, such as a callback that has answered its request, [`release()`](#lynxnativemodulerelease) lets it go.
 - **A method of an object you pass is sent on its own.** Each method of a plain object among the arguments becomes a callback, kept like the others, and the object's other fields are copied as they are when you call. So an object whose state changes later, such as an `AbortSignal`, doesn't reach the host as one. Pass plain data, and functions as arguments of their own.
 - **A module is a stand-in.** `getNativeModule()` and `getJSModule()` return an object whose methods each run on the background thread and return a promise of the result.
 
@@ -57,13 +58,38 @@ call<T = unknown>(name: string, params?: Record<string, unknown>): Promise<T | u
 
 Calls the host's bridge method `name` with `params`, which defaults to `{}`. Resolves with the first value the host passes back, or `undefined` when there is no bridge.
 
-### `LynxNativeModule.on()`
+### `LynxNativeModule.events()`
 
 ```typescript
-on(name: string, callback: (...args: unknown[]) => void): void;
+events<T extends unknown[] = unknown[]>(name: string): Observable<T>;
 ```
 
-Listens for the bridge event `name` from the host. `callback` gets the event's arguments, copied as JSON. There's no way to stop listening, but [`release(callback)`](#lynxnativemodulerelease) lets go of `callback`, after which the event reaches nothing.
+Emits each bridge event `name` that the host sends through `NativeModules.bridge`, as the array of arguments it was sent with, copied as JSON. Type the arguments with `T`. End the subscription as you'd end any `Observable`, with `takeUntilDestroyed()` or `unsubscribe()`:
+
+```typescript title="src/app/links.ts"
+import { Service, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router } from '@angular/router';
+import { LynxNativeModule } from '@blotch/angular-lynx';
+
+@Service()
+export class Links {
+  readonly #router = inject(Router);
+
+  constructor() {
+    inject(LynxNativeModule)
+      .events<[url: string]>('onDeepLink')
+      .pipe(takeUntilDestroyed())
+      .subscribe(([url]) => void this.#router.navigateByUrl(url));
+  }
+}
+```
+
+The subscriptions to one event share a single listener on the bridge. When the last of them ends, the main thread lets go of that listener, and of what reached the subscriptions through it, so you don't call `release()` for events. Lynx's bridge has no way to take a listener off, so the background thread keeps it but stops passing the event on. A later subscription gives the bridge a new listener.
+
+It never errors, and completes when the app is destroyed. Without a bridge, such as in the web preview or a spec, it never emits.
+
+**`on(name, callback)` is deprecated.** It calls `callback` with each event's arguments, and has no way to stop: `callback` is kept while the page is open, until you pass it to [`release()`](#lynxnativemodulerelease). Subscribe to `events(name)` instead.
 
 ### `LynxNativeModule.release()`
 
@@ -71,7 +97,7 @@ Listens for the bridge event `name` from the host. `callback` gets the event's a
 release(callback: (...args: any[]) => unknown): void;
 ```
 
-Lets go of `callback`, a function you passed to a native or JavaScript module's method or to `on()`, once the host won't call it again. It, and what it holds, can then be garbage collected, and the host calling it reaches nothing. Pass the function itself. Until you release it, it's kept while the page is open, so a module that answers each request through a new callback keeps every one of them, with the answers they closed over:
+Lets go of `callback`, a function you passed to a native or JavaScript module's method or to the deprecated `on()`, once the host won't call it again. It, and what it holds, can then be garbage collected, and the host calling it reaches nothing. Pass the function itself. Until you release it, it's kept while the page is open, so a module that answers each request through a new callback keeps every one of them, with the answers they closed over:
 
 ```typescript
 const modules = inject(LynxNativeModule);

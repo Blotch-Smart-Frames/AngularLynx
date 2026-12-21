@@ -834,6 +834,30 @@ describe('callOnBackground()', () => {
         expect(callbacks()).toEqual([{ id: 4, args: ['app://home', 2] }]);
       });
 
+      // Lynx's bridge has no off(), so a listener LynxNativeModule.events()
+      // let go of is still called with each event (issue #1491).
+      it("sends nothing from a bridge listener's stand-in once the main thread lets go of it", async () => {
+        let listener: (...args: unknown[]) => void = () => {};
+        vi.stubGlobal('NativeModules', {
+          bridge: {
+            call: vi.fn(),
+            on: (_name: string, fn: (...args: unknown[]) => void) =>
+              (listener = fn),
+          },
+        });
+        const { send, callbacks } = await loadBackground();
+        await send('nativeBridgeOn', [
+          'onDeepLink',
+          { __angularLynxCallback: 4 },
+        ]);
+        listener('app://home');
+
+        await send('releaseFunctions', [[4]]);
+        listener('app://later');
+
+        expect(callbacks()).toEqual([{ id: 4, args: ['app://home'] }]);
+      });
+
       it('calls a native module method on the module, with stand-ins for callbacks', async () => {
         const device = {
           level: 0.5,

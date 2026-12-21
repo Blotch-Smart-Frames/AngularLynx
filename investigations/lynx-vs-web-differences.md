@@ -6196,7 +6196,7 @@ open() {
 
 Until October 2026 this didn't work either: the background thread listened for `runOnBackground` requests on `lynx.getJSContext()` instead of `lynx.getCoreContext()` (see the RuntimeProxy API summary above), so requests never arrived and the promise never settled. The fix is in `packages/runtime/src/lib/global-callbacks.ts`. It was found by running an Angular bundle in a Sparkling app on the iOS Simulator and an Android emulator.
 
-For the host's own native modules, `LynxNativeModule` now does this for you (issue #81): `call()`, `on()`, `getNativeModule()` and `getJSModule()` send their calls through `callOnBackground()` (`packages/runtime/src/lib/background-call.ts`), and callbacks come back to the main thread. A module from `getNativeModule()` is a proxy, so its methods return promises. A library that reads `NativeModules` itself, such as `sparkling-navigation`, still needs the `backgroundFn` above.
+For the host's own native modules, `LynxNativeModule` now does this for you (issue #81): `call()`, `events()`, `on()`, `getNativeModule()` and `getJSModule()` send their calls through `callOnBackground()` (`packages/runtime/src/lib/background-call.ts`), and callbacks come back to the main thread. A module from `getNativeModule()` is a proxy, so its methods return promises. A library that reads `NativeModules` itself, such as `sparkling-navigation`, still needs the `backgroundFn` above.
 
 Since issue #81, nothing of the Angular app runs on the background thread at all: before, a constructor that called `NativeModules` reached the host from the background thread's copy of the app, and the main thread's copy did nothing.
 

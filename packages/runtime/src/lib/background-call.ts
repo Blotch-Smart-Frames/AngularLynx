@@ -339,6 +339,11 @@ const restoreFunctions = (value: unknown): unknown => {
     let standIn = standIns.get(id);
     if (!standIn) {
       standIn = (...args: unknown[]) => {
+        // Let go of by the main thread (releaseFunctions), which has forgotten
+        // the function: sending would cross threads to reach nothing. Lynx's
+        // bridge has no off(), so a listener LynxNativeModule.events() let go
+        // of stays on it, and is called with every event after.
+        if (standIns.get(id) !== standIn) return;
         try {
           (lynx as any).getCoreContext().dispatchEvent({
             type: CALLBACK_EVENT,

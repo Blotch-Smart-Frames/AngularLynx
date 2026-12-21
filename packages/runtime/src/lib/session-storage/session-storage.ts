@@ -227,6 +227,7 @@ export class LynxSessionStorage {
    */
   subscribe<T = unknown>(
     key: string,
+    // oxlint-disable-next-line @blotch/prefer-observable-events -- copies Lynx's subscribeSessionStorage(); an Observable is #1603
     callback: (value: T) => void,
   ): SessionStorageSubscription {
     if (this.#hasNativeSubscription()) {

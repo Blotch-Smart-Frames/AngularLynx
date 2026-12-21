@@ -965,6 +965,7 @@ export class LynxGeolocation {
    */
   async watchPosition(
     options: GeolocationWatchOptions,
+    // oxlint-disable-next-line @blotch/prefer-observable-events -- mirrors the web's navigator.geolocation.watchPosition(), kept in #1333
     onPosition: (position: GeolocationPosition) => void,
     config?: { readonly injector?: Injector },
   ): Promise<GeolocationWatch> {
@@ -1048,6 +1049,7 @@ export class LynxGeolocation {
    */
   async watchRegion(
     region: GeolocationRegion,
+    // oxlint-disable-next-line @blotch/prefer-observable-events -- watches as watchPosition() does, which mirrors the web's
     onChange: (event: GeolocationRegionEvent) => void,
     config?: { readonly injector?: Injector },
   ): Promise<GeolocationWatch> {

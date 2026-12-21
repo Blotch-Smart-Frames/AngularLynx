@@ -482,7 +482,7 @@
     "webSocketCookies": {
       "type": "boolean",
       "default": true,
-      "description": "Whether the iOS app's WebSocket handshakes carry the cookies the app has for the socket's host, from HTTPCookieStorage (which iOS's fetch() fills), as a browser's do. false leaves them out, for an app that sends its credentials itself, such as a bearer token. iOS only: Android's fetch() and sockets keep no cookies, so a handshake there carries none either way."
+      "description": "Whether the app's WebSocket handshakes carry the cookies the app has for the socket's host, the ones its fetch() stored (HTTPCookieStorage on iOS, the shell's cookie store on Android, where a handshake also stores a Set-Cookie it's answered with), as a browser's do. false leaves them out, for an app that sends its credentials itself, such as a bearer token."
     },
     "storeReview": {
       "type": "boolean",

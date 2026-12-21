@@ -8,6 +8,7 @@ import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableArray
 import com.lynx.tasm.behavior.LynxContext
+import okhttp3.CookieJar
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -43,10 +44,11 @@ import java.util.concurrent.TimeUnit
  * connected and finished its opening handshake 240 seconds after
  * `connect` fails the same way, as on iOS and in Chromium.
  *
- * A handshake sends no cookies: the client has no `CookieJar`, as Lynx's
- * own `fetch()` (LynxHttpService's OkHttp) has none, so the app has no
- * cookie store to send them from. The iOS module sends the ones its
- * `fetch()` stored, unless angular.json's `webSocketCookies` is false.
+ * A handshake sends the app's cookies for the socket's host, the ones
+ * `fetch()` stored (Cookies.kt), and stores a `Set-Cookie` it's answered
+ * with, as a browser's does. `"webSocketCookies": false` in angular.json,
+ * which the generator writes into the app's resources, does neither, as on
+ * iOS, where a handshake never stores one.
  *
  * Only an app whose code names `WebSocket` has it: the generator deletes
  * this file, and the lines between MainActivity's `// angular-lynx:websocket`
@@ -101,10 +103,15 @@ class WebSocketModule : LynxContextModule {
     // the call, and an open socket keeps its call running, so past the
     // dispatcher's 64 (maxRequests) a new socket would wait in its queue
     // with no limit at all.
+    // OkHttp sends and stores a handshake's cookies through the client's
+    // jar, as for any request.
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .followRedirects(false)
+        .cookieJar(
+            if (mLynxContext.resources.getBoolean(R.bool.websocket_cookies)) Cookies.store else CookieJar.NO_COOKIES,
+        )
         .build()
 
     // Runs the sockets' deadlines; a removed one lets go of its socket.

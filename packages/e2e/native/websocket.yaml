@@ -8,6 +8,8 @@
 # webSocket(), which finds the global itself. A handshake the server
 # redirects fails, as does one whose server chooses none of the subprotocols
 # asked for, and a close() just after a 1.5 MB send waits for its bytes.
+# The cookie the static server sets through fetch() goes back with the next
+# fetch() and with a socket's handshake, as a browser sends it (issue #1541).
 # Then it holds a socket open through the home screen: once the app is back,
 # it echoes, or it reports the close the platform gave it while it was away,
 # as iOS may end a suspended app's connections.
@@ -60,6 +62,14 @@ appId: ${APP_ID}
 - assertVisible:
     text: 'Queued: waiting yes, closed 4000 clean, server received 1500000'
     label: A close() just after a 1.5 MB send closes only once the server has had every byte
+- tapOn: 'Cookie: tap'
+- extendedWaitUntil:
+    visible: 'Cookie: .*socket .*'
+    timeout: 15000
+    label: Wait for the cookie check to end (on failure the "Cookie:" line says which request went without it)
+- assertVisible:
+    text: 'Cookie: fetch sent it, socket sent it'
+    label: The cookie fetch() stored went back with the next fetch() and with the socket's handshake
 - takeScreenshot: websocket
 - tapOn: 'Hold: tap'
 - extendedWaitUntil:

@@ -88,18 +88,44 @@ const echoContentTypes = (
 };
 
 /**
+ * The socket page's cookie check (fixtures/websocket.ts): `?set=<value>`
+ * answers with a `Set-Cookie` for `e2e=<value>`, which the app's networking
+ * should store, and every request is answered with the `Cookie` header it
+ * arrived with, as `{ reply }`, `(none)` without one (issue #1541).
+ */
+const answerCookie = (request: IncomingMessage, response: ServerResponse) => {
+  const value = new URL(
+    request.url ?? '/',
+    'http://localhost',
+  ).searchParams.get('set');
+  response
+    .writeHead(200, {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+      ...(value === null
+        ? {}
+        : {
+            'Set-Cookie': `e2e=${encodeURIComponent(value)}; Path=/; Max-Age=600`,
+          }),
+    })
+    .end(JSON.stringify({ reply: request.headers.cookie ?? '(none)' }));
+};
+
+/**
  * A minimal static file server for the render tests (Layer 3) and the native
  * tests (Layer 6). Routes are checked in order: `{ path, file }` serves one
  * file at exactly that URL path, `{ prefix, dir }` serves a directory, and
  * `{ echo }` answers requests to that path with their `Content-Type`
- * headers, and `{ socket }` takes a WebSocket at that path, which echoes
- * its messages (echo-socket.ts).
+ * headers, `{ cookie }` sets a cookie and answers with the ones a request
+ * sent (answerCookie), and `{ socket }` takes a WebSocket at that path,
+ * which echoes its messages (echo-socket.ts).
  */
 export const serveStatic = (
   routes: readonly (
     | { path: string; file: string }
     | { prefix: string; dir: string }
     | { echo: string }
+    | { cookie: string }
     | { socket: string }
   )[],
   {
@@ -136,6 +162,11 @@ export const serveStatic = (
     if (routes.some((route) => 'echo' in route && route.echo === urlPath)) {
       onRequest?.(`echo ${request.method} ${request.url}`);
       echoContentTypes(request, response);
+      return;
+    }
+    if (routes.some((route) => 'cookie' in route && route.cookie === urlPath)) {
+      onRequest?.(`cookie ${request.method} ${request.url}`);
+      answerCookie(request, response);
       return;
     }
     const file = resolveFile(urlPath);
@@ -217,6 +248,8 @@ export const HTTP_DATA = {
       file: path.join(import.meta.dirname, '../fixtures/audio.m4a'),
     },
     { echo: '/e2e-echo' },
+    // The socket page's cookie check (fixtures/websocket.ts).
+    { cookie: '/e2e-cookie' },
     // The socket page's echo server (fixtures/websocket.ts,
     // native/websocket.yaml).
     { socket: '/e2e-socket' },

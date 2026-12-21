@@ -103,6 +103,15 @@ describe('the echo socket', () => {
     });
   });
 
+  it('says which cookies the handshake carried', async () => {
+    const socket = await connect();
+    const reply = next(socket);
+    socket.send('cookie');
+    // Node's WebSocket sends no cookies.
+    expect((await reply).data).toBe('cookie (none)');
+    socket.close();
+  });
+
   it("says how the client answered the server's close", async () => {
     const socket = await connect();
     const end = closed(socket);

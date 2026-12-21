@@ -148,6 +148,68 @@ describe('background calls under the testing library', () => {
     expect(held.deref()).toBeUndefined();
   });
 
+  // on() kept its callback for the page's lifetime, with no way to stop
+  // listening but release() (issue #1491). Ending the subscription lets go of
+  // the listener, and of what reached the subscription with it.
+  it('lets go of a bridge event listener once its subscription ends', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    const env = (globalThis as any).lynxTestingEnv;
+    const background = env.backgroundThread.globalThis;
+    const listeners: Array<(...args: unknown[]) => void> = [];
+    const modules = background.NativeModules;
+    background.NativeModules = {
+      ...modules,
+      bridge: {
+        call: () => {},
+        on: (_name: string, fn: (...args: unknown[]) => void) =>
+          listeners.push(fn),
+      },
+    };
+    /**
+     * Bridge events arrive on the background thread, whose stand-in for the
+     * listener calls the main thread's, so they're sent from it.
+     */
+    const emit = (url: string) => {
+      env.switchToBackgroundThread();
+      try {
+        for (const listener of listeners) listener(url);
+      } finally {
+        env.switchToMainThread();
+      }
+    };
+    try {
+      const seen: string[] = [];
+      let held!: WeakRef<object>;
+      /**
+       * Made in a function of its own: what the spec's closures share would
+       * keep the state alive otherwise.
+       */
+      const subscribe = () => {
+        const state = { title: 'Inbox', rows: new Uint8Array(10_000) };
+        held = new WeakRef(state);
+        return new LynxNativeModule()
+          .events<[string]>('onDeepLink')
+          .subscribe(([url]) => seen.push(`${state.title}: ${url}`));
+      };
+      const subscription = subscribe();
+      await settle();
+
+      emit('app://now');
+      await settle();
+      subscription.unsubscribe();
+      emit('app://later');
+      await settle();
+      gc();
+
+      expect(listeners).toHaveLength(1);
+      expect(seen).toEqual(['Inbox: app://now']);
+      expect(held.deref()).toBeUndefined();
+    } finally {
+      background.NativeModules = modules;
+    }
+  });
+
   it("rejects a call to a Lynx API the environment's background thread lacks", async () => {
     await expect(new LynxAccessibility().announce('Saved')).rejects.toThrow(
       'lynx.accessibilityAnnounce is not available in this environment',

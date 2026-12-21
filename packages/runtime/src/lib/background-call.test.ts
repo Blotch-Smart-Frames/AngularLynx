@@ -834,6 +834,101 @@ describe('callOnBackground()', () => {
         expect(callbacks()).toEqual([{ id: 4, args: ['app://home', 2] }]);
       });
 
+      // Lynx's bridge has no off(), so each listener handed to it stays for
+      // good: LynxNativeModule.events() gives a new one each time an event's
+      // subscriptions all end and another starts (issue #1491).
+      it('gives the bridge one listener for each event, and takes a released one off it', async () => {
+        const on = vi.fn();
+        vi.stubGlobal('NativeModules', { bridge: { call: vi.fn(), on } });
+        const { send, callbacks } = await loadBackground();
+        await send('nativeBridgeOn', [
+          'onDeepLink',
+          { __angularLynxCallback: 4 },
+        ]);
+        await send('releaseFunctions', [[4]]);
+        await send('nativeBridgeOn', [
+          'onDeepLink',
+          { __angularLynxCallback: 5 },
+        ]);
+        await send('nativeBridgeOn', ['onPush', { __angularLynxCallback: 6 }]);
+
+        on.mock.calls[0]![1]('app://home');
+
+        expect(on.mock.calls.map(([name]) => name)).toEqual([
+          'onDeepLink',
+          'onPush',
+        ]);
+        expect(callbacks()).toEqual([{ id: 5, args: ['app://home'] }]);
+      });
+
+      it('calls a listener given twice twice, as the bridge would', async () => {
+        const on = vi.fn();
+        vi.stubGlobal('NativeModules', { bridge: { call: vi.fn(), on } });
+        const { send, callbacks } = await loadBackground();
+        for (let i = 0; i < 2; i++) {
+          await send('nativeBridgeOn', [
+            'onDeepLink',
+            { __angularLynxCallback: 4 },
+          ]);
+        }
+
+        on.mock.calls[0]![1]('app://home');
+
+        expect(callbacks()).toEqual([
+          { id: 4, args: ['app://home'] },
+          { id: 4, args: ['app://home'] },
+        ]);
+      });
+
+      it('keeps a bridge listener this thread passed, which has no ID to release, while one released as the event runs reaches nothing', async () => {
+        const on = vi.fn();
+        vi.stubGlobal('NativeModules', { bridge: { call: vi.fn(), on } });
+        const { mod, send, callbacks } = await loadBackground();
+        // Called on this thread, the relay runs the handler with the
+        // function as it is.
+        const own = vi.fn(() => mod.callOnBackground('releaseFunctions', [4]));
+        await mod.callOnBackground('nativeBridgeOn', 'onDeepLink', own);
+        await send('nativeBridgeOn', [
+          'onDeepLink',
+          { __angularLynxCallback: 4 },
+        ]);
+        await send('nativeBridgeOn', [
+          'onDeepLink',
+          { __angularLynxCallback: 5 },
+        ]);
+
+        on.mock.calls[0]![1]('first');
+        on.mock.calls[0]![1]('second');
+
+        expect(own.mock.calls).toEqual([['first'], ['second']]);
+        expect(callbacks()).toEqual([
+          { id: 5, args: ['first'] },
+          { id: 5, args: ['second'] },
+        ]);
+      });
+
+      it("sends nothing from a callback's stand-in once the main thread lets go of it", async () => {
+        let done: (value: number) => void = () => {};
+        vi.stubGlobal('NativeModules', {
+          DeviceModule: {
+            watch: (callback: (value: number) => void) => (done = callback),
+          },
+        });
+        const { send, callbacks } = await loadBackground();
+        await send('callModule', [
+          'native',
+          'DeviceModule',
+          'watch',
+          [{ __angularLynxCallback: 7 }],
+        ]);
+        done(1);
+
+        await send('releaseFunctions', [[7]]);
+        done(2);
+
+        expect(callbacks()).toEqual([{ id: 7, args: [1] }]);
+      });
+
       it('calls a native module method on the module, with stand-ins for callbacks', async () => {
         const device = {
           level: 0.5,

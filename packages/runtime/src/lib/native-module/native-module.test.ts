@@ -1,5 +1,19 @@
+import { ErrorHandler, Injector, runInInjectionContext } from '@angular/core';
+import { finalize, take } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxNativeModule } from './native-module';
+
+/**
+ * A service made in an injector of its own, as the app's root injector makes
+ * it, which `destroy()` destroys as the app's is.
+ */
+const inInjector = (handleError = vi.fn()) => {
+  const injector = Injector.create({
+    providers: [{ provide: ErrorHandler, useValue: { handleError } }],
+  }) as Injector & { destroy(): void };
+  const modules = runInInjectionContext(injector, () => new LynxNativeModule());
+  return { modules, destroy: () => injector.destroy(), handleError };
+};
 
 describe('LynxNativeModule', () => {
   afterEach(() => {
@@ -22,6 +36,17 @@ describe('LynxNativeModule', () => {
       const service = new LynxNativeModule();
 
       expect(() => service.on('test', vi.fn())).not.toThrow();
+    });
+
+    it('events never emits', () => {
+      const next = vi.fn();
+
+      const subscription = new LynxNativeModule()
+        .events('test')
+        .subscribe(next);
+      subscription.unsubscribe();
+
+      expect(next).not.toHaveBeenCalled();
     });
 
     it('getNativeModule returns undefined', () => {
@@ -101,8 +126,123 @@ describe('LynxNativeModule', () => {
       const callback = vi.fn();
 
       service.on('onDeepLink', callback);
+      onMock.mock.calls[0]![1]('app://home');
 
-      expect(onMock).toHaveBeenCalledWith('onDeepLink', callback);
+      expect(onMock).toHaveBeenCalledWith('onDeepLink', expect.any(Function));
+      expect(callback).toHaveBeenCalledWith('app://home');
+    });
+
+    /**
+     * The listener the service gave the bridge `nth` (from 0).
+     */
+    const bridgeListener = (nth = 0) =>
+      onMock.mock.calls[nth]![1] as (...args: unknown[]) => void;
+
+    it('events emits each bridge event as its arguments', () => {
+      const seen: unknown[][] = [];
+
+      new LynxNativeModule()
+        .events<[string, number]>('onDeepLink')
+        .subscribe((args) => seen.push(args));
+      bridgeListener()('app://home', 2);
+
+      expect(onMock).toHaveBeenCalledWith('onDeepLink', expect.any(Function));
+      expect(seen).toEqual([['app://home', 2]]);
+    });
+
+    it('gives the bridge one listener for every subscription to an event', () => {
+      const modules = new LynxNativeModule();
+      const first = vi.fn();
+      const second = vi.fn();
+
+      modules.events('onDeepLink').subscribe(first);
+      modules.events('onDeepLink').subscribe(second);
+      modules.events('onPush').subscribe();
+      bridgeListener()('app://home');
+
+      expect(onMock.mock.calls.map(([name]) => name)).toEqual([
+        'onDeepLink',
+        'onPush',
+      ]);
+      expect(first).toHaveBeenCalledWith(['app://home']);
+      expect(second).toHaveBeenCalledWith(['app://home']);
+    });
+
+    it('stops passing events on to a subscription once it ends', () => {
+      const modules = new LynxNativeModule();
+      const kept = vi.fn();
+      const ended = vi.fn();
+      modules.events('onDeepLink').subscribe(kept);
+      const subscription = modules.events('onDeepLink').subscribe(ended);
+
+      subscription.unsubscribe();
+      bridgeListener()('app://home');
+
+      expect(kept).toHaveBeenCalledTimes(1);
+      expect(ended).not.toHaveBeenCalled();
+    });
+
+    it('hears an event again after the last subscription ended and another started', () => {
+      const modules = new LynxNativeModule();
+      const before = vi.fn();
+      const after = vi.fn();
+      modules.events('onDeepLink').subscribe(before).unsubscribe();
+
+      modules.events('onDeepLink').subscribe(after);
+      bridgeListener()('app://home');
+
+      expect(onMock).toHaveBeenCalledTimes(1);
+      expect(before).not.toHaveBeenCalled();
+      expect(after.mock.calls).toEqual([[['app://home']]]);
+    });
+
+    it('passes an event on to every subscription, even when one ends another as it hears it', () => {
+      const modules = new LynxNativeModule();
+      const later = vi.fn();
+      const once = vi.fn();
+      modules.events('onDeepLink').pipe(take(1)).subscribe(once);
+      modules.events('onDeepLink').subscribe(later);
+
+      bridgeListener()('a');
+      bridgeListener()('b');
+
+      expect(once.mock.calls).toEqual([[['a']]]);
+      expect(later.mock.calls).toEqual([[['a']], [['b']]]);
+    });
+
+    it('completes the subscriptions when the app is destroyed, and new ones at once', () => {
+      const { modules, destroy } = inInjector();
+      const complete = vi.fn();
+      const next = vi.fn();
+      modules.events('onDeepLink').subscribe({ complete });
+      modules.events('onPush').subscribe({ complete });
+
+      destroy();
+      bridgeListener()('app://home');
+      modules.events('onDeepLink').subscribe({ next, complete });
+
+      expect(complete).toHaveBeenCalledTimes(3);
+      expect(next).not.toHaveBeenCalled();
+      expect(onMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("reports a subscription's teardown that throws as the app is destroyed, and completes the others", () => {
+      const { modules, destroy, handleError } = inInjector();
+      const complete = vi.fn();
+      modules
+        .events('onDeepLink')
+        .pipe(
+          finalize(() => {
+            throw new Error('teardown');
+          }),
+        )
+        .subscribe();
+      modules.events('onDeepLink').subscribe({ complete });
+
+      destroy();
+
+      expect(complete).toHaveBeenCalled();
+      expect(handleError).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -228,6 +368,26 @@ describe('LynxNativeModule', () => {
         name: 'nativeBridgeOn',
         args: ['onDeepLink', { __angularLynxCallback: expect.any(Number) }],
       });
+    });
+
+    it('relays the listener of events() once, and lets go of it when the last subscription ends', () => {
+      const modules = new LynxNativeModule();
+      const first = modules.events('onDeepLink').subscribe();
+      const second = modules.events('onDeepLink').subscribe();
+      const id = sent()[0].args[1].__angularLynxCallback;
+
+      first.unsubscribe();
+      const whileOneIsLeft = sent().length;
+      second.unsubscribe();
+
+      expect(whileOneIsLeft).toBe(1);
+      expect(sent()).toMatchObject([
+        {
+          name: 'nativeBridgeOn',
+          args: ['onDeepLink', { __angularLynxCallback: id }],
+        },
+        { name: 'releaseFunctions', args: [[id]] },
+      ]);
     });
 
     it('swallows an on() the relay rejects', async () => {

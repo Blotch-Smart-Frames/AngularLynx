@@ -1,4 +1,5 @@
-import { Injectable } from '@angular/core';
+import { DestroyRef, ErrorHandler, inject, Injectable } from '@angular/core';
+import { Observable, type Subscriber } from 'rxjs';
 import {
   callOnBackground,
   isMainThread,
@@ -7,7 +8,37 @@ import {
   relayModuleObject,
   releaseFunction,
 } from '../background-call';
+import { completeSubscribers } from '../complete-subscribers';
 import type { NativeModuleMap, NativeModuleProxy } from './native-module.types';
+
+/**
+ * What the service completes its subscriptions with when the app is
+ * destroyed, or null when it's made outside an injection context, with
+ * `new`. Angular has no public check for one, and `inject()` throws outside
+ * it.
+ */
+const currentTeardown = (): {
+  readonly destroyRef: DestroyRef;
+  readonly errorHandler: ErrorHandler;
+} | null => {
+  try {
+    return {
+      destroyRef: inject(DestroyRef),
+      errorHandler: inject(ErrorHandler),
+    };
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The subscribers to one bridge event, and the listener the bridge was given
+ * for them, which passes each event on to all of them.
+ */
+type BridgeEventListeners = {
+  readonly listener: (...args: unknown[]) => void;
+  readonly subscribers: Set<Subscriber<unknown[]>>;
+};
 
 /**
  * Wraps the Lynx native module bridge and JS module registry as an Angular injectable.
@@ -33,8 +64,11 @@ import type { NativeModuleMap, NativeModuleProxy } from './native-module.types';
  * // Call a native method (Promise-based wrapper over bridge.call)
  * const result = await modules.call<string>('getDeviceId', {});
  *
- * // Listen for native events
- * modules.on('onDeepLink', (url) => console.log(url));
+ * // Listen for native events until the component is destroyed
+ * modules
+ *   .events('onDeepLink')
+ *   .pipe(takeUntilDestroyed())
+ *   .subscribe(([url]) => console.log(url));
  *
  * // Access a typed custom native module
  * const storage = modules.getNativeModule('NativeLocalStorageModule');
@@ -47,6 +81,30 @@ import type { NativeModuleMap, NativeModuleProxy } from './native-module.types';
  */
 @Injectable({ providedIn: 'root' })
 export class LynxNativeModule {
+  /**
+   * The subscriptions to each bridge event's {@link events}, by name, while
+   * it has any.
+   */
+  readonly #bridgeEvents = new Map<string, BridgeEventListeners>();
+  /**
+   * Set once the injector that made the service is destroyed, such as when
+   * the testing library renders another app: the app's subscriptions have
+   * completed, and a new one completes at once.
+   */
+  #destroyed = false;
+
+  constructor() {
+    const teardown = currentTeardown();
+    teardown?.destroyRef.onDestroy(() => {
+      this.#destroyed = true;
+      const subscribers = new Set<Subscriber<unknown[]>>();
+      for (const { subscribers: some } of this.#bridgeEvents.values()) {
+        for (const subscriber of some) subscribers.add(subscriber);
+      }
+      completeSubscribers(subscribers, teardown.errorHandler);
+    });
+  }
+
   #hasNativeModules(): boolean {
     return typeof NativeModules !== 'undefined' && NativeModules != null;
   }
@@ -79,13 +137,87 @@ export class LynxNativeModule {
   }
 
   /**
+   * Emits each bridge event `name` the host sends through
+   * `NativeModules.bridge`, as the array of arguments it was sent with. From
+   * the main thread, where Angular runs, the arguments are copied as JSON.
+   *
+   * Every subscription to an event shares one listener, given to the bridge
+   * by the first. Once the last of them ends, the main thread lets go of the
+   * listener, and what reached the subscriptions with it, as {@link release}
+   * would, and the event no longer crosses to the main thread. Lynx's bridge
+   * has no way to take a listener off, so the background thread gives it one
+   * listener for each event for the page's lifetime, which passes the event
+   * on to the listeners still held: a later subscription adds itself there.
+   *
+   * It never errors, and completes when the app is destroyed. Subscribe
+   * with `takeUntilDestroyed()`, as for any `Observable`, so a component's
+   * subscription ends with it. Without a bridge (the web preview, tests) it
+   * never emits.
+   *
+   * @usageNotes
+   * ```typescript
+   * constructor() {
+   *   inject(LynxNativeModule)
+   *     .events<[url: string]>('onDeepLink')
+   *     .pipe(takeUntilDestroyed())
+   *     .subscribe(([url]) => this.open(url));
+   * }
+   * ```
+   */
+  events<T extends unknown[] = unknown[]>(name: string): Observable<T> {
+    return new Observable<unknown[]>((subscriber) => {
+      if (this.#destroyed) {
+        subscriber.complete();
+        return;
+      }
+      let listeners = this.#bridgeEvents.get(name);
+      if (!listeners) {
+        const subscribers = new Set<Subscriber<unknown[]>>();
+        listeners = {
+          subscribers,
+          // Over a copy: a subscriber can end itself, or another, as it
+          // hears the event, such as with take(1).
+          listener: (...args: unknown[]) => {
+            for (const each of Array.from(subscribers)) each.next(args);
+          },
+        };
+        this.#bridgeEvents.set(name, listeners);
+        this.#listen(name, listeners.listener);
+      }
+      const { listener, subscribers } = listeners;
+      subscribers.add(subscriber);
+      return () => {
+        subscribers.delete(subscriber);
+        if (subscribers.size > 0) return;
+        // An event already on its way finds this set empty, and a later
+        // subscription makes a set and a listener of its own, so nothing
+        // hears an event twice.
+        this.#bridgeEvents.delete(name);
+        releaseFunction(listener);
+      };
+    }) as Observable<T>;
+  }
+
+  /**
    * Subscribes to a native event via `NativeModules.bridge.on()`. From the
-   * main thread, the callback gets the event's arguments copied as JSON.
+   * main thread, the callback gets the event's arguments copied as JSON, and
+   * is kept while the page is open, unless it's passed to {@link release}.
    *
    * No-op when there is no bridge.
+   *
+   * @deprecated Subscribe to {@link events} instead, and end the subscription
+   * with `takeUntilDestroyed()` or `unsubscribe()`, as for any `Observable`:
+   * that lets go of the listener without {@link release}.
    */
   on(name: string, callback: (...args: unknown[]) => void): void {
-    callOnBackground('nativeBridgeOn', name, relayFunctions(callback)).catch(
+    this.#listen(name, callback);
+  }
+
+  /**
+   * Gives the bridge `listener` for the event `name`.
+   */
+  #listen(name: string, listener: (...args: unknown[]) => void): void {
+    callOnBackground('nativeBridgeOn', name, relayFunctions(listener)).catch(
       () => {
         // Without a background thread there's no bridge to listen to.
       },
@@ -94,8 +226,8 @@ export class LynxNativeModule {
 
   /**
    * Lets go of a function this thread gave a native module's or a JS module's
-   * method, or `on()`, once the module won't call it again, such as a
-   * callback that has answered its one request. From the main thread such a
+   * method, or the deprecated `on()`, once the module won't call it again,
+   * such as a callback that has answered its one request. From the main thread such a
    * function is kept while the page is open, with everything it holds, since
    * the module could call it at any time; after this, it can be collected,
    * and the module calling it reaches nothing. A listener given to an

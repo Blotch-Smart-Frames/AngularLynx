@@ -1,8 +1,12 @@
-import { execFileSync } from 'node:child_process';
-import { readdirSync } from 'node:fs';
-import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 
 import { PUBLISHABLE_PACKAGES, REPO_ROOT } from './packages.ts';
+import {
+  parsePublishedIntegrity,
+  planTarballs,
+  publishPlanned,
+} from './publish-plan.ts';
 
 /**
  * Publishes the tarballs the E2E release gate tested, so what users install
@@ -12,6 +16,10 @@ import { PUBLISHABLE_PACKAGES, REPO_ROOT } from './packages.ts';
  *
  * Packages are published in PUBLISHABLE_PACKAGES order. Extra arguments
  * (such as --provenance) are passed through to `npm publish`.
+ *
+ * A package whose version npm already has, from the same tarball, is
+ * skipped, so running it again finishes a release that stopped part-way
+ * (see publishPlanned in publish-plan.ts).
  */
 // Parsed by hand rather than with parseArgs, which would swallow the npm
 // options this script passes through.
@@ -23,41 +31,44 @@ if (!tarballDir) {
   process.exit(1);
 }
 
-const tarballs = readdirSync(tarballDir).filter((file) =>
-  file.endsWith('.tgz'),
-);
-
-/**
- * npm pack names a tarball after the package: @scope/name@1.2.3 becomes
- * scope-name-1.2.3.tgz.
- */
-const tarballFor = (name: string) => {
-  const prefix = `${name.replace(/^@/, '').replace('/', '-')}-`;
-  // A version starts with a digit, which keeps "angular-lynx-" from also
-  // matching "angular-lynx-testing-library-".
-  const matches = tarballs.filter(
-    (file) => file.startsWith(prefix) && /^\d/.test(file.slice(prefix.length)),
-  );
-  if (matches.length !== 1) {
-    throw new Error(
-      `Expected one tarball for ${name} in ${tarballDir}, found ${matches.length}: ${matches.join(', ')}`,
-    );
-  }
-  return path.resolve(tarballDir, matches[0]!);
-};
-
 // Resolve every tarball before publishing any, so a missing one fails the
 // release before anything is public.
-const plan = PUBLISHABLE_PACKAGES.map((pkg) => ({
-  pkg,
-  tarball: tarballFor(pkg.name),
-}));
+const plan = planTarballs(
+  PUBLISHABLE_PACKAGES,
+  tarballDir,
+  readdirSync(tarballDir),
+);
 
-for (const { pkg, tarball } of plan) {
-  console.log(`\nPublishing ${pkg.name} from ${path.basename(tarball)}`);
-  execFileSync('npm', ['publish', tarball, '--access', 'public', ...npmArgs], {
-    cwd: REPO_ROOT,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-  });
-}
+const npmOptions = {
+  cwd: REPO_ROOT,
+  shell: process.platform === 'win32',
+};
+
+publishPlanned(plan, {
+  publishedIntegrity: (name, version) => {
+    const spec = `${name}@${version}`;
+    // npm view asks the registry the workflow's setup-node points npm at,
+    // the one npm publish writes to.
+    const result = spawnSync(
+      'npm',
+      ['view', spec, 'dist.integrity', '--json'],
+      { ...npmOptions, encoding: 'utf8' },
+    );
+    if (result.error) {
+      throw result.error;
+    }
+    return parsePublishedIntegrity(spec, result);
+  },
+  readTarball: (tarball) => readFileSync(tarball),
+  publish: (tarball) => {
+    execFileSync(
+      'npm',
+      ['publish', tarball, '--access', 'public', ...npmArgs],
+      {
+        ...npmOptions,
+        stdio: 'inherit',
+      },
+    );
+  },
+  log: (message) => console.log(message),
+});

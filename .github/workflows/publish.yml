@@ -94,6 +94,14 @@ jobs:
   # Skipped on a dry run rather than run with `npm publish --dry-run`: npm
   # rejects that too when the repository's version is already on the registry,
   # which it is between releases.
+  #
+  # A rerun finishes a release that stopped part-way (a network error, an npm
+  # outage, an expired token): publish-tarballs.ts skips each package npm
+  # already has at this version, so long as npm has it from the same tarball,
+  # and publishes the rest. Rerun the failed jobs rather than all of them, so
+  # this job reuses the tarballs the first attempt tested and published
+  # from; a version npm has from another build stops the rerun before it
+  # publishes anything (packages/release/README.md).
   publish:
     needs: [version, verify, ci]
     if: needs.version.outputs.dry-run != 'true'

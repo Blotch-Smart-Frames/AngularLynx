@@ -49,7 +49,8 @@ export const REPO_ROOT = path.resolve(
 // `ng add` installs `@blotch/angular-lynx-build@^<its version>` and
 // `add-testing` the testing library, which come after it, so until the whole
 // release is out a new runtime's schematics fail with ETARGET. A publish that
-// stops part-way has to be finished (#1528).
+// stops part-way has to be finished: rerunning publish.yml's failed jobs does
+// that, since publish-tarballs.ts skips what npm already has (#1528).
 export const PUBLISHABLE_PACKAGES: readonly PublishablePackage[] = [
   {
     name: '@blotch/angular-lynx',

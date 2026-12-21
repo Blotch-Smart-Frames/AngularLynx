@@ -72,6 +72,11 @@ def main():
     parser.add_argument("--runs", type=int, default=10, help="launches per app and benchmark")
     parser.add_argument("--benches", default=",".join(BENCHES), help="which, comma-separated")
     args = parser.parse_args()
+    # Only ReactLynx builds its screens with other handlers: another rival
+    # would open its ordinary screens, and its results be labeled with the
+    # handler all the same.
+    if args.handler != "default" and args.rival != "react-lynx":
+        parser.error(f"--handler {args.handler} is only built for react-lynx")
     date = datetime.date.today().isoformat()
     rival = args.rival if args.handler == "default" else f"{args.rival}-{args.handler}"
     runs = plan(args.benches.split(","), args.handler)

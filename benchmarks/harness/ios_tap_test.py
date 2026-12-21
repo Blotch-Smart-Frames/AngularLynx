@@ -114,6 +114,10 @@ class SessionTest(unittest.TestCase):
         )
         self.assertTrue(all(c[c.index("--out") + 1].endswith("-react-lynx-main-thread.csv") for c in taps))
 
+    def test_other_handlers_are_only_built_for_react_lynx(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            run_session(["--device", "PHONE", "--rival", "react-native", "--handler", "main-thread"])
+
     def test_main_thread_handlers_run_the_first_tap(self):
         commands = run_session(["--device", "PHONE", "--rival", "react-lynx", "--handler", "main-thread",
                                 "--benches", "first-tap"])

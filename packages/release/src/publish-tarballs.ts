@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 
 import { PUBLISHABLE_PACKAGES, REPO_ROOT } from './packages.ts';
 import {
-  parsePublishedIntegrity,
+  parsePublished,
   planTarballs,
   publishPlanned,
   registryArgs,
@@ -47,19 +47,19 @@ const npmOptions = {
 };
 
 publishPlanned(plan, {
-  publishedIntegrity: (name, version) => {
+  published: (name, version) => {
     const spec = `${name}@${version}`;
     // The same registry npm publish writes to: the one setup-node points npm
     // at, unless the options passed through choose another.
     const result = spawnSync(
       'npm',
-      ['view', spec, 'dist.integrity', '--json', ...registryArgs(npmArgs)],
+      ['view', spec, 'dist', '--json', ...registryArgs(npmArgs)],
       { ...npmOptions, encoding: 'utf8' },
     );
     if (result.error) {
       throw result.error;
     }
-    return parsePublishedIntegrity(spec, result);
+    return parsePublished(spec, result);
   },
   readTarball: (tarball) => readFileSync(tarball),
   publish: (tarball) => {
@@ -73,4 +73,8 @@ publishPlanned(plan, {
     );
   },
   log: (message) => console.log(message),
+  // publish.yml passes --provenance, so a skipped version must have it too.
+  requireProvenance: npmArgs.some(
+    (arg) => arg === '--provenance' || arg === '--provenance=true',
+  ),
 });

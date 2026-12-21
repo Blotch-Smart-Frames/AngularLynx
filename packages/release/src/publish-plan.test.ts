@@ -4,12 +4,13 @@ import { describe, expect, it } from 'vitest';
 
 import type { PublishablePackage } from './packages.ts';
 import {
-  parsePublishedIntegrity,
+  parsePublished,
   planTarballs,
   publishPlanned,
   registryArgs,
   tarballIntegrity,
   type PlannedTarball,
+  type PublishedVersion,
 } from './publish-plan.ts';
 
 const pkg = (name: string): PublishablePackage => ({
@@ -122,28 +123,53 @@ describe('registryArgs', () => {
   });
 });
 
-describe('parsePublishedIntegrity', () => {
+describe('parsePublished', () => {
   const SPEC = '@blotch/angular-lynx@22.3.0';
 
-  it('returns the integrity npm view printed', () => {
+  it('returns the integrity and provenance npm view printed', () => {
     expect(
-      parsePublishedIntegrity(SPEC, {
+      parsePublished(SPEC, {
         status: 0,
-        stdout: '"sha512-abc=="\n',
+        // What npm 11 prints for 22.3.11, which publish.yml published.
+        stdout: JSON.stringify({
+          integrity: 'sha512-abc==',
+          attestations: {
+            url: 'https://registry.npmjs.org/-/npm/v1/attestations/@blotch%2fangular-lynx@22.3.0',
+            provenance: { predicateType: 'https://slsa.dev/provenance/v1' },
+          },
+        }),
         stderr: '',
       }),
-    ).toBe('sha512-abc==');
+    ).toEqual({ integrity: 'sha512-abc==', provenance: true });
+  });
+
+  it('reads a version published without provenance', () => {
+    expect(
+      parsePublished(SPEC, {
+        status: 0,
+        stdout: JSON.stringify({ integrity: 'sha512-abc==' }),
+        stderr: '',
+      }),
+    ).toEqual({ integrity: 'sha512-abc==', provenance: false });
+  });
+
+  it('throws when the registry gives no integrity to compare', () => {
+    expect(() =>
+      parsePublished(SPEC, { status: 0, stdout: '{}', stderr: '' }),
+    ).toThrow(
+      'npm view gave no dist.integrity for @blotch/angular-lynx@22.3.0',
+    );
   });
 
   it('takes no output as not published', () => {
     expect(
-      parsePublishedIntegrity(SPEC, { status: 0, stdout: '\n', stderr: '' }),
+      parsePublished(SPEC, { status: 0, stdout: '\n', stderr: '' }),
     ).toBeUndefined();
   });
 
   it("takes E404 as not published, which npm gives for a version or a package it doesn't have", () => {
     expect(
-      parsePublishedIntegrity(SPEC, {
+      parsePublished(SPEC, {
         status: 1,
         // What npm 11 prints for a version the registry doesn't have.
         stdout: JSON.stringify({
@@ -159,7 +185,7 @@ describe('parsePublishedIntegrity', () => {
 
   it('throws on any other failure rather than guessing', () => {
     expect(() =>
-      parsePublishedIntegrity(SPEC, {
+      parsePublished(SPEC, {
         status: 1,
         stdout: JSON.stringify({ error: { code: 'ECONNRESET' } }),
         stderr: 'npm error code ECONNRESET',
@@ -171,7 +197,7 @@ describe('parsePublishedIntegrity', () => {
 
   it('throws when the failure has no JSON to read, showing stdout if stderr is empty', () => {
     expect(() =>
-      parsePublishedIntegrity(SPEC, {
+      parsePublished(SPEC, {
         status: null,
         stdout: 'Killed',
         stderr: '',
@@ -199,28 +225,42 @@ describe('publishPlanned', () => {
     },
     { pkg: BUILD, tarball: path.resolve(DIR, 'build.tgz'), version: '22.3.0' },
   ];
-  const integrityOf = (file: string) =>
-    tarballIntegrity(
+  /**
+   * The registry's record of `file`, as publish.yml publishes it.
+   */
+  const fromTarball = (file: string, provenance = true): PublishedVersion => ({
+    integrity: tarballIntegrity(
       new TextEncoder().encode(tarballs[path.resolve(DIR, file)]),
-    );
+    ),
+    provenance,
+  });
+  const ANOTHER_BUILD: PublishedVersion = {
+    integrity: 'sha512-another-build==',
+    provenance: true,
+  };
 
   /**
-   * Runs publishPlanned against a registry that already has `registry`.
+   * Runs publishPlanned against a registry that already has `registry`,
+   * publishing with --provenance unless told otherwise.
    */
-  const run = (registry: Record<string, string>) => {
+  const run = (
+    registry: Record<string, PublishedVersion>,
+    requireProvenance = true,
+  ) => {
     const published: string[] = [];
     const logs: string[] = [];
     const lookedUp: string[] = [];
     let error: unknown;
     try {
       publishPlanned(plan, {
-        publishedIntegrity: (name, version) => {
+        published: (name, version) => {
           lookedUp.push(`${name}@${version}`);
           return registry[`${name}@${version}`];
         },
         readTarball: (tarball) => new TextEncoder().encode(tarballs[tarball]),
         publish: (tarball) => published.push(path.basename(tarball)),
         log: (message) => logs.push(message.trim()),
+        requireProvenance,
       });
     } catch (caught) {
       error = caught;
@@ -236,8 +276,8 @@ describe('publishPlanned', () => {
 
   it('picks up where a release that stopped part-way left off', () => {
     const { published, logs, error } = run({
-      '@blotch/angular-lynx@22.3.0': integrityOf('runtime.tgz'),
-      '@blotch/angular-lynx-testing-library@22.3.0': integrityOf('testing.tgz'),
+      '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz'),
+      '@blotch/angular-lynx-testing-library@22.3.0': fromTarball('testing.tgz'),
     });
     expect(error).toBeUndefined();
     expect(published).toEqual(['build.tgz']);
@@ -250,9 +290,9 @@ describe('publishPlanned', () => {
 
   it('publishes nothing when the whole release is already out', () => {
     const { published, error } = run({
-      '@blotch/angular-lynx@22.3.0': integrityOf('runtime.tgz'),
-      '@blotch/angular-lynx-testing-library@22.3.0': integrityOf('testing.tgz'),
-      '@blotch/angular-lynx-build@22.3.0': integrityOf('build.tgz'),
+      '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz'),
+      '@blotch/angular-lynx-testing-library@22.3.0': fromTarball('testing.tgz'),
+      '@blotch/angular-lynx-build@22.3.0': fromTarball('build.tgz'),
     });
     expect(error).toBeUndefined();
     expect(published).toEqual([]);
@@ -260,8 +300,8 @@ describe('publishPlanned', () => {
 
   it('publishes nothing when a version on npm came from another build', () => {
     const { published, lookedUp, error } = run({
-      '@blotch/angular-lynx@22.3.0': integrityOf('runtime.tgz'),
-      '@blotch/angular-lynx-testing-library@22.3.0': 'sha512-another-build==',
+      '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz'),
+      '@blotch/angular-lynx-testing-library@22.3.0': ANOTHER_BUILD,
     });
     // Every package is looked up before any is published, so the mismatch
     // stops the release before build.tgz goes out next to it.
@@ -274,24 +314,59 @@ describe('publishPlanned', () => {
 
   it('names every package that came from another build', () => {
     const { error } = run({
-      '@blotch/angular-lynx@22.3.0': 'sha512-another-build==',
-      '@blotch/angular-lynx-testing-library@22.3.0': 'sha512-another-build==',
+      '@blotch/angular-lynx@22.3.0': ANOTHER_BUILD,
+      '@blotch/angular-lynx-testing-library@22.3.0': ANOTHER_BUILD,
     });
     expect((error as Error).message).toMatch(
       /^npm already has @blotch\/angular-lynx@22\.3\.0, @blotch\/angular-lynx-testing-library@22\.3\.0 from a different build than these tarballs, .* the run that published them,/,
     );
   });
 
+  it('finishes the release, then fails, when a skipped version has no provenance', () => {
+    const { published, error } = run({
+      '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz', false),
+    });
+    // Same build, so the rest still goes out: a release left half out
+    // breaks every new app.
+    expect(published).toEqual(['testing.tgz', 'build.tgz']);
+    expect((error as Error).message).toBe(
+      "npm has @blotch/angular-lynx@22.3.0 from the tested tarball, but without provenance, so it was published by hand rather than by this workflow. The rest of the release is out. npm can't add provenance to a version it has: publish a new release if the release needs it.",
+    );
+  });
+
+  it('names every skipped version without provenance', () => {
+    const { error } = run({
+      '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz', false),
+      '@blotch/angular-lynx-testing-library@22.3.0': fromTarball(
+        'testing.tgz',
+        false,
+      ),
+    });
+    expect((error as Error).message).toMatch(
+      /^npm has @blotch\/angular-lynx@22\.3\.0, @blotch\/angular-lynx-testing-library@22\.3\.0 from the tested tarballs, but without provenance, so they were published/,
+    );
+  });
+
+  it("doesn't ask for provenance when the release publishes without it", () => {
+    const { published, error } = run(
+      { '@blotch/angular-lynx@22.3.0': fromTarball('runtime.tgz', false) },
+      false,
+    );
+    expect(error).toBeUndefined();
+    expect(published).toEqual(['testing.tgz', 'build.tgz']);
+  });
+
   it('stops without publishing when the registry lookup fails', () => {
     const published: string[] = [];
     expect(() =>
       publishPlanned(plan, {
-        publishedIntegrity: () => {
+        published: () => {
           throw new Error('npm is down');
         },
         readTarball: () => new Uint8Array(),
         publish: (tarball) => published.push(tarball),
         log: () => {},
+        requireProvenance: true,
       }),
     ).toThrow('npm is down');
     expect(published).toEqual([]);

@@ -446,6 +446,38 @@ def rows_rows(values):
 # MARK: - Devices
 
 
+class ToolError(subprocess.CalledProcessError):
+    """A devicectl or simctl command that failed, with what it wrote to
+    stderr in its message: the commands capture their output, and a
+    traceback of a bare CalledProcessError says only "returned non-zero exit
+    status 1", which leaves out why an install failed (#1523)."""
+
+    def __str__(self):
+        message = super().__str__()
+        return f"{message}\n{self.stderr.strip()}" if self.stderr and self.stderr.strip() else message
+
+
+def run_tool(command, timeout):
+    try:
+        return subprocess.run(command, check=True, capture_output=True, text=True, timeout=timeout)
+    except subprocess.CalledProcessError as error:
+        raise ToolError(error.returncode, error.cmd, error.output, error.stderr) from None
+
+
+def clear_benchmark_apps(device):
+    """Takes every benchmark build off the device before the first install:
+    one an earlier session left behind (a failed or interrupted run, or a
+    cross-check stopped partway) would make the first install a fourth app of
+    a free team's three, and devicectl refuses it (#1523). Every benchmark
+    app has one of these two bundle IDs (bundle_id_for), whichever apps this
+    command measures. A build that isn't there is what's wanted."""
+    for bundle_id in (ios_mount.OURS, ios_mount.RIVAL):
+        try:
+            device.uninstall(bundle_id)
+        except subprocess.CalledProcessError:
+            pass
+
+
 class Phone:
     """An iPhone over USB, through devicectl and ideviceinfo."""
 
@@ -473,13 +505,7 @@ class Phone:
     def devicectl(self, noun, verb, *args, timeout=120):
         # --device straight after the command: after a launch's bundle ID,
         # devicectl would hand it to the app as an argument.
-        return subprocess.run(
-            ["xcrun", "devicectl", "device", noun, verb, "--device", self.udid, *args],
-            check=True,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-        )
+        return run_tool(["xcrun", "devicectl", "device", noun, verb, "--device", self.udid, *args], timeout)
 
     def install(self, path):
         self.devicectl("install", "app", path, timeout=600)
@@ -582,7 +608,7 @@ class Simulator:
         return {}
 
     def simctl(self, *args, timeout=120):
-        return subprocess.run(["xcrun", "simctl", *args], check=True, capture_output=True, text=True, timeout=timeout)
+        return run_tool(["xcrun", "simctl", *args], timeout)
 
     def install(self, path):
         self.simctl("install", self.udid, path)
@@ -1300,6 +1326,10 @@ def cross_check(args, device, builds):
     check_builds(builds, args.apps, [POKEDEX], args.simulator)
     if not device.simulator:
         device.prepare_runner()
+    # After the runner, which keeps the team trusted with no benchmark app
+    # on the phone, and before the recording, so a phone that's full doesn't
+    # cost one.
+    clear_benchmark_apps(device)
     work = tempfile.mkdtemp(prefix="ios-cross-check-")
     out = writer = None
     fields = ["app", "screen", "run", "pid", "source", "first_frame_ms", "fully_drawn_ms", "mount_ms", "drawn_after_first_frame_ms"]
@@ -1524,11 +1554,7 @@ def main():
             device.prepare_runner()
         # Room for the first build: none of the benchmark apps is on the
         # phone until its turn (the runner keeps the team trusted).
-        for bundle_id in {bundle_id_for(app) for app in args.apps}:
-            try:
-                device.uninstall(bundle_id)
-            except subprocess.CalledProcessError:
-                pass
+        clear_benchmark_apps(device)
         session.run(plans)
     finally:
         session.finish()

@@ -293,6 +293,89 @@ class RecordingTest(unittest.TestCase):
         recording.process.stdout.close()
 
 
+class FakePhone:
+    """devicectl on a phone of a free team, which holds three of its apps:
+    any other install fails, as devicectl's does."""
+
+    def __init__(self, *apps):
+        self.apps = set(apps)
+        self.installs = []
+
+    def run(self, command, **kwargs):
+        noun, verb, target = command[3], command[4], command[-1]
+        if (noun, verb) == ("install", "app"):
+            bundle_id = ios_session.bundle_id_for(target.split("/")[-2])
+            if bundle_id not in self.apps and len(self.apps) >= 3:
+                raise subprocess.CalledProcessError(1, command, "", "ERROR: The maximum number of apps for free development profiles has been reached.")
+            self.apps.add(bundle_id)
+            self.installs.append(bundle_id)
+        elif (noun, verb) == ("uninstall", "app"):
+            if target not in self.apps:
+                raise subprocess.CalledProcessError(1, command, "", f"ERROR: {target} is not installed.")
+            self.apps.remove(target)
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+
+class CrossCheckTest(unittest.TestCase):
+    def phone(self):
+        phone = ios_session.Phone.__new__(ios_session.Phone)
+        phone.udid, phone.work = "UDID", tempfile.mkdtemp()
+        self.addCleanup(ios_session.shutil.rmtree, phone.work, True)
+        phone.prepare_runner = mock.Mock()
+        phone.warm_up = mock.Mock()
+        phone.launch = mock.Mock(return_value=7)
+        return phone
+
+    def cross_check(self, phone, fake):
+        args = mock.Mock(
+            screens=None, apps=["angular-lynx", "react-native"], simulator=False, out=None,
+            app_launch=False, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7,
+        )
+        builds = {app: {"pokedex": f"/b/{app}/pokedex.app"} for app in args.apps}
+        with (
+            mock.patch.object(subprocess, "run", side_effect=fake.run),
+            mock.patch.object(ios_session, "check_builds"),
+            mock.patch.object(ios_session, "Recording"),
+            mock.patch.object(ios_session, "tables", return_value={"dyld-activity-interval": [], "PointsOfInterestEvents": []}),
+            mock.patch.object(ios_session, "await_report", return_value={"fully_drawn_ms": "500"}),
+            mock.patch("builtins.print"),
+        ):
+            ios_session.cross_check(args, phone, builds)
+
+    def test_a_build_left_from_an_earlier_session_comes_off_first(self):
+        # The runner, another of the team's apps, and a rival's build from
+        # an earlier session: the first install would be a fourth app.
+        fake = FakePhone("runner", "console", ios_session.ios_mount.RIVAL)
+        phone = self.phone()
+        self.cross_check(phone, fake)
+        self.assertEqual(fake.installs, [ios_session.ios_mount.OURS, ios_session.ios_mount.RIVAL])
+        # Only the team's other apps are left, as before the session.
+        self.assertEqual(fake.apps, {"runner", "console"})
+        # After the runner is on the phone, so the team stays trusted.
+        phone.prepare_runner.assert_called_once()
+
+    def test_a_phone_with_no_benchmark_build_is_fine(self):
+        fake = FakePhone("runner", "console")
+        self.cross_check(self.phone(), fake)
+        self.assertEqual(fake.installs, [ios_session.ios_mount.OURS, ios_session.ios_mount.RIVAL])
+
+
+class ToolErrorTest(unittest.TestCase):
+    def test_a_failed_install_says_why(self):
+        phone = ios_session.Phone("UDID", "TEAM")
+        self.addCleanup(ios_session.shutil.rmtree, phone.work, True)
+        fake = FakePhone("runner", "console", "other")
+        with mock.patch.object(subprocess, "run", side_effect=fake.run):
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                phone.install("/b/flutter/pokedex.app")
+        self.assertIn("returned non-zero exit status 1", str(raised.exception))
+        self.assertIn("maximum number of apps", str(raised.exception))
+
+    def test_no_stderr_leaves_the_message_as_it_was(self):
+        error = ios_session.ToolError(1, ["xcrun"], "", "")
+        self.assertEqual(str(error), str(subprocess.CalledProcessError(1, ["xcrun"])))
+
+
 class PositiveTest(unittest.TestCase):
     def test_a_turn_of_no_runs_is_refused(self):
         self.assertEqual(ios_session.positive("5"), 5)

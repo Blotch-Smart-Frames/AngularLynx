@@ -37,6 +37,13 @@ import {
 import { type SourceMapPayload, trackSourceMap } from './source-map-edits.js';
 
 /**
+ * The check the plugin's setup makes, which `ng test` makes too: Angular's
+ * test build doesn't run the plugin, but compiles the specs with its
+ * transforms (see release-check.ts).
+ */
+export { assertSameRelease, RUNTIME_PACKAGE } from './release-check.js';
+
+/**
  * The plugin's polyfills.js, next to this module in src and in dist. Not a
  * `new URL()`, which rslib would copy to an asset: the source, whose import
  * of vacated-slots.js has nothing beside it there. dist's is bundled.

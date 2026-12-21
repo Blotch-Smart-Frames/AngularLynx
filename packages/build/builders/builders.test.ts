@@ -1477,6 +1477,9 @@ describe('unit-test builder', () => {
         async () => REALM,
       ),
       v8Version = '14.6.202.34',
+      assertSameRelease = vi.fn<UnitTestBuilderDeps['assertSameRelease']>(
+        async () => {},
+      ),
     } = {},
   ) => {
     // The project's lynx.config.ts, as rspeedy loads it.
@@ -1519,6 +1522,7 @@ describe('unit-test builder', () => {
       runUnitTest(options as never, ctx.context, {
         importAngularBuild: async () => angularBuild,
         hasTestingLibrary: () => testingLibrary,
+        assertSameRelease,
         createBackgroundRealmBuild: createRealm,
         importRspeedy: importRspeedyDep,
         // This repository's esbuild, which Angular's build runs here.
@@ -1532,6 +1536,7 @@ describe('unit-test builder', () => {
       createRealm,
       loadConfig,
       importRspeedy: importRspeedyDep,
+      assertSameRelease,
       ...calls[0]!,
     };
   };
@@ -1542,6 +1547,53 @@ describe('unit-test builder', () => {
     configuration: 'development',
   };
   const LYNX_GLOBALS = '@blotch/angular-lynx-build/unit-test/lynx-globals';
+
+  describe('the release check (issue #1529)', () => {
+    it("checks the runtime, which the specs' transforms import, is the builders' release", async () => {
+      const { assertSameRelease, result } = await test();
+      expect(result).toEqual({ success: true });
+      expect(assertSameRelease).toHaveBeenCalledWith(path.join(root, ''), [
+        '@blotch/angular-lynx',
+      ]);
+    });
+
+    it('checks the testing library too when the project has it', async () => {
+      const { assertSameRelease } = await test({}, { testingLibrary: true });
+      expect(assertSameRelease).toHaveBeenCalledWith(expect.any(String), [
+        '@blotch/angular-lynx',
+        '@blotch/angular-lynx-testing-library',
+      ]);
+    });
+
+    it("fails the run with the check's message, before Angular's test build starts", async () => {
+      const { result, createRealm, loadConfig } = await test(
+        {},
+        {
+          assertSameRelease: async () => {
+            throw new Error('the app has @blotch/angular-lynx 0.0.1');
+          },
+        },
+      );
+      expect(result).toEqual({
+        success: false,
+        error: 'the app has @blotch/angular-lynx 0.0.1',
+      });
+      expect(createRealm).not.toHaveBeenCalled();
+      expect(loadConfig).not.toHaveBeenCalled();
+    });
+
+    it('reports a thrown value that is not an Error', async () => {
+      const { result } = await test(
+        {},
+        {
+          assertSameRelease: async () => {
+            throw 'mismatch';
+          },
+        },
+      );
+      expect(result).toEqual({ success: false, error: 'mismatch' });
+    });
+  });
 
   it("runs Angular's unit-test builder with the options it was given", async () => {
     const { result, options } = await test({
@@ -1846,6 +1898,7 @@ describe('unit-test builder', () => {
           {
             importAngularBuild: async () => fakeAngularBuild().angularBuild,
             hasTestingLibrary: () => true,
+            assertSameRelease: async () => {},
             createBackgroundRealmBuild: run.createRealm,
             importRspeedy: run.importRspeedy,
             isDefinable: () => true,
@@ -1904,6 +1957,7 @@ describe('unit-test builder', () => {
           runUnitTest({}, run.raw as unknown as BuilderContext, {
             importAngularBuild: async () => fakeAngularBuild().angularBuild,
             hasTestingLibrary: () => true,
+            assertSameRelease: async () => {},
             createBackgroundRealmBuild: run.createRealm,
             importRspeedy: run.importRspeedy,
             isDefinable: () => true,
@@ -2377,6 +2431,7 @@ describe('unit-test builder', () => {
           throw new Error('@angular/build is not installed.');
         },
         hasTestingLibrary: () => false,
+        assertSameRelease: async () => {},
         createBackgroundRealmBuild: async () => REALM,
         importRspeedy: async () => {
           throw new Error('Not loaded without the testing library.');

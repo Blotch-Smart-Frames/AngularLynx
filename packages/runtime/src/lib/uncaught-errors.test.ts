@@ -23,6 +23,9 @@ import { LynxErrorEvent } from './global-events/event';
 import { GlobalEvents } from './global-events/global-events';
 import { installGlobalWindow } from './global-events/window';
 import {
+  BROWSER_TIMERS_INSTALLED,
+  type BrowserTimer,
+  type BrowserTimersTarget,
   installBrowserTimers,
   isReportingUncaughtError,
   recordLastError,
@@ -48,12 +51,13 @@ const installLynxWindow = (): void => {
 
 /**
  * A timer function as Lynx's main thread has one: it keeps the callback, and
- * the test runs it as the engine would.
+ * the test runs it as the engine would. Typed as the timers the target holds,
+ * so a test can't hand installBrowserTimers something that isn't one.
  */
 const fakeTimer = () => {
   const callbacks: Array<(...args: unknown[]) => unknown> = [];
-  const schedule = vi.fn((callback: (...args: unknown[]) => unknown) => {
-    callbacks.push(callback);
+  const schedule = vi.fn<BrowserTimer>((callback) => {
+    callbacks.push(callback as (...args: unknown[]) => unknown);
     return callbacks.length;
   });
   return { schedule, callbacks };
@@ -197,7 +201,7 @@ describe('installBrowserTimers', () => {
       setInterval: fakeTimer(),
       requestAnimationFrame: fakeTimer(),
     };
-    const target: Record<string | symbol, any> = {
+    const target: BrowserTimersTarget = {
       setTimeout: timers.setTimeout.schedule,
       setInterval: timers.setInterval.schedule,
       requestAnimationFrame: timers.requestAnimationFrame.schedule,
@@ -206,9 +210,12 @@ describe('installBrowserTimers', () => {
 
     for (const name of Object.keys(timers) as Array<keyof typeof timers>) {
       const err = new Error(name);
-      target[name](() => {
+      const callback = () => {
         throw err;
-      }, 5);
+      };
+      // requestAnimationFrame takes no delay.
+      if (name === 'requestAnimationFrame') target[name]!(callback);
+      else target[name]!(callback, 5);
       // The engine runs the callback and sees nothing thrown.
       expect(timers[name].callbacks[0]()).toBeUndefined();
       expect(dispatchEvent).toHaveBeenLastCalledWith(
@@ -219,11 +226,11 @@ describe('installBrowserTimers', () => {
 
   it('passes the arguments after the delay to the callback, as a browser does', () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = { setTimeout: timer.schedule };
+    const target: BrowserTimersTarget = { setTimeout: timer.schedule };
     installBrowserTimers(target);
     const callback = vi.fn(() => 'done');
 
-    expect(target['setTimeout'](callback, 10, 'a', 'b')).toBe(1);
+    expect(target.setTimeout!(callback, 10, 'a', 'b')).toBe(1);
 
     expect(timer.schedule).toHaveBeenCalledWith(expect.any(Function), 10);
     // Lynx's own pass the callback an empty object.
@@ -235,18 +242,18 @@ describe('installBrowserTimers', () => {
   // subscriber's error with setTimeout(handler, undefined).
   it('gives Lynx a delay of 0 for one that is missing, not a number, or negative', () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = {
+    const target: BrowserTimersTarget = {
       setTimeout: timer.schedule,
       setInterval: timer.schedule,
     };
     installBrowserTimers(target);
 
-    target['setTimeout'](() => {}, undefined);
-    target['setTimeout'](() => {});
-    target['setTimeout'](() => {}, 'soon');
-    target['setInterval'](() => {}, -5);
-    target['setTimeout'](() => {}, Infinity);
-    target['setTimeout'](() => {}, '25');
+    target.setTimeout!(() => {}, undefined);
+    target.setTimeout!(() => {});
+    target.setTimeout!(() => {}, 'soon');
+    target.setInterval!(() => {}, -5);
+    target.setTimeout!(() => {}, Infinity);
+    target.setTimeout!(() => {}, '25');
 
     expect(timer.schedule.mock.calls.map((call) => call[1])).toEqual([
       0, 0, 0, 0, 0, 25,
@@ -257,16 +264,16 @@ describe('installBrowserTimers', () => {
   // waited 2 ms on Android), where a browser converts it as a WebIDL long.
   it('gives Lynx a whole number of milliseconds for a delay with a fraction', () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = {
+    const target: BrowserTimersTarget = {
       setTimeout: timer.schedule,
       setInterval: timer.schedule,
     };
     installBrowserTimers(target);
 
-    target['setTimeout'](() => {}, 750.5);
-    target['setInterval'](() => {}, 300.25);
-    target['setTimeout'](() => {}, 0.9);
-    target['setTimeout'](() => {}, '12.7');
+    target.setTimeout!(() => {}, 750.5);
+    target.setInterval!(() => {}, 300.25);
+    target.setTimeout!(() => {}, 0.9);
+    target.setTimeout!(() => {}, '12.7');
 
     expect(timer.schedule.mock.calls.map((call) => call[1])).toEqual([
       750, 300, 0, 12,
@@ -275,37 +282,37 @@ describe('installBrowserTimers', () => {
 
   it('passes on a callback that is not a function', () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = {
+    const target: BrowserTimersTarget = {
       setTimeout: timer.schedule,
       requestAnimationFrame: timer.schedule,
     };
     installBrowserTimers(target);
-    target['setTimeout']('code', 0);
-    target['requestAnimationFrame']('code');
+    target.setTimeout!('code', 0);
+    target.requestAnimationFrame!('code');
     expect(timer.schedule).toHaveBeenNthCalledWith(1, 'code', 0);
     expect(timer.schedule).toHaveBeenNthCalledWith(2, 'code');
   });
 
   it("passes requestAnimationFrame's callback the frame's time", () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = {
+    const target: BrowserTimersTarget = {
       requestAnimationFrame: timer.schedule,
     };
     installBrowserTimers(target);
     const callback = vi.fn();
-    target['requestAnimationFrame'](callback);
+    target.requestAnimationFrame!(callback);
     timer.callbacks[0](16.7);
     expect(callback).toHaveBeenCalledWith(16.7);
   });
 
   it('wraps each timer once, and skips one the global lacks', () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = { setTimeout: timer.schedule };
+    const target: BrowserTimersTarget = { setTimeout: timer.schedule };
     installBrowserTimers(target);
-    const wrapped = target['setTimeout'];
+    const wrapped = target.setTimeout;
     installBrowserTimers(target);
-    expect(target['setTimeout']).toBe(wrapped);
-    expect(target['setInterval']).toBeUndefined();
+    expect(target.setTimeout).toBe(wrapped);
+    expect(target.setInterval).toBeUndefined();
   });
 });
 
@@ -338,12 +345,12 @@ describe("with Angular's provideBrowserGlobalErrorListeners()", () => {
 
   it("hands what a main-thread timer's callback throws to ErrorHandler, and doesn't report it again", () => {
     const timer = fakeTimer();
-    const target: Record<string | symbol, any> = { setTimeout: timer.schedule };
+    const target: BrowserTimersTarget = { setTimeout: timer.schedule };
     installBrowserTimers(target);
     const err = new Error('thrown in a subscriber');
 
     // How RxJS reports an error a subscriber throws.
-    target['setTimeout'](() => {
+    target.setTimeout!(() => {
       throw err;
     });
     timer.callbacks[0]();
@@ -366,9 +373,10 @@ describe("with Angular's provideBrowserGlobalErrorListeners()", () => {
       },
     );
     vi.stubGlobal('setTimeout', lynxSetTimeout);
-    const installed = Symbol.for('@blotch/angular-lynx/timer-error-reporting');
-    const target = globalThis as unknown as Record<string | symbol, any>;
-    delete target[installed];
+    // Node's global, which the polyfills don't install on: its declared
+    // timers are a browser's, narrower than the wrapper's.
+    const target = globalThis as unknown as BrowserTimersTarget;
+    delete target[BROWSER_TIMERS_INSTALLED];
     installBrowserTimers(target);
     try {
       const err = new Error('thrown in a subscriber');
@@ -383,7 +391,7 @@ describe("with Angular's provideBrowserGlobalErrorListeners()", () => {
       expect(handleError).toHaveBeenCalledWith(err);
       expect(report).not.toHaveBeenCalled();
     } finally {
-      delete target[installed];
+      delete target[BROWSER_TIMERS_INSTALLED];
     }
   });
 

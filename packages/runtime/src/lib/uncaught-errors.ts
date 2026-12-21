@@ -94,10 +94,38 @@ export const reportUncaughtError = (error: unknown): void => {
 };
 
 /** Marks a global whose timers report their errors, so it's done once. */
-const INSTALLED = Symbol.for('@blotch/angular-lynx/timer-error-reporting');
+export const BROWSER_TIMERS_INSTALLED = Symbol.for(
+  '@blotch/angular-lynx/timer-error-reporting',
+);
 
 type Callback = (...args: unknown[]) => unknown;
-type Schedule = (callback: unknown, ...rest: unknown[]) => unknown;
+
+/**
+ * `setTimeout` or `setInterval` as installBrowserTimers finds and leaves it.
+ * Every argument is `unknown` because the wrapper takes what a browser's
+ * timers take, which is anything: a string for code, a delay that isn't a
+ * number (RxJS's `undefined`), and the callback's own arguments after it.
+ */
+export type BrowserTimer = (
+  callback: unknown,
+  delay?: unknown,
+  ...args: unknown[]
+) => unknown;
+
+/** `requestAnimationFrame` as installBrowserTimers finds and leaves it. */
+export type BrowserFrameRequest = (callback: unknown) => unknown;
+
+/**
+ * The global whose timers installBrowserTimers wraps: Lynx's main-thread
+ * `globalThis`, or a test's stand-in for it. Each timer is optional because
+ * a global may lack one, and the wrapper skips it then.
+ */
+export type BrowserTimersTarget = {
+  setTimeout?: BrowserTimer;
+  setInterval?: BrowserTimer;
+  requestAnimationFrame?: BrowserFrameRequest;
+  [BROWSER_TIMERS_INSTALLED]?: boolean;
+};
 
 /**
  * `callback`, reporting what it throws as an uncaught error rather than
@@ -138,7 +166,7 @@ const delayOf = (delay: unknown): number => {
  * empty object), and what the callback throws reported as an uncaught error.
  */
 const browserTimer =
-  (schedule: Schedule): Schedule =>
+  (schedule: BrowserTimer): BrowserTimer =>
   (callback, delay, ...args) =>
     // Called bare, as before: a browser's timers throw when `this` isn't
     // the window, and Lynx's ignore it.
@@ -155,18 +183,16 @@ const browserTimer =
  * an `error` event (reportUncaughtError). For Lynx's main thread only: a
  * browser, the web preview's included, fires the event itself.
  */
-export const installBrowserTimers = (
-  target: Record<string | symbol, any>,
-): void => {
-  if (target[INSTALLED]) return;
-  target[INSTALLED] = true;
-  for (const name of ['setTimeout', 'setInterval']) {
-    const schedule = target[name] as Schedule | undefined;
+export const installBrowserTimers = (target: BrowserTimersTarget): void => {
+  if (target[BROWSER_TIMERS_INSTALLED]) return;
+  target[BROWSER_TIMERS_INSTALLED] = true;
+  for (const name of ['setTimeout', 'setInterval'] as const) {
+    const schedule = target[name];
     if (typeof schedule === 'function') target[name] = browserTimer(schedule);
   }
-  const requestFrame = target['requestAnimationFrame'] as Schedule | undefined;
+  const requestFrame = target.requestAnimationFrame;
   if (typeof requestFrame === 'function') {
-    target['requestAnimationFrame'] = (callback: unknown): unknown =>
+    target.requestAnimationFrame = (callback) =>
       requestFrame(
         typeof callback === 'function'
           ? reportingErrorsOf(callback as Callback)

@@ -31,7 +31,10 @@ import { installAnimationEventClasses } from './lynx-element/animation-events';
 import { installElementGlobal } from './lynx-element/element-global';
 import { installBase64Globals } from './network';
 import { installObjectURLs } from './network/blob-urls';
-import { installBrowserTimers } from './uncaught-errors';
+import {
+  type BrowserTimersTarget,
+  installBrowserTimers,
+} from './uncaught-errors';
 import { installUrl } from './url';
 
 // Web-only: fail loud and clear when the page is not a secure context.
@@ -201,7 +204,9 @@ if (
   __MAIN_THREAD__ &&
   typeof (globalThis as any).document?.nodeType !== 'number'
 ) {
-  installBrowserTimers(globalThis as unknown as Record<string, any>);
+  // Cast twice: the global's declared timers are a browser's, whose
+  // parameters are narrower than the `unknown` the wrapper puts in their place.
+  installBrowserTimers(globalThis as unknown as BrowserTimersTarget);
 }
 
 // Angular's `@defer (on idle)` trigger schedules work through its internal

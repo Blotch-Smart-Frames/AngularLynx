@@ -101,7 +101,7 @@ export default defineConfig({
 });
 ```
 
-A config that exports a function is called as rspeedy's CLI calls it, with rspeedy's command rather than Angular CLI's: `command` is `'dev'` under `ng serve`, and `'build'` under `ng build` and `ng test`. `env` is `NODE_ENV`, which the builders set from `optimization` when it's unset. `ng test` takes only the app's entry from the config (`source.entry`, and the `lynx` environment's): the rest of it, such as `source.define`, doesn't reach the specs.
+A config that exports a function is called as rspeedy's CLI calls it, with rspeedy's command rather than Angular CLI's: `command` is `'dev'` under `ng serve`, and `'build'` under `ng build` and `ng test`. `env` is `NODE_ENV`, which the builders set from `optimization` when it's unset. `ng test` takes the app's entry from the config (`source.entry`, and the `lynx` environment's), and compiles the specs and the background thread's realm with its `source.define` (the `lynx` environment's over the top level's), as the app's native bundle is. esbuild, which Angular's test build compiles with, takes a define only when it's a name or a literal, so `ng test` leaves out one that's an expression (`'1 + 2'`), with a warning that names it. The flags AngularLynx sets for each thread itself (`__DEV__`, `__MAIN_THREAD__`, `__WEB__`, `__PROFILE__`, `__ENABLE_SSR__`) keep the values the tests give them. The rest of the config doesn't reach the specs.
 
 For the types of what the bundler handles (asset and CSS module imports, `import.meta.env`), name them from here too, in the `types` of `tsconfig.app.json` and `tsconfig.spec.json`, as `ng add` does:
 

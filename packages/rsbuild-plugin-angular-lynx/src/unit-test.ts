@@ -95,6 +95,7 @@ export type Esbuild = {
     absWorkingDir: string;
     loader: Record<string, 'empty'>;
     logLevel: 'silent';
+    define: Record<string, string>;
     plugins: EsbuildPlugin[];
   }): Promise<{ errors: Message[]; warnings: Message[] }>;
 };
@@ -242,6 +243,10 @@ const RESOLVING_POLYFILL = Symbol('resolving a polyfill');
  *   waited for it for good; and a call to a function it defines below its
  *   bootstrap waited with no time limit, where the app's fails after 10
  *   seconds and says why.
+ * @param options.define - The constants the app's build defines
+ *   (lynx.config.ts's `source.define`), as esbuild takes them: the specs'
+ *   build defines them too, so a background function reads what the specs
+ *   and the app read.
  */
 export const createBackgroundRealmBuild = ({
   esbuild,
@@ -251,6 +256,7 @@ export const createBackgroundRealmBuild = ({
   fileReplacements = [],
   polyfills = [],
   appEntries = [],
+  define = {},
 }: {
   esbuild: Esbuild;
   projectRoot: string;
@@ -258,6 +264,7 @@ export const createBackgroundRealmBuild = ({
   fileReplacements?: readonly { replace: string; with: string }[];
   polyfills?: readonly string[];
   appEntries?: readonly string[];
+  define?: Readonly<Record<string, string>>;
   outputPath: string;
 }): BackgroundRealmBuild => {
   const root = fs.realpathSync(projectRoot);
@@ -390,6 +397,7 @@ export const createBackgroundRealmBuild = ({
           EMPTY_FILES.map((extension) => [extension, 'empty' as const]),
         ),
         logLevel: 'silent',
+        define: { ...define },
         plugins: [
           {
             name: 'angular-lynx-cross-thread',

@@ -181,6 +181,38 @@ describe('createBackgroundRealmBuild', () => {
     ]);
   });
 
+  it("defines the app's constants in the script, as the app's build does (issue #1601)", async () => {
+    fs.writeFileSync(
+      file('src/app/menu.ts'),
+      `import { backgroundFn } from '@blotch/angular-lynx';
+declare const __DEV_MENU__: boolean;
+globalThis.events.push('menu ' + __DEV_MENU__);
+export const open = backgroundFn(() => __DEV_MENU__);
+`,
+    );
+    const build = (define?: Record<string, string>) =>
+      createBackgroundRealmBuild({
+        esbuild: esbuild as unknown as Esbuild,
+        projectRoot: root,
+        sourceRoot: file('src'),
+        outputPath,
+        ...(define && { define }),
+      });
+
+    const realm = build({ __DEV_MENU__: 'true' });
+    await buildSpec(realm.plugin);
+    expect(await runRealm(readManifest(realm.manifest).script!)).toContain(
+      'menu true',
+    );
+
+    // Without it, the module fails to load, as the specs' code fails.
+    const without = build();
+    await buildSpec(without.plugin);
+    expect(await runRealm(readManifest(without.manifest).script!)).toContain(
+      'failed src/app/menu.ts: ReferenceError',
+    );
+  });
+
   it("tags a linked file's calls by its real path, as the spec's are, so they register under the IDs the spec calls", async () => {
     // A file of the source root that's a link to one outside it: esbuild,
     // like the app's build, loads it by the real path.

@@ -171,7 +171,7 @@ export default defineConfig(({ command }) => ({
 }));
 ```
 
-`ng test` loads the config only for the app's entry (`source.entry`, and the `lynx` environment's), so nothing else in it reaches the specs: under `ng test`, code that reads `__DEV_MENU__` throws a `ReferenceError` unless it checks `typeof __DEV_MENU__` first.
+`ng test` loads the config for the app's entry (`source.entry`, and the `lynx` environment's) and its `source.define` (the `lynx` environment's over the top level's), which the specs and the background functions they call are compiled with, as the native bundle is: a spec reads `__DEV_MENU__` as `false`, since `ng test` runs the config as `'build'`. Angular's test build compiles with esbuild, which takes a define only when its value is a name or a literal (`'true'`, `'"text"'`, `'process.env.MODE'`), so `ng test` leaves out an expression such as `'1 + 2'`, with a warning naming it, and code that reads that one throws a `ReferenceError` in specs. The flags AngularLynx sets for each thread itself (`__DEV__`, `__MAIN_THREAD__`, `__WEB__`, `__PROFILE__`, `__ENABLE_SSR__`) keep the values the tests give them. Nothing else in the config reaches the specs.
 
 ### Code splitting: `experimental_isLazyBundle`
 

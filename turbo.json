@@ -23,6 +23,10 @@
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
+    "typecheck": {
+      "dependsOn": [],
+      "outputs": []
+    },
     "lint": {
       "dependsOn": [],
       "outputs": [],

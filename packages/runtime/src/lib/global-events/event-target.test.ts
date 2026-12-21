@@ -137,7 +137,9 @@ describe('GlobalEventTarget', () => {
 
   it('adds no listener with an aborted signal', () => {
     const target = new GlobalEventTarget();
-    target.addEventListener('ping', vi.fn(), { signal: AbortSignal.abort() });
+    target.addEventListener('ping', vi.fn<() => void>(), {
+      signal: AbortSignal.abort(),
+    });
     expect(target.hasListeners('ping')).toBe(false);
   });
 

@@ -207,11 +207,13 @@ declare global {
 
   function __GetChildren(current: ElementRef): ElementRef[];
 
-  function __FirstElement(current: ElementRef): ElementRef;
+  // Null when there's no such element (no children, or the last child), as
+  // @lynx-js/web-core declares them.
+  function __FirstElement(current: ElementRef): ElementRef | null;
 
-  function __LastElement(current: ElementRef): ElementRef;
+  function __LastElement(current: ElementRef): ElementRef | null;
 
-  function __NextElement(node: ElementRef): ElementRef;
+  function __NextElement(node: ElementRef): ElementRef | null;
 
   function __GetTag(node: ElementRef): string;
 
@@ -364,7 +366,8 @@ declare global {
     root: ElementRef,
     cssSelector: string,
     params: SelectorParams,
-  ): ElementRef;
+    // Null when nothing matches.
+  ): ElementRef | null;
 
   function __QuerySelectorAll(
     root: ElementRef,
@@ -423,7 +426,9 @@ declare global {
     method: string,
     params: Record<string, unknown>,
     callback: (res: { code: number; data: unknown }) => void,
-  ): ElementRef[];
+    // It answers through `callback`, and returns nothing, as @lynx-js/web-core
+    // declares it.
+  ): void;
 
   function __LoadLepusChunk(name: string, cfg: { chunkType: number }): void;
 

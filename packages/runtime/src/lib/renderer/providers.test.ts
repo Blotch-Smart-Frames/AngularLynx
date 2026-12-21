@@ -2,7 +2,9 @@ import '@angular/compiler';
 import { APP_BASE_HREF, IMAGE_CONFIG } from '@angular/common';
 import { ɵHTTP_ROOT_INTERCEPTOR_FNS } from '@angular/common/http';
 import {
+  createEnvironmentInjector,
   DOCUMENT,
+  type EnvironmentInjector,
   ErrorHandler,
   inject,
   Injector,
@@ -20,8 +22,15 @@ import { LynxRendererFactory2 } from './lynx-renderer-factory2';
 import { provideRenderer } from './providers';
 import { LYNX_DOCUMENT } from './token';
 
+/**
+ * An environment injector, as an app's is: provideRenderer() gives
+ * EnvironmentProviders.
+ */
 const createInjector = () =>
-  Injector.create({ providers: [provideRenderer()] });
+  createEnvironmentInjector(
+    [provideRenderer()],
+    Injector.NULL as EnvironmentInjector,
+  );
 
 describe('provideRenderer', () => {
   afterEach(() => {

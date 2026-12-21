@@ -6,6 +6,7 @@ import {
   NgZone,
   PLATFORM_ID,
   type Provider,
+  type ProviderToken,
   ɵINJECTOR_SCOPE,
   ɵNoopNgZone,
 } from '@angular/core';
@@ -28,7 +29,7 @@ import { LynxRendererFactory2 } from './lynx-renderer-factory2';
 import { provideRenderer } from './providers';
 
 /** The classes and the token ɵenableDomRenderer() gives a root `ɵprov`. */
-const TOKENS = [
+const TOKENS: ProviderToken<unknown>[] = [
   ɵDomRendererFactory2,
   EventManager,
   ɵSharedStylesHost,

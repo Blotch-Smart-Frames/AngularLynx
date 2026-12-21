@@ -75,7 +75,8 @@ const stubModule = (answers: Record<string, object | undefined> = {}) => {
         method in answers ? answers[method] : { state: 'poweredOn' },
       );
   const module = {
-    getState: vi.fn(answer('getState')),
+    // Typed as the runtime calls it, so a test's replacement takes the same.
+    getState: vi.fn<(done: Done) => void>(answer('getState')),
     requestPermission: vi.fn(answer('requestPermission')),
     startScan: vi.fn((options: { scan: number }, done: Done) => {
       scanId = options.scan;

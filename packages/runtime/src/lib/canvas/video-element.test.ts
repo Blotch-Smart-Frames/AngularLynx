@@ -97,7 +97,7 @@ describe('LynxVideoElement', () => {
     expect({ tagName: 'video' } instanceof target['HTMLVideoElement']).toBe(
       false,
     );
-    expect(null instanceof target['HTMLVideoElement']).toBe(false);
+    expect((null as unknown) instanceof target['HTMLVideoElement']).toBe(false);
     // Its readyState constants are on the interface too, as on the web.
     expect([
       target['HTMLVideoElement'].HAVE_NOTHING,

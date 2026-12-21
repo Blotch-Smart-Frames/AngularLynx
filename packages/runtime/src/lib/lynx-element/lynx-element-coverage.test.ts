@@ -660,7 +660,7 @@ describe('LynxElement removeChildren', () => {
     const stranger = new LynxElement(makeRef() as unknown as ElementRef);
     parent.appendChild(child);
     item._virtualParent = parent;
-    const blockBuilt = makeRef();
+    const blockBuilt = makeRef() as unknown as ElementRef;
     const native = [child.element, item.element, stranger.element, blockBuilt];
     vi.mocked(__FirstElement).mockReturnValueOnce(native[0]);
     vi.mocked(__NextElement).mockImplementation(
@@ -681,7 +681,7 @@ describe('LynxElement removeChildren', () => {
   // next event's flush looks for one (see nativeWriteEpoch).
   it('counts each native child it takes out as a write', () => {
     const parent = new LynxElement(makeRef() as unknown as ElementRef);
-    const blockBuilt = makeRef();
+    const blockBuilt = makeRef() as unknown as ElementRef;
     markTreeFlushed();
     expect(needsTreeFlush()).toBe(false);
     vi.mocked(__FirstElement).mockReturnValueOnce(blockBuilt);

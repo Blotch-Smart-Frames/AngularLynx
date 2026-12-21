@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ElementRef } from '../types/lynx';
+import type { ElementRef, TextElementRef, ViewElementRef } from '../types/lynx';
 import { LynxElement } from './lynx-element';
 import { INHERITANCE_CLASS } from './text-flow';
 import { processPendingListUpdates } from './list-updates';
@@ -31,7 +31,7 @@ const setupGlobals = () => {
   globalThis.__SetAttribute = vi.fn();
   globalThis.__GetAttributeByName = vi.fn(() => null);
   globalThis.__GetElementUniqueID = vi.fn(
-    (ref: { __uid?: number }) => ref?.__uid ?? 42,
+    (ref: ElementRef) => (ref as { __uid?: number } | null)?.__uid ?? 42,
   );
   globalThis.__FlushElementTree = vi.fn();
   globalThis.__RemoveElement = vi.fn();
@@ -40,8 +40,8 @@ const setupGlobals = () => {
   // the end of the cycle, and its native element with it, so it's rebuilt
   // (see LynxElement's #rebuildDeadListItems): as on a device, where the
   // removal reads the parent the element was put in.
-  globalThis.__CreateView = vi.fn(() => makeRef());
-  globalThis.__CreateText = vi.fn(() => makeRef());
+  globalThis.__CreateView = vi.fn(() => makeRef() as ViewElementRef);
+  globalThis.__CreateText = vi.fn(() => makeRef() as TextElementRef);
   globalThis.__AppendElement = vi.fn();
   globalThis.__AddClass = vi.fn();
   globalThis.__SetClasses = vi.fn();

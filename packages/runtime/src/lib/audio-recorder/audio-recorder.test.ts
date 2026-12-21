@@ -24,6 +24,10 @@ import { bytesToBase64 } from '../network/base64';
 import { AudioRecorderError, LynxAudioRecorder } from './audio-recorder';
 
 type Done = (result?: object) => void;
+/** A method of the shell's module the runtime calls with nothing but a callback. */
+type NoArguments = (done: Done) => void;
+/** One it calls with an options object, then the callback. */
+type WithOptions = (options: object, done: Done) => void;
 type Listener = (event: object) => void;
 
 const CLIP = {
@@ -49,23 +53,28 @@ const stubModule = (answers: Record<string, object | undefined> = {}) => {
     (method: string, fallback: object = {}) =>
     (...args: unknown[]) =>
       (args.at(-1) as Done)(method in answers ? answers[method] : fallback);
+  // Each fake takes the arguments the runtime calls the shell's method with
+  // (callModule's), then the callback it answers through, so a test's
+  // replacement for one has to take them too.
   const module = {
-    permission: vi.fn(answer('permission', { permission: 'granted' })),
-    requestPermission: vi.fn(
+    permission: vi.fn<NoArguments>(
+      answer('permission', { permission: 'granted' }),
+    ),
+    requestPermission: vi.fn<NoArguments>(
       answer('requestPermission', { permission: 'granted' }),
     ),
     start: vi.fn((options: { recording: number }, done: Done) => {
       recordingId = options.recording;
       answer('start')(options, done);
     }),
-    pause: vi.fn(answer('pause')),
-    resume: vi.fn(answer('resume')),
-    stop: vi.fn(answer('stop', { clip: CLIP })),
-    cancel: vi.fn(answer('cancel')),
-    read: vi.fn(
+    pause: vi.fn<NoArguments>(answer('pause')),
+    resume: vi.fn<NoArguments>(answer('resume')),
+    stop: vi.fn<NoArguments>(answer('stop', { clip: CLIP })),
+    cancel: vi.fn<NoArguments>(answer('cancel')),
+    read: vi.fn<WithOptions>(
       answer('read', { base64: bytesToBase64(new Uint8Array([1, 2, 3])) }),
     ),
-    delete: vi.fn(answer('delete')),
+    delete: vi.fn<WithOptions>(answer('delete')),
   };
   vi.stubGlobal('NativeModules', { AngularLynxAudioRecorder: module });
   return module;

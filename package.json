@@ -30,6 +30,7 @@
     "e2e": "turbo run build --filter=@blotch/angular-lynx-e2e^... && npm run e2e -w packages/e2e --",
     "set-version": "node packages/release/src/set-version.ts",
     "demo": "turbo run start --filter=@angular-lynx-example/kitchen-sink-app",
+    "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "lint:fix": "turbo run lint:fix",
     "format": "turbo run format && oxfmt --write . '!packages/**' '!examples/**' '!.agents/**'",

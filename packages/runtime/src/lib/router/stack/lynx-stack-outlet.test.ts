@@ -6,6 +6,7 @@ import {
   Component,
   EnvironmentInjector,
   type OnDestroy,
+  type EnvironmentProviders,
   type Provider,
   type Type,
   createComponent,
@@ -44,6 +45,7 @@ import {
   describe,
   expect,
   it,
+  type Mock,
   vi,
 } from 'vitest';
 import { LynxAccessibilitySettings } from '../../accessibility/accessibility-settings';
@@ -430,7 +432,9 @@ describe('LynxStackOutlet', () => {
   const setup = async (
     providers: Provider[] = [],
     url = '/notes',
-    router: Provider[] | ReturnType<typeof provideRouter> = provideRouter(
+    router:
+      | (Provider | EnvironmentProviders)[]
+      | EnvironmentProviders = provideRouter(
       ROUTES,
       withComponentInputBinding(),
     ),
@@ -2265,7 +2269,7 @@ describe('LynxStackOutlet', () => {
       const before = comments().length;
       await go('/notes/1');
       await settle();
-      fixture.componentInstance.barShown.set(false);
+      (fixture.componentInstance as BarHost).barShown.set(false);
       fixture.detectChanges();
       expect(element.isConnected).toBe(false);
       expect(comments()).toHaveLength(before);
@@ -2302,7 +2306,7 @@ describe('LynxStackOutlet', () => {
 
   describe('error boundaries', () => {
     /** The app's `onError`, which the boundary calls. */
-    let onError: ReturnType<typeof vi.fn>;
+    let onError: Mock<(error: Error) => void>;
 
     beforeEach(() => {
       onError = vi.fn();

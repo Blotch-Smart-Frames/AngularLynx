@@ -448,8 +448,8 @@ describe('LynxURL bases', () => {
     first.searchParams.append('t', '1');
     first.hash = 'h';
     for (const input of ['d', '', '?r', '#g', '/e', '../e']) {
-      expect(describeUrl(() => new LynxURL(input, base))).toEqual(
-        describeUrl(() => new NativeURL(input, base)),
+      expect(describeUrl(() => new LynxURL(input, base) as never)).toEqual(
+        describeUrl(() => new NativeURL(input, base) as never),
       );
     }
   });

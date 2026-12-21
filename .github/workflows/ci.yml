@@ -71,6 +71,25 @@ jobs:
       - run: npm ci
       - run: npm run lint
 
+  # Vitest strips the tests' types without checking them, so a test could
+  # call something with arguments its signature no longer takes and still
+  # pass (#1605). Each package's `typecheck` script runs the compiler over its
+  # tests and the code they test (the runtime's tsconfig.spec.json). In a
+  # newest-angular run too: Angular's types are what most of them check.
+  typecheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - name: Move to the newest Angular
+        if: inputs.newest-angular
+        run: node .github/scripts/newest-angular.mts --install
+      - run: npm ci
+      - run: npm run typecheck
+
   # Build the publishable packages first. This validates every package (not just
   # the ones examples happen to depend on) and, crucially, populates the shared
   # turbo cache that the sharded example builds below restore from — so

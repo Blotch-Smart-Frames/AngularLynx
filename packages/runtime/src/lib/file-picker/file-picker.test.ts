@@ -610,8 +610,8 @@ describe('LynxFilePicker in the web preview', () => {
     const page = stubPage();
     const create = page.document.createElement;
     page.document.createElement = (tag: string) => {
-      const element = create(tag) as { click: () => void };
-      element.click = () => {
+      const element = create(tag);
+      (element as { click: () => void }).click = () => {
         throw new Error('blocked');
       };
       return element;

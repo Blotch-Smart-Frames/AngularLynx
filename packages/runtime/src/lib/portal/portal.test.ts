@@ -27,6 +27,7 @@ class TestComponent {}
 
 const createMockElement = (): BaseLynxElement => {
   const el: BaseLynxElement = {
+    tagName: 'view',
     setAttribute: vi.fn(),
     setProperty: vi.fn(),
     getAttribute: vi.fn().mockReturnValue(null),
@@ -37,7 +38,9 @@ const createMockElement = (): BaseLynxElement => {
     insertBefore: vi.fn(),
     appendChild: vi.fn(),
     addClass: vi.fn(),
+    addScopeClass: vi.fn(),
     removeClass: vi.fn(),
+    setAccessibilityTrait: vi.fn(),
     remove: vi.fn(),
     parentNode: vi.fn().mockReturnValue(null),
     nextSibling: vi.fn().mockReturnValue(null),
@@ -45,6 +48,9 @@ const createMockElement = (): BaseLynxElement => {
     querySelectorAll: vi.fn().mockReturnValue([]),
     addEventListener: vi.fn().mockReturnValue(() => {}),
     animate: vi.fn() as any,
+    invoke: vi.fn(),
+    focus: vi.fn(),
+    blur: vi.fn(),
   };
   return el;
 };

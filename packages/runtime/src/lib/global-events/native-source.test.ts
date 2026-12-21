@@ -334,7 +334,7 @@ describe('NativeScreenSource', () => {
     const { events, fire } = setup();
     const down = vi.fn();
     events.document.addEventListener('pointerdown', down);
-    events.document.addEventListener('touchstart', vi.fn());
+    events.document.addEventListener('touchstart', vi.fn<() => void>());
 
     fire('touchstart', { changedTouches: [{ identifier: 1 }] });
     fire('touchstart', {});
@@ -403,7 +403,7 @@ describe('NativeScreenSource', () => {
 
   it('moves to the next page, and stops when there is none', () => {
     const { events, listeners } = setup();
-    events.document.addEventListener('click', vi.fn());
+    events.document.addEventListener('click', vi.fn<() => void>());
     const next = fakePage();
 
     events.attach(next.page, () => undefined);

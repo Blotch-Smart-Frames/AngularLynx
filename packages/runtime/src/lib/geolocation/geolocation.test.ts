@@ -75,8 +75,13 @@ const stubModule = (
       if (result === 'hold') (held[method] ??= []).push(done);
       else done(result);
     };
+  // The methods take different arguments before their callback (none, or an
+  // options object), so a test's replacement for one types its own.
   const module = Object.fromEntries(
-    Object.keys(defaults).map((method) => [method, vi.fn(answer(method))]),
+    Object.keys(defaults).map((method) => [
+      method,
+      vi.fn<(...args: any[]) => void>(answer(method)),
+    ]),
   );
   vi.stubGlobal('NativeModules', { AngularLynxGeolocation: module });
   return {

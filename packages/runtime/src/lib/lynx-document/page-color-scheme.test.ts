@@ -55,9 +55,11 @@ describe('followColorScheme', () => {
       classes.set(ref, [...(classes.get(ref) ?? []), name]);
     });
     globalThis.__GetClasses = vi.fn((ref: object) => classes.get(ref) ?? []);
-    globalThis.__SetClasses = vi.fn((ref: object, value: string) => {
-      classes.set(ref, value.split(' ').filter(Boolean));
-    });
+    globalThis.__SetClasses = vi.fn(
+      (ref: object, value: string | undefined) => {
+        classes.set(ref, (value ?? '').split(' ').filter(Boolean));
+      },
+    );
     vi.mocked(scheduleSettleFlush).mockClear();
     vi.mocked(tellShellColorScheme).mockClear();
   });

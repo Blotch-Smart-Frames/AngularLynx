@@ -235,7 +235,10 @@ const stubAccess = (answers: Record<string, unknown> = {}) => {
       );
   const module = {
     addEvent: vi.fn(answer('addEvent', { result: 'saved' })),
-    permission: vi.fn(answer('permission', { permission: 'undetermined' })),
+    // Typed as the runtime calls it, so a test's replacement takes the same.
+    permission: vi.fn<(done: (value: unknown) => void) => void>(
+      answer('permission', { permission: 'undetermined' }),
+    ),
     requestPermission: vi.fn(
       answer('requestPermission', { permission: 'full' }),
     ),

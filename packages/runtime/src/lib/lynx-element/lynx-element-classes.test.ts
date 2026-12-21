@@ -334,7 +334,10 @@ describe('LynxElement classes', () => {
       card.addClass('card');
       const fade = view();
       fade.addClass('fade');
-      const g = globalThis as Record<string, (...args: unknown[]) => void>;
+      const g = globalThis as unknown as Record<
+        string,
+        (...args: unknown[]) => void
+      >;
       g['__AppendElement']!(card.element, fade.element);
       expect(fade.animationTiming('animation-duration')).toBe('300ms');
       // And once the runtime knows the parent, from it.

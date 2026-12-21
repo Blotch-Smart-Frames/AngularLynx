@@ -56,7 +56,7 @@ describe('LynxDetachedCanvas', () => {
     canvas.setAttribute('height', '32');
     canvas.setAttribute('id', 'x');
     expect([canvas.width, canvas.height]).toEqual([64, 32]);
-    canvas.style.width = '10px';
+    canvas.style['width'] = '10px';
     expect(canvas.getBoundingClientRect()).toMatchObject({
       width: 0,
       height: 0,
@@ -204,7 +204,9 @@ describe('LynxDetachedCanvas', () => {
     const canvas = new LynxDetachedCanvas();
     const gl = canvas.getContext('webgl2') as LynxWebGL2RenderingContext;
     expect(canvas.toDataURL()).toBe('data:image/png;base64,AQI=');
-    gl.getExtension('WEBGL_lose_context')!.loseContext();
+    (
+      gl.getExtension('WEBGL_lose_context') as { loseContext(): void }
+    ).loseContext();
     expect(canvas.toDataURL()).toBe('data:,');
   });
 

@@ -448,7 +448,7 @@ describe('LynxPushNotifications.messages', () => {
 
   it('takes nothing without the module or the emitter, or when a take fails', async () => {
     stubHost({ push: null });
-    create().messages.subscribe(vi.fn());
+    create().messages.subscribe(vi.fn<() => void>());
     await settle();
 
     stubHost({

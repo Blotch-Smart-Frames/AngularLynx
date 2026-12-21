@@ -116,7 +116,7 @@ describe('LynxShareTarget', () => {
   it("turns the files' base64 into Blobs with their names, types and sizes", async () => {
     stubHost();
     const shares: ReceivedShare[] = [];
-    start().onShare((received) => shares.push(received));
+    start().onShare((received) => void shares.push(received));
     await settle();
 
     await share({

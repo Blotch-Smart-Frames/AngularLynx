@@ -635,7 +635,7 @@ describe('LynxNotifications.taps', () => {
 
   it('takes nothing without the module or the emitter, or when the emitter fails', async () => {
     stubHost({ module: null });
-    create().taps.subscribe(vi.fn());
+    create().taps.subscribe(vi.fn<() => void>());
     await settle();
 
     stubHost({ emitter: null });
@@ -681,7 +681,7 @@ describe('LynxNotifications.taps', () => {
 
   it('leaves the taps for the next app once its injector is destroyed, and stops listening', async () => {
     stubHost();
-    create().taps.subscribe(vi.fn());
+    create().taps.subscribe(vi.fn<() => void>());
     await settle();
     const listener = listeners['angularLynxNotificationTap']!;
     TestBed.resetTestingModule();

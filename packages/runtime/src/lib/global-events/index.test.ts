@@ -36,7 +36,7 @@ describe('globalEvents', () => {
       addTrailingEventListener: vi.fn(() => () => {}),
     };
     globalEvents().attach(page, () => undefined);
-    globalEvents().document.addEventListener('click', vi.fn());
+    globalEvents().document.addEventListener('click', vi.fn<() => void>());
 
     expect(page.addEventListener).toHaveBeenCalledWith(
       'global-bindtap',
@@ -55,7 +55,7 @@ describe('globalEvents', () => {
     };
     const add = vi.spyOn(node, 'addEventListener');
     globalEvents().attach(page, () => undefined);
-    globalEvents().document.addEventListener('click', vi.fn());
+    globalEvents().document.addEventListener('click', vi.fn<() => void>());
 
     expect(add).toHaveBeenCalledWith('click', expect.any(Function), true);
     expect(page.addEventListener).not.toHaveBeenCalled();

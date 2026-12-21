@@ -38,8 +38,8 @@ describe('GlobalEvents', () => {
     expect(events.page).toBe(first);
     expect(source.sync).toHaveBeenLastCalledWith(first, new Set());
 
-    events.document.addEventListener('pointermove', vi.fn());
-    events.window.addEventListener('resize', vi.fn());
+    events.document.addEventListener('pointermove', vi.fn<() => void>());
+    events.window.addEventListener('resize', vi.fn<() => void>());
 
     expect(source.sync).toHaveBeenLastCalledWith(
       first,

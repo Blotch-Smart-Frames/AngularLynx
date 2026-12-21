@@ -49,7 +49,7 @@ describe('LynxAnimationEvent and LynxTransitionEvent', () => {
     expect(animation).toBeInstanceOf(LynxAnimationEvent);
     expect(animation instanceof LynxTransitionEvent).toBe(false);
     expect({} instanceof LynxAnimationEvent).toBe(false);
-    expect(null instanceof LynxTransitionEvent).toBe(false);
+    expect((null as unknown) instanceof LynxTransitionEvent).toBe(false);
     expect(
       new LynxTransitionEvent('transitionend') instanceof LynxTransitionEvent,
     ).toBe(true);
@@ -153,6 +153,6 @@ describe('installAnimationEventClasses', () => {
     animationEventOf('animationend', lynx, {});
     expect(lynx instanceof Installed).toBe(true);
     expect(lynx instanceof (target['TransitionEvent'] as never)).toBe(false);
-    expect(null instanceof Installed).toBe(false);
+    expect((null as unknown) instanceof Installed).toBe(false);
   });
 });

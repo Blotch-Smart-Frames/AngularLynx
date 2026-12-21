@@ -1,0 +1,17 @@
+// The tests, type-checked by `npm run typecheck` (CI's typecheck job): Vitest
+// strips their types without checking them.
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Vitest runs the builders' tests as ES modules, so they use import.meta,
+    // which NodeNext forbids in builders/ (CommonJS, from
+    // builders/package.json). Bundler resolution reads every file as ESM and
+    // still finds the builders' imports, which leave out the extension. The
+    // build (tsconfig.builders.json) checks the builders themselves as the
+    // CommonJS Angular CLI loads.
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "outDir": "./out-tsc/spec"
+  },
+  "include": ["src", "builders"]
+}

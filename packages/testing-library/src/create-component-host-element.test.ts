@@ -16,6 +16,7 @@ import {
   Renderer2,
   ViewEncapsulation,
   createComponent,
+  forwardRef,
   inject,
   signal,
   ɵɵdefineComponent,
@@ -83,10 +84,15 @@ class StaticBlock {
   }
 }
 
+/**
+ * Mounts into a `<view>` between two others. It provides itself as
+ * MountsChild through forwardRef, as StaticMounter does: the decorator runs
+ * before the class it provides is declared.
+ */
 @Component({
   selector: 'test-host-element-mounter',
   imports: [LYNX_ELEMENTS, MountHost],
-  providers: [{ provide: MountsChild, useExisting: Mounter }],
+  providers: [{ provide: MountsChild, useExisting: forwardRef(() => Mounter) }],
   template: `
     <view id="before"></view>
     <view id="host" testMountHost><text id="old">old</text></view>
@@ -98,7 +104,9 @@ class Mounter extends MountsChild {}
 @Component({
   selector: 'test-host-element-static-mounter',
   imports: [LYNX_ELEMENTS, MountHost, StaticBlock],
-  providers: [{ provide: MountsChild, useExisting: StaticMounter }],
+  providers: [
+    { provide: MountsChild, useExisting: forwardRef(() => StaticMounter) },
+  ],
   template: `
     <view id="host" testMountHost testStaticBlock></view>
     <view id="label" aria-labelledby="host"></view>

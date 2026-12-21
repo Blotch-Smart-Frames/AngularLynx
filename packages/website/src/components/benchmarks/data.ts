@@ -580,3 +580,106 @@ export const TAP_SESSIONS: readonly TapSession[] = tapFiles
       }));
     return [{ bench: bench as TapBench, date, rival, taps }];
   });
+
+/** Every CSV of Angular Native's 1,000-row benchmark (`ios_session.py`'s `rows`). */
+const rowsFiles = import.meta.webpackContext(
+  '../../../../../benchmarks/results/ios',
+  { recursive: false, regExp: /^\.\/rows-.*\.csv$/ },
+);
+
+/**
+ * The rows screen's steps, in the order it takes them, each with the name
+ * the page gives it.
+ */
+export const ROWS_STEPS = [
+  ['mount', 'Mount 1,000 rows'],
+  ['replace', 'Replace 1,000'],
+  ['update10th', 'Update every 10th'],
+  ['select', 'Select a row'],
+  ['label1', 'Change one label'],
+  ['swap', 'Swap two rows'],
+  ['remove', 'Remove a row'],
+  ['append', 'Append 1,000'],
+  ['clear', 'Clear'],
+] as const;
+
+export type RowsPhase = (typeof ROWS_STEPS)[number][0];
+
+/** One step of one launch of the rows screen, one CSV row. Times in ms. */
+export type RowsStep = {
+  readonly app: string;
+  readonly timestamp: string;
+  readonly device: string;
+  readonly osBuild: string;
+  readonly run: number;
+  readonly phase: RowsPhase;
+  /** From the step's start to the commit that hands native its changes. */
+  readonly phaseMs: number;
+  /** The step's time outside the native calls the instrument wraps. */
+  readonly rendererMs?: number;
+  /** The step's time inside them. */
+  readonly nativeMs?: number;
+  /** How many native calls the step made. */
+  readonly nativeCalls?: number;
+  readonly thermalState: string;
+  readonly batteryPercent?: number;
+  readonly charging?: boolean;
+};
+
+/**
+ * One rows session: AngularLynx and the app whose benchmark it is, launched
+ * in turn, every step of every launch.
+ */
+export type RowsSession = {
+  /** The CSV's date, `YYYY-MM-DD`. */
+  readonly date: string;
+  readonly rival: string;
+  readonly steps: readonly RowsStep[];
+};
+
+const ROWS_PHASES: readonly string[] = ROWS_STEPS.map(([phase]) => phase);
+
+export const ROWS_SESSIONS: readonly RowsSession[] = rowsFiles
+  .keys()
+  .flatMap((file) => {
+    // rows-<date>-<rival>.csv; the rival's name can hold dashes.
+    const match = /^\.\/rows-(\d{4}-\d{2}-\d{2})-(.+)\.csv$/.exec(file);
+    if (!match) return [];
+    const [, date, rival] = match;
+    const steps = parseCsv<
+      | 'app'
+      | 'timestamp'
+      | 'device'
+      | 'os_build'
+      | 'run'
+      | 'phase'
+      | 'phase_ms'
+      | 'renderer_ms'
+      | 'native_ms'
+      | 'native_calls'
+      | 'thermal_state'
+      | 'battery_percent'
+      | 'charging'
+    >(rowsFiles(file) as string)
+      // A step the page doesn't name, from a later version of the screen,
+      // has no row to go in.
+      .filter((row) => ROWS_PHASES.includes(row.phase) && row.phase_ms !== '')
+      .map((row) => ({
+        app: row.app,
+        timestamp: row.timestamp,
+        device: row.device,
+        osBuild: row.os_build,
+        run: Number(row.run),
+        phase: row.phase as RowsPhase,
+        phaseMs: Number(row.phase_ms),
+        rendererMs: number(row.renderer_ms ?? ''),
+        nativeMs: number(row.native_ms ?? ''),
+        nativeCalls: number(row.native_calls ?? ''),
+        thermalState: row.thermal_state,
+        batteryPercent: number(row.battery_percent ?? ''),
+        charging: boolean(row.charging),
+      }));
+    return [{ date, rival, steps }];
+  })
+  // The newest session first.
+  .sort((a, b) => b.date.localeCompare(a.date));

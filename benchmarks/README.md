@@ -51,7 +51,7 @@ milliseconds in every run, and "fully drawn" measures the framework.
 
 ## Results
 
-[`results/ios`](results/ios) holds every run, one CSV per session: `launch-<date>-<app>.csv` for the launches, `mount-<date>-<kind>-<count>-<app>.csv` for the screens of many elements, `rows-<date>-angular-native.csv` for Angular Native's 1,000-row benchmark (a row per step of each launch, both apps'), `scroll-<date>-<app>.csv` for the swipes (a row per swipe), `tap-<date>-<app>.csv`, `update-<date>-<app>.csv`, `busy-<date>-<app>.csv` and `first-tap-<date>-<app>.csv` for the taps (one row per tap, or per launch for the first tap), `size.csv` for the apps' sizes and `apps.json` for their versions. The website's [Benchmarks page](https://angularlynx.js.org/guide/benchmarks) charts them as they are (all but the rows benchmark's, which it doesn't chart yet), and `harness/summarize.py` prints the same medians.
+[`results/ios`](results/ios) holds every run, one CSV per session: `launch-<date>-<app>.csv` for the launches, `mount-<date>-<kind>-<count>-<app>.csv` for the screens of many elements, `rows-<date>-angular-native.csv` for Angular Native's 1,000-row benchmark (a row per step of each launch, both apps'), `scroll-<date>-<app>.csv` for the swipes (a row per swipe), `tap-<date>-<app>.csv`, `update-<date>-<app>.csv`, `busy-<date>-<app>.csv` and `first-tap-<date>-<app>.csv` for the taps (one row per tap, or per launch for the first tap), `size.csv` for the apps' sizes and `apps.json` for their versions. The website's [Benchmarks page](https://angularlynx.js.org/guide/benchmarks) charts them as they are, and `harness/summarize.py` prints the same medians.
 
 Two things the runs showed, which shape how they're read:
 

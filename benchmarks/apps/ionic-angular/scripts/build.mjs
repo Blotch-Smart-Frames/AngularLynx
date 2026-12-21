@@ -6,7 +6,7 @@
 //
 // Both are inlined into the bundle with `ng build --define`, as Expo inlines EXPO_PUBLIC_*
 // variables. A launch can name another screen (src/app/data/config.ts); the built one is for the
-// launches that name none, such as Instruments'.
+// launches that name none, such as a launch from the home screen.
 import { execFileSync } from 'node:child_process';
 
 const define = (name) =>

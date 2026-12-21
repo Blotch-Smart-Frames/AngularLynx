@@ -32,7 +32,7 @@ xcrun simctl launch <udid> com.angularlynx.bench.reactlynx
 
 ### The mount benchmark screen
 
-The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of the tabs, and never renders them or fetches the list, when its launch names one with `BENCH_SCREEN` in its environment: the benchmark's probe hands it to the page as the `benchScreen` global prop (`src/App.tsx`), so one build opens on every screen, as `ios_session.py` launches it. A launch that names none (Instruments', Android's) opens on the one the build was made with:
+The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of the tabs, and never renders them or fetches the list, when its launch names one with `BENCH_SCREEN` in its environment: the benchmark's probe hands it to the page as the `benchScreen` global prop (`src/App.tsx`), so one build opens on every screen, as the iOS harnesses launch it. A launch that names none (Android's) opens on the one the build was made with:
 
 ```sh
 BENCH_SCREEN='mount?kind=view&count=1500' APP_ID=com.angularlynx.bench.reactlynx.mount npm run build:ios

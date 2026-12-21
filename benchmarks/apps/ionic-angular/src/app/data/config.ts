@@ -19,7 +19,7 @@ export const SPRITES = `${ORIGIN}/sprites/pokemon`;
  * comes first: ios_session.py launches the app with BENCH_SCREEN in its environment, which the
  * native side puts in the page before its scripts run (ios/App/App/ViewController.swift), so one
  * build opens on every screen. Without it, the one fixed at build time (BENCH_SCREEN), for the
- * harnesses that launch the app with nothing to say which (Instruments, Android).
+ * launches with nothing to say which (a launch from the home screen, Android).
  */
 export const BENCH_SCREEN = (
   (typeof __BENCH_LAUNCH_SCREEN__ === 'string' && __BENCH_LAUNCH_SCREEN__) ||

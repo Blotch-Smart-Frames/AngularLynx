@@ -71,9 +71,9 @@ export default defineConfig({
       'process.env.FIXTURE_ORIGIN': JSON.stringify(fixtureOrigin),
       // The benchmark screen the app opens on instead of the tabs, e.g.
       // `mount?kind=view&count=1500` (SPEC.md, "Benchmark screens"), when
-      // the launch names none: ios_session.py names it at launch instead
-      // (App.tsx), and the harnesses that launch the app under Instruments
-      // or on Android use a build of each screen. Empty builds the Pokédex.
+      // the launch names none: the iOS harnesses name it at launch instead
+      // (App.tsx), and Android's use a build of each screen. Empty builds
+      // the Pokédex.
       'process.env.BENCH_SCREEN': JSON.stringify(
         process.env.BENCH_SCREEN ?? '',
       ),

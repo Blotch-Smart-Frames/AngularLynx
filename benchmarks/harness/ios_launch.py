@@ -68,6 +68,20 @@ A Simulator's numbers aren't a phone's: every launch takes about 1.45 s
 longer, and memory doesn't rank the apps as a phone does. They compare runs
 of one session with each other, such as two builds of one app, or one app's
 cost per element between two screen sizes.
+
+With --screen, an app's launches open on a benchmark screen
+(benchmarks/SPEC.md, "Benchmark screens"), named in its environment as
+BENCH_SCREEN, so one build of each app can be launched on each screen.
+Two --app entries can be one build on two screens:
+
+    python3 ios_launch.py --simulator --device <UDID> --runs 10 \\
+        --app angular-lynx:1500=com.angularlynx.bench.angularlynx \\
+        --app angular-lynx:15000=com.angularlynx.bench.angularlynx \\
+        --screen 'angular-lynx:1500=mount?kind=view&count=1500' \\
+        --screen 'angular-lynx:15000=mount?kind=view&count=15000' \\
+        --out session.csv
+
+An app without one opens on the screen it was built with.
 """
 
 import argparse
@@ -302,6 +316,24 @@ def measure_light(trace, memory=None):
     }
 
 
+def parse_screens(screens, apps):
+    """--screen's name=screen values, as each app's launch environment
+    ({name: {"BENCH_SCREEN": screen}}). A screen's query has = and & in it
+    (mount?kind=view&count=1500), so only the first = ends the name. An app
+    that isn't one of --app's would be a typo that launches every app on the
+    screen it was built with, so it's refused."""
+    names = {name for name, _ in apps}
+    envs = {}
+    for value in screens or []:
+        name, separator, screen = value.partition("=")
+        if not separator or not screen:
+            raise SystemExit(f"--screen {value}: give name=screen, such as angular-lynx=mount?kind=view&count=1500")
+        if name not in names:
+            raise SystemExit(f"--screen {value}: {name} isn't one of the --app names ({', '.join(sorted(names))})")
+        envs[name] = {"BENCH_SCREEN": screen}
+    return envs
+
+
 def env_args(env):
     """xctrace's --env options for the launched app's environment (such as
     ios_session.py's BENCH_TIMING, for its cross-check)."""
@@ -474,6 +506,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", required=True, help="the iPhone's UDID, or with --simulator a booted Simulator's")
     parser.add_argument("--app", action="append", required=True, help="name=bundle.id, two or more")
+    parser.add_argument(
+        "--screen",
+        action="append",
+        help="name=screen: launch the app named in --app on this benchmark screen (BENCH_SCREEN in its "
+        "environment), such as angular-lynx=mount?kind=view&count=1500; once per app",
+    )
     parser.add_argument("--runs", type=int, default=20, help="launches per app")
     parser.add_argument("--seconds", type=int, default=8, help="how long each recording lasts")
     parser.add_argument("--out", required=True, help="the CSV to append to")
@@ -524,6 +562,7 @@ def main():
         parser.error("--memory-after has to be under --seconds: the app ends with the recording")
 
     apps = [tuple(app.split("=", 1)) for app in args.app]
+    envs = parse_screens(args.screen, apps)
     if args.simulator:
         device, os_build = simulator_info(args.device)
     else:
@@ -608,10 +647,16 @@ def main():
             try:
                 if args.simulator:
                     memory = record_simulator(
-                        args.device, bundle_id, trace, args.seconds, args.memory_after, thermal=not args.no_thermal
+                        args.device,
+                        bundle_id,
+                        trace,
+                        args.seconds,
+                        args.memory_after,
+                        thermal=not args.no_thermal,
+                        env=envs.get(name),
                     )
                 else:
-                    record(args.device, bundle_id, trace, args.seconds, [], light=args.light)
+                    record(args.device, bundle_id, trace, args.seconds, [], light=args.light, env=envs.get(name))
             except subprocess.CalledProcessError as error:
                 print(f"{name} run {run}: xctrace failed: {error.stderr.strip()[-500:]}", file=sys.stderr, flush=True)
                 row["host_load"] = f"{before:.1f}"

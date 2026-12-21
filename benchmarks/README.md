@@ -268,16 +268,16 @@ python3 harness/ios_launch.py --device <UDID> --runs 20 \
   --app angular-lynx=<bundle id> --app react-native=<bundle id> \
   --out results/ios/launch-<date>-react-native.csv
 
-# 4. The screens of many elements: builds and installs both apps for each
-#    screen, and launches them with a lighter recording
+# 4. The screens of many elements: builds and installs both apps once, and
+#    launches them on each screen (named in the launch's environment,
+#    BENCH_SCREEN) with a lighter recording. --installed launches the apps
+#    already installed instead, built with no screen
 python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 
 # 5. Scrolling: a UI test swipes up each app's list once, then ten times
 #    measured, each launch
-#    (harness/ios-scroll). It needs the list, so build both apps again
-#    without a bench screen: step 4 left them built for its last one. With a
-#    third field, each app's .app, it keeps one of the two installed at a
-#    time, beside the test's own runner app
+#    (harness/ios-scroll). With a third field, each app's .app, it keeps one
+#    of the two installed at a time, beside the test's own runner app
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
 rival=$(sh harness/build_ios_app.sh react-native com.angularlynx.bench.rival)
 python3 harness/ios_scroll.py --device <UDID> --runs 10 \
@@ -290,9 +290,10 @@ sh harness/ios_size.sh <app> path/to/App.app >> results/ios/size.csv
 python3 harness/summarize.py results/ios/launch-*.csv
 python3 harness/summarize.py results/ios/scroll-*.csv
 
-# 7. The tap benchmarks: builds both apps for each benchmark (the tap,
-#    update and busy screens, and the Pokédex for the first tap), and runs
-#    them with the tapper, one installed at a time beside its runner, as in
+# 7. The tap benchmarks: builds both apps once, and runs each benchmark
+#    with the tapper, each launch naming its screen (the tap, update and
+#    busy screens, and none, the Pokédex, for the first tap), one app
+#    installed at a time beside its runner, as in
 #    step 5. The scroll test's runner comes off first, to leave room for the
 #    tapper's under the free team's three apps; step 5 left a benchmark app
 #    on, which keeps the team trusted meanwhile. Turn on Do Not Disturb
@@ -304,10 +305,9 @@ python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv
 
 # 8. The probe's frames against the frames iOS showed (SPEC.md, "Probe"): one
 #    run of the tap screen with Instruments' Display and Hitches instruments
-#    too, its traces kept. Both apps are built for the tap screen first: step
-#    7 left them on its last benchmark's
-ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx tap)
-rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival tap)
+#    too, its traces kept. ios_tap.py launches each app on the tap screen
+ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
+rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival)
 python3 harness/ios_tap.py --device <UDID> --bench tap --runs 1 \
   --instrument Display --instrument Hitches --keep-traces <folder> \
   --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
@@ -427,13 +427,12 @@ Each launch there is mostly the Simulator's own, 1.6–2 s, and the host
 holds a few launches in ten up by as much as a second, so the cost per
 element is worked out differently from a phone's (#882):
 
-- **15,000 elements, not 5,000.** `ios_mount.py --simulator` builds each
+- **15,000 elements, not 5,000.** `ios_mount.py --simulator` launches each
   kind at 1,500 and 15,000: on the Simulator, 3,500 more views add less than
   its launches move from one to the next.
-- **One session per kind.** Both apps' builds of both screens are installed
-  side by side (`com.angularlynx.bench.angularlynx.m15000` and so on) and
-  launched in turn, so the host's drift falls on both screens alike, and the
-  rows are split into the usual per-screen CSVs.
+- **One session per kind.** Each app is launched on both screens in turn,
+  one build naming its screen at launch, so the host's drift falls on both
+  screens alike, and the rows are split into the usual per-screen CSVs.
 - **The mount alone** (#892). Each mount screen marks `MountStart` as its
   component starts (`SPEC.md`, "Marks"), and `track.py` times the screen
   from it to fully drawn, leaving out the Simulator's launch before it.

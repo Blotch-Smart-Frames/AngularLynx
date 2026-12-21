@@ -17,8 +17,8 @@ export type MountKind = 'view' | 'text' | 'image';
 /**
  * The benchmark's mount screen: `count` elements of one kind in a plain wrapping container, not a
  * virtualized list, so the time is what it costs to create and commit that many native views.
- * Opened by `bench/mount?kind=view&count=1500`, as a deep link or, for Instruments, which launches
- * with no URL, as the screen the app starts on (EXPO_PUBLIC_BENCH_SCREEN; see app.routes.ts).
+ * Opened by `bench/mount?kind=view&count=1500`, as a deep link or as the screen the app starts on
+ * (BENCH_SCREEN at launch, or EXPO_PUBLIC_BENCH_SCREEN; see app.routes.ts).
  */
 @Component({
   selector: 'app-mount',

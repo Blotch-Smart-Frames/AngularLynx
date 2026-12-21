@@ -56,7 +56,7 @@ Only what the benchmark needs, or what today's toolchain forces:
    `/bench/mount?kind=view&count=1500` before anything renders, so the tabs
    never mount and the list never fetches: the startup module hands the
    variable over as its `benchScreen` constant (iOS only). A launch that
-   names none, such as Instruments', takes the screen chosen at build time
+   names none, such as a launch from the home screen, takes the screen chosen at build time
    instead, with `EXPO_PUBLIC_BENCH_SCREEN`. The deep link
    `launchperfrn://bench/mount?kind=…&count=…` works in every build.
 6. **The scene life cycle** (`plugins/withSceneLifecycle.js`,

@@ -119,7 +119,7 @@ xcrun devicectl device install app --device <device UDID> \
 A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
 mount screen, which `src/app/app.routes.ts` reads from `NSProcessInfo` before the router's first
 navigation, so one build opens on every mount screen, as `ios_session.py` launches it. A launch
-that names none, such as Instruments', opens on the screen the bundle was built with:
+that names none, such as a launch from the home screen, opens on the screen the bundle was built with:
 `BENCH_SCREEN` set when the bundle is built, such as
 `BENCH_SCREEN='mount?kind=view&count=1500' npx ns build ios --release`. `kind` is `view`, `text`
 or `image`, and `count` any number (the benchmark uses 1500 and 5000).

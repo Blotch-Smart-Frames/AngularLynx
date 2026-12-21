@@ -124,9 +124,10 @@ jobs:
         with:
           path: ~/.cache/angular-lynx/lynx-ios
           key: lynx-ios-frameworks-${{ hashFiles('packages/native/src/ios/frameworks.ts') }}
-      # The mount screens' builds go beside these, each under a bundle ID of
-      # its own (ios_mount.py, which launches a kind's four builds in turn).
-      - name: Build the Pokédex apps
+      # The only builds: each opens on the Pokédex, and on each mount screen
+      # when its launch names it (BENCH_SCREEN, benchmarks/SPEC.md,
+      # "Benchmark screens"), so ios_mount.py launches these too.
+      - name: Build the apps
         run: |
           ours=$(sh benchmarks/harness/build_ios_app.sh --simulator angular-lynx com.angularlynx.bench.angularlynx)
           rival=$(sh benchmarks/harness/build_ios_app.sh --simulator react-lynx com.angularlynx.bench.rival)
@@ -150,7 +151,7 @@ jobs:
           node benchmarks/fixtures/server.mjs > "$RUNNER_TEMP/fixtures.log" 2>&1 &
           curl --silent --fail --retry 10 --retry-connrefused --retry-delay 1 \
             'http://localhost:8787/api/v2/pokemon?limit=1' > /dev/null
-      - name: Install the Pokédex apps
+      - name: Install the apps
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
@@ -231,13 +232,14 @@ jobs:
           --app angular-lynx=com.angularlynx.bench.angularlynx
           --app react-lynx=com.angularlynx.bench.rival
           --out "$RESULTS/launch-$(date -u +%F)-react-lynx.csv"
+      # The apps installed above, each launch naming its screen.
       - name: Launch the mount screens
         timeout-minutes: 100
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: >-
           python3 -u benchmarks/harness/ios_mount.py --simulator --device "$UDID"
-          --rival react-lynx --runs "$MOUNT_RUNS"
+          --rival react-lynx --runs "$MOUNT_RUNS" --installed
           ${MAX_LOAD:+--max-load "$MAX_LOAD"} --max-wait "$MAX_WAIT"
           ${NO_THERMAL:+"$NO_THERMAL"}
       # The history, from the newest run on master that uploaded one. That's

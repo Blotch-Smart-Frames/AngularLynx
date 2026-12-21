@@ -8,9 +8,13 @@ the frame that shows what the tap changed.
         --app react-lynx=com.angularlynx.bench.rival \\
         --out ../results/ios/tap-<date>-react-lynx.csv
 
-The apps are built for the benchmark's screen (build_ios_app.sh with `tap`,
-`update`, `busy` or no screen for `first-tap`; or ios_tap_session.py, which
-builds them too). Either they're installed already, or each `--app` gives its
+Each launch names the benchmark's screen in the app's environment
+(BENCH_SCREEN: `tap`, `update` or `busy`, and none for `first-tap`, the
+Pokédex; benchmarks/SPEC.md, "Benchmark screens"), so one build of each app,
+with no screen of its own (build_ios_app.sh without one), runs every
+benchmark. `--screen name=screen` launches that app on another, such as
+ReactLynx's `tap?handler=main-thread` (ios_tap_session.py passes it). Either
+the apps are installed already, or each `--app` gives its
 .app as a third field (`name=bundle.id=path/to/App.app`), and the script
 keeps one of them installed at a time, as ios_scroll.py does: a free Apple
 team can have three apps on a phone, and the tapper's runner is one. Each
@@ -61,7 +65,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from ios_launch import FULLY_DRAWN, device_value, of_pid  # noqa: E402
+from ios_launch import FULLY_DRAWN, device_value, env_args, of_pid, parse_screens  # noqa: E402
 from xctrace_tables import tables  # noqa: E402
 
 TAPPER = os.path.join(HERE, "tapper")
@@ -74,6 +78,25 @@ POINTS = {
     "update": "0.1667,0.875;0.5,0.875;0.8333,0.875",
     "busy": "0.5,0.75",
 }
+
+# The screen each benchmark's launches open on (BENCH_SCREEN): the first tap
+# is the Pokédex's, which a launch that names none opens on.
+SCREENS = {"tap": "tap", "update": "update", "busy": "busy", "first-tap": ""}
+
+
+def launch_envs(bench, apps, screens):
+    """Each app's launch environment: BENCH_PROBE=1, which turns on its
+    probe, and BENCH_SCREEN, the benchmark's screen or the app's --screen."""
+    named = parse_screens(screens, apps)
+    envs = {}
+    for name, _ in apps:
+        env = {"BENCH_PROBE": "1"}
+        screen = named.get(name, {}).get("BENCH_SCREEN", SCREENS[bench])
+        if screen:
+            env["BENCH_SCREEN"] = screen
+        envs[name] = env
+    return envs
+
 
 # How each benchmark taps: (seconds to wait once the app is in front, taps,
 # seconds from one tap to the next, seconds to record).
@@ -398,23 +421,27 @@ def launch(device, simulator, bundle_id):
         )
 
 
-def record(device, bundle_id, trace, seconds, extra=()):
-    subprocess.run(
-        [
-            "xcrun", "xctrace", "record",
-            "--instrument", "Points of Interest",
-            "--instrument", "dyld Activity",
-            "--instrument", "Thermal State",
-            *(arg for instrument in extra for arg in ("--instrument", instrument)),
-            "--device", device,
-            "--time-limit", f"{seconds}s",
-            "--output", trace,
-            "--no-prompt",
-            "--env", "BENCH_PROBE=1",
-            "--launch", "--", bundle_id,
-        ],
-        check=True, capture_output=True, text=True,
-    )
+def record_command(device, bundle_id, trace, seconds, env, extra=()):
+    """xctrace's command for a run, launching the app with env
+    (launch_envs())."""
+    return [
+        "xcrun", "xctrace", "record",
+        "--instrument", "Points of Interest",
+        "--instrument", "dyld Activity",
+        "--instrument", "Thermal State",
+        *(arg for instrument in extra for arg in ("--instrument", instrument)),
+        "--device", device,
+        "--time-limit", f"{seconds}s",
+        "--output", trace,
+        "--no-prompt",
+        *env_args(env),
+        "--launch", "--", bundle_id,
+    ]
+
+
+def record(device, bundle_id, trace, seconds, env, extra=()):
+    subprocess.run(record_command(device, bundle_id, trace, seconds, env, extra), check=True, capture_output=True,
+                   text=True)
 
 
 def main():
@@ -424,6 +451,11 @@ def main():
     parser.add_argument(
         "--app", action="append", required=True,
         help="name=bundle.id, or name=bundle.id=path/to/App.app to keep one app installed at a time; two or more",
+    )
+    parser.add_argument(
+        "--screen", action="append",
+        help="name=screen: launch the app named in --app on this screen (BENCH_SCREEN) rather than the "
+             "benchmark's, such as react-lynx=tap?handler=main-thread",
     )
     parser.add_argument("--runs", type=int, default=10, help="launches per app")
     parser.add_argument("--out", required=True, help="the CSV to append to")
@@ -440,6 +472,7 @@ def main():
     swap = all(len(app) == 3 for app in apps)
     paths = {app[1]: app[2] for app in apps if len(app) == 3}
     apps = [(app[0], app[1]) for app in apps]
+    envs = launch_envs(args.bench, apps, args.screen)
     tapper = Tapper(args.device, args.simulator)
     start_wait, count, interval, seconds = PLANS[args.bench]
     heart = "Add to favorites|Remove from favorites"
@@ -527,7 +560,7 @@ def main():
                     "TAP_START": start_wait,
                     **({"TAP_ON": "app"} if args.bench == "first-tap" else {}),
                 })
-                record(args.device, bundle_id, trace, seconds, args.instrument)
+                record(args.device, bundle_id, trace, seconds, envs[name], args.instrument)
                 process.wait(timeout=120)
                 if args.bench == "first-tap":
                     rows = [measure_first_tap(trace)]

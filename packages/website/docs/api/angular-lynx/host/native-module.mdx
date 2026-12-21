@@ -85,7 +85,7 @@ export class Links {
 }
 ```
 
-The subscriptions to one event share a single listener on the bridge. When the last of them ends, the main thread lets go of that listener, and of what reached the subscriptions through it, so you don't call `release()` for events. Lynx's bridge has no way to take a listener off, so the background thread keeps it but stops passing the event on. A later subscription gives the bridge a new listener.
+The subscriptions to one event share a single listener. When the last of them ends, the main thread lets go of that listener, and of what reached the subscriptions through it, so you don't call `release()` for events, and the event stops crossing to the main thread. Lynx's bridge has no way to take a listener off, so the background thread gives it one listener per event for the page's lifetime, and a later subscription joins that listener rather than adding another.
 
 It never errors, and completes when the app is destroyed. Without a bridge, such as in the web preview or a spec, it never emits.
 

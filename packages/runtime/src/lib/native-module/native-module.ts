@@ -141,12 +141,13 @@ export class LynxNativeModule {
    * `NativeModules.bridge`, as the array of arguments it was sent with. From
    * the main thread, where Angular runs, the arguments are copied as JSON.
    *
-   * Every subscription to an event shares one listener on the bridge, given
-   * to it by the first. Once the last of them ends, the main thread lets go
-   * of the listener, and what reached the subscriptions with it, as
-   * {@link release} would. Lynx's bridge has no way to take a listener off,
-   * so the background thread keeps it, but it no longer sends the event on;
-   * a later subscription gives the bridge a new one.
+   * Every subscription to an event shares one listener, given to the bridge
+   * by the first. Once the last of them ends, the main thread lets go of the
+   * listener, and what reached the subscriptions with it, as {@link release}
+   * would, and the event no longer crosses to the main thread. Lynx's bridge
+   * has no way to take a listener off, so the background thread gives it one
+   * listener for each event for the page's lifetime, which passes the event
+   * on to the listeners still held: a later subscription adds itself there.
    *
    * It never errors, and completes when the app is destroyed. Subscribe
    * with `takeUntilDestroyed()`, as for any `Observable`, so a component's

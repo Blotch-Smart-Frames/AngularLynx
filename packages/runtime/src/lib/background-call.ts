@@ -93,6 +93,24 @@ const relayedFunctionIds = new WeakMap<object, number>();
 let nextFunctionId = 0;
 /** Background thread: the stand-in for each of the main thread's functions. */
 const standIns = new Map<number, (...args: unknown[]) => void>();
+/**
+ * Background thread: a listener of a bridge event, with the ID of the main
+ * thread's function it stands in for, if it does.
+ */
+type BridgeListener = {
+  readonly id?: number;
+  readonly call: (...args: unknown[]) => void;
+};
+/**
+ * Background thread: for each bridge, the listeners of each of its events,
+ * by name, which the one listener the bridge was given calls. Lynx's bridge
+ * has no off(), so a listener handed to it would stay for good:
+ * LynxNativeModule.events() gives a new one each time an event's
+ * subscriptions all end and another starts, such as each time a screen
+ * opens. Keyed by the bridge, so a new one, as a spec's reset makes, gets
+ * listeners of its own.
+ */
+const bridgeListeners = new WeakMap<object, Map<string, BridgeListener[]>>();
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null) return false;
@@ -481,10 +499,32 @@ const handlers = {
   },
 
   nativeBridgeOn: (name: string, callback: unknown): void => {
-    nativeBridge()?.on(
-      name,
-      restoreFunctions(callback) as (...args: unknown[]) => void,
-    );
+    const bridge = nativeBridge();
+    if (!bridge) return;
+    let byName = bridgeListeners.get(bridge);
+    if (!byName) {
+      byName = new Map();
+      bridgeListeners.set(bridge, byName);
+    }
+    let listeners = byName.get(name);
+    if (!listeners) {
+      const all: BridgeListener[] = [];
+      listeners = all;
+      byName.set(name, all);
+      // Over a copy: a listener can be let go of while the event runs.
+      bridge.on(name, (...args: unknown[]) => {
+        for (const listener of all.slice()) listener.call(...args);
+      });
+    }
+    // One entry for each call, as the bridge would hold the same listener
+    // given twice. The ID lets releaseFunctions() take it off again; a
+    // function this thread passed has none, and stays, as on the bridge.
+    listeners.push({
+      id: isFunctionMarker(callback)
+        ? callback.__angularLynxCallback
+        : undefined,
+      call: restoreFunctions(callback) as (...args: unknown[]) => void,
+    });
   },
 
   /**
@@ -522,6 +562,14 @@ const handlers = {
    */
   releaseFunctions: (ids: number[]): void => {
     for (const id of ids) standIns.delete(id);
+    // Off the bridge's events too, which it reaches only through them.
+    const byName = bridgeListeners.get(nativeBridge() ?? {});
+    for (const listeners of byName?.values() ?? []) {
+      const kept = listeners.filter(
+        (listener) => listener.id === undefined || !ids.includes(listener.id),
+      );
+      listeners.splice(0, listeners.length, ...kept);
+    }
   },
 
   /**

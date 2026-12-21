@@ -126,8 +126,10 @@ describe('LynxNativeModule', () => {
       const callback = vi.fn();
 
       service.on('onDeepLink', callback);
+      onMock.mock.calls[0]![1]('app://home');
 
-      expect(onMock).toHaveBeenCalledWith('onDeepLink', callback);
+      expect(onMock).toHaveBeenCalledWith('onDeepLink', expect.any(Function));
+      expect(callback).toHaveBeenCalledWith('app://home');
     });
 
     /**
@@ -180,17 +182,16 @@ describe('LynxNativeModule', () => {
       expect(ended).not.toHaveBeenCalled();
     });
 
-    it('gives the bridge a new listener after the last subscription ended, and the old one reaches nothing', () => {
+    it('hears an event again after the last subscription ended and another started', () => {
       const modules = new LynxNativeModule();
       const before = vi.fn();
       const after = vi.fn();
       modules.events('onDeepLink').subscribe(before).unsubscribe();
 
       modules.events('onDeepLink').subscribe(after);
-      bridgeListener(0)('stale');
-      bridgeListener(1)('app://home');
+      bridgeListener()('app://home');
 
-      expect(onMock).toHaveBeenCalledTimes(2);
+      expect(onMock).toHaveBeenCalledTimes(1);
       expect(before).not.toHaveBeenCalled();
       expect(after.mock.calls).toEqual([[['app://home']]]);
     });

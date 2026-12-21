@@ -66,10 +66,10 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a li
 All at build time, by `scripts/build.mjs`, which runs `ng build` with each as a `--define` and
 then `cap sync ios`:
 
-| Variable         | Default                 | What it sets                                                                                                                                          |
-| ---------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`.                                                                 |
-| `BENCH_SCREEN`   | unset                   | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
+| Variable         | Default                 | What it sets                                                                                                                                                                     |
+| ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`.                                                                                            |
+| `BENCH_SCREEN`   | unset                   | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`, when the launch names none (below). The tabs, the list and its requests never exist then. |
 
 The bundle ID in the Xcode project is `com.angularlynx.bench.ionic` (`cap add ios` took it from
 `capacitor.config.ts`); `xcodebuild` takes another as `PRODUCT_BUNDLE_IDENTIFIER`.
@@ -120,9 +120,13 @@ xcrun devicectl device install app --device <device UDID> \
   ios/DerivedData-device/Build/Products/Release-iphoneos/App.app
 ```
 
-### The mount-screen variant
+### The mount screen
 
-`BENCH_SCREEN` set when the web app is built, such as
+A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
+mount screen: `ios/App/App/ViewController.swift` puts it in the page as a global before the page's
+scripts run, which `src/app/data/config.ts` reads, so one build opens on every mount screen, as
+`ios_session.py` launches it. A launch that names none, such as Instruments', opens on the screen
+the web app was built with: `BENCH_SCREEN` set when the web app is built, such as
 `BENCH_SCREEN='mount?kind=view&count=1500' node scripts/build.mjs`, then the same `xcodebuild`.
 `kind` is `view`, `text` or `image`, and `count` any number (the benchmark uses 1500 and 5000).
 

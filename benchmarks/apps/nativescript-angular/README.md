@@ -61,11 +61,11 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in `harness/bui
 
 All at build time:
 
-| Variable         | Default                              | What it sets                                                                                                                                          |
-| ---------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `FIXTURE_ORIGIN` | `http://localhost:8787`              | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the bundle by webpack (`webpack.config.js`).       |
-| `BENCH_SCREEN`   | unset                                | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`. The tabs, the list and its requests never exist in that build. |
-| `BUNDLE_ID`      | `com.angularlynx.bench.nativescript` | iOS bundle ID and Android package (`nativescript.config.ts`). Read when the app is prepared.                                                          |
+| Variable         | Default                              | What it sets                                                                                                                                                                     |
+| ---------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FIXTURE_ORIGIN` | `http://localhost:8787`              | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the bundle by webpack (`webpack.config.js`).                                  |
+| `BENCH_SCREEN`   | unset                                | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500`, when the launch names none (below). The tabs, the list and its requests never exist then. |
+| `BUNDLE_ID`      | `com.angularlynx.bench.nativescript` | iOS bundle ID and Android package (`nativescript.config.ts`). Read when the app is prepared.                                                                                     |
 
 `NSLocalNetworkUsageDescription` and `NSAllowsLocalNetworking` are in
 `App_Resources/iOS/Info.plist`, for the phone's local network prompt.
@@ -114,8 +114,12 @@ xcrun devicectl device install app --device <device UDID> \
   build/ios-device/Build/Products/Release-iphoneos/nativescriptangular.app
 ```
 
-### The mount-screen variant
+### The mount screen
 
+A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
+mount screen, which `src/app/app.routes.ts` reads from `NSProcessInfo` before the router's first
+navigation, so one build opens on every mount screen, as `ios_session.py` launches it. A launch
+that names none, such as Instruments', opens on the screen the bundle was built with:
 `BENCH_SCREEN` set when the bundle is built, such as
 `BENCH_SCREEN='mount?kind=view&count=1500' npx ns build ios --release`. `kind` is `view`, `text`
 or `image`, and `count` any number (the benchmark uses 1500 and 5000).

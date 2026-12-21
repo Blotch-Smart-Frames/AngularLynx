@@ -11,6 +11,10 @@
 // at the end of this file). The two are independent: either, both or
 // neither can be on.
 //
+// And it hands a Lynx app the screen to open on at launch, when the app is
+// launched with BENCH_SCREEN=<screen> in its environment ("Screen", at the
+// very end), as each other app's own native code does.
+//
 // It emits os_signpost events in the Points of Interest category, which the
 // harness reads with Instruments, as it reads fully drawn:
 //
@@ -542,5 +546,57 @@ static void BenchTimingWrapShell(void) {
     double delay = MAX(0, BenchTimingMemoryAt - elapsed);
     BenchTimingWriteLater(YES, delay);
   }
+}
+@end
+
+// MARK: - Screen
+//
+// The benchmark screen a launch opens on (benchmarks/SPEC.md, "Benchmark
+// screens"), such as `mount?kind=view&count=1500`, when the app is launched
+// with BENCH_SCREEN=<screen> in its environment: ios_session.py passes it, so
+// one build of an app opens on the Pokédex and on every mount screen.
+//
+// The other apps read the variable in their own code (their startup module,
+// or straight from the process's environment), but a Lynx app's JavaScript
+// has no way to reach it before its first screen, and asking a native module
+// would mean waiting for an answer. The shell's global props are there
+// before the bundle runs (LynxViewController sends them before it loads the
+// template, and with every update), so the probe adds the screen to them as
+// `benchScreen`, which the Lynx apps read as their router starts. In an app
+// with no LynxView this does nothing.
+
+// LynxTemplateData's, declared here so the probe compiles without Lynx's
+// headers, which only the Lynx apps have.
+@interface NSObject (BenchScreenTemplateData)
+- (void)updateObject:(id)object forKey:(NSString *)key;
+@end
+
+static NSString *BenchScreenValue;
+static void (*BenchScreenUpdateGlobalPropsOriginal)(id, SEL, id);
+
+static void BenchScreenUpdateGlobalProps(id self, SEL _cmd, id data) {
+  // A LynxTemplateData: updateObject:forKey: adds the key to what it sends,
+  // and the shell makes a new one for every update, so the key is in each.
+  if ([data respondsToSelector:@selector(updateObject:forKey:)]) {
+    [data updateObject:BenchScreenValue forKey:@"benchScreen"];
+  }
+  BenchScreenUpdateGlobalPropsOriginal(self, _cmd, data);
+}
+
+@interface BenchScreen : NSObject
+@end
+
+@implementation BenchScreen
++ (void)load {
+  const char *screen = getenv("BENCH_SCREEN");
+  if (screen == NULL || screen[0] == '\0') return;
+  // Lynx.framework is linked by the app, so it's loaded before the app's own
+  // +load methods run, and its classes can be looked up here.
+  Class lynxView = NSClassFromString(@"LynxView");
+  SEL update = NSSelectorFromString(@"updateGlobalPropsWithTemplateData:");
+  if (lynxView == Nil || !class_getInstanceMethod(lynxView, update)) return;
+  BenchScreenValue = [NSString stringWithUTF8String:screen];
+  BenchScreenUpdateGlobalPropsOriginal =
+      (void *)BenchProbeSwap(lynxView, update, (IMP)BenchScreenUpdateGlobalProps);
 }
 @end

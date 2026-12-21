@@ -6,20 +6,23 @@ import { Pokedex } from './pages/pokedex.ts';
 import { PokemonSheet } from './pages/pokemon-sheet.ts';
 import { Rows } from './pages/rows.ts';
 import { Tabs } from './pages/tabs.ts';
+import { launchBenchScreen } from './startup/app-startup.ts';
 
 /**
- * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`, fixed when
- * Metro bundles. Instruments launches an app with no URL, so the benchmark's mount runs are a
- * build of their own rather than a deep link. Unset, the app starts on the tabs as the reference
- * does.
+ * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`. The launch's
+ * comes first: ios_session.py launches the app with BENCH_SCREEN in its environment, so one build
+ * opens on every screen (startup/app-startup.ts). Without it, the one fixed when Metro bundles
+ * (EXPO_PUBLIC_BENCH_SCREEN), for the harnesses that launch the app with nothing to say which
+ * (Instruments, Android). Neither, and the app starts on the tabs as the reference does.
  */
-const BENCH_SCREEN = process.env.EXPO_PUBLIC_BENCH_SCREEN;
+const BENCH_SCREEN =
+  launchBenchScreen() || process.env.EXPO_PUBLIC_BENCH_SCREEN;
 
 export const routes: Routes = [
   BENCH_SCREEN
     ? {
         // The first navigation is redirected before any route is activated, so the tabs, the
-        // list and its requests never exist in this build's launch.
+        // list and its requests never exist in this launch.
         path: '',
         pathMatch: 'full',
         redirectTo: () =>

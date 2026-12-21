@@ -30,9 +30,9 @@ xcrun simctl launch <udid> com.angularlynx.bench.reactlynx
 | `APP_NAME`       | `LaunchPerfReactLynx`             | The name under the icon, and the `.app`'s name                 |
 | `TEAM_ID`        |                                   | `DEVELOPMENT_TEAM` in the generated project, for a phone build |
 
-### The mount benchmark variant
+### The mount benchmark screen
 
-Instruments launches an app without a URL, so the mount screen (`SPEC.md`, "Benchmark screens") is a build variant: with `BENCH_SCREEN` set, the app opens on that screen and never renders the tabs or fetches the list.
+The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of the tabs, and never renders them or fetches the list, when its launch names one with `BENCH_SCREEN` in its environment: the benchmark's probe hands it to the page as the `benchScreen` global prop (`src/App.tsx`), so one build opens on every screen, as `ios_session.py` launches it. A launch that names none (Instruments', Android's) opens on the one the build was made with:
 
 ```sh
 BENCH_SCREEN='mount?kind=view&count=1500' APP_ID=com.angularlynx.bench.reactlynx.mount npm run build:ios
@@ -99,7 +99,7 @@ Behavior and data:
 - **Icons** are the original's SVG files, drawn by Lynx's `<svg>` element (XElement, which the shell registers) with the color written into the markup.
 - **Safe-area insets** come from the shell's `safeAreaTop`/`safeAreaBottom` global props (Lynx's `env(safe-area-inset-*)` is 0 in the shell), read with `useGlobalProps()`. The shell sends them once the view is in its window, a moment after the first props, so the first frame may be laid out without them.
 - **Text** uses the system font at the original's sizes, weights and line heights. React Native's `lineHeight`-less text and Lynx's both take the font's own line height.
-- **Not ported**: the original's `TTID` mark (the harness takes the first frame from Instruments' App Launch), the Android-only bits, web, `expo-haptics` (imported nowhere), the dev client, and the `bench/mount` deep link: the shell registers URL schemes but doesn't pass the URL that opened the app to the page, and the harness uses the `BENCH_SCREEN` build instead.
+- **Not ported**: the original's `TTID` mark (the harness takes the first frame from Instruments' App Launch), the Android-only bits, web, `expo-haptics` (imported nowhere), the dev client, and the `bench/mount` deep link: the harness names the screen in the launch's environment instead.
 
 Build and page config:
 

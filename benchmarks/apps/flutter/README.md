@@ -92,8 +92,10 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a li
 
 ## Build-time settings
 
-Both are compiled in with `--dart-define` (`lib/config.dart`): Instruments launches the app
-without arguments.
+Both are compiled in with `--dart-define` (`lib/config.dart`). A launch can name the screen
+instead: with `BENCH_SCREEN` in the app's environment, as `ios_session.py` launches it, the app
+reads it from `Platform.environment` and opens on that screen, so one build opens on every mount
+screen. A launch that names none, such as Instruments', takes the build's.
 
 | Variable         | Default                 | What it sets                                                                                                                                                                                             |
 | ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -106,7 +108,7 @@ the plugins' resource bundles as `PRODUCT_BUNDLE_IDENTIFIER` would. The URL sche
 `launchperfflutter`, so the mount screen also opens by link:
 `launchperfflutter://bench/mount?kind=view&count=1500`. A link that launches the app builds the
 tabs first and opens the screen over them (Flutter starts on `/` and pushes the link's route), so
-the harness builds with `BENCH_SCREEN` instead.
+the harness names the screen with `BENCH_SCREEN` instead.
 
 `NSLocalNetworkUsageDescription` is in `ios/Runner/Info.plist`: the phone asks for local network
 access the first time the app reaches the Mac, which needs a tap on Allow.

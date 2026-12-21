@@ -8,7 +8,7 @@ engine as Angular Native and a current one beside Software Mansion's. It's the
 same app, screen for screen (`benchmarks/SPEC.md`), with the same benchmark
 changes as `apps/react-native` (its README lists them): the fixture server's
 origin, `NSLocalNetworkUsageDescription`, a configurable bundle ID and team,
-the `bench/mount` screen and the `BENCH_SCREEN` variant.
+the `bench/mount` screen and the `BENCH_SCREEN` launch and build variant.
 
 ## Versions
 

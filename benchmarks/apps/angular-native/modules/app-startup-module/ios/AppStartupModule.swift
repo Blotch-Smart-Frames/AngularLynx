@@ -13,6 +13,15 @@ public class AppStartupModule: Module {
   public func definition() -> ModuleDefinition {
     Name("AppStartupModule")
 
+    // The benchmark screen this launch opens on, such as
+    // `mount?kind=view&count=1500`, or "" for the Pokédex: ios_session.py
+    // launches the app with BENCH_SCREEN in its environment, so one build
+    // opens on every screen. A constant, so the JavaScript has it as it
+    // starts, before the router picks its first screen (src/app/app.routes.ts).
+    Constant("benchScreen") {
+      ProcessInfo.processInfo.environment["BENCH_SCREEN"] ?? ""
+    }
+
     Function("reportInitiallyDrawn") {
       self.logOnce(name: "TTID")
     }

@@ -25,3 +25,10 @@ export function reportMountEnd() {
     return AppStartupModule.reportMountEnd();
   }
 }
+
+// The benchmark screen the launch asked for (BENCH_SCREEN in the app's
+// environment, which ios_session.py sets), or '' for none. Android's module
+// has no such constant: its harness builds a variant per screen.
+export function launchBenchScreen(): string {
+  return Platform.OS === 'ios' ? (AppStartupModule.benchScreen ?? '') : '';
+}

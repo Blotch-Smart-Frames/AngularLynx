@@ -78,17 +78,18 @@ elements, Angular Native's 1,000-row benchmark (AngularLynx and Angular
 Native only, below) and scrolling. It's meant to take about two hours of phone time,
 where the sessions per rival below took more than ten (#1455); it hasn't run
 on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
-launches, 50 of mount screens with their installs, and 30 to 80 of
-scrolling, less as measurements stop early.
+launches, 50 of mount screens, and 30 to 80 of scrolling, less as
+measurements stop early.
 
 ```sh
 # The fixture server, on the Mac
 node fixtures/server.mjs
 
-# Each app's Pokédex and its six mount screens, built for the phone into one
-# folder: 56 builds, an hour or two of the Mac's time and none of the phone's
-# (the Expo apps need `expo prebuild` with com.angularlynx.bench.rival first,
-# see their READMEs). Build on the day: the builds hold the Mac's LAN address
+# Each app built for the phone into one folder, which opens on the Pokédex
+# and on each mount screen, and the rows screen's build of AngularLynx and
+# Angular Native: 10 builds, none of the phone's time (the Expo apps need
+# `expo prebuild` with com.angularlynx.bench.rival first, see their
+# READMEs). Build on the day: the builds hold the Mac's LAN address
 python3 harness/ios_session.py build --builds <folder>
 
 # The session. Do Not Disturb on, the phone charged and off its cable, and
@@ -109,6 +110,10 @@ How it differs from the sessions per rival:
   `ios_launch.py`'s runs do, so battery, heat and the Mac's load fall on
   every app alike, and AngularLynx is measured once per round rather than
   once per rival.
+- **One build per app.** Each launch names the screen the app opens on, with
+  `BENCH_SCREEN` in its environment ([`SPEC.md`](SPEC.md), "Benchmark
+  screens"), so the Pokédex and the six mount screens are one build, which
+  a turn installs once. Only the rows screen (below) is a build of its own.
 - **The app times itself.** Each launch is `devicectl device process
   launch`, with no Instruments recording. The app's probe
   (`harness/probe/BenchProbe.m`, compiled into every app) reads the
@@ -144,9 +149,11 @@ A free team's three apps on the phone are Blotch's console app, the runner
 and one benchmark build, so each turn installs its app's build in place of
 the last one, then launches it once unmeasured: the runner's `testWarmUp`
 allows the local network prompt that each new install asks with (the
-Pokédex and the image screens), or a scroll run does the same as it starts.
-So no measured launch is the first after an install, and each follows a
-launch of the same app: every launch is the "again" case (iOS still has the
+Pokédex reaches the fixture server, and so do the image screens after it),
+or a scroll run does the same as it starts. Each mount screen's first launch
+of a turn follows an unmeasured one on that screen too. So no measured
+launch is the first after an install, and each follows a launch of the same
+app on the same screen: every launch is the "again" case (iOS still has the
 app's files in memory), the one the Benchmarks page leads with. The "after
 other" case needs a second benchmark app on the phone, so these sessions
 don't measure it.

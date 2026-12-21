@@ -75,12 +75,12 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a li
 
 All at build time:
 
-| Variable                     | Default                               | What it sets                                                                                                                                                    |
-| ---------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787`               | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro.                              |
-| `EXPO_PUBLIC_BENCH_SCREEN`   | unset                                 | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500` or `rows`. The tabs, the list and its requests never exist in that build. |
-| `BUNDLE_ID`                  | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild.                                                                                          |
-| `APPLE_TEAM_ID`              | `F64LTK85F6`                          | The iOS signing team. Read at prebuild.                                                                                                                         |
+| Variable                     | Default                               | What it sets                                                                                                                                                                                        |
+| ---------------------------- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `EXPO_PUBLIC_FIXTURE_ORIGIN` | `http://localhost:8787`               | The fixture server; `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. Inlined into the JavaScript bundle by Metro.                                                                  |
+| `EXPO_PUBLIC_BENCH_SCREEN`   | unset                                 | A screen under `bench/` to launch straight into, such as `mount?kind=view&count=1500` or `rows`, when the launch names none (below). The tabs, the list and its requests never exist in that build. |
+| `BUNDLE_ID`                  | `com.angularlynx.bench.angularnative` | iOS bundle ID and Android package (`app.config.js`). Read at prebuild.                                                                                                                              |
+| `APPLE_TEAM_ID`              | `F64LTK85F6`                          | The iOS signing team. Read at prebuild.                                                                                                                                                             |
 
 The URL scheme is `launchperfangularnative`, so the mount screen also opens by deep link:
 `launchperfangularnative://bench/mount?kind=view&count=1500` (`kind` is `view`, `text` or `image`).
@@ -137,12 +137,18 @@ xcrun devicectl device install app --device <device UDID> \
   build/ios-device/Build/Products/Release-iphoneos/LaunchPerfAngularNative.app
 ```
 
-### The mount-screen variant
+### The mount-screen launch and variant
 
-Instruments launches an app with no URL, so the mount runs use a build that opens on the mount
-screen: `EXPO_PUBLIC_BENCH_SCREEN` set when the bundle is built. The tabs, the list and its
-requests never exist in that build, and the screen reports `TTFD` (and `MountEnd`) after the
-commit that shows all `count` elements. Give it its own bundle ID so it installs beside the main
+A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
+mount screen: the startup module hands the variable over as its `benchScreen` constant (iOS only),
+which `src/app/app.routes.ts` reads before the router's first navigation, so one build opens on
+every mount screen, as `ios_session.py` launches it. The tabs, the list and its requests never
+exist in such a launch, and the screen reports `TTFD` (and `MountEnd`) after the commit that shows
+all `count` elements. The rows screen still needs a build of its own (`EXPO_PUBLIC_BENCH_SCREEN=rows`),
+whose bundle has the instrument.
+
+A launch that names no screen, such as Instruments', opens on the one the bundle was built with:
+`EXPO_PUBLIC_BENCH_SCREEN`. Give such a build its own bundle ID so it installs beside the main
 app:
 
 ```sh

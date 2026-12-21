@@ -10,7 +10,10 @@
 #                (a folder in ../apps)
 #   bundle id    what the phone knows it as
 #   bench screen e.g. 'mount?kind=view&count=1500': open on that screen
-#                instead of the tabs (BENCH_SCREEN in each app's README)
+#                instead of the tabs when the launch names none
+#                (BENCH_SCREEN in each app's README). ios_session.py
+#                names the screen at launch, so it builds only the rows
+#                screen this way
 #
 # Environment: FIXTURE_ORIGIN (default http://<this Mac's LAN address>:8787,
 # or http://localhost:8787 for the Simulator, which shares the Mac's network)

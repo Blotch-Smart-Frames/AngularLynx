@@ -737,6 +737,41 @@ describe('injectReturnFocus', () => {
       expect(sentTo).toEqual([opener]);
     });
 
+    /**
+     * A control in the first modal's panel with no stop of its own opens the
+     * second; the first sits in `around`, which a reader stops on.
+     */
+    const openedFromControlWithNoStop = (around: Native, inPanel?: Native) => {
+      append(page, around);
+      const first = modal(undefined, around);
+      const second = modal();
+      const opener = native('view');
+      append(inPanel ?? first.cancel.parent!, opener);
+      if (inPanel) append(first.cancel.parent!, inPanel);
+      listen(opener);
+      first.open();
+      activate(opener);
+      second.open();
+      return second;
+    };
+
+    it('is not a stop around the one beneath, which that covers', async () => {
+      const around = native('view', { 'accessibility-element': 'true' });
+      const second = openedFromControlWithNoStop(around);
+      second.close();
+      await nextFrame();
+      expect(sentTo).toEqual([]);
+    });
+
+    it('is a stop around the control inside the one beneath', async () => {
+      const around = native('view', { 'accessibility-element': 'true' });
+      const row = native('view', { 'accessibility-element': 'true' });
+      const second = openedFromControlWithNoStop(around, row);
+      second.close();
+      await nextFrame();
+      expect(sentTo).toEqual([row]);
+    });
+
     it('goes back to the one beneath when that covers the named target', async () => {
       const opener = button();
       const notice = native('text', { id: 'notice' });

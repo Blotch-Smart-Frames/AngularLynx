@@ -344,7 +344,12 @@ A red run isn't always a failed release. Read each failed job's log
   copy, if a fetch brought one, and says so if there was none. The new release starts a new
   `publish.yml` run: watch that one.
 - **The publish failed partway:** some packages may be on npm already. Run the status script from
-  step 8 to see which, and report it. Don't republish packages one at a time.
+  step 8 to see which. If the runner or npm caused it (a network error, an npm outage, an expired
+  token), rerun with `gh run rerun <run> --failed`, at most twice: `publish-tarballs.ts` skips each
+  version npm already has from the same tarball and publishes the rest, in order. Rerun only the
+  failed jobs, never every job, so the publish reuses the tarballs it started from. If the rerun
+  stops because npm has a version from a different build, or fails for any other reason, report
+  it with the status script's output. Don't republish packages one at a time.
 - **The post-publish install failed:** the packages are on npm, and the workflow has filed an
   issue about it, which suggests `npm deprecate` commands. First rule out registry lag. A 404 for
   a `.tgz` in the log means npm listed the version before its CDN served the tarball. Once the

@@ -397,11 +397,20 @@ export class LynxSessionStorage {
   ): ReturnType<typeof signal<T | undefined>> {
     const value = signal<T | undefined>(undefined);
 
-    // Seed with current value.
-    this.getItem<T>(key).then((v) => value.set(v));
+    // Seed with current value. The read resolves a microtask or more after
+    // it's made, so a change that arrives first is newer than the seed, which
+    // then leaves it alone: a setItem() in the same tick would otherwise be
+    // overwritten by the value it replaced.
+    let changed = false;
+    this.getItem<T>(key).then((v) => {
+      if (!changed) value.set(v);
+    });
 
     // Subscribe to future changes.
-    const subscription = this.changes<T>(key).subscribe((v) => value.set(v));
+    const subscription = this.changes<T>(key).subscribe((v) => {
+      changed = true;
+      value.set(v);
+    });
 
     // Auto-cleanup when the caller's injection context is destroyed.
     // The `inject(DestroyRef)` fallback fires only from a live injection

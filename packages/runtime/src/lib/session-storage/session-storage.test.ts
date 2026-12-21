@@ -107,6 +107,18 @@ describe('LynxSessionStorage', () => {
       expect(next.mock.calls).toEqual([[1]]);
     });
 
+    it('watch keeps a write made before its seed arrives, rather than the older seed', async () => {
+      const service = new LynxSessionStorage();
+      service.setItem('counter', 1);
+      const { injector } = createMockInjector();
+
+      const counter = service.watch<number>('counter', { injector });
+      service.setItem('counter', 2);
+      await Promise.resolve();
+
+      expect(counter()).toBe(2);
+    });
+
     it('watch returns a functional signal', async () => {
       const service = new LynxSessionStorage();
       const { injector } = createMockInjector();

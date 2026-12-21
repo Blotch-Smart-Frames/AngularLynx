@@ -94,8 +94,10 @@ The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a li
 
 Both are compiled in with `--dart-define` (`lib/config.dart`). A launch can name the screen
 instead: with `BENCH_SCREEN` in the app's environment, as `ios_session.py` launches it, the app
-reads it from `Platform.environment` and opens on that screen, so one build opens on every mount
-screen. A launch that names none, such as Instruments', takes the build's.
+opens on that screen, so one build opens on every mount screen. The Dart VM gives an iOS app an
+empty `Platform.environment`, so the app reads it from native code (`launch_perf_bench_screen` in
+`ios/Runner/AppDelegate.swift`) through `dart:ffi`. A launch that names none, such as
+Instruments', takes the build's.
 
 | Variable         | Default                 | What it sets                                                                                                                                                                                             |
 | ---------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

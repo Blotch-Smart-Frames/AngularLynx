@@ -114,8 +114,8 @@ screen instead of the tabs, which neither render nor fetch, so one build
 opens on every screen. Each app reads it before it renders anything, from
 its own native code: the Expo apps' startup module as a constant
 (`benchScreen`), NativeScript's JavaScript from `NSProcessInfo`, the Ionic
-app's view controller as a global its page reads, Flutter's
-`Platform.environment`, and for the Lynx apps the probe, which adds it to
+app's view controller as a global its page reads, Flutter's runner through
+`dart:ffi` (Dart's `Platform.environment` is empty on iOS), and for the Lynx apps the probe, which adds it to
 the shell's global props as `benchScreen` (`harness/probe/BenchProbe.m`,
 "Screen"). `ios_session.py` launches the apps that way.
 

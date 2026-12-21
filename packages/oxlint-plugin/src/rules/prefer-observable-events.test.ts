@@ -189,6 +189,16 @@ class Modules {
       errors: [error('on')],
     },
     {
+      name: 'a deprecated static method beside an instance one of the same name',
+      code: `@Injectable()
+class Events {
+  /** @deprecated Use events(). */
+  static on(callback: () => void): void {}
+  on(callback: () => void): void {}
+}`,
+      errors: [error('on')],
+    },
+    {
       name: 'a plain block comment saying deprecated is not TSDoc',
       code: `@Injectable()
 class Modules {

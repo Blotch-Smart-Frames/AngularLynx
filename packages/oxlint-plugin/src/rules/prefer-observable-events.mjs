@@ -150,7 +150,9 @@ export default {
 
     const check = (node) => {
       // Overloads are members of their own with one name: a name is reported
-      // once, and not at all when any of them is deprecated.
+      // once, and not at all when any of them is deprecated. A static member
+      // is another method than the instance one of the same name, so the two
+      // are grouped apart.
       const byName = new Map();
       for (const member of node.body.body) {
         // A static block or an index signature has no name to call.
@@ -164,14 +166,19 @@ export default {
         const name = memberName(member);
         const parameters = parametersOf(member);
         if (!name || !parameters || !SUBSCRIPTION_NAME.test(name)) continue;
-        const entry = byName.get(name) ?? { members: [], callback: undefined };
+        const key = `${member.static ? 'static' : 'instance'} ${name}`;
+        const entry = byName.get(key) ?? {
+          name,
+          members: [],
+          callback: undefined,
+        };
         entry.members.push(member);
         entry.callback ??= parameters.find((parameter) =>
           isFunctionType(parameterType(parameter), aliases),
         );
-        byName.set(name, entry);
+        byName.set(key, entry);
       }
-      for (const [name, { members, callback }] of byName) {
+      for (const { name, members, callback } of byName.values()) {
         if (!callback || members.some(isDeprecated)) continue;
         // On the callback rather than the name, so that a disable comment for
         // a real exception can sit on the line above it, inside the

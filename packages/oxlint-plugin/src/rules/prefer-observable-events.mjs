@@ -138,12 +138,15 @@ export default {
     const classes = [];
 
     const isDeprecated = (member) =>
-      context.sourceCode
-        .getCommentsBefore(member)
-        .some(
-          (comment) =>
-            comment.type === 'Block' && /@deprecated\b/.test(comment.value),
-        );
+      context.sourceCode.getCommentsBefore(member).some(
+        // TSDoc only (`/** @deprecated */`): TypeScript and editors don't
+        // read the tag in a plain block comment, so nothing warns the
+        // caller.
+        (comment) =>
+          comment.type === 'Block' &&
+          comment.value.startsWith('*') &&
+          /@deprecated\b/.test(comment.value),
+      );
 
     const check = (node) => {
       // Overloads are members of their own with one name: a name is reported

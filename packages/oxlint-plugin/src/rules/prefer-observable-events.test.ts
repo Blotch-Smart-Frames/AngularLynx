@@ -189,6 +189,15 @@ class Modules {
       errors: [error('on')],
     },
     {
+      name: 'a plain block comment saying deprecated is not TSDoc',
+      code: `@Injectable()
+class Modules {
+  /* @deprecated */
+  on(callback: () => void): void {}
+}`,
+      errors: [error('on')],
+    },
+    {
       name: 'a line comment saying deprecated is not JSDoc',
       code: `@Injectable()
 class Modules {

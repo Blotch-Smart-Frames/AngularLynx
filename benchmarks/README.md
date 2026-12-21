@@ -75,7 +75,7 @@ The check of the scroll metric's frame rate against the frames each app drew (st
 [`harness/ios_session.py`](harness/ios_session.py) measures every app on
 the iPhone in one session: the Pokédex's launches, the six screens of many
 elements, Angular Native's 1,000-row benchmark (AngularLynx and Angular
-Native only, below) and scrolling. It's meant to take about two hours of phone time,
+Native only, below) and scrolling (every app but Flutter, below). It's meant to take about two hours of phone time,
 where the sessions per rival below took more than ten (#1455); it hasn't run
 on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
 launches, 50 of mount screens, and 30 to 80 of scrolling, less as
@@ -130,6 +130,14 @@ How it differs from the sessions per rival:
   old fixed count: `--launch-runs 10:20` Pokédex launches,
   `--mount-runs 5:10` per screen and `--scroll-runs 4:10` scroll runs of ten
   swipes, in turns of 5, 5 and 2 (`--launch-turn` and so on).
+- **No scrolling for Flutter.** The scroll test measures each swipe with
+  UIKit's signposts for a `UIScrollView`'s drag and deceleration
+  (`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), and Flutter draws
+  its `ListView` itself, inside one `FlutterView`: the swipes scroll it, but
+  nothing is measured. So the session gives Flutter's turns its launches and
+  mount screens only (`NO_SCROLL_APPS` in `ios_session.py`), rather than
+  three scroll runs that measure nothing and end the session, as they ended
+  #1433's (#1526).
 - **Angular Native's own benchmark, too.** Angular Native's repository
   times its renderer with a screen of 1,000 rows and
   js-framework-benchmark's steps (replace, update every 10th row, select,

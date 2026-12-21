@@ -55,13 +55,15 @@ function DefaultFavoriteButton({ name, size = 20, className }: Props) {
  * The main thread's way, as the tap screen's (screens/BenchTap.tsx): the
  * 'main thread' function swaps the heart's label and icon on the elements
  * itself, so the tap is answered without waiting for the background thread,
- * which is still loading at launch when the first tap comes. It then toggles
- * the store on the background thread, which saves the favorite; React's
- * commit then sets the label and icon the function already set.
+ * which is still loading at launch when the first tap comes. It then saves
+ * what it drew on the background thread (setFavorite, not toggle: at launch
+ * the heart can still say "Add" for a favorite the background has loaded,
+ * and a toggle would remove it); React's commit then sets the label and icon
+ * the function already set.
  */
 function MainThreadFavoriteButton({ name, size = 20, className }: Props) {
   const isFavorite = useFavoritesStore((state) => !!state.favorites[name]);
-  const toggle = useFavoritesStore((state) => state.toggle);
+  const setFavorite = useFavoritesStore((state) => state.setFavorite);
   const button = useMainThreadRef<MainThread.Element>(null);
   const icon = useMainThreadRef<MainThread.Element>(null);
   const heart = svgContent(Icons.heart, Colors.textSecondary);
@@ -79,7 +81,7 @@ function MainThreadFavoriteButton({ name, size = 20, className }: Props) {
       adding ? REMOVE_LABEL : ADD_LABEL,
     );
     icon.current?.setAttribute('content', adding ? heartSolid : heart);
-    runOnBackground(toggle)(name);
+    runOnBackground(setFavorite)(name, adding);
   };
 
   return (

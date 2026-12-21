@@ -175,7 +175,7 @@ a `main-thread:bindtap` whose `'main thread'` function sets the boxes' colors
 Its Pokédex has the same two builds for the first tap (below): with
 `?handler=main-thread`, a launch screen that names no screen, each row's
 heart is a `main-thread:catchtap` that swaps the heart's accessibility label and icon
-(`setAttribute`) itself, then toggles the favorite on the background thread.
+(`setAttribute`) itself, then saves the favorite it drew on the background thread.
 
 - **Rows** (`rows`, AngularLynx and Angular Native only): Angular Native's
   own renderer benchmark, from its repository's canary app

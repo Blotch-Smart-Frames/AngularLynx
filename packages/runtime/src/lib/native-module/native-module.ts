@@ -1,4 +1,4 @@
-import { DestroyRef, ErrorHandler, inject, Injectable } from '@angular/core';
+import { Injectable } from '@angular/core';
 import { Observable, type Subscriber } from 'rxjs';
 import {
   callOnBackground,
@@ -8,28 +8,8 @@ import {
   relayModuleObject,
   releaseFunction,
 } from '../background-call';
-import { completeSubscribers } from '../complete-subscribers';
+import { completeSubscribers, currentTeardown } from '../complete-subscribers';
 import type { NativeModuleMap, NativeModuleProxy } from './native-module.types';
-
-/**
- * What the service completes its subscriptions with when the app is
- * destroyed, or null when it's made outside an injection context, with
- * `new`. Angular has no public check for one, and `inject()` throws outside
- * it.
- */
-const currentTeardown = (): {
-  readonly destroyRef: DestroyRef;
-  readonly errorHandler: ErrorHandler;
-} | null => {
-  try {
-    return {
-      destroyRef: inject(DestroyRef),
-      errorHandler: inject(ErrorHandler),
-    };
-  } catch {
-    return null;
-  }
-};
 
 /**
  * The subscribers to one bridge event, and the listener the bridge was given

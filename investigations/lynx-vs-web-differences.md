@@ -6622,7 +6622,7 @@ Template event handlers run on the main thread, whose `lynx` (`Utils::CreateLynx
 
 ### The fix
 
-`packages/runtime/src/lib/background-call.ts` relays the call to the background thread over the cross-thread event channel and resolves with its result: the main thread dispatches on `getJSContext()`, and the background thread replies on `getCoreContext()`. `LynxAccessibility.announce()`, `LynxFont.addFont()`, `LynxGlobalExposure.setObserverFrameRate()` and, on web, `stopExposure()`/`resumeExposure()` use it. A main-thread `LynxSessionStorage.subscribe()` subscribes through it and gets each change sent back. `LynxAccessibility.requestFocus()` finds the element with `__QuerySelector` on the page and calls `__InvokeUIMethod` instead, because the main thread owns the native elements.
+`packages/runtime/src/lib/background-call.ts` relays the call to the background thread over the cross-thread event channel and resolves with its result: the main thread dispatches on `getJSContext()`, and the background thread replies on `getCoreContext()`. `LynxAccessibility.announce()`, `LynxFont.addFont()`, `LynxGlobalExposure.setObserverFrameRate()` and, on web, `stopExposure()`/`resumeExposure()` use it. A main-thread `LynxSessionStorage.changes()` (and `watch()`) subscribes through it, once per key, and gets each change sent back. `LynxAccessibility.requestFocus()` finds the element with `__QuerySelector` on the page and calls `__InvokeUIMethod` instead, because the main thread owns the native elements.
 
 ---
 

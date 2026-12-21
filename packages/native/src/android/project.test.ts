@@ -127,6 +127,7 @@ describe('properties', () => {
         'edgeToEdge=true',
         'textScaling=true',
         'maxTextScale=0',
+        'webSocketCookies=true',
       ].join('\n'),
     );
   });
@@ -143,6 +144,14 @@ describe('properties', () => {
     );
     expect(properties(app({ textScaling: false }))).toContain(
       'textScaling=false\nmaxTextScale=0',
+    );
+  });
+
+  // Read by WebSocketModule, which sends and stores the app's cookies with
+  // a handshake unless it's false, as on iOS.
+  it("tells the socket module to leave the app's cookies out with webSocketCookies false", () => {
+    expect(properties(app({ webSocketCookies: false }))).toContain(
+      'webSocketCookies=false',
     );
   });
 

@@ -124,6 +124,9 @@ const closePayload = (code: number, reason: string): Buffer => {
  *   `received <bytes>, no close frame`, rather than leave the asking socket
  *   waiting until the flow gives up (issue #1235).
  *
+ * A socket's `cookie` text message is answered with `cookie <header>`, the
+ * `Cookie` header its handshake carried, or `cookie (none)` (issue #1541).
+ *
  * A socket's `answer` text message is answered with how the client
  * answered the last `close:<code>:<reason>`: `server close answered
  * <code>` once the client's close frame has come, or `server close no
@@ -235,6 +238,15 @@ export const acceptEchoSocket = (
         void (lastTally ?? Promise.resolve(undefined)).then((tally) =>
           socket.write(
             encodeFrame(TEXT, Buffer.from(`received ${tally ?? 'nothing'}`)),
+          ),
+        );
+        continue;
+      }
+      if (opcode === TEXT && data.toString() === 'cookie') {
+        socket.write(
+          encodeFrame(
+            TEXT,
+            Buffer.from(`cookie ${request.headers.cookie ?? '(none)'}`),
           ),
         );
         continue;

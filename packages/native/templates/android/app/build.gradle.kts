@@ -68,6 +68,9 @@ android {
         // with the same default for a properties file written before them.
         resValue("bool", "text_scaling", appConfig.getProperty("textScaling") ?: "true")
         resValue("string", "max_text_scale", appConfig.getProperty("maxTextScale") ?: "0")
+        // Whether WebSocketModule's handshakes send and store the app's
+        // cookies: angular.json's webSocketCookies, on unless it's false.
+        resValue("bool", "websocket_cookies", appConfig.getProperty("webSocketCookies") ?: "true")
     }
 
     signingConfigs {
@@ -271,12 +274,13 @@ dependencies {
     implementation("org.lynxsdk.lynx:lynx-trace:$lynxVersion")
     implementation("org.lynxsdk.lynx:primjs:$primjsVersion")
 
-    // Lynx services: <image> (backed by Fresco), console logging, and
-    // fetch()/XMLHttpRequest (backed by OkHttp). The service AARs only
-    // compile against Fresco and OkHttp, so the app has to provide them.
+    // Lynx services: <image> (backed by Fresco) and console logging. The
+    // image service's AAR only compiles against Fresco, so the app has to
+    // provide it. fetch()/XMLHttpRequest is the shell's own service
+    // (ShellHttpService.kt) on OkHttp, in place of lynx-service-http, whose
+    // client keeps no cookies and can't be given a cookie jar.
     implementation("org.lynxsdk.lynx:lynx-service-image:$lynxVersion")
     implementation("org.lynxsdk.lynx:lynx-service-log:$lynxVersion")
-    implementation("org.lynxsdk.lynx:lynx-service-http:$lynxVersion")
     implementation("com.facebook.fresco:fresco:$frescoVersion")
     implementation("com.facebook.fresco:animated-gif:$frescoVersion")
     implementation("com.facebook.fresco:animated-webp:$frescoVersion")

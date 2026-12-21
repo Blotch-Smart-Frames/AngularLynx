@@ -43,6 +43,10 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
  *   its close frame, which a second socket asks the server: a client's own
  *   report can't say whether the frame arrived (issue #1235). The line says
  *   how far it got while it waits.
+ * - "Cookie": `fetch()` stores the cookie the static server sets, then
+ *   sends it back, and so does a socket's handshake, which the echo server
+ *   reports, as a browser's networking keeps and sends cookies (issue
+ *   #1541). Each part says "sent it", or what the server got instead.
  * - "Hold" opens a socket the app keeps while the flow sends it to the home
  *   screen; "Back" says what it does once the app is back: it echoes, or it
  *   reports a close that came while it was away, as iOS may end a suspended
@@ -82,6 +86,9 @@ const isBigMessage = (bytes: Uint8Array): boolean =>
       <text flatten="false" style="margin-top: 8px;" (bindtap)="queued()"
         >Queued: {{ flushed() }}</text
       >
+      <text flatten="false" style="margin-top: 8px;" (bindtap)="cookie()"
+        >Cookie: {{ cookieCheck() }}</text
+      >
       <text flatten="false" style="margin-top: 8px;" (bindtap)="hold()"
         >Hold: {{ held() }}</text
       >
@@ -97,6 +104,7 @@ export class WebSocketRoute {
   readonly redirected = signal('tap');
   readonly declined = signal('tap');
   readonly flushed = signal('tap');
+  readonly cookieCheck = signal('tap');
   readonly held = signal('tap');
   readonly back = signal('none');
   #held?: WebSocket;
@@ -302,6 +310,37 @@ export class WebSocketRoute {
       };
     } catch (error) {
       this.flushed.set((error as Error).name);
+    }
+  }
+
+  async cookie(): Promise<void> {
+    // A value of this run's, so a cookie an earlier run left can't pass.
+    const value = String(Date.now());
+    const expected = `e2e=${value}`;
+    const cookieUrl = environment.socketUrl
+      .replace(/^ws/, 'http')
+      .replace('/e2e-socket', '/e2e-cookie');
+    try {
+      await fetch(`${cookieUrl}?set=${value}`);
+      const { reply } = (await (await fetch(cookieUrl)).json()) as {
+        reply: string;
+      };
+      const viaFetch = `fetch ${reply === expected ? 'sent it' : reply}`;
+      this.cookieCheck.set(viaFetch);
+      const socket = new WebSocket(environment.socketUrl);
+      socket.onopen = () => socket.send('cookie');
+      socket.onmessage = (message: MessageEvent) => {
+        const header = String(message.data).replace(/^cookie /, '');
+        this.cookieCheck.set(
+          `${viaFetch}, socket ${header === expected ? 'sent it' : header}`,
+        );
+        socket.close();
+      };
+      socket.onerror = () => this.cookieCheck.set(`${viaFetch}, socket error`);
+    } catch (error) {
+      this.cookieCheck.set(
+        `${(error as Error).name} ${(error as Error).message}`,
+      );
     }
   }
 

@@ -1094,6 +1094,8 @@ export const properties = (app: ResolvedApp): string =>
     // none), or 1 when it's off.
     `textScaling=${app.textScaling.enabled}`,
     `maxTextScale=${app.textScaling.max ?? 0}`,
+    // Whether WebSocketModule's handshakes send and store the app's cookies.
+    `webSocketCookies=${app.webSocketCookies}`,
     '',
   ].join('\n');
 

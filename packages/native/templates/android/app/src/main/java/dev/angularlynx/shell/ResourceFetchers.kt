@@ -21,7 +21,8 @@ import okhttp3.Request
  * the bundle names from the dev server instead (DevServer.kt).
  */
 
-internal val http by lazy { OkHttpClient() }
+// With the app's cookies, as a browser sends them with a page's resources.
+internal val http by lazy { OkHttpClient.Builder().cookieJar(Cookies.store).build() }
 
 // LynxResourceResponse.onFailed is declared without a type parameter, so
 // Kotlin sees a raw type; this gives it the one each callback expects.

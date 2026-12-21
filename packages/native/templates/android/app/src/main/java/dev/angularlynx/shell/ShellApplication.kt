@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.pm.ApplicationInfo
 import com.facebook.drawee.backends.pipeline.Fresco
-import com.lynx.service.http.LynxHttpService
 import com.lynx.service.image.LynxImageService
 import com.lynx.service.log.LynxLogService
 import com.lynx.tasm.LynxEnv
@@ -21,13 +20,20 @@ class ShellApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
+        // The app's cookies, which fetch(), WebSocket handshakes, the
+        // resource loaders and Fresco's downloads share (Cookies.kt): first,
+        // so no request goes out without them.
+        Cookies.install(this)
+
         // LynxImageService draws <image> through Fresco, which must be
         // initialized first. Fresco also understands asset:/// URIs natively,
         // which is how bundled images are loaded (see AssetMediaResourceFetcher).
         Fresco.initialize(this, imagePipelineConfig(this))
         LynxServiceCenter.inst().registerService(LynxImageService.getInstance())
         LynxServiceCenter.inst().registerService(LynxLogService)
-        LynxServiceCenter.inst().registerService(LynxHttpService)
+        // fetch() and XMLHttpRequest, as Lynx's LynxHttpService makes them
+        // but with the app's cookies (ShellHttpService.kt).
+        LynxServiceCenter.inst().registerService(ShellHttpService)
         // The app's native plugins' services, after the shell's: the build
         // refuses one for an interface the shell registers above.
         AngularLynxPlugins.registerServices()

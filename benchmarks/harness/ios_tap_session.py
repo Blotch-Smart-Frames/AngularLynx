@@ -11,10 +11,10 @@ apps on a phone).
 - first-tap: the Pokédex as it ships, with no BENCH_SCREEN.
 
 `--handler main-thread` builds ReactLynx's screens with its main-thread
-handlers (`tap?handler=main-thread`, SPEC.md); the Pokédex has none, so that
-session skips the first tap. AngularLynx is installed as
-com.angularlynx.bench.angularlynx and the rival as com.angularlynx.bench.rival,
-as for the mount benchmark, and the results are appended to
+handlers (`tap?handler=main-thread`, SPEC.md), and its Pokédex with a
+main-thread heart (`?handler=main-thread`) for the first tap. AngularLynx is
+installed as com.angularlynx.bench.angularlynx and the rival as
+com.angularlynx.bench.rival, as for the mount benchmark, and the results are appended to
 ../results/ios/<bench>-<date>-<rival>[-main-thread].csv.
 """
 
@@ -28,6 +28,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from ios_mount import HERE, OURS, RIVAL  # noqa: E402
 
 BENCHES = {"tap": "tap", "update": "update", "busy": "busy", "first-tap": ""}
+
+
+def rival_screen(screen, handler):
+    """The screen the rival is built with for a benchmark's screen: with a
+    handler other than the default, the same screen with those handlers. The
+    Pokédex (no screen) takes them too, as `?handler=...`: ReactLynx's has a
+    main-thread heart, which the first tap taps."""
+    return screen if handler == "default" else f"{screen}?handler={handler}"
 
 
 def build(app, bundle_id, screen):
@@ -51,15 +59,9 @@ def main():
     rival = args.rival if args.handler == "default" else f"{args.rival}-{args.handler}"
     for bench in args.benches.split(","):
         screen = BENCHES[bench]
-        rival_screen = screen
-        if args.handler != "default":
-            if not screen:
-                print(f"== {bench}: skipped, the Pokédex has no {args.handler} handlers", flush=True)
-                continue
-            rival_screen = f"{screen}?handler={args.handler}"
         print(f"== {bench}: building", flush=True)
         ours = build("angular-lynx", OURS, screen)
-        theirs = build(args.rival, RIVAL, rival_screen)
+        theirs = build(args.rival, RIVAL, rival_screen(screen, args.handler))
         subprocess.run(
             [
                 sys.executable, "-u", os.path.join(HERE, "ios_tap.py"),

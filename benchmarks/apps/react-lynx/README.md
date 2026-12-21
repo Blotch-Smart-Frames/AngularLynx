@@ -38,6 +38,8 @@ The app opens on a benchmark screen (`SPEC.md`, "Benchmark screens") instead of 
 BENCH_SCREEN='mount?kind=view&count=1500' APP_ID=com.angularlynx.bench.reactlynx.mount npm run build:ios
 ```
 
+A screen with no name, `?handler=main-thread`, opens the tabs with a main-thread heart on each row (`src/components/FavoriteButton.tsx`), for the first-tap benchmark's main-thread build (`harness/ios_tap_session.py --handler main-thread`).
+
 `kind` is `view`, `text` or `image`, `count` any number (the SPEC uses 1500 and 5000; on the Simulator, `harness/ios_mount.py` runs 1500 and 15000). The screen marks `MountStart` as it starts rendering and `Fully Drawn` after the commit that shows all `count` elements (see "Marks" below). A different `APP_ID` per variant lets them sit beside the Pokédex build on one device.
 
 ### For the phone

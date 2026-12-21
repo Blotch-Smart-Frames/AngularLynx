@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 
 import './App.css';
 import { TabBar } from './components/TabBar';
+import { HandlerContext, handlerOf } from './lib/bench';
 import { queryClient } from './lib/queryClient';
 import { shell } from './lib/shell';
 import { useNavigation } from './navigation';
@@ -31,7 +32,9 @@ const parseBenchScreen = (value: string) => {
 };
 
 /**
- * The screen to open on instead of the tabs, or null for them. The launch's
+ * The screen to open on instead of the tabs, or null for them; one with no
+ * name, such as `?handler=main-thread`, opens the tabs with those handlers
+ * (HandlerContext). The launch's
  * comes first: ios_session.py launches the app with BENCH_SCREEN in its
  * environment, which the benchmark's probe hands to the page as the
  * `benchScreen` global prop (harness/probe/BenchProbe.m, "Screen"), so one
@@ -68,9 +71,11 @@ export function App() {
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <Tabs />
-    </QueryClientProvider>
+    <HandlerContext.Provider value={handlerOf(benchScreen?.params ?? {})}>
+      <QueryClientProvider client={queryClient}>
+        <Tabs />
+      </QueryClientProvider>
+    </HandlerContext.Provider>
   );
 }
 

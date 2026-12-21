@@ -40,6 +40,21 @@ class BackButton {
 }`,
     },
     {
+      name: 'an alias in a namespace or a function, which could shadow a module-level one',
+      code: `type Handler = string;
+namespace Data {
+  export type Handler = () => void;
+}
+const make = () => {
+  type Handler = () => void;
+  return 0;
+};
+@Injectable()
+class Events {
+  on(callback: Handler): void {}
+}`,
+    },
+    {
       name: 'a deprecated overload',
       code: `@Injectable()
 class Modules {
@@ -185,6 +200,18 @@ class Modules {
   on(name: string, callback: () => void): void;
   on(name: string): void;
   on(...args: unknown[]): void {}
+}`,
+      errors: [error('on')],
+    },
+    {
+      name: 'an exported module-level alias, with a namespace one of the same name',
+      code: `export type Handler = () => void;
+namespace Data {
+  export type Handler = string;
+}
+@Injectable()
+class Events {
+  on(callback: Handler): void {}
 }`,
       errors: [error('on')],
     },

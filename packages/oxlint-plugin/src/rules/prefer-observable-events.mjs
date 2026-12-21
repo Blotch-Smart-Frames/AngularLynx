@@ -132,7 +132,11 @@ export default {
     },
   },
   create(context) {
-    /** The file's type aliases, by name, which a parameter's type can name. */
+    /**
+     * The file's module-level type aliases, by name, which a parameter's type
+     * can name. One in a namespace or a function is left out: it could share
+     * a name with another, and the rule reads names, not scopes.
+     */
     const aliases = new Map();
     /** The Angular classes, checked once every alias is known. */
     const classes = [];
@@ -201,6 +205,9 @@ export default {
 
     return {
       TSTypeAliasDeclaration(node) {
+        const declaration =
+          node.parent.type === 'ExportNamedDeclaration' ? node.parent : node;
+        if (declaration.parent.type !== 'Program') return;
         aliases.set(node.id.name, node.typeAnnotation);
       },
       ClassDeclaration: collect,

@@ -1,6 +1,8 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
 
+import { benchScreen } from './data/bench-screen';
+
 /**
  * The tabs, the detail sheet over them, and the benchmark's screens (mount,
  * tap, update, busy and rows). Every screen is loaded lazily.
@@ -9,13 +11,13 @@ export const routes: Routes = [
   {
     path: '',
     pathMatch: 'full',
-    // A benchmark build opens on its screen instead (BENCH_SCREEN, see
-    // lynx.config.mts): the redirect happens before anything is loaded, so
-    // the tabs aren't built and the list fetches nothing.
-    redirectTo: () =>
-      BENCH_SCREEN
-        ? inject(Router).parseUrl(`/bench/${BENCH_SCREEN}`)
-        : 'pokedex',
+    // A benchmark launch opens on its screen instead (data/bench-screen.ts):
+    // the redirect happens before anything is loaded, so the tabs aren't
+    // built and the list fetches nothing.
+    redirectTo: () => {
+      const screen = benchScreen();
+      return screen ? inject(Router).parseUrl(`/bench/${screen}`) : 'pokedex';
+    },
   },
   {
     path: 'bench/mount',

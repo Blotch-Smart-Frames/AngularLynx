@@ -108,11 +108,25 @@ to the first `Fully Drawn` of the same process, as on iOS.
 
 ## Benchmark screens
 
-Instruments launches an app with no URL, so a benchmark screen is chosen at
-build time: with `BENCH_SCREEN` set (`EXPO_PUBLIC_BENCH_SCREEN` for the Expo
-apps), e.g. `mount?kind=view&count=1500`, the app opens on that screen at
-launch instead of the tabs, which neither render nor fetch. The same screen
-also opens by deep link, `{scheme}://bench/mount?kind=...&count=...`.
+A launch names the benchmark screen the app opens on with `BENCH_SCREEN` in
+its environment, e.g. `mount?kind=view&count=1500`: the app opens on that
+screen instead of the tabs, which neither render nor fetch, so one build
+opens on every screen. Each app reads it before it renders anything, from
+its own native code: the Expo apps' startup module as a constant
+(`benchScreen`), NativeScript's JavaScript from `NSProcessInfo`, the Ionic
+app's view controller as a global its page reads, Flutter's runner through
+`dart:ffi` (Dart's `Platform.environment` is empty on iOS), and for the Lynx apps the probe, which adds it to
+the shell's global props as `benchScreen` (`harness/probe/BenchProbe.m`,
+"Screen"). `ios_session.py` launches the apps that way.
+
+A launch that names none, such as Instruments' (`ios_mount.py`,
+`ios_tap.py`) or Android's, opens on the screen the app was built with:
+`BENCH_SCREEN` set at build time (`EXPO_PUBLIC_BENCH_SCREEN` for the Expo
+apps), or the tabs. The rows screen is always a build of its own
+(`BENCH_SCREEN=rows` when it's built): its instrument wraps the renderer
+from the first module the app loads ("Rows" below), so only that build has
+it, and no other screen pays for it. The same screens also open by deep
+link, `{scheme}://bench/mount?kind=...&count=...`.
 
 - **Mount**: renders `count` elements of the kind in a plain (not virtualized)
   wrapping container: `view` is a 10×10 box with a background color, `text`

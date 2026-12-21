@@ -15,8 +15,8 @@ import Index from './screens/Index';
 import PokemonScreen from './screens/PokemonScreen';
 
 /**
- * A BENCH_SCREEN build's screen and its query, e.g. `mount?kind=view&count=1500`
- * (lynx.config.ts). Parsed by hand: URLSearchParams isn't on Lynx's threads.
+ * A benchmark screen and its query, e.g. `mount?kind=view&count=1500`.
+ * Parsed by hand: URLSearchParams isn't on Lynx's threads.
  */
 const parseBenchScreen = (value: string) => {
   if (!value) return null;
@@ -30,9 +30,21 @@ const parseBenchScreen = (value: string) => {
   return { name, params };
 };
 
-const benchScreen = parseBenchScreen(process.env.BENCH_SCREEN);
+/**
+ * The screen to open on instead of the tabs, or null for them. The launch's
+ * comes first: ios_session.py launches the app with BENCH_SCREEN in its
+ * environment, which the benchmark's probe hands to the page as the
+ * `benchScreen` global prop (harness/probe/BenchProbe.m, "Screen"), so one
+ * build opens on every screen. Without it, the build's (BENCH_SCREEN in
+ * lynx.config.ts), for the harnesses that launch the app with nothing to say
+ * which. Read as the app first renders, on each thread: both have the global
+ * props by then, and render the same screen.
+ */
+const launchScreen = () =>
+  parseBenchScreen(lynx.__globalProps.benchScreen || process.env.BENCH_SCREEN);
 
 export function App() {
+  const [benchScreen] = useState(launchScreen);
   // The shell keeps a copy of the launch screen over the page until the app
   // says its first screen is drawn, as AngularLynx's LynxSplashScreen does
   // after its first flush. ReactLynx's first screen is drawn by the main

@@ -5,7 +5,8 @@
 //     node scripts/build.mjs
 //
 // Both are inlined into the bundle with `ng build --define`, as Expo inlines EXPO_PUBLIC_*
-// variables: Instruments launches an app with no URL, so a benchmark screen is a build of its own.
+// variables. A launch can name another screen (src/app/data/config.ts); the built one is for the
+// launches that name none, such as Instruments'.
 import { execFileSync } from 'node:child_process';
 
 const define = (name) =>

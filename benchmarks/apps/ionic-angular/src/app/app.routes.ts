@@ -12,7 +12,7 @@ import { Tabs } from './pages/tabs';
 export const routes: Routes = [
   BENCH_SCREEN
     ? // The first navigation is redirected before any route is activated, so the tabs, the list
-      // and its requests never exist in this build's launch.
+      // and its requests never exist in this launch.
       { path: '', pathMatch: 'full', redirectTo: `/bench/${BENCH_SCREEN}` }
     : { path: '', pathMatch: 'full', redirectTo: '/tabs/pokedex' },
   {

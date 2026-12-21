@@ -15,10 +15,14 @@ export const API = `${ORIGIN}/api/v2`;
 export const SPRITES = `${ORIGIN}/sprites/pokemon`;
 
 /**
- * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500` (BENCH_SCREEN).
- * Instruments launches an app with no URL, so the benchmark's mount runs are a build of their own.
+ * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`. The launch's
+ * comes first: ios_session.py launches the app with BENCH_SCREEN in its environment, which the
+ * native side puts in the page before its scripts run (ios/App/App/ViewController.swift), so one
+ * build opens on every screen. Without it, the one fixed at build time (BENCH_SCREEN), for the
+ * harnesses that launch the app with nothing to say which (Instruments, Android).
  */
 export const BENCH_SCREEN = (
+  (typeof __BENCH_LAUNCH_SCREEN__ === 'string' && __BENCH_LAUNCH_SCREEN__) ||
   (typeof __BENCH_SCREEN__ === 'string' && __BENCH_SCREEN__) ||
   ''
 ).replace(/^\/+/, '');

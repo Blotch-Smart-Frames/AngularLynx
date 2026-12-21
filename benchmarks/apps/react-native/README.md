@@ -50,13 +50,15 @@ Only what the benchmark needs, or what today's toolchain forces:
    (`app/_layout.tsx`) hides its header. The startup module gains
    `reportMountStart()` / `reportMountEnd()` (Swift and TypeScript; iOS only,
    as `reportInitiallyDrawn()` is).
-5. **The `BENCH_SCREEN` variant** (`app/+native-intent.ts`). Instruments
-   launches an app with no URL, so for the mount benchmark the screen is chosen
-   at build time: with `EXPO_PUBLIC_BENCH_SCREEN=mount?kind=view&count=1500`,
-   expo-router's launch path becomes `/bench/mount?kind=view&count=1500`
-   before anything renders, so the tabs never mount and the list never
-   fetches. The deep link `launchperfrn://bench/mount?kind=…&count=…` works in
-   every build.
+5. **The `BENCH_SCREEN` launch** (`app/+native-intent.ts`). A launch with
+   `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment, as
+   `ios_session.py` launches it, makes expo-router's launch path
+   `/bench/mount?kind=view&count=1500` before anything renders, so the tabs
+   never mount and the list never fetches: the startup module hands the
+   variable over as its `benchScreen` constant (iOS only). A launch that
+   names none, such as Instruments', takes the screen chosen at build time
+   instead, with `EXPO_PUBLIC_BENCH_SCREEN`. The deep link
+   `launchperfrn://bench/mount?kind=…&count=…` works in every build.
 6. **The scene life cycle** (`plugins/withSceneLifecycle.js`,
    `plugins/scene-lifecycle/SceneDelegate.swift`). iOS 27 stops an app built
    with the iOS 27 SDK (Xcode 27) at launch, in UIKit's
@@ -173,5 +175,5 @@ the Simulator with
 
 On the iOS 27 Simulator, `xcrun simctl openurl` can stop at an "Open in
 “LaunchPerfRN”?" alert that waits for a tap (Maestro's `openLink` followed by
-an optional `tapOn: "Open"` gets past it); the `BENCH_SCREEN` build needs no
-link at all.
+an optional `tapOn: "Open"` gets past it); a `BENCH_SCREEN` launch or build
+needs no link at all.

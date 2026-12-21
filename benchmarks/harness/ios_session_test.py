@@ -51,17 +51,22 @@ class PlanTest(unittest.TestCase):
             {"launch": 5, "mount": 5, "scroll": 2},
         )
 
-    def test_one_install_for_the_pokedex_scrolling_first(self):
-        groups = ios_session.by_build(self.plans()["react-native"])
-        self.assertEqual([build for build, _ in groups], ["pokedex", "mount-view-1500", "mount-image-5000"])
+    def test_the_pokedex_scrolling_first_then_each_screen(self):
+        groups = ios_session.by_screen(self.plans()["react-native"])
+        self.assertEqual([screen for screen, _ in groups], ["pokedex", "mount-view-1500", "mount-image-5000"])
         self.assertEqual([m.kind for m in groups[0][1]], ["scroll", "launch"])
 
-    def test_a_finished_measurement_needs_no_install(self):
+    def test_a_finished_measurement_is_left_out(self):
         items = self.plans()["react-native"]
         for measure in items:
-            if measure.build == "pokedex":
+            if measure.screen == "pokedex":
                 measure.done = True
-        self.assertEqual([build for build, _ in ios_session.by_build(items)], ["mount-view-1500", "mount-image-5000"])
+        self.assertEqual([screen for screen, _ in ios_session.by_screen(items)], ["mount-view-1500", "mount-image-5000"])
+
+    def test_the_mount_screens_open_in_the_pokedex_build(self):
+        self.assertEqual(ios_session.build_for("pokedex"), "pokedex")
+        self.assertEqual(ios_session.build_for("mount-image-5000"), "pokedex")
+        self.assertEqual(ios_session.build_for("rows"), "rows")
 
     def test_a_turn_never_goes_past_the_maximum(self):
         measure = self.plans(("launch",))["angular-lynx"][0]
@@ -77,10 +82,17 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(ios_session.needs_network("mount-image-1500"))
         self.assertFalse(ios_session.needs_network("mount-view-5000"))
 
-    def test_a_builds_screen(self):
-        self.assertEqual(ios_session.build_screen("pokedex"), "")
-        self.assertEqual(ios_session.build_screen("mount-text-5000"), "mount?kind=text&count=5000")
-        self.assertEqual(ios_session.build_screen("rows"), "rows")
+    def test_a_screens_query(self):
+        self.assertEqual(ios_session.screen_query("pokedex"), "")
+        self.assertEqual(ios_session.screen_query("mount-text-5000"), "mount?kind=text&count=5000")
+        self.assertEqual(ios_session.screen_query("rows"), "rows")
+
+    def test_a_launch_names_its_screen_in_the_environment(self):
+        self.assertEqual(ios_session.launch_env("t", "pokedex"), {"BENCH_TIMING": "t"})
+        self.assertEqual(
+            ios_session.launch_env("t", "mount-view-1500"),
+            {"BENCH_TIMING": "t", "BENCH_SCREEN": "mount?kind=view&count=1500"},
+        )
 
     def test_only_the_apps_with_a_rows_screen_measure_it(self):
         plans = ios_session.plan(
@@ -426,6 +438,65 @@ class SplitTest(unittest.TestCase):
             ios_session.split_for_website(moved, second, "2026-12-17")
             with open(other) as file:
                 self.assertEqual(file.read(), "app,run\nflutter,7\n")
+
+
+class TurnTest(unittest.TestCase):
+    """An app's turn on a fake device, which records what the harness asks
+    of it."""
+
+    def session(self):
+        device = mock.Mock(simulator=True)
+        device.conditions.return_value = {}
+        launches = []
+
+        def launch(bundle_id, env):
+            launches.append(env.get("BENCH_SCREEN", ""))
+            return 7
+
+        device.launch.side_effect = launch
+        session = ios_session.Session.__new__(ios_session.Session)
+        session.args = mock.Mock(memory_at=7, rows_wait=5, report_timeout=20, rest=0, tolerance=0.02)
+        session.device = device
+        session.builds = {"flutter": {"pokedex": "/b/flutter/pokedex.app", "rows": "/b/flutter/rows.app"}}
+        session.installed = None
+        session.previous = ""
+        session.failures = 0
+        session.machine, session.os_build = "iPhone", "26.2"
+        session.write = mock.Mock()
+        return session, device, launches
+
+    def test_one_install_for_the_pokedex_and_every_mount_screen(self):
+        measures = [
+            ios_session.Measure("flutter", "launch", "pokedex", 1, 1, 1),
+            ios_session.Measure("flutter", "mount", "mount-view-1500", 1, 1, 1),
+            ios_session.Measure("flutter", "mount", "mount-image-5000", 1, 1, 1),
+        ]
+        session, device, launches = self.session()
+        values = {"fully_drawn_ms": "500", "first_frame_ms": "300", "mount_ms": "", "memory_mb": "", "thermal_state": "Nominal"}
+        with mock.patch.object(ios_session, "await_report", return_value=values):
+            session.turn("flutter", measures)
+        device.install.assert_called_once_with("/b/flutter/pokedex.app")
+        device.warm_up.assert_called_once_with(ios_session.bundle_id_for("flutter"), "pokedex")
+        # Each mount screen's measured launch follows an unmeasured one on
+        # the same screen.
+        self.assertEqual(
+            launches,
+            ["", "mount?kind=view&count=1500", "mount?kind=view&count=1500", "mount?kind=image&count=5000", "mount?kind=image&count=5000"],
+        )
+        rows = [call.args[2][0] for call in session.write.call_args_list]
+        self.assertEqual([row["previous_app"] for row in rows], ["flutter", "flutter", "flutter"])
+
+    def test_the_rows_screen_installs_its_own_build(self):
+        measures = [
+            ios_session.Measure("flutter", "launch", "pokedex", 1, 1, 1),
+            ios_session.Measure("flutter", "rows", "rows", 1, 1, 1),
+        ]
+        session, device, _ = self.session()
+        session.run_launches = mock.Mock()
+        session.run_rows = mock.Mock()
+        session.turn("flutter", measures)
+        self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
+        self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
 
 
 class PreviousAppTest(unittest.TestCase):

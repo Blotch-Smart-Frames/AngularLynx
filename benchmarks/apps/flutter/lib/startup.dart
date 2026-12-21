@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:ffi';
+import 'dart:io';
 
 /// The marks the harness reads (SPEC.md, "Marks"), emitted as `os_signpost`
 /// events by `launch_perf_report_mark` in `ios/Runner/AppDelegate.swift`, the
@@ -28,4 +30,22 @@ class AppStartup {
 
   /// `MountEnd`: the frame with all of the mount screen's elements is done.
   static void reportMountEnd() => _reportMark(2);
+
+  /// The benchmark screen the launch asked for with BENCH_SCREEN in the app's
+  /// environment, or '' for none. Read from `launch_perf_bench_screen` in
+  /// `ios/Runner/AppDelegate.swift`: the Dart VM gives an iOS app an empty
+  /// `Platform.environment`. Android's harness builds a variant per screen
+  /// instead, and has no such function.
+  static String launchBenchScreen() {
+    if (!Platform.isIOS) return '';
+    final value = DynamicLibrary.process().lookupFunction<Pointer<Uint8> Function(), Pointer<Uint8> Function()>(
+      'launch_perf_bench_screen',
+    )();
+    if (value == nullptr) return '';
+    var length = 0;
+    while (value[length] != 0) {
+      length++;
+    }
+    return utf8.decode(value.asTypedList(length));
+  }
 }

@@ -59,3 +59,16 @@ public func launchPerfReportMark(_ mark: Int32) {
     NotificationCenter.default.post(name: Notification.Name("BenchMark"), object: name)
   }
 }
+
+/// The benchmark screen this launch asked for (benchmarks/SPEC.md, "Benchmark
+/// screens"), such as `mount?kind=view&count=1500`, or NULL for none:
+/// `ios_session.py` launches the app with BENCH_SCREEN in its environment, so
+/// one build opens on every screen. Dart can't read it itself: the Dart VM
+/// gives iOS apps an empty `Platform.environment`. So `lib/startup.dart` asks
+/// here, through `dart:ffi` as for the marks, before the first frame picks its
+/// route. The string is the process's own environment entry, which lives as
+/// long as the process.
+@_cdecl("launch_perf_bench_screen")
+public func launchPerfBenchScreen() -> UnsafePointer<CChar>? {
+  return UnsafePointer(getenv("BENCH_SCREEN"))
+}

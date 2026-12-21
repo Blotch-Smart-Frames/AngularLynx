@@ -16,7 +16,7 @@
     "@angular/common": "22.3.4",
     "@angular/core": "22.3.4",
     "@angular/router": "22.3.4",
-    "@ng-icons/core": "36.2.0",
+    "@ng-icons/core": "36.2.1",
     "@ng-native/components": "0.34.1",
     "@ng-native/device": "0.34.1",
     "@ng-native/expo": "0.34.1",

@@ -41,9 +41,9 @@ describe('a sticky element', () => {
     native = new Map();
     // __SetInlineStyles replaces the whole inline style, and
     // __AddInlineStyle sets or (with null) removes one property.
-    globalThis.__SetInlineStyles = vi.fn((_ref, style: string | null) => {
+    globalThis.__SetInlineStyles = vi.fn((_ref, style: unknown) => {
       native = new Map();
-      for (const declaration of (style ?? '').split(';')) {
+      for (const declaration of String(style ?? '').split(';')) {
         const colon = declaration.indexOf(':');
         if (colon < 0) continue;
         native.set(
@@ -52,10 +52,12 @@ describe('a sticky element', () => {
         );
       }
     });
-    globalThis.__AddInlineStyle = vi.fn((_ref, key: string, value: unknown) => {
-      if (value == null) native.delete(key);
-      else native.set(key, String(value));
-    });
+    globalThis.__AddInlineStyle = vi.fn(
+      (_ref, key: string | number, value: unknown) => {
+        if (value == null) native.delete(String(key));
+        else native.set(String(key), String(value));
+      },
+    );
     element = new LynxElement({} as ElementRef);
   });
 

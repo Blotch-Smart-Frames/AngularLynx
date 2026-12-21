@@ -4,14 +4,14 @@ import {
   setWebGLBridgeForTesting,
 } from '../../canvas/webgl-bridge';
 import { createFakeWebGLBridge } from '../../testing/fake-webgl-bridge';
-import type { ElementRef } from '../../types/lynx';
+import type { ElementRef, ViewElementRef } from '../../types/lynx';
 import {
   createCanvasElement,
   setShellCanvasCheck,
 } from './create-canvas-element';
 
 const canvas = { canvas: true } as unknown as ElementRef;
-const view = { view: true } as unknown as ElementRef;
+const view = { view: true } as unknown as ViewElementRef;
 
 describe('createCanvasElement', () => {
   beforeEach(() => {

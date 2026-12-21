@@ -638,7 +638,9 @@ describe('LynxAudioPlayer', () => {
       stubModule();
       const player = await createPlayer();
       expect(() =>
-        player.onRemoteCommand('shuffle' as never, () => {}),
+        // Passed off as a command it knows, as JavaScript can call it with any
+        // string.
+        player.onRemoteCommand('shuffle' as 'play', () => {}),
       ).toThrow(
         "shuffle isn't a remote command. Use one of play, pause, next, previous, seek.",
       );

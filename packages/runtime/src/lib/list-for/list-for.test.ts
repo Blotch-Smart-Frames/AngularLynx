@@ -199,7 +199,9 @@ const installNativeFakes = (): void => {
   g.__GetClasses = (n: FakeEl) => [...n.classes];
   g.__AddClass = (n: FakeEl, name: string) => n.classes.add(name);
   g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
-    if (name === 'update-list-info') applyListInfo(n as FakeList, value);
+    if (name === 'update-list-info') {
+      applyListInfo(n as FakeList, value as ListInfo);
+    }
     n.attrs.set(name, value);
   };
   g.__GetAttributeByName = (n: FakeEl, name: string) => n.attrs.get(name);
@@ -1836,14 +1838,14 @@ describe('*lynxListFor', () => {
     await fixture.whenStable();
     const order: string[] = [];
     const g = globalThis as unknown as Record<string, any>;
-    const setAttribute = g.__SetAttribute;
-    g.__SetAttribute = (n: FakeEl, name: string, value: unknown) => {
+    const setAttribute = g['__SetAttribute'];
+    g['__SetAttribute'] = (n: FakeEl, name: string, value: unknown) => {
       if (name === 'update-list-info')
         order.push(`list ${lists.indexOf(n as FakeList)}`);
       setAttribute(n, name, value);
     };
-    const flush = g.__FlushElementTree;
-    g.__FlushElementTree = (element?: FakeEl, options?: any) => {
+    const flush = g['__FlushElementTree'];
+    g['__FlushElementTree'] = (element?: FakeEl, options?: any) => {
       if (!element)
         order.push(options?.triggerLayout ? 'flush with layout' : 'flush');
       flush(element, options);

@@ -1,8 +1,18 @@
+// The tests, type-checked by `npm run typecheck` (CI's typecheck job): Vitest
+// strips their types without checking them.
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "outDir": "./out-tsc/spec",
-    "types": []
+    // The tests run on Node, whose newer built-ins some use
+    // (ArrayBuffer.prototype.transfer, toSorted), and the DOM's types, which
+    // the library is compiled with too.
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    // For the tests that read files and run commands (node:fs, process).
+    "types": ["node"]
   },
-  "include": ["**/*.test.ts", "**/*.d.ts"]
+  // All of the sources, not only the tests and what they import: the Lynx
+  // globals (`__CreateElement`, `__MAIN_THREAD__`) are declared in
+  // src/lib/types, which no test imports.
+  "include": ["src/**/*.ts", "schematics/**/*.ts", "scripts/**/*.mts"]
 }

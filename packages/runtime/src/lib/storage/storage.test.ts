@@ -290,7 +290,7 @@ describe('LynxSecureStorage', () => {
        * Each answers on a later turn, as the native modules do, so calls
        * that overlap interleave.
        */
-      const done = (callback: (result: unknown) => void, result: unknown) =>
+      const done = <R>(callback: (result: R) => void, result: R) =>
         void setTimeout(() => callback(result));
       const secure = {
         getItem: vi.fn((key: string, callback: Done) =>

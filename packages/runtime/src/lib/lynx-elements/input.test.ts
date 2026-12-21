@@ -243,7 +243,8 @@ describe.each([
     fixture.detectChanges();
     const debug = fixture.debugElement.query(By.directive(Cls));
     return {
-      field: debug.injector.get(Cls) as unknown as Record<string, unknown>,
+      // One token of the two kinds, as `get()` takes a token of one type.
+      field: debug.injector.get<object>(Cls) as Record<string, unknown>,
       element: debug.nativeElement as HTMLElement,
     };
   };

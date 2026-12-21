@@ -94,9 +94,11 @@ describe('installCanvasGlobals', () => {
     installCanvasInstanceClasses(target);
     expect(element() instanceof target['HTMLElement']).toBe(true);
     expect({} instanceof target['HTMLElement']).toBe(false);
-    expect(null instanceof target['HTMLElement']).toBe(false);
+    expect((null as unknown) instanceof target['HTMLElement']).toBe(false);
     expect(element() instanceof target['HTMLCanvasElement']).toBe(false);
-    expect(null instanceof target['HTMLCanvasElement']).toBe(false);
+    expect((null as unknown) instanceof target['HTMLCanvasElement']).toBe(
+      false,
+    );
     expect(
       new LynxDetachedCanvas() instanceof target['HTMLCanvasElement'],
     ).toBe(true);
@@ -136,7 +138,9 @@ describe('installCanvasGlobals', () => {
     expect(
       { [WEBGL2_CONTEXT]: false } instanceof target['WebGL2RenderingContext'],
     ).toBe(false);
-    expect(null instanceof target['WebGL2RenderingContext']).toBe(false);
+    expect((null as unknown) instanceof target['WebGL2RenderingContext']).toBe(
+      false,
+    );
     // A 2D context, without the bridge and canvas a real one is made with.
     const context2D = Object.create(LynxCanvasRenderingContext2D.prototype);
     expect(context2D).toBeInstanceOf(LynxCanvasRenderingContext2D);
@@ -168,8 +172,8 @@ describe('installCanvasGlobals', () => {
         );
       }
       expect({} instanceof Global).toBe(false);
-      expect(null instanceof Global).toBe(false);
-      expect(name instanceof Global).toBe(false);
+      expect((null as unknown) instanceof Global).toBe(false);
+      expect((name as unknown) instanceof Global).toBe(false);
       // The context isn't one of its objects.
       expect({ [WEBGL2_CONTEXT]: true } instanceof Global).toBe(false);
       // The objects come from the context, as in a browser.

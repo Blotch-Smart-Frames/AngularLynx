@@ -38,4 +38,10 @@ export type FakeNativeGlobal<El> = {
   __AddEvent: (el: El, type: string, name: string) => void;
   __FlushElementTree: () => void;
   __ElementAnimate: () => void;
+  // The <list> functions and UI methods, which each harness that has them
+  // fakes with the arguments it reads (never[] takes a fake of any
+  // parameters), and the rest leave out.
+  __CreateList?: (...args: never[]) => El;
+  __UpdateListCallbacks?: (...args: never[]) => void;
+  __InvokeUIMethod?: (...args: never[]) => void;
 };

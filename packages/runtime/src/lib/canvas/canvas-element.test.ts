@@ -247,15 +247,15 @@ describe('LynxCanvasElement', () => {
 
   it('styles the element through `style`', () => {
     const canvas = new LynxCanvasElement({} as ElementRef);
-    canvas.style.width = '120px';
+    canvas.style['width'] = '120px';
     canvas.style['--glow'] = 'red';
     expect(globalThis.__AddInlineStyle).toHaveBeenCalledWith(
       canvas.element,
       'width',
       '120px',
     );
-    expect(canvas.style.width).toBe('120px');
-    expect(canvas.style.touchAction).toBe('');
+    expect(canvas.style['width']).toBe('120px');
+    expect(canvas.style['touchAction']).toBe('');
     const style = canvas.style as unknown as {
       setProperty(name: string, value: string | null): void;
       removeProperty(name: string): string;
@@ -270,7 +270,7 @@ describe('LynxCanvasElement', () => {
     style.setProperty('opacity', null);
     style.setProperty('opacity', '');
     style.maxHeight = null;
-    canvas.style.width = '';
+    canvas.style['width'] = '';
     // The canvas sets a variable, so its styles go in the inline style
     // string (see LynxElement's #setsVariables).
     expect(globalThis.__SetInlineStyles).toHaveBeenLastCalledWith(

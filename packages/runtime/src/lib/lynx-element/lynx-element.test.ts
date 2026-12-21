@@ -51,7 +51,7 @@ describe('LynxElement', () => {
     globalThis.__GetClasses = vi.fn(() => []);
     globalThis.__AddEvent = vi.fn();
     globalThis.__SetDataset = vi.fn();
-    globalThis.__GetEvents = vi.fn(() => ({}));
+    globalThis.__GetEvents = vi.fn(() => []);
     globalThis.__SetEvents = vi.fn();
   });
 

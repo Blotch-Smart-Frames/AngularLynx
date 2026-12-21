@@ -162,9 +162,9 @@ export class LynxHydrateDocument implements LynxDocumentBase {
     if (el.tagName === 'text' && WEB_TEXT_TAGS.has(tag)) {
       el.markWebText(INLINE_FLOW_TAGS.has(tag));
       // And a <q> takes the quotation marks the server render drew, its
-      // first and last children.
+      // first and last children, which are always there.
       if (tag === 'q') {
-        el.markQuote([__FirstElement(el.element), __LastElement(el.element)]);
+        el.markQuote([__FirstElement(el.element)!, __LastElement(el.element)!]);
       }
     }
     return el;

@@ -2,6 +2,8 @@ import '@angular/compiler';
 import { registerLocaleData } from '@angular/common';
 import localeZh from '@angular/common/locales/zh';
 import {
+  createEnvironmentInjector,
+  type EnvironmentInjector,
   inject,
   Injector,
   LOCALE_ID,
@@ -13,14 +15,15 @@ import { LynxGlobalData } from '../data-flow/global-data';
 import { getLynxAppLocale, LynxLocale } from './lynx-locale';
 import { provideLocale } from './providers';
 
+/**
+ * An environment injector, as an app's is: provideLocale() gives
+ * EnvironmentProviders.
+ */
 const createInjector = () =>
-  Injector.create({
-    providers: [
-      { provide: LynxGlobalData },
-      { provide: LynxLocale },
-      provideLocale(),
-    ],
-  });
+  createEnvironmentInjector(
+    [{ provide: LynxGlobalData }, { provide: LynxLocale }, provideLocale()],
+    Injector.NULL as EnvironmentInjector,
+  );
 
 describe('getLynxAppLocale', () => {
   afterEach(() => {

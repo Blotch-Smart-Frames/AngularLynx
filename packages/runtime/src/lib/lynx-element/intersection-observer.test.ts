@@ -10,6 +10,11 @@ import { type LayoutRect, setMeasureFlush } from './layout';
 const boxes = new Map<object, LayoutRect | null>();
 
 type FakeElement = ReturnType<typeof element>;
+/**
+ * What the observer reads of an element's ancestors. Named on its own so
+ * that `element`, which takes one, doesn't refer to its own return type.
+ */
+type FakeAncestor = { parentNode(): FakeAncestor | null };
 
 /**
  * A Lynx element, as the observer tells one apart: by shape. Its exposure
@@ -18,7 +23,7 @@ type FakeElement = ReturnType<typeof element>;
 const element = (
   tagName = 'view',
   box: LayoutRect | null = null,
-  parent: FakeElement | null = null,
+  parent: FakeAncestor | null = null,
 ) => {
   const native = { tagName };
   boxes.set(native, box);
@@ -42,7 +47,7 @@ const element = (
       layoutObservers.add(observer);
       return () => layoutObservers.delete(observer);
     }),
-    parentNode(): FakeElement | null {
+    parentNode(): FakeAncestor | null {
       return fake.parent;
     },
     /** Fires one of the element's Lynx events. */

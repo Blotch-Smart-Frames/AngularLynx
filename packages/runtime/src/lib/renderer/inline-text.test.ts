@@ -1131,7 +1131,9 @@ describe('inline text whitespace normalization', () => {
       fixture.detectChanges();
       writes.length = 0;
       fixture.componentInstance.label.set('said');
-      lone.appendChild(TestBed.inject(LYNX_DOCUMENT).createText(' more'));
+      lone.appendChild(
+        TestBed.inject(LYNX_DOCUMENT).createText(' more') as LynxElement,
+      );
       fixture.detectChanges();
 
       // Its new text never reached the <text> as its attribute, which a

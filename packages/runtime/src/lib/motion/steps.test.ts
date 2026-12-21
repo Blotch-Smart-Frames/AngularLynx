@@ -49,7 +49,10 @@ const stubPedometer = ({
     (...args: unknown[]) =>
       (args.at(-1) as Done)(method in answers ? answers[method] : fallback);
   const module = {
-    permission: vi.fn(answer('permission', { permission: 'undetermined' })),
+    // Typed as the runtime calls it, so a test's replacement takes the same.
+    permission: vi.fn<(done: Done) => void>(
+      answer('permission', { permission: 'undetermined' }),
+    ),
     requestPermission: vi.fn(
       answer('requestPermission', { permission: 'granted' }),
     ),
@@ -348,7 +351,7 @@ describe('LynxMotion.steps', () => {
     const { counts } = record(motion);
     await settle();
     // The stub only records ids it answered without an error.
-    const [[id]] = shell.module.startSteps.mock.calls as [[number]];
+    const [[id]] = shell.module.startSteps.mock.calls;
     shell.send({ id, steps: 1 });
     expect(counts).toEqual([
       { steps: 0, since: 5000, timestamp: 5000 },
@@ -368,7 +371,7 @@ describe('LynxMotion.steps', () => {
     const motion = await createMotion();
     const { counts } = record(motion);
     await settle();
-    const [[id]] = shell.module.startSteps.mock.calls as [[number]];
+    const [[id]] = shell.module.startSteps.mock.calls;
     // Before the shell answered the start.
     shell.send({ id, steps: 9, timestamp: 1500 });
     start!({ since: 1000 });
@@ -442,7 +445,7 @@ describe('LynxMotion.steps', () => {
     await settle();
     subscription.unsubscribe();
     expect(shell.module.stopSteps).not.toHaveBeenCalled();
-    const [[id]] = shell.module.startSteps.mock.calls as [[number]];
+    const [[id]] = shell.module.startSteps.mock.calls;
 
     start!({ since: 1000 });
     await settle();

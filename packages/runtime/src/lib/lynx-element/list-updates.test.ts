@@ -27,14 +27,16 @@ let refused = new Set<unknown>();
 const setupGlobals = () => {
   calls = [];
   refused = new Set();
-  globalThis.__SetAttribute = vi.fn((ref: { __uid?: number }, name: string) => {
+  globalThis.__SetAttribute = vi.fn((ref: ElementRef, name: string) => {
     if (name !== 'update-list-info') return;
-    if (refused.has(ref)) throw new Error(`refused ${ref.__uid}`);
+    if (refused.has(ref)) {
+      throw new Error(`refused ${(ref as { __uid?: number }).__uid}`);
+    }
     calls.push('list');
   });
   globalThis.__GetAttributeByName = vi.fn(() => null);
   globalThis.__GetElementUniqueID = vi.fn(
-    (ref: { __uid?: number }) => ref.__uid!,
+    (ref: ElementRef) => (ref as { __uid?: number }).__uid!,
   );
   globalThis.__FlushElementTree = vi.fn((_element?: unknown, options?: any) => {
     calls.push(options?.triggerLayout ? 'flush with layout' : 'flush');

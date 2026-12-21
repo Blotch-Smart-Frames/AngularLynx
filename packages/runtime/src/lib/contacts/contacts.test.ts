@@ -42,10 +42,14 @@ const stubModules = ({
     (...args: unknown[]) =>
       (args.at(-1) as Done)(method in answers ? answers[method] : fallback);
   const pickerModule = picker && {
-    pick: vi.fn(answer(picker, 'pick', { contact: ADA })),
+    // Each typed as the runtime calls it, so a test's replacement takes the
+    // same.
+    pick: vi.fn<(options: unknown, done: Done) => void>(
+      answer(picker, 'pick', { contact: ADA }),
+    ),
   };
   const contactsModule = contacts && {
-    permission: vi.fn(
+    permission: vi.fn<(done: Done) => void>(
       answer(contacts, 'permission', { permission: 'undetermined' }),
     ),
     requestPermission: vi.fn(

@@ -35,6 +35,7 @@
     "build:schematics": "tsc -p tsconfig.schematics.json",
     "generate:drawn-tags": "node scripts/drawn-tags.mts",
     "build": "npm run build:schematics && ng-packagr -p ng-package.json -c tsconfig.lib.prod.json",
+    "typecheck": "tsc -p tsconfig.spec.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:ci:coverage": "vitest run --coverage",

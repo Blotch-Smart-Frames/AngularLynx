@@ -316,14 +316,13 @@ const installNativeFakes = (): void => {
     else if (type === 'global-bindEvent') el.events.delete(key);
   };
   // <list>: the list itself, and the callbacks it registers on each update.
-  const lists = globalThis as unknown as Record<string, unknown>;
   // componentAtIndex is kept, so a test can ask for an item as native does.
-  lists.__CreateList = (_pageId: number, componentAtIndex: unknown) => {
+  g.__CreateList = (_pageId: number, componentAtIndex: unknown) => {
     const list = makeEl('list');
     listItemCallbacks.set(list, componentAtIndex as ComponentAtIndex);
     return list;
   };
-  lists.__UpdateListCallbacks = () => {};
+  g.__UpdateListCallbacks = () => {};
   g.__FlushElementTree = () => {
     const killSubtree = (n: FakeEl): void => {
       n.hasPaintingNode = false;
@@ -336,7 +335,7 @@ const installNativeFakes = (): void => {
   };
   g.__ElementAnimate = () => {};
   // A field's setValue lands on its UI, as on device, while it has one.
-  lists.__InvokeUIMethod = (
+  g.__InvokeUIMethod = (
     el: FakeEl,
     method: string,
     params: { value?: string },
@@ -1425,14 +1424,14 @@ describe('renderer teardown', () => {
       const factory = TestBed.inject(LynxRendererFactory2);
       const renderer = fixture.componentRef.injector.get(Renderer2);
       const moving = movable.get('moving')!;
-      factory.begin();
+      factory.begin!();
       renderer.removeChild(renderer.parentNode(moving), moving);
       if (ref) {
         renderer.insertBefore(movable.get(to), moving, movable.get(ref));
       } else {
         renderer.appendChild(movable.get(to), moving);
       }
-      factory.end();
+      factory.end!();
     };
 
     it('takes an element moved to a later parent out of the old one first', async () => {
@@ -3051,7 +3050,7 @@ describe('renderer teardown', () => {
         ] as const) {
           const original = document[name].bind(document) as (
             ...args: unknown[]
-          ) => BaseLynxElement;
+          ) => LynxElement;
           vi.spyOn(document, name).mockImplementation(((...args: unknown[]) => {
             const el = original(...args);
             made.push(el.element as unknown as FakeEl);

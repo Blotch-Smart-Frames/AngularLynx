@@ -440,7 +440,8 @@ describe('relayFetch', () => {
 
   it('rejects when the signal aborts, and aborts the background request', async () => {
     let answer!: (value: RelayedResponse) => void;
-    call.mockImplementation((name) =>
+    // Takes every call's arguments, as callOnBackground does, to read the name.
+    call.mockImplementation((...[name]) =>
       name === 'fetch'
         ? new Promise((resolve) => (answer = resolve as never))
         : Promise.reject(new Error('no background thread')),

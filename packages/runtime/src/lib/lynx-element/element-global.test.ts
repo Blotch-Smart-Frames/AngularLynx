@@ -40,7 +40,7 @@ describe('installElementGlobal', () => {
     expect(element() instanceof target['Element']).toBe(true);
     expect(element('canvas') instanceof target['Element']).toBe(true);
     expect({} instanceof target['Element']).toBe(false);
-    expect(null instanceof target['Element']).toBe(false);
+    expect((null as unknown) instanceof target['Element']).toBe(false);
     expect({ element: {} } instanceof target['Element']).toBe(false);
   });
 

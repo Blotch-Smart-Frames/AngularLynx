@@ -7,6 +7,7 @@ import {
   EnvironmentInjector,
   ErrorHandler,
   type OnDestroy,
+  type EnvironmentProviders,
   type Provider,
   createComponent,
   inject,
@@ -45,6 +46,8 @@ import {
   describe,
   expect,
   it,
+  type Mock,
+  type MockInstance,
   vi,
 } from 'vitest';
 import type { LynxLocationStrategy } from '../lynx-location-strategy';
@@ -422,7 +425,9 @@ describe('LynxTabOutlet', () => {
   const setup = async (
     url = '/home',
     providers: Provider[] = [],
-    router: Provider[] | ReturnType<typeof provideRouter> = provideRouter(
+    router:
+      | (Provider | EnvironmentProviders)[]
+      | EnvironmentProviders = provideRouter(
       ROUTES,
       withComponentInputBinding(),
     ),
@@ -1032,7 +1037,7 @@ describe('LynxTabOutlet', () => {
 
   describe('error boundaries', () => {
     /** The app's `onError`, which the boundary calls. */
-    let onError: ReturnType<typeof vi.fn>;
+    let onError: Mock<(error: Error) => void>;
 
     beforeEach(() => {
       onError = vi.fn();
@@ -1265,7 +1270,7 @@ describe('LynxTabOutlet', () => {
      * The outlet's warnings of the tabs it can't build ahead, which the
      * routes below ask for.
      */
-    let warn: ReturnType<typeof vi.spyOn>;
+    let warn: MockInstance<typeof console.warn>;
 
     beforeEach(() => {
       resolved = 0;
@@ -1400,7 +1405,9 @@ describe('LynxTabOutlet', () => {
     const setupAhead = async (
       url = '/pages',
       providers: Provider[] = [],
-      router: Provider[] | ReturnType<typeof provideRouter> = provideRouter(
+      router:
+        | (Provider | EnvironmentProviders)[]
+        | EnvironmentProviders = provideRouter(
         AHEAD,
         withComponentInputBinding(),
       ),

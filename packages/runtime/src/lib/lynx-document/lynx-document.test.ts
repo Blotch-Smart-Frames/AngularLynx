@@ -180,7 +180,11 @@ describe('LynxDocument', () => {
 
       it('takes over a page Lynx reports no children for', () => {
         const page = new LynxDocument().createRootElement().element;
-        globalThis.__GetChildren = mock(() => null);
+        // Not what the declaration says it returns, which the handover
+        // guards against all the same.
+        globalThis.__GetChildren = mock(
+          (() => null) as unknown as typeof __GetChildren,
+        );
 
         handOverPageToNextApp();
         const root = new LynxDocument().createRootElement();

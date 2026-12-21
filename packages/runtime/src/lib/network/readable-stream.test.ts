@@ -155,7 +155,9 @@ describe('LynxReadableStream', () => {
       start: (controller) => {
         controller.close();
         expect(controller.desiredSize).toBe(0);
-        expect(() => controller.enqueue(1)).toThrow(TypeError);
+        expect(() => controller.enqueue(new Uint8Array([1]))).toThrow(
+          TypeError,
+        );
         expect(() => controller.close()).toThrow(TypeError);
       },
     });

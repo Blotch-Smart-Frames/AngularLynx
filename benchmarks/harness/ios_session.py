@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Measures every benchmark app on an iPhone in one session: the Pokédex's
 launch, the screens of many elements, Angular Native's 1,000-row benchmark
-(the rows screen, AngularLynx and Angular Native only) and scrolling, the
-apps taking turns round by round, each app timing its own launches.
+(the rows screen, AngularLynx and Angular Native only) and scrolling (every
+app but Flutter, whose list isn't a UIScrollView: NO_SCROLL_APPS), the apps
+taking turns round by round, each app timing its own launches.
 
     # Before the session, on the Mac: each app built for the phone into one
     # folder, and the rows screen's build of the two apps that have one (ten
@@ -129,6 +130,14 @@ APPS = [
     "flutter",
 ]
 OURS = "angular-lynx"
+# The apps whose scrolling the scroll test can't measure, which plan() gives
+# no scroll runs (#1526). The test reads UIKit's signposts for a
+# UIScrollView's drag and deceleration (ios-scroll/Tests/ScrollBench.swift),
+# and Flutter draws its ListView itself, inside one FlutterView: the swipes
+# scroll it, but UIKit signposts nothing, so each run measured no scroll,
+# and the three failures in a row it took ended the session at Flutter's
+# first turn.
+NO_SCROLL_APPS = ["flutter"]
 POKEDEX = "pokedex"
 # Angular Native's renderer benchmark, which only the two Angular apps that
 # share its renderer's model have a screen for (benchmarks/SPEC.md, "Rows").
@@ -328,11 +337,11 @@ def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
     first (its first run is the Pokédex's warm-up), then the Pokédex's
     launches, then each mount screen, then the rows screen, for the apps
-    that have one."""
+    that have one. The apps in NO_SCROLL_APPS have no scrolling to measure."""
     plans = {}
     for app in apps:
         items = []
-        if "scroll" in measures:
+        if "scroll" in measures and app not in NO_SCROLL_APPS:
             items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
         if "launch" in measures:
             items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))
@@ -1507,6 +1516,12 @@ def main():
         {"launch": args.launch_runs, "mount": args.mount_runs, "rows": args.rows_runs, "scroll": args.scroll_runs},
         {"launch": args.launch_turn, "mount": args.mount_turn, "rows": args.rows_turn, "scroll": args.scroll_turn},
     )
+    if "scroll" in measures:
+        # Said up front, so a session asked for every measure doesn't read
+        # as having lost Flutter's scrolling partway.
+        for app in args.apps:
+            if app in NO_SCROLL_APPS:
+                print(f"{app}: its scrolling isn't measured, as its list isn't a UIScrollView", flush=True)
     needed = sorted({build_for(m.screen) for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)
     session = Session(args, device, builds)

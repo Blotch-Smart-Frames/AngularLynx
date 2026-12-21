@@ -107,6 +107,19 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([m.csv_name for m in plans["react-native"]], ["launch"])
         self.assertFalse(ios_session.needs_network("rows"))
 
+    def test_flutter_has_no_scrolling_to_measure(self):
+        # Its ListView isn't a UIScrollView, so the scroll test measures
+        # nothing there, and three failed runs would end the session (#1526).
+        plans = ios_session.plan(
+            ["angular-lynx", "flutter"],
+            [("view", 1500)],
+            ("launch", "mount", "scroll"),
+            {"launch": (10, 20), "mount": (5, 10), "scroll": (4, 10)},
+            {"launch": 5, "mount": 5, "scroll": 2},
+        )
+        self.assertEqual([m.csv_name for m in plans["angular-lynx"]], ["scroll", "launch", "mount-view-1500"])
+        self.assertEqual([m.csv_name for m in plans["flutter"]], ["launch", "mount-view-1500"])
+
 
 class ReportTest(unittest.TestCase):
     def test_waits_for_the_first_frame_unless_partial(self):
@@ -497,6 +510,23 @@ class TurnTest(unittest.TestCase):
         session.turn("flutter", measures)
         self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
         self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
+
+    def test_flutters_turn_scrolls_nothing_and_warms_up_its_install(self):
+        # With no scroll run to be the install's first launch, the runner's
+        # warm-up is, as for a session measuring no scrolling.
+        plans = ios_session.plan(
+            ["flutter"],
+            [],
+            ("launch", "scroll"),
+            {"launch": (1, 1), "scroll": (1, 1)},
+            {"launch": 1, "scroll": 1},
+        )
+        session, device, _ = self.session()
+        session.run_launches = mock.Mock()
+        session.turn("flutter", plans["flutter"])
+        device.scroll.assert_not_called()
+        device.warm_up.assert_called_once_with(ios_session.bundle_id_for("flutter"), "pokedex")
+        session.run_launches.assert_called_once()
 
 
 class PreviousAppTest(unittest.TestCase):

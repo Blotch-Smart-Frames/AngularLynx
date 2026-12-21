@@ -16,6 +16,7 @@ import {
   createNativeFeaturesCollector,
 } from './native-features.js';
 import { applyNestedCalc } from './nested-calc.js';
+import { assertSameRelease } from './release-check.js';
 import { applyRenderPageWithoutCache } from './render-page-cache.js';
 import { applyResolve } from './resolve.js';
 import { applySafeArea } from './safe-area.js';
@@ -45,6 +46,12 @@ export const pluginAngularLynx = (
     // `ng serve`; Rsbuild ignores a `pre` entry that isn't registered.
     pre: ['lynx:rsbuild:plugin-api', ANGULAR_CLI_CONTEXT_PLUGIN_NAME],
     setup: async (api) => {
+      // First, so a runtime from another release, which Yarn and pnpm
+      // install with only a warning, stops the build with a message that
+      // says what to install, rather than the app as its bundle loads (see
+      // release-check.ts). Here rather than in the builders, so plain
+      // rspeedy builds are checked too.
+      assertSameRelease(api.context.rootPath);
       for (const name of deprecatedOptionsIn(options)) {
         api.logger.warn(
           `pluginAngularLynx(): the \`${name}\` option has no effect and will be removed in a future release. Remove it from your config.`,

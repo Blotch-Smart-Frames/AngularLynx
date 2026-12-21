@@ -57,6 +57,14 @@ export type UnitTestBuilderDeps = {
     projectRoot: string,
   ) => Promise<AngularBuildModule>;
   readonly hasTestingLibrary: (projectRoot: string) => boolean;
+  /**
+   * Throws when the project has one of `packages` from a release other than
+   * the builders' (the rsbuild plugin's `assertSameRelease`).
+   */
+  readonly assertSameRelease: (
+    projectRoot: string,
+    packages: readonly string[],
+  ) => Promise<void>;
   readonly createBackgroundRealmBuild: (options: {
     projectRoot: string;
     sourceRoot: string;
@@ -147,6 +155,8 @@ const defaultDeps: UnitTestBuilderDeps = {
   importAngularBuild: (projectRoot) =>
     importAngularBuild<AngularBuildModule>(projectRoot),
   hasTestingLibrary,
+  assertSameRelease: async (projectRoot, packages) =>
+    (await importUnitTestTools()).assertSameRelease(projectRoot, packages),
   createBackgroundRealmBuild,
   importRspeedy: () =>
     importRspeedy() as unknown as Promise<RspeedyConfigModule>,
@@ -276,6 +286,23 @@ export const runUnitTest = async function* (
   // node_modules is outside a project in `projects/`. Polyfills are bundled
   // as modules, and run first.
   const testingLibrary = deps.hasTestingLibrary(projectRoot);
+  // Angular's test build doesn't run the rsbuild plugin, whose setup stops a
+  // build with a runtime from another release (issue #1529), but it compiles
+  // the specs with the plugin's transforms, which import the runtime's
+  // exports, and runs them with the testing library, which peers on the
+  // runtime at exactly its own version. So the builder checks both itself.
+  try {
+    await deps.assertSameRelease(projectRoot, [
+      '@blotch/angular-lynx',
+      ...(testingLibrary ? ['@blotch/angular-lynx-testing-library'] : []),
+    ]);
+  } catch (error) {
+    yield {
+      success: false,
+      error: error instanceof Error ? error.message : String(error),
+    };
+    return;
+  }
   const lynxPolyfills = [
     '@blotch/angular-lynx-build/unit-test/lynx-globals',
     ...(testingLibrary ? ['@blotch/angular-lynx-testing-library/setup'] : []),

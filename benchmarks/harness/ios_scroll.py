@@ -225,6 +225,23 @@ def devicectl(*args):
     subprocess.run(["xcrun", "devicectl", "device", *args], check=True, capture_output=True, text=True)
 
 
+def check_header(path, fields):
+    """Whether the CSV is new (or empty), so its header still has to be
+    written. Refuses to append to one with other columns, such as a --check
+    run's after a plain one's: rows go by fields' order, so each value would
+    land under the wrong heading (as ios_launch.py refuses)."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return True
+    with open(path, newline="") as existing:
+        header = next(csv.reader(existing), [])
+    if header != fields:
+        raise SystemExit(
+            f"{path} has other columns than this run writes: name a new --out\n"
+            f"  its columns: {','.join(header)}\n  these: {','.join(fields)}"
+        )
+    return False
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", required=True, help="the iPhone's UDID")
@@ -242,11 +259,15 @@ def main():
     parser.add_argument(
         "--check",
         action="store_true",
-        help="measure each swipe with the app's own scroll signpost too, from the probe, in CHECK_FIELDS (use a new --out)",
+        help="measure each swipe with the app's own scroll signpost too, from the probe, in CHECK_FIELDS (a new --out: one with the other columns is refused)",
     )
     args = parser.parse_args()
 
     apps = [tuple(app.split("=", 2)) for app in args.app]
+    fields = FIELDS + CHECK_FIELDS if args.check else FIELDS
+    # Before anything is installed or built, so a wrong --out costs nothing.
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    new_file = check_header(args.out, fields)
     swap = all(len(app) == 3 for app in apps)
     device = device_value(args.device, "ProductType")
     os_build = f"{device_value(args.device, 'ProductVersion')} ({device_value(args.device, 'BuildVersion')})"
@@ -262,11 +283,9 @@ def main():
     print("building the UI test runner", flush=True)
     xctestrun = build_runner(args.device, args.team, os.path.join(work, "build"))
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    new_file = not os.path.exists(args.out)
     installed = None
     with open(args.out, "a", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=FIELDS + CHECK_FIELDS if args.check else FIELDS)
+        writer = csv.DictWriter(out, fieldnames=fields)
         if new_file:
             writer.writeheader()
         for run in range(1, args.runs + 1):

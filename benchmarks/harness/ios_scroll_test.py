@@ -6,6 +6,7 @@
 
 import os
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -84,6 +85,20 @@ class SwipeMetricsTest(unittest.TestCase):
     def test_the_check_columns_are_the_apps_scroll_columns(self):
         self.assertEqual(ios_scroll.CHECK_FIELDS, [f"app_{field}" for field in ios_scroll.SCROLL_FIELDS])
         self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))
+
+
+class HeaderTest(unittest.TestCase):
+    def test_a_csv_with_other_columns_is_refused(self):
+        # A --check run's rows appended under a plain run's header (or the
+        # other way round) would put each value under the wrong heading.
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "scroll.csv")
+            self.assertTrue(ios_scroll.check_header(path, ios_scroll.FIELDS))
+            with open(path, "w") as file:
+                file.write(",".join(ios_scroll.FIELDS) + "\n")
+            self.assertFalse(ios_scroll.check_header(path, ios_scroll.FIELDS))
+            with self.assertRaises(SystemExit):
+                ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.CHECK_FIELDS)
 
 
 if __name__ == "__main__":

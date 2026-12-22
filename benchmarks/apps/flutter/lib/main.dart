@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'bench.dart';
 import 'config.dart';
 import 'screens/mount.dart';
 import 'screens/tabs.dart';
 import 'theme.dart';
 
 void main() {
+  // The busy Pokédex from the launch on (bench.dart): the first slice runs
+  // before the app does, so before anything is built.
+  if (pokedexBench case PokedexBench(from: 'launch', :final busy)) startBusy(busy, now: true);
   runApp(const LaunchPerfApp());
 }
 
@@ -24,7 +28,9 @@ class LaunchPerfApp extends StatelessWidget {
     // its requests never exist (SPEC.md, "Benchmark screens"). A launch from
     // a link starts on the link's route instead: Flutter hands it over as the
     // initial route.
-    initialRoute: benchScreen.isEmpty ? '/' : '/bench/$benchScreen',
+    // A `pokedex` screen is the Pokédex itself, with the benchmark's row
+    // markers and busy slices (bench.dart): the tabs, as on a plain launch.
+    initialRoute: benchScreen.isEmpty || pokedexBench != null ? '/' : '/bench/$benchScreen',
     // Only the route asked for, not every route its path passes through, as
     // the Navigator would by default (`/`, `/bench`, then
     // `/bench/mount?...`), which would build the tabs under the mount screen.

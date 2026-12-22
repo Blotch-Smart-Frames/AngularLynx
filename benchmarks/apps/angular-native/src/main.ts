@@ -24,6 +24,7 @@ import {
 } from '@tanstack/angular-query-experimental';
 import { routes } from './app/app.routes.ts';
 import { App } from './app/app.ts';
+import { pokedexBench, startBusy } from './app/bench/busy-pokedex.ts';
 import { restoreFabric, wrappedFabric } from './app/bench/fabric-instrument.ts';
 
 /**
@@ -42,6 +43,10 @@ registerPlatformComponents(Platform.OS);
 registerExpoViews('expo-image');
 
 AppRegistry.registerRunnable('main', ({ rootTag }) => {
+  // The busy Pokédex from the launch on (app/bench/busy-pokedex.ts): the JavaScript thread's
+  // first slice runs before Angular Native mounts the app, so before anything renders.
+  const bench = pokedexBench();
+  if (bench?.from === 'launch') startBusy(bench.busy, true);
   const fabric = ROWS_BENCH ? wrappedFabric() : getFabricUIManager();
   const app = mount(Number(rootTag), App, fabric, {
     processColor,

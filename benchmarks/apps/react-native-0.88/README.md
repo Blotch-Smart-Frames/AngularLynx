@@ -8,7 +8,8 @@ engine as Angular Native and a current one beside Software Mansion's. It's the
 same app, screen for screen (`benchmarks/SPEC.md`), with the same benchmark
 changes as `apps/react-native` (its README lists them): the fixture server's
 origin, `NSLocalNetworkUsageDescription`, a configurable bundle ID and team,
-the `bench/mount` screen and the `BENCH_SCREEN` launch and build variant.
+the `bench/mount` screen, the busy Pokédex (`pokedex?busy=…`) and the
+`BENCH_SCREEN` launch and build variant.
 
 ## Versions
 
@@ -157,6 +158,16 @@ xcodebuild -workspace ios/LaunchPerfRN088.xcworkspace -scheme LaunchPerfRN088 \
 
 `kind` is `view`, `text` or `image`; `count` is any positive number. The
 deep link `launchperfrn088://bench/mount?kind=…&count=…` works in every build.
+
+### The busy Pokédex
+
+A `pokedex` screen (`pokedex?busy=100`, `SPEC.md`, "Busy Pokédex"), as in
+`apps/react-native`, is the Pokédex itself, with a row marker in each row
+(`components/PokemonItem.tsx`) and the JavaScript thread kept busy in slices
+(`lib/bench.ts`), from fully drawn (`app/(tabs)/index.tsx`) or from the root
+layout's module (`from=launch`, `app/_layout.tsx`), for
+`ios_scroll.py --blank`. A launch names it with `BENCH_SCREEN`, as it names
+the mount screen, or a build with `EXPO_PUBLIC_BENCH_SCREEN`.
 
 ## Marks
 

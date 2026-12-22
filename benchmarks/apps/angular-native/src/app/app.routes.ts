@@ -1,5 +1,6 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
+import { pokedexBench } from './bench/busy-pokedex.ts';
 import { FavoritesPage } from './pages/favorites.ts';
 import { Mount } from './pages/mount.ts';
 import { Pokedex } from './pages/pokedex.ts';
@@ -18,15 +19,21 @@ import { launchBenchScreen } from './startup/app-startup.ts';
 const BENCH_SCREEN =
   launchBenchScreen() || process.env.EXPO_PUBLIC_BENCH_SCREEN;
 
+/**
+ * A `pokedex` screen is the Pokédex itself, with the benchmark's row markers and busy slices
+ * (bench/busy-pokedex.ts): the tabs, as on a plain launch.
+ */
+const REDIRECT = BENCH_SCREEN && !pokedexBench() ? BENCH_SCREEN : '';
+
 export const routes: Routes = [
-  BENCH_SCREEN
+  REDIRECT
     ? {
         // The first navigation is redirected before any route is activated, so the tabs, the
         // list and its requests never exist in this launch.
         path: '',
         pathMatch: 'full',
         redirectTo: () =>
-          inject(Router).parseUrl(`/bench/${BENCH_SCREEN.replace(/^\/+/, '')}`),
+          inject(Router).parseUrl(`/bench/${REDIRECT.replace(/^\/+/, '')}`),
       }
     : {
         path: '',

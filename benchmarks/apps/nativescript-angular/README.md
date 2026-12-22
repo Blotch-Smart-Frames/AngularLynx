@@ -124,6 +124,15 @@ that names none, such as a launch from the home screen, opens on the screen the 
 `BENCH_SCREEN='mount?kind=view&count=1500' npx ns build ios --release`. `kind` is `view`, `text`
 or `image`, and `count` any number (the benchmark uses 1500 and 5000).
 
+### The busy Pokédex
+
+A `pokedex` screen (`pokedex?busy=100`, `../../SPEC.md`, "Busy Pokédex") opens on the tabs as a
+plain launch does, with a row marker in each of the Pokédex's rows (`src/app/components/pokemon-item.ts`)
+and the JavaScript thread, which NativeScript runs on the app's main thread, UIKit's, kept busy in
+slices (`src/app/data/bench.ts`): from fully drawn (`src/app/pages/pokedex.ts`), or before Angular
+bootstraps (`from=launch`, `src/main.ts`). Since that's the thread the list scrolls on, and the one
+XCTest waits on, `ios_scroll.py` can't measure it busy yet: the SPEC says why.
+
 ### Android
 
 `npx ns build android --release` with a keystore. The benchmark doesn't run Android yet, and this

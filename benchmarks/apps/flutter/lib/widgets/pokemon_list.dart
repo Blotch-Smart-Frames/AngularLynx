@@ -1,6 +1,7 @@
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bench.dart';
 import '../data/pokemon.dart';
 import '../data/pokemon_api.dart';
 import '../screens/pokemon_sheet.dart';
@@ -141,6 +142,14 @@ class _PokemonItemState extends State<PokemonItem> {
             border: Border.all(color: AppColors.border),
             borderRadius: BorderRadius.circular(4),
           ),
+          // The probe's row marker on a benchmark launch that measures how
+          // much of the list is blank (bench.dart): a 1pt strip over the
+          // card's left edge, from its top to its bottom.
+          foregroundDecoration: pokedexBench == null
+              ? null
+              : const BoxDecoration(
+                  border: Border(left: BorderSide(color: sentinelRow)),
+                ),
           child: ValueListenableBuilder(
             valueListenable: PokemonDetails.instance.get(pokemon.id),
             builder: (context, detail, _) => Row(

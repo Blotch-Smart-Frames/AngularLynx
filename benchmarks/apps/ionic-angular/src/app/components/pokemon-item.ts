@@ -6,6 +6,7 @@ import {
   input,
 } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { POKEDEX_BENCH, SENTINEL_ROW } from '../data/bench';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
 import { PokemonSheetOpener } from '../pages/pokemon-sheet';
@@ -14,6 +15,9 @@ import { PokemonImage } from './pokemon-image';
 
 /** The list a row is built in, told when it builds one (see PokemonList's `rowsShown`). */
 export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
+
+/** The row marker's color on a `pokedex` launch, or null, so a row pays nothing for it. */
+const ROW_MARKER = POKEDEX_BENCH ? SENTINEL_ROW : null;
 
 /**
  * The reference's PokemonItem: a card that fetches its own Pokémon for the type dots.
@@ -32,6 +36,11 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
       [attr.data-testid]="'pokemon_tile_' + pokemon().id"
       (click)="open()"
     >
+      @if (marker) {
+        <!-- The probe's row marker, on a benchmark launch that measures how much of the list is
+             blank (data/bench.ts). -->
+        <div class="marker" [style.background-color]="marker"></div>
+      }
       <div class="image">
         <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
       </div>
@@ -61,6 +70,7 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
   `,
   styles: `
     .card {
+      position: relative;
       box-sizing: border-box;
       height: 98px;
       display: flex;
@@ -72,6 +82,19 @@ export const ROW_HOST = new InjectionToken<{ rowCreated(): void }>('ROW_HOST');
       border: 1px solid #e3e3e3;
       background-color: #ffffff;
       transition: opacity 150ms;
+    }
+    /*
+     * A layer of its own (will-change), which WebKit draws as a plain color layer in the app's
+     * process, where the probe sees its background color as a native view's: the rest of a row
+     * is painted into the web view's tiles, which the probe can't see into.
+     */
+    .marker {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 1px;
+      will-change: transform;
     }
     .card.ion-activated {
       opacity: 0.2;
@@ -144,6 +167,7 @@ export class PokemonItem {
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),
   );
   protected readonly color = typeColor;
+  protected readonly marker = ROW_MARKER;
 
   protected open(): void {
     this.#sheet.open(this.pokemon().id);

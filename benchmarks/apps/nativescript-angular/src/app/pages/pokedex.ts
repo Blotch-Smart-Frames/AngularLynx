@@ -9,6 +9,7 @@ import {
 } from '@angular/core';
 import { injectInfiniteQuery } from '@tanstack/angular-query-experimental';
 import { PokemonList } from '../components/pokemon-list';
+import { POKEDEX_BENCH, startBusy } from '../data/bench';
 import { PokemonApi } from '../data/pokemon-api';
 import { Startup } from '../startup/app-startup';
 
@@ -51,7 +52,13 @@ export class Pokedex {
       if (!this.query.isSuccess()) return;
       succeeded.destroy();
       afterNextRender(
-        () => requestAnimationFrame(() => this.#startup.reportFullyDrawn()),
+        () =>
+          requestAnimationFrame(() => {
+            this.#startup.reportFullyDrawn();
+            // The busy Pokédex's slices, once it's drawn (data/bench.ts), on the thread's next
+            // turn.
+            if (POKEDEX_BENCH?.from === 'drawn') startBusy(POKEDEX_BENCH.busy);
+          }),
         {
           injector: this.#injector,
         },

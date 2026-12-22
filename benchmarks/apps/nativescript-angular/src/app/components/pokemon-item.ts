@@ -6,11 +6,15 @@ import {
   input,
 } from '@angular/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { POKEDEX_BENCH, SENTINEL_ROW } from '../data/bench';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon';
 import { PokemonApi } from '../data/pokemon-api';
 import { PokemonSheetOpener } from '../pages/pokemon-sheet';
 import { FavoriteButton, heartTappedRecently } from './favorite-button';
 import { PokemonImage } from './pokemon-image';
+
+/** The row marker's color on a `pokedex` launch, or null, so a row pays nothing for it. */
+const ROW_MARKER = POKEDEX_BENCH ? SENTINEL_ROW : null;
 
 /**
  * The reference's PokemonItem: a card that fetches its own Pokémon for the type dots.
@@ -62,6 +66,16 @@ import { PokemonImage } from './pokemon-image';
           </StackLayout>
         </StackLayout>
       </GridLayout>
+      @if (marker) {
+        <!-- The probe's row marker, on a benchmark launch that measures how much of the list is
+             blank (data/bench.ts): over the card's left edge, from its top to its bottom (the
+             cell's only cell holds both, the later on top). -->
+        <StackLayout
+          class="marker"
+          horizontalAlignment="left"
+          [backgroundColor]="marker"
+        ></StackLayout>
+      }
     </GridLayout>
   `,
   styles: `
@@ -76,6 +90,11 @@ import { PokemonImage } from './pokemon-image';
       border-width: 1;
       border-color: #e3e3e3;
       background-color: #ffffff;
+    }
+    /* The card's height: the cell's, less the card's margin under it. */
+    .marker {
+      width: 1;
+      margin-bottom: 8;
     }
     .image {
       width: 64;
@@ -128,6 +147,7 @@ export class PokemonItem {
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),
   );
   protected readonly color = typeColor;
+  protected readonly marker = ROW_MARKER;
 
   protected open(): void {
     // The heart's tap reaches the card too, in either order, so the card opens the sheet a turn

@@ -83,5 +83,16 @@ class HeaderTest(unittest.TestCase):
                 ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS)
 
 
+class MiddleTest(unittest.TestCase):
+    def test_the_middle_value(self):
+        self.assertEqual(ios_scroll.middle([{"blank_ms": "30.0"}, {"blank_ms": "10.0"}, {"blank_ms": "20.0"}], "blank_ms"), 20.0)
+
+    def test_a_run_without_a_blank_report(self):
+        # blank_values() gives empty cells when the report is missing or
+        # doesn't line up: the progress line says so rather than failing.
+        cells, _, _ = ios_scroll.blank_values(None, "t", 3)
+        self.assertEqual(ios_scroll.middle(cells, "blank_ms"), "?")
+
+
 if __name__ == "__main__":
     unittest.main()

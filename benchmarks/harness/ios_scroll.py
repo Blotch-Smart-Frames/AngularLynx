@@ -299,6 +299,14 @@ def blank_values(report, token, swipes):
     return cells, run, None
 
 
+def middle(rows, column):
+    """The median of a column's cells in the progress line, or ? when none
+    has one: a run whose blank report was missing has none, and its rows
+    still count, so the line mustn't end the session."""
+    values = sorted(float(row[column]) for row in rows if row.get(column))
+    return values[len(values) // 2] if values else "?"
+
+
 def parse_screens(screens, apps):
     """--screen's name=screen values, as each app's BENCH_SCREEN, as
     ios_launch.py takes them."""
@@ -444,16 +452,13 @@ def main():
                 for i, values in enumerate(swipes, start=1):
                     writer.writerow({**row, "swipe": i, "thermal_state": thermal, **values, **blank[i - 1]})
                 out.flush()
-                cpu = sorted(float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms"))
-                fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
                 hitches = sum(float(s.get("hitches") or 0) for s in swipes)
-                blank_ms = sorted(float(b["blank_ms"]) for b in blank if b.get("blank_ms"))
                 print(
                     f"{name:>18} run {run:>2}: {len(swipes)} swipes, {hitches:.0f} hitches, "
-                    f"fps median {fps[len(fps) // 2] if fps else '?'}, "
-                    f"CPU median {cpu[len(cpu) // 2] if cpu else '?'} ms, "
+                    f"fps median {middle(swipes, 'fps')}, "
+                    f"CPU median {middle(swipes, 'cpu_ms')} ms, "
                     + (
-                        f"blank median {blank_ms[len(blank_ms) // 2]} ms, first row {row.get('first_row_ms', '?')} ms, "
+                        f"blank median {middle(blank, 'blank_ms')} ms, first row {row.get('first_row_ms', '?')} ms, "
                         if token
                         else ""
                     )

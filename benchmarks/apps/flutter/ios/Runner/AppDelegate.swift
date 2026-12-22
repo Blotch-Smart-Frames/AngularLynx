@@ -60,6 +60,42 @@ public func launchPerfReportMark(_ mark: Int32) {
   }
 }
 
+/// The scroll benchmark's interval (benchmarks/SPEC.md, "Scrolling"), which
+/// the scroll test (`harness/ios-scroll`) measures for an app whose list isn't
+/// a `UIScrollView`. Its subsystem and category are the benchmark's, not this
+/// app's, so the test asks for the same metric whatever app it drives.
+private let scrollSignposter = OSSignposter(subsystem: "com.angularlynx.bench", category: "Scroll")
+private var scrollInterval: OSSignpostIntervalState?
+
+/// Begins (1) or ends (0) the list's scroll, from the drag's start until the
+/// list comes to rest: what UIKit's `Scroll_DraggingAndDeceleration` interval
+/// spans for a `UIScrollView`, which Flutter's `ListView` isn't (it draws
+/// itself inside one `FlutterView`, so UIKit never signposts its scrolling).
+///
+/// It's an animation interval (`beginAnimationInterval`), as UIKit's own is:
+/// for one of those, iOS counts the frames the app's window sends the screen
+/// and the hitches among them, and XCTest's signpost metric reports them as
+/// it reports UIKit's for the other apps. So the frame rate and hitches are
+/// the system's, counted the same way for every app, and only the interval's
+/// ends come from Flutter. Called through `dart:ffi` from the list's scroll
+/// notifications (`lib/widgets/pokemon_list.dart`), for the reason the marks
+/// are: a method channel would begin the interval only once the frame Dart
+/// is building has returned.
+@_cdecl("launch_perf_scroll")
+public func launchPerfScroll(_ begin: Int32) {
+  lock.lock()
+  defer { lock.unlock() }
+  if begin != 0 {
+    // A scroll that starts again before the last one ended (a drag that
+    // catches the list as it decelerates) is a new interval, as UIKit's is.
+    if let interval = scrollInterval { scrollSignposter.endInterval("Scroll", interval) }
+    scrollInterval = scrollSignposter.beginAnimationInterval("Scroll", id: scrollSignposter.makeSignpostID())
+  } else if let interval = scrollInterval {
+    scrollSignposter.endInterval("Scroll", interval)
+    scrollInterval = nil
+  }
+}
+
 /// The benchmark screen this launch asked for (benchmarks/SPEC.md, "Benchmark
 /// screens"), such as `mount?kind=view&count=1500`, or NULL for none:
 /// `ios_session.py` launches the app with BENCH_SCREEN in its environment, so

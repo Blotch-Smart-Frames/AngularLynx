@@ -31,6 +31,22 @@ class AppStartup {
   /// `MountEnd`: the frame with all of the mount screen's elements is done.
   static void reportMountEnd() => _reportMark(2);
 
+  /// Looked up on the first scroll, in the app's own executable, as the marks
+  /// are. iOS only, as `launchBenchScreen` is: `flutter test` runs on the Mac,
+  /// where the executable has no such function.
+  static final _reportScroll = Platform.isIOS
+      ? DynamicLibrary.process().lookupFunction<Void Function(Int32), void Function(int)>('launch_perf_scroll')
+      : null;
+
+  /// The list starts scrolling: its drag begins. `launch_perf_scroll` in
+  /// `ios/Runner/AppDelegate.swift` begins the scroll benchmark's interval
+  /// (SPEC.md, "Scrolling"), the span UIKit signposts for a `UIScrollView`,
+  /// which Flutter's list isn't.
+  static void reportScrollStart() => _reportScroll?.call(1);
+
+  /// The list has come to rest, after the drag and the deceleration it threw.
+  static void reportScrollEnd() => _reportScroll?.call(0);
+
   /// The benchmark screen the launch asked for with BENCH_SCREEN in the app's
   /// environment, or '' for none. Read from `launch_perf_bench_screen` in
   /// `ios/Runner/AppDelegate.swift`: the Dart VM gives an iOS app an empty

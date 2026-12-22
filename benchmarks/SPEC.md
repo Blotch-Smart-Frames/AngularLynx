@@ -106,6 +106,35 @@ monotonic clock at the call: `Mark MountStart at <ns> ns` and
 `Fully Drawn at <ns> ns`. `mount_ms` there is from the earliest `MountStart`
 to the first `Fully Drawn` of the same process, as on iOS.
 
+## Scrolling
+
+The iOS scroll test (`harness/ios-scroll`) measures each swipe with UIKit's
+own signposts for a scroll view's drag and deceleration
+(`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), which a list that is
+a `UIScrollView` emits by itself, as Lynx's `<list>` and React Native's
+`FlatList` are. Such an app needs nothing for it.
+
+An app whose list isn't a `UIScrollView` signposts the same span itself: an
+`os_signpost` **animation interval** (`beginAnimationInterval` with
+`OSSignposter`, `os_signpost_animation_interval_begin` in C) named `Scroll`,
+subsystem `com.angularlynx.bench`, category `Scroll`, from the moment the drag
+starts until the list comes to rest after the deceleration it threw, and none
+between the two. iOS counts the frames and hitches of an animation interval
+as it counts UIKit's, so the test measures it with the same metric
+(`XCTOSSignpostMetric(subsystem:category:name:)`), and `ios_scroll.py` puts it
+in the same columns for a swipe UIKit didn't measure.
+
+- Flutter: its `ListView` draws itself inside one `FlutterView`. The list's
+  `ScrollStartNotification` and `ScrollEndNotification` call
+  `launch_perf_scroll` in `ios/Runner/AppDelegate.swift` through `dart:ffi`,
+  so the interval begins and ends as the notification is sent, not after the
+  frame Dart is building, as a method channel would.
+
+The probe (`harness/probe`, "Scroll check") emits the same interval for a
+`UIScrollView` when the app is launched with `BENCH_SCROLL_CHECK=1`, so
+`ios_scroll.py --check` measures one app's swipes both ways, to check that the
+two agree.
+
 ## Benchmark screens
 
 A launch names the benchmark screen the app opens on with `BENCH_SCREEN` in

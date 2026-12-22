@@ -75,7 +75,7 @@ The check of the scroll metric's frame rate against the frames each app drew (st
 [`harness/ios_session.py`](harness/ios_session.py) measures every app on
 the iPhone in one session: the Pokédex's launches, the six screens of many
 elements, Angular Native's 1,000-row benchmark (AngularLynx and Angular
-Native only, below) and scrolling (every app but Flutter, below). It's meant to take about two hours of phone time,
+Native only, below) and scrolling. It's meant to take about two hours of phone time,
 where the sessions per rival below took more than ten (#1455); it hasn't run
 on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
 launches, 50 of mount screens, and 30 to 80 of scrolling, less as
@@ -130,14 +130,18 @@ How it differs from the sessions per rival:
   old fixed count: `--launch-runs 10:20` Pokédex launches,
   `--mount-runs 5:10` per screen and `--scroll-runs 4:10` scroll runs of ten
   swipes, in turns of 5, 5 and 2 (`--launch-turn` and so on).
-- **No scrolling for Flutter.** The scroll test measures each swipe with
-  UIKit's signposts for a `UIScrollView`'s drag and deceleration
-  (`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), and Flutter draws
-  its `ListView` itself, inside one `FlutterView`: the swipes scroll it, but
-  nothing is measured. So the session gives Flutter's turns its launches and
-  mount screens only (`NO_SCROLL_APPS` in `ios_session.py`), rather than
-  three scroll runs that measure nothing and end the session, as they ended
-  #1433's (#1526).
+- **Flutter's scrolling, from its own signpost.** The scroll test measures
+  each swipe with UIKit's signposts for a `UIScrollView`'s drag and
+  deceleration (`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), and
+  Flutter draws its `ListView` itself, inside one `FlutterView`, so UIKit
+  signposts nothing (#1526). Flutter's app signposts the same span itself:
+  an animation interval named `Scroll` in the `com.angularlynx.bench`
+  subsystem, from the drag's start until the list is at rest, which the
+  test measures with the same metric ([`SPEC.md`](SPEC.md), "Scrolling",
+  #1624). iOS counts an animation interval's frames and hitches the same way
+  whoever emits it. `ios_scroll.py --check` measures a `UIScrollView` app
+  both ways, to see that the two agree before Flutter's numbers are charted
+  beside the others' (step 5).
 - **Angular Native's own benchmark, too.** Angular Native's repository
   times its renderer with a screen of 1,000 rows and
   js-framework-benchmark's steps (replace, update every 10th row, select,
@@ -292,6 +296,16 @@ python3 harness/ios_scroll.py --device <UDID> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
   --app react-native=com.angularlynx.bench.rival="$rival" \
   --out results/ios/scroll-<date>-react-native.csv
+#    With --check, each app's probe also signposts its UIScrollView's
+#    scrolling as Flutter's app signposts its own, and the CSV holds the
+#    two measures of each swipe side by side (app_fps beside fps, and so on):
+#    check that they agree on a UIScrollView app before charting Flutter's.
+#    Its CSV goes in a folder of its own, as frame-check's does, so neither
+#    summarize.py's scroll-*.csv nor the Benchmarks page counts its runs
+python3 harness/ios_scroll.py --device <UDID> --runs 3 --check \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-native=com.angularlynx.bench.rival="$rival" \
+  --out results/ios/scroll-check/<date>.csv
 
 # 6. Sizes, and the medians
 sh harness/ios_size.sh <app> path/to/App.app >> results/ios/size.csv

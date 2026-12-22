@@ -21,6 +21,12 @@ four seconds later, when every app's list has come to rest:
   screen, hitch_ms their total lateness and hitch_ratio that per second of
   scrolling, Apple's measure of smoothness (under 5 ms/s is good, over 10 is
   bad).
+- The same metric over the app's own "Scroll" signpost, for an app whose
+  list isn't a UIScrollView, so UIKit signposts nothing (Flutter's draws
+  itself in one FlutterView): the app begins an animation interval as the
+  drag starts and ends it when the list is at rest, and iOS counts its
+  frames and hitches as it does for UIKit's interval (SPEC.md, "Scrolling").
+  A swipe UIKit didn't measure takes these, in the same columns.
 - XCTCPUMetric: the app's CPU time and instructions over the swipe, on every
   thread.
 - XCTMemoryMetric: the app's physical footprint at the end of the swipe.
@@ -35,6 +41,12 @@ app installed at a time reinstalls every other run.
 
 Battery level, charging, thermal state, the OS build and the Mac's load
 average (the fixture server runs on it) are recorded with every run.
+
+With --check, the probe in each app (probe/BenchProbe.m, "Scroll check")
+signposts a UIScrollView's scrolling as Flutter's app signposts its own, and
+the CSV gets the app signpost's metric in CHECK_FIELDS beside UIKit's, for
+each swipe: run it on a UIScrollView app to see that the two measure the same
+before Flutter's numbers are charted beside the others'.
 """
 
 import argparse
@@ -75,6 +87,10 @@ FIELDS = [
     "charging",
     "host_load",
 ]
+# --check's columns: the app's own scroll signpost's metric, beside UIKit's.
+CHECK_FIELDS = ["app_scroll_ms", "app_fps", "app_hitches", "app_hitch_ms", "app_hitch_ratio"]
+# The columns the app's signpost fills when UIKit's didn't measure a swipe.
+SCROLL_FIELDS = ["scroll_ms", "fps", "hitches", "hitch_ms", "hitch_ratio"]
 
 # The end of each XCTest metric's identifier, the CSV column it goes in, and
 # the factor from XCTest's unit to the column's. The identifiers hold the
@@ -88,6 +104,13 @@ METRICS = {
     "Scroll_DraggingAndDeceleration.animation.hitch.number": ("hitches", 1),
     "Scroll_DraggingAndDeceleration.animation.hitches.total.duration": ("hitch_ms", 1),
     "Scroll_DraggingAndDeceleration.animation.hitch.time.ratio": ("hitch_ratio", 1),  # ms per s
+    # The app's own signpost (ScrollBench.swift): XCTest names a custom
+    # signpost metric for the signpost's name alone, "Scroll".
+    "OSSignpost-Scroll.duration": ("app_scroll_ms", 1000),  # s
+    "OSSignpost-Scroll.animation.frame.rate": ("app_fps", 1),
+    "OSSignpost-Scroll.animation.hitch.number": ("app_hitches", 1),
+    "OSSignpost-Scroll.animation.hitches.total.duration": ("app_hitch_ms", 1),
+    "OSSignpost-Scroll.animation.hitch.time.ratio": ("app_hitch_ratio", 1),  # ms per s
     ".time": ("cpu_ms", 1000),  # s
     ".instructions_retired": ("instructions_m", 1e-3),  # thousands
     ".physical_absolute": ("memory_mb", 1 / 1024),  # kB
@@ -125,16 +148,23 @@ def build_runner(udid, team, work):
     return os.path.join(products, runs[0])
 
 
-def read_metrics(result_bundle):
-    """Each swipe's metrics, from the result bundle, as CSV cells."""
+def read_metrics(result_bundle, check=False):
+    """Each swipe's metrics, from the result bundle, as CSV cells: UIKit's
+    scroll signposts', or the app's own where UIKit measured none, and with
+    check both, the app's in CHECK_FIELDS."""
     output = subprocess.run(
         ["xcrun", "xcresulttool", "get", "test-results", "metrics", "--path", result_bundle],
         check=True,
         capture_output=True,
         text=True,
     ).stdout
+    return swipe_metrics(json.loads(output), check)
+
+
+def swipe_metrics(tests, check=False):
+    """read_metrics' rows, from xcresulttool's metrics."""
     swipes = {}
-    for test in json.loads(output):
+    for test in tests:
         for run in test.get("testRuns", []):
             for metric in run.get("metrics", []):
                 identifier = metric.get("identifier", "")
@@ -142,16 +172,42 @@ def read_metrics(result_bundle):
                     if identifier.endswith(ending):
                         for i, value in enumerate(metric.get("measurements", [])):
                             swipes.setdefault(i + 1, {})[column] = f"{value * factor:.1f}"
-    return [swipes[i] for i in sorted(swipes)]
+    rows = []
+    for i in sorted(swipes):
+        row = swipes[i]
+        app = {field: row.pop(f"app_{field}") for field in SCROLL_FIELDS if f"app_{field}" in row}
+        if check:
+            # The check compares the two, so the usual columns stay UIKit's
+            # alone: a swipe UIKit missed shows as one, not as agreement.
+            row.update({f"app_{field}": value for field, value in app.items()})
+        elif not row.get("scroll_ms"):
+            # The app's list isn't a UIScrollView (Flutter's): its own
+            # signpost measured the swipe, as UIKit's measure the others'.
+            # All of it, so no UIKit value without its duration is left
+            # beside the app's.
+            for field in SCROLL_FIELDS:
+                row.pop(field, None)
+            row.update(app)
+        rows.append(row)
+    return rows
 
 
-def run_once(udid, xctestrun, bundle_id, swipes, work, name):
+class NoScroll(RuntimeError):
+    """A run that measured no swipe: the app isn't on its list, or (for an
+    app that signposts its own scrolling) a build from before it did, which
+    measures none however often it runs (ios_session.py drops its scrolling)."""
+
+
+def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
     result_bundle = os.path.join(work, f"{name}-{time.time_ns()}.xcresult")
     env = {
         **os.environ,
         # xcodebuild hands TEST_RUNNER_-prefixed variables to the runner.
         "TEST_RUNNER_BENCH_BUNDLE_ID": bundle_id,
         "TEST_RUNNER_BENCH_SWIPES": str(swipes),
+        # Set either way, so a value left in the shell can't turn the
+        # probe's signpost on in a run whose CSV has no columns for it.
+        "TEST_RUNNER_BENCH_SCROLL_CHECK": "1" if check else "0",
     }
     result = subprocess.run(
         [
@@ -169,17 +225,37 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name):
     try:
         if result.returncode != 0:
             raise RuntimeError(f"the UI test failed: {(result.stdout + result.stderr).strip()[-800:]}")
-        rows = read_metrics(result_bundle)
+        rows = read_metrics(result_bundle, check)
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)
-    if not rows or not any(row.get("scroll_ms") for row in rows):
-        raise RuntimeError("no scroll measured: is the app on its list?")
+    # In a check, a run whose swipes only the app's signpost measured is
+    # kept: UIKit missing them is what the check is there to show.
+    measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
+    if not rows or not any(row.get(column) for row in rows for column in measured):
+        raise NoScroll("no scroll measured: is the app on its list?")
     conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)", result.stdout)
     return rows, conditions.group(1) if conditions else ""
 
 
 def devicectl(*args):
     subprocess.run(["xcrun", "devicectl", "device", *args], check=True, capture_output=True, text=True)
+
+
+def check_header(path, fields):
+    """Whether the CSV is new (or empty), so its header still has to be
+    written. Refuses to append to one with other columns, such as a --check
+    run's after a plain one's: rows go by fields' order, so each value would
+    land under the wrong heading (as ios_launch.py refuses)."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return True
+    with open(path, newline="") as existing:
+        header = next(csv.reader(existing), [])
+    if header != fields:
+        raise SystemExit(
+            f"{path} has other columns than this run writes: name a new --out\n"
+            f"  its columns: {','.join(header)}\n  these: {','.join(fields)}"
+        )
+    return False
 
 
 def main():
@@ -196,9 +272,18 @@ def main():
     parser.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the signing team")
     parser.add_argument("--out", required=True, help="the CSV to append to")
     parser.add_argument("--rest", type=float, default=3, help="seconds between runs")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="measure each swipe with the app's own scroll signpost too, from the probe, in CHECK_FIELDS (a new --out: one with the other columns is refused)",
+    )
     args = parser.parse_args()
 
     apps = [tuple(app.split("=", 2)) for app in args.app]
+    fields = FIELDS + CHECK_FIELDS if args.check else FIELDS
+    # Before anything is installed or built, so a wrong --out costs nothing.
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    new_file = check_header(args.out, fields)
     swap = all(len(app) == 3 for app in apps)
     device = device_value(args.device, "ProductType")
     os_build = f"{device_value(args.device, 'ProductVersion')} ({device_value(args.device, 'BuildVersion')})"
@@ -214,11 +299,9 @@ def main():
     print("building the UI test runner", flush=True)
     xctestrun = build_runner(args.device, args.team, os.path.join(work, "build"))
 
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    new_file = not os.path.exists(args.out)
     installed = None
     with open(args.out, "a", newline="") as out:
-        writer = csv.DictWriter(out, fieldnames=FIELDS)
+        writer = csv.DictWriter(out, fieldnames=fields)
         if new_file:
             writer.writeheader()
         for run in range(1, args.runs + 1):
@@ -243,7 +326,7 @@ def main():
                     "host_load": f"{os.getloadavg()[0]:.1f}",
                 }
                 try:
-                    swipes, thermal = run_once(args.device, xctestrun, bundle_id, args.swipes, work, name)
+                    swipes, thermal = run_once(args.device, xctestrun, bundle_id, args.swipes, work, name, args.check)
                 except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
                     continue

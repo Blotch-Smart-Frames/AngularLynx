@@ -94,7 +94,7 @@ class SwipeMetricsTest(unittest.TestCase):
             [{"scroll_ms": "2500.0", "app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}],
         )
 
-    def test_the_apps_interval_replaces_all_of_uikits_without_a_duration(self):
+    def test_the_apps_interval_replaces_every_uikit_column_without_a_duration(self):
         metrics = results(
             (f"{UIKIT}.animation.frame.rate", [60.0]),
             (f"{UIKIT}.animation.hitch.number", [4.0]),

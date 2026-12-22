@@ -1314,28 +1314,34 @@ def differences(pairs, columns):
     return found
 
 
-def timed(screen, traced, app_launch=False):
-    """Whether the trace has what the check compares for a launch: fully
-    drawn, and the mount on a mount screen, or with --app-launch fully drawn
-    and the first frame. A launch the trace has without them (its dyld
-    launch, but no FullyDrawn mark) is in no median, so it isn't covered."""
-    if not traced or not traced.get("fully_drawn_ms"):
+def timed(screen, values, app_launch=False):
+    """Whether one side of a launch (the app's report, or the trace) has what
+    the check compares: fully drawn, and the mount on a mount screen, or with
+    --app-launch fully drawn and the first frame. A launch the trace has
+    without them (its dyld launch, but no FullyDrawn mark), or whose report
+    didn't come, is in no median, so it isn't covered."""
+    if not values or not values.get("fully_drawn_ms"):
         return False
     if app_launch:
-        return bool(traced.get("first_frame_ms"))
-    return screen == POKEDEX or bool(traced.get("mount_ms"))
+        return bool(values.get("first_frame_ms"))
+    return screen == POKEDEX or bool(values.get("mount_ms"))
 
 
-def missing_from_trace(launches, app_launch=False):
-    """The launches the trace has no timing for (timed()), and how many of
-    each app and screen it has: a trace that dropped its older events (#1525)
-    would otherwise leave the check covering only what it kept, and saying
-    nothing of the rest."""
-    missing = [(app, screen, run) for app, screen, run, _, _, traced in launches if not timed(screen, traced, app_launch)]
-    made = {}
-    for app, screen, _, _, _, traced in launches:
+def not_compared(launches, app_launch=False):
+    """The launches the check can't compare, as (app, screen, run, whose
+    timing is missing), and how many of each app and screen it can: both
+    the app and the trace have to time a launch (timed()) for it to be in
+    the medians. A trace that dropped its older events (#1525), or a report
+    that timed out, would otherwise leave the check covering only what it
+    kept, and saying nothing of the rest."""
+    missing, made = [], {}
+    for app, screen, run, _, own, traced in launches:
+        app_side, trace_side = timed(screen, own, app_launch), timed(screen, traced, app_launch)
+        if not (app_side and trace_side):
+            whose = "the app's and the trace's" if not (app_side or trace_side) else ("the app's" if trace_side else "the trace's")
+            missing.append((app, screen, run, whose))
         found, total = made.get((app, screen), (0, 0))
-        made[(app, screen)] = (found + timed(screen, traced, app_launch), total + 1)
+        made[(app, screen)] = (found + (app_side and trace_side), total + 1)
     return missing, made
 
 
@@ -1436,15 +1442,14 @@ def cross_check(args, device, builds):
     print("median difference, the app's own minus the trace's:", flush=True)
     for (label, column), values in differences(pairs, columns).items():
         print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
-    missing, made = missing_from_trace(launches, args.app_launch)
-    print("launches the trace times:", flush=True)
+    missing, made = not_compared(launches, args.app_launch)
+    print("launches both the app and the trace time:", flush=True)
     for (app, screen), (found, total) in made.items():
         print(f"{app + ' ' + screen:>40} {found} of {total}", flush=True)
     if missing:
         raise SystemExit(
-            f"the trace times {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
-            + ", ".join(f"{app} {screen} run {run}" for app, screen, run in missing)
-            + (" has no timing in it" if len(missing) == 1 else " have no timing in it")
+            f"the check compares {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
+            + ", ".join(f"{app} {screen} run {run} (no timing in {whose})" for app, screen, run, whose in missing)
         )
 
 

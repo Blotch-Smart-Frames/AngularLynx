@@ -224,9 +224,9 @@ One recording for all three apps' 30 launches (`--runs 5`) kept only
 Flutter's, the last app's. With `--runs 3`, an app's recording holds its 6
 launches in 80 to 100 s; if an app's trace still misses some, check fewer
 screens or runs at a time. The check fails, after printing what it found,
-if its trace doesn't time every launch (fully drawn, and the mount on a mount
-screen), so a trace that dropped some, or kept a launch without its marks,
-can't pass for one that agrees.
+unless both the app and its trace time every launch (fully drawn, and the
+mount on a mount screen), so a trace that dropped some, kept a launch without
+its marks, or a report that didn't come can't pass for a check that agrees.
 
 It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
 starts the process suspended while it attaches, so the kernel's start time

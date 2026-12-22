@@ -340,12 +340,15 @@ class CrossCheckTest(unittest.TestCase):
         phone.launch = mock.Mock(side_effect=list(launched))
         return phone
 
-    def cross_check(self, phone, fake, traced=("7", "8"), log=None, drawn=None):
+    def cross_check(self, phone, fake, traced=("7", "8"), log=None, drawn=None, report=None, export_error=None):
         """The cross-check of two apps, one launch each. The traces have
         the launches of traced, each with its FullyDrawn mark if it's in
-        drawn (all of traced by default); log gathers, in order, each
-        install and each recording's start and stop."""
+        drawn (all of traced by default); each app's report is report
+        (fully drawn by default), and export_error, if any, is what
+        exporting a trace raises. log gathers, in order, each install and
+        each recording's start and stop."""
         drawn = traced if drawn is None else drawn
+        report = {"fully_drawn_ms": "500"} if report is None else report
         args = mock.Mock(
             screens=None, apps=["angular-lynx", "react-native"], simulator=False, out=None,
             app_launch=False, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7,
@@ -362,7 +365,12 @@ class CrossCheckTest(unittest.TestCase):
         def recording(udid, trace, limit):
             made = mock.Mock(trace=trace)
             made.process.poll.return_value = None
-            made.start.side_effect = lambda: log.append(("start", os.path.basename(trace)))
+            def start():
+                # A trace on disk, as xctrace saves one, for a failed export to keep.
+                os.makedirs(trace, exist_ok=True)
+                log.append(("start", os.path.basename(trace)))
+
+            made.start.side_effect = start
             made.stop.side_effect = lambda: log.append(("stop", os.path.basename(trace)))
             return made
 
@@ -378,8 +386,9 @@ class CrossCheckTest(unittest.TestCase):
                     "dyld-activity-interval": [dyld(1_000 * MS, pid) for pid in traced],
                     "PointsOfInterestEvents": [event(1_190 * MS, "Fully Drawn", pid=pid) for pid in drawn],
                 },
+                side_effect=export_error,
             ),
-            mock.patch.object(ios_session, "await_report", return_value={"fully_drawn_ms": "500"}),
+            mock.patch.object(ios_session, "await_report", return_value=report),
             mock.patch("builtins.print", side_effect=lambda *a, **k: self.printed.append(" ".join(map(str, a)))),
         ):
             ios_session.cross_check(args, phone, builds)
@@ -424,7 +433,7 @@ class CrossCheckTest(unittest.TestCase):
             self.cross_check(self.phone(), FakePhone("runner"), traced=("7",))
         self.assertEqual(
             str(raised.exception),
-            "the trace times 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 has no timing in it",
+            "the check compares 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 (no timing in the trace's)",
         )
         printed = [" ".join(line.split()) for line in self.printed]
         self.assertIn("angular-lynx pokedex 1 of 1", printed)
@@ -436,7 +445,18 @@ class CrossCheckTest(unittest.TestCase):
             self.cross_check(self.phone(), FakePhone("runner"), drawn=("7",))
         self.assertEqual(
             str(raised.exception),
-            "the trace times 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 has no timing in it",
+            "the check compares 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 (no timing in the trace's)",
+        )
+
+    def test_a_launch_whose_report_never_came_fails_the_check(self):
+        # The trace times both launches, but with no report to pair them
+        # with they're in no median.
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), report={})
+        self.assertEqual(
+            str(raised.exception),
+            "the check compares 0 of the 2 launches, so the medians cover only those: "
+            "angular-lynx pokedex run 1 (no timing in the app's), react-native pokedex run 1 (no timing in the app's)",
         )
 
     def test_a_recording_is_saved_when_a_launch_fails(self):
@@ -447,16 +467,19 @@ class CrossCheckTest(unittest.TestCase):
         self.assertEqual(log[-1], ("stop", "angular-lynx.trace"))
 
 
-class MissingFromTraceTest(unittest.TestCase):
+class NotComparedTest(unittest.TestCase):
+    # What the app's report has of a launch: fully drawn, and a mount.
+    OWN = {"fully_drawn_ms": "210.0", "mount_ms": "130.0", "first_frame_ms": "160.0"}
+
     def test_counts_each_app_and_screen(self):
         launches = [
-            ("flutter", "pokedex", 1, 7, {}, {"fully_drawn_ms": "200.0"}),
-            ("flutter", "pokedex", 2, 8, {}, {}),
-            ("flutter", "view-5000", 1, 9, {}, None),
-            ("flutter", "view-5000", 2, 11, {}, {"fully_drawn_ms": "300.0", "mount_ms": "120.0"}),
+            ("flutter", "pokedex", 1, 7, self.OWN, {"fully_drawn_ms": "200.0"}),
+            ("flutter", "pokedex", 2, 8, self.OWN, {}),
+            ("flutter", "view-5000", 1, 9, self.OWN, None),
+            ("flutter", "view-5000", 2, 11, self.OWN, {"fully_drawn_ms": "300.0", "mount_ms": "120.0"}),
         ]
-        missing, made = ios_session.missing_from_trace(launches)
-        self.assertEqual(missing, [("flutter", "pokedex", 2), ("flutter", "view-5000", 1)])
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(missing, [("flutter", "pokedex", 2, "the trace's"), ("flutter", "view-5000", 1, "the trace's")])
         self.assertEqual(made, {("flutter", "pokedex"): (1, 2), ("flutter", "view-5000"): (1, 2)})
 
     def test_a_launch_the_trace_has_without_its_timing_is_not_covered(self):
@@ -464,20 +487,41 @@ class MissingFromTraceTest(unittest.TestCase):
         # empty values), or a mount screen's launch with no mount: it's in
         # no median, so the check mustn't count it.
         launches = [
-            ("react-native", "pokedex", 1, 10, {}, {"fully_drawn_ms": "", "mount_ms": ""}),
-            ("react-native", "view-5000", 1, 12, {}, {"fully_drawn_ms": "300.0", "mount_ms": ""}),
+            ("react-native", "pokedex", 1, 10, self.OWN, {"fully_drawn_ms": "", "mount_ms": ""}),
+            ("react-native", "view-5000", 1, 12, self.OWN, {"fully_drawn_ms": "300.0", "mount_ms": ""}),
         ]
-        missing, made = ios_session.missing_from_trace(launches)
-        self.assertEqual(missing, [("react-native", "pokedex", 1), ("react-native", "view-5000", 1)])
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(missing, [("react-native", "pokedex", 1, "the trace's"), ("react-native", "view-5000", 1, "the trace's")])
         self.assertEqual(made, {("react-native", "pokedex"): (0, 1), ("react-native", "view-5000"): (0, 1)})
+
+    def test_a_launch_whose_report_never_came_is_not_covered(self):
+        # await_report() timed out ({}), or the report had no mount: the
+        # trace's timing alone pairs with nothing.
+        traced = {"fully_drawn_ms": "300.0", "mount_ms": "120.0"}
+        launches = [
+            ("flutter", "pokedex", 1, 7, {}, traced),
+            ("flutter", "view-5000", 1, 9, {"fully_drawn_ms": "310.0", "mount_ms": ""}, traced),
+            ("flutter", "view-5000", 2, 11, {}, None),
+        ]
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(
+            missing,
+            [
+                ("flutter", "pokedex", 1, "the app's"),
+                ("flutter", "view-5000", 1, "the app's"),
+                ("flutter", "view-5000", 2, "the app's and the trace's"),
+            ],
+        )
+        self.assertEqual(made, {("flutter", "pokedex"): (0, 1), ("flutter", "view-5000"): (0, 2)})
 
     def test_an_app_launch_check_needs_the_first_frame(self):
         launches = [
-            ("flutter", "pokedex", 1, "", {}, {"fully_drawn_ms": "200.0", "first_frame_ms": "150.0"}),
-            ("flutter", "pokedex", 2, "", {}, {"fully_drawn_ms": "200.0", "first_frame_ms": ""}),
+            ("flutter", "pokedex", 1, "", self.OWN, {"fully_drawn_ms": "200.0", "first_frame_ms": "150.0"}),
+            ("flutter", "pokedex", 2, "", self.OWN, {"fully_drawn_ms": "200.0", "first_frame_ms": ""}),
+            ("flutter", "pokedex", 3, "", {"fully_drawn_ms": "210.0"}, {"fully_drawn_ms": "200.0", "first_frame_ms": "150.0"}),
         ]
-        missing, _ = ios_session.missing_from_trace(launches, app_launch=True)
-        self.assertEqual(missing, [("flutter", "pokedex", 2)])
+        missing, _ = ios_session.not_compared(launches, app_launch=True)
+        self.assertEqual(missing, [("flutter", "pokedex", 2, "the trace's"), ("flutter", "pokedex", 3, "the app's")])
 
 
 class ToolErrorTest(unittest.TestCase):

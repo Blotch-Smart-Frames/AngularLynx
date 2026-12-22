@@ -299,11 +299,13 @@ python3 harness/ios_scroll.py --device <UDID> --runs 10 \
 #    With --check, each app's probe also signposts its UIScrollView's
 #    scrolling as Flutter's app signposts its own, and the CSV holds the
 #    two measures of each swipe side by side (app_fps beside fps, and so on):
-#    check that they agree on a UIScrollView app before charting Flutter's
+#    check that they agree on a UIScrollView app before charting Flutter's.
+#    Its CSV goes in a folder of its own, as frame-check's does, so neither
+#    summarize.py's scroll-*.csv nor the Benchmarks page counts its runs
 python3 harness/ios_scroll.py --device <UDID> --runs 3 --check \
   --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
   --app react-native=com.angularlynx.bench.rival="$rival" \
-  --out results/ios/scroll-check-<date>.csv
+  --out results/ios/scroll-check/<date>.csv
 
 # 6. Sizes, and the medians
 sh harness/ios_size.sh <app> path/to/App.app >> results/ios/size.csv

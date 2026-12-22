@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ios_scroll  # noqa: E402
@@ -69,6 +70,33 @@ class ScreensTest(unittest.TestCase):
     def test_an_unknown_app_is_refused(self):
         with self.assertRaises(SystemExit):
             ios_scroll.parse_screens(["flutter=pokedex?busy=100"], [("angular-lynx", "a.b")])
+
+
+class RunOnceTest(unittest.TestCase):
+    def env(self, app_env):
+        """The environment run_once() gives xcodebuild, with a busy screen,
+        a blank token and a settle time left in the shell."""
+        done = mock.Mock(returncode=0, stdout="BENCH_CONDITIONS thermal=Nominal", stderr="")
+        left = {"TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=500", "TEST_RUNNER_BENCH_BLANK": "old", "TEST_RUNNER_BENCH_SETTLE": "9"}
+        with (
+            mock.patch.object(ios_scroll.subprocess, "run", return_value=done) as run,
+            mock.patch.object(ios_scroll, "read_metrics", return_value=[{"scroll_ms": "2500.0"}]),
+            mock.patch.dict(os.environ, left),
+        ):
+            ios_scroll.run_once("udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", app_env)
+        return {key: value for key, value in run.call_args.kwargs["env"].items() if key in left}
+
+    def test_a_run_clears_launch_settings_left_in_the_shell(self):
+        self.assertEqual(
+            self.env(None),
+            {"TEST_RUNNER_BENCH_SCREEN": "", "TEST_RUNNER_BENCH_BLANK": "", "TEST_RUNNER_BENCH_SETTLE": ""},
+        )
+
+    def test_a_run_sets_the_ones_it_names(self):
+        self.assertEqual(
+            self.env({"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t"}),
+            {"TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=100", "TEST_RUNNER_BENCH_BLANK": "t", "TEST_RUNNER_BENCH_SETTLE": ""},
+        )
 
 
 class HeaderTest(unittest.TestCase):

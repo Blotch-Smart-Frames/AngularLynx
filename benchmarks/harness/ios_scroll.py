@@ -193,6 +193,11 @@ def read_metrics(result_bundle):
     return [swipes[i] for i in sorted(swipes)]
 
 
+# The launch settings run_once() hands the runner: the app's screen and the
+# probe's blank token, which it passes on to the app, and its settle time.
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_SETTLE"]
+
+
 def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None):
     """One launch's swipes. app_env is what the runner hands the app's
     environment (BENCH_SCREEN, BENCH_BLANK), and BENCH_SETTLE for the runner
@@ -203,6 +208,10 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None):
         # xcodebuild hands TEST_RUNNER_-prefixed variables to the runner.
         "TEST_RUNNER_BENCH_BUNDLE_ID": bundle_id,
         "TEST_RUNNER_BENCH_SWIPES": str(swipes),
+        # Empty unless this run names them (the runner skips an empty one),
+        # so a value left in the shell can't open a busy screen or turn the
+        # probe on in a run whose CSV doesn't say so (ios_session.py's too).
+        **{f"TEST_RUNNER_{key}": "" for key in RUN_ENV},
         **{f"TEST_RUNNER_{key}": value for key, value in (app_env or {}).items()},
     }
     result = subprocess.run(

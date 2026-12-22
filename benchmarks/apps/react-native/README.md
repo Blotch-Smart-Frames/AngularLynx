@@ -59,6 +59,11 @@ Only what the benchmark needs, or what today's toolchain forces:
    names none, such as a launch from the home screen, takes the screen chosen at build time
    instead, with `EXPO_PUBLIC_BENCH_SCREEN`. The deep link
    `launchperfrn://bench/mount?kind=…&count=…` works in every build.
+   A `pokedex` screen (`pokedex?busy=100`, `SPEC.md`, "Busy Pokédex") is
+   the Pokédex itself, with a row marker in each row (`PokemonItem.tsx`) and
+   the JavaScript thread kept busy in slices (`lib/bench.ts`), from fully
+   drawn (`app/(tabs)/index.tsx`) or from the root layout's module
+   (`from=launch`, `app/_layout.tsx`), for `ios_scroll.py --blank`.
 6. **The scene life cycle** (`plugins/withSceneLifecycle.js`,
    `plugins/scene-lifecycle/SceneDelegate.swift`). iOS 27 stops an app built
    with the iOS 27 SDK (Xcode 27) at launch, in UIKit's

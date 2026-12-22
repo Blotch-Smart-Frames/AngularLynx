@@ -40,6 +40,8 @@ BENCH_SCREEN='mount?kind=view&count=1500' APP_ID=com.angularlynx.bench.reactlynx
 
 A screen with no name, `?handler=main-thread`, opens the tabs with a main-thread heart on each row (`src/components/FavoriteButton.tsx`), which `harness/ios_tap_session.py --handler main-thread` launches the first-tap benchmark on.
 
+A `pokedex` screen (`pokedex?busy=100`, `SPEC.md`, "Busy Pokédex") opens on the tabs as a plain launch does, with a row marker in each of the Pokédex's rows (`src/components/PokemonItem.tsx`) and the background thread, where React and the app's code run, kept busy in slices (`src/lib/bench.ts`): from fully drawn (`src/lib/fullyDrawn.ts`), or from the background thread's first module (`from=launch`, `src/index.tsx`), for `ios_scroll.py --blank`.
+
 `kind` is `view`, `text` or `image`, `count` any number (the SPEC uses 1500 and 5000; on the Simulator, `harness/ios_mount.py` runs 1500 and 15000). The screen marks `MountStart` as it starts rendering and `Fully Drawn` after the commit that shows all `count` elements (see "Marks" below). A different `APP_ID` per variant lets them sit beside the Pokédex build on one device.
 
 ### For the phone

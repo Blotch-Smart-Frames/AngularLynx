@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { Router, type Routes } from '@angular/router';
 
-import { benchScreen } from './data/bench-screen';
+import { benchScreen, pokedexBench } from './data/bench-screen';
 
 /**
  * The tabs, the detail sheet over them, and the benchmark's screens (mount,
@@ -14,9 +14,13 @@ export const routes: Routes = [
     // A benchmark launch opens on its screen instead (data/bench-screen.ts):
     // the redirect happens before anything is loaded, so the tabs aren't
     // built and the list fetches nothing.
+    // A `pokedex` screen is the Pokédex itself, with the benchmark's row
+    // markers and busy slices (data/bench-screen.ts, pokedexBench).
     redirectTo: () => {
       const screen = benchScreen();
-      return screen ? inject(Router).parseUrl(`/bench/${screen}`) : 'pokedex';
+      return screen && !pokedexBench()
+        ? inject(Router).parseUrl(`/bench/${screen}`)
+        : 'pokedex';
     },
   },
   {

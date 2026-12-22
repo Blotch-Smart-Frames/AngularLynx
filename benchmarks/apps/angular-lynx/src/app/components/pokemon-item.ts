@@ -3,10 +3,18 @@ import { Router } from '@angular/router';
 import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
 
 import placeholder from '../../assets/pokemon-logo.png';
+import { SENTINEL_ROW } from '../data/bench';
+import { pokedexBench } from '../data/bench-screen';
 import { typeColor } from '../data/colors';
 import { type Pokemon, capitalize, dexNumber } from '../data/pokemon';
 import { PokemonDetails } from '../data/pokemon-details';
 import { FavoriteButton } from './favorite-button';
+
+/**
+ * The row marker's color on a `pokedex` launch, or null: read once, as the
+ * module loads, so a row pays nothing for it.
+ */
+const ROW_MARKER = pokedexBench() ? SENTINEL_ROW : null;
 
 /**
  * A row of the list (PokemonItem in the original): the sprite, the number and
@@ -30,6 +38,11 @@ import { FavoriteButton } from './favorite-button';
       (bindtouchend)="pressing.set(false)"
       (bindtouchcancel)="pressing.set(false)"
     >
+      @if (marker) {
+        <!-- The probe's row marker, on a benchmark launch that measures
+             how much of the list is blank (data/bench-screen.ts). -->
+        <view class="marker" [style.background-color]="marker"></view>
+      }
       <view class="image">
         <image
           class="sprite"
@@ -69,6 +82,13 @@ import { FavoriteButton } from './favorite-button';
       border-radius: 4px;
       background-color: #fff;
       border: 1px solid #e3e3e3;
+    }
+    .marker {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 1px;
     }
     .image {
       display: flex;
@@ -128,6 +148,7 @@ export class PokemonItem {
   readonly #details = inject(PokemonDetails);
 
   protected readonly placeholder = placeholder;
+  protected readonly marker = ROW_MARKER;
   protected readonly pressing = signal(false);
   protected readonly color = typeColor;
 

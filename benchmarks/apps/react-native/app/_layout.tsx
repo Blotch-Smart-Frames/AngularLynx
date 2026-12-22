@@ -5,7 +5,17 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { Colors } from '@/constants/colors';
 import { queryClient } from '@/lib/queryClient';
-import { reportInitiallyDrawn } from '@/modules/app-startup-module';
+import { startBusy } from '@/lib/bench';
+import {
+  launchPokedexBench,
+  reportInitiallyDrawn,
+} from '@/modules/app-startup-module';
+
+// The busy Pokédex from the launch on (lib/bench.ts): the JavaScript
+// thread's first slice runs as the root layout's module loads, before
+// anything renders.
+const bench = launchPokedexBench();
+if (bench?.from === 'launch') startBusy(bench.busy, true);
 
 export default function RootLayout() {
   useEffect(() => {

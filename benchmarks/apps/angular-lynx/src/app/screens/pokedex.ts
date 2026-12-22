@@ -4,6 +4,8 @@ import { reportFullyDrawn } from '@blotch/angular-lynx';
 
 import { type ListEmptyState, PokemonList } from '../components/pokemon-list';
 import { TabScreenFrame } from '../components/tab-screen-frame';
+import { startBusy } from '../data/bench';
+import { pokedexBench } from '../data/bench-screen';
 import { API, PAGE_SIZE } from '../data/config';
 import {
   type Pokemon,
@@ -90,6 +92,10 @@ export class Pokedex {
     if (this.#pages().length === 0) return;
     reportFullyDrawn();
     this.drawn.set(true);
+    // The busy Pokédex's slices, once it's drawn (data/bench-screen.ts): on
+    // the thread's next turn, after the flush that reports it.
+    const bench = pokedexBench();
+    if (bench?.from === 'drawn') startBusy(bench.busy);
   }
 
   #fetchPage(page: number): void {

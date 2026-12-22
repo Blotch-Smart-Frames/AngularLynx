@@ -47,6 +47,37 @@ signposts a UIScrollView's scrolling as Flutter's app signposts its own, and
 the CSV gets the app signpost's metric in CHECK_FIELDS beside UIKit's, for
 each swipe: run it on a UIScrollView app to see that the two measure the same
 before Flutter's numbers are charted beside the others'.
+
+The busy Pokédex (benchmarks/SPEC.md, "Busy Pokédex") is the same run with
+the app's own thread busy while it scrolls: --screen names the screen each
+app opens on, such as angular-lynx=pokedex?busy=100, and --blank has the
+probe measure how much of the list is blank in each swipe (BenchProbe.m,
+"Blank"), as the CSV's BLANK_FIELDS:
+
+    python3 ios_scroll.py --device <UDID> --runs 10 --blank \
+        --app angular-lynx=com.angularlynx.bench.angularlynx=path/to/LaunchPerfAL.app \
+        --app react-lynx=com.angularlynx.bench.rival=path/to/LaunchPerfRL.app \
+        --screen 'angular-lynx=pokedex?busy=100' --screen 'react-lynx=pokedex?busy=100' \
+        --out ../results/ios/blank-busy-<date>-react-lynx.csv
+
+- screen: the BENCH_SCREEN the run opened on.
+- first_row_ms: from the process starting to the first frame with a row of
+  the list in the window (after the commit that carries it): the launch's
+  first frame of the list, which a launch busy from the start
+  (pokedex?busy=100&from=launch) holds up.
+- blank_ms: the time in the swipe some of the list was blank (a stretch of
+  at least 16 pt with no row drawn), blank_max_pct the most of the list's
+  height blank at once and blank_mean_pct the share blank over the swipe.
+- probe_scroll_ms: how long the probe saw the list move in the swipe, which
+  should be about scroll_ms, UIKit's own signposts' time.
+
+Only the Lynx apps and React Native's Expo 54 app (react-native) have the
+`pokedex` screens so far; an app without them opens on its plain Pokédex
+and draws no row, so its blank columns stay empty.
+
+--simulator runs it on a booted Simulator instead, with --device its UDID,
+for checking the apps and the harness: the Simulator's numbers aren't the
+benchmark's.
 """
 
 import argparse
@@ -60,8 +91,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import ios_launch  # noqa: E402
+
 PROJECT = os.path.join(HERE, "ios-scroll", "ScrollBench.xcodeproj")
 # The UI test bundle's tests, as xcodebuild's -only-testing names them.
 SCROLL_TEST = "ScrollBench/ScrollBench/testScroll"
@@ -91,6 +126,19 @@ FIELDS = [
 CHECK_FIELDS = ["app_scroll_ms", "app_fps", "app_hitches", "app_hitch_ms", "app_hitch_ratio"]
 # The columns the app's signpost fills when UIKit's didn't measure a swipe.
 SCROLL_FIELDS = ["scroll_ms", "fps", "hitches", "hitch_ms", "hitch_ratio"]
+
+# The columns --screen and --blank add, after FIELDS: the screen and what the
+# probe measured of the list's blank space (BenchProbe.m, "Blank").
+BLANK_FIELDS = [
+    "screen",
+    "first_row_ms",
+    "probe_scroll_ms",
+    "blank_ms",
+    "blank_max_pct",
+    "blank_mean_pct",
+]
+# Where the probe writes its blank report, in the app's data container.
+BLANK_REPORT = "Library/Caches/bench-blank.json"
 
 # The end of each XCTest metric's identifier, the CSV column it goes in, and
 # the factor from XCTest's unit to the column's. The identifiers hold the
@@ -198,13 +246,29 @@ class NoScroll(RuntimeError):
     measures none however often it runs (ios_session.py drops its scrolling)."""
 
 
-def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
+# The launch settings run_once() owns: the app's screen and the probe's
+# blank token, which the runner passes on to the app and which change what a
+# row measures. BENCH_SETTLE, the runner's wait before the swipes, isn't
+# one: a TEST_RUNNER_BENCH_SETTLE exported in the shell still reaches it, as
+# the only way to lengthen an ios_session.py run's wait.
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK"]
+
+
+def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False):
+    """One launch's swipes. app_env is what the runner hands the app's
+    environment (BENCH_SCREEN, BENCH_BLANK), and BENCH_SETTLE for the runner
+    itself; check turns the probe's scroll check on (--check)."""
     result_bundle = os.path.join(work, f"{name}-{time.time_ns()}.xcresult")
     env = {
         **os.environ,
         # xcodebuild hands TEST_RUNNER_-prefixed variables to the runner.
         "TEST_RUNNER_BENCH_BUNDLE_ID": bundle_id,
         "TEST_RUNNER_BENCH_SWIPES": str(swipes),
+        # Empty unless this run names them (the runner skips an empty one),
+        # so a value left in the shell can't open a busy screen or turn the
+        # probe on in a run whose CSV doesn't say so (ios_session.py's too).
+        **{f"TEST_RUNNER_{key}": "" for key in RUN_ENV},
+        **{f"TEST_RUNNER_{key}": value for key, value in (app_env or {}).items()},
         # Set either way, so a value left in the shell can't turn the
         # probe's signpost on in a run whose CSV has no columns for it.
         "TEST_RUNNER_BENCH_SCROLL_CHECK": "1" if check else "0",
@@ -241,6 +305,89 @@ def devicectl(*args):
     subprocess.run(["xcrun", "devicectl", "device", *args], check=True, capture_output=True, text=True)
 
 
+def read_blank_report(udid, bundle_id, work, simulator=False):
+    """The probe's blank report from the app's container, or None."""
+    try:
+        if simulator:
+            container = subprocess.run(
+                ["xcrun", "simctl", "get_app_container", udid, bundle_id, "data"],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout.strip()
+            path = os.path.join(container, BLANK_REPORT)
+        else:
+            path = os.path.join(work, "bench-blank.json")
+            if os.path.exists(path):
+                os.remove(path)
+            subprocess.run(
+                [
+                    "xcrun", "devicectl", "device", "copy", "from",
+                    "--device", udid,
+                    "--domain-type", "appDataContainer",
+                    "--domain-identifier", bundle_id,
+                    "--source", BLANK_REPORT,
+                    "--destination", path,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        with open(path) as file:
+            return json.load(file)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return None
+
+
+def blank_values(report, token, swipes):
+    """The blank columns for each of the run's swipes measured, from the
+    probe's report, and the run's first_row_ms. The probe sees every swipe,
+    and XCTest leaves the first out of its results (its warm-up), so the
+    report's swipes after the first are the measured ones, in order. A report
+    that isn't this launch's, or whose swipes don't line up with XCTest's,
+    gives empty cells, and why, rather than numbers for the wrong swipes."""
+    empty = [{} for _ in range(swipes)]
+    if not report or report.get("token") != token:
+        return empty, {}, "no blank report from this launch"
+    run = {}
+    if report.get("first_row_ns") and report.get("start_ns"):
+        run["first_row_ms"] = f"{(report['first_row_ns'] - report['start_ns']) / 1e6:.1f}"
+    seen = report.get("swipes") or []
+    if not seen:
+        # The app drew no row: it has no row markers (a plain Pokédex).
+        return empty, run, "no row of the list on screen: does the app have the pokedex screen?"
+    if len(seen) != swipes + 1:
+        return empty, run, f"the probe saw {len(seen)} swipes where XCTest made {swipes + 1}"
+    cells = [
+        {
+            "probe_scroll_ms": f"{swipe['duration_ms']:.1f}",
+            "blank_ms": f"{swipe['blank_ms']:.1f}",
+            "blank_max_pct": f"{swipe['blank_max_pct']:.1f}",
+            "blank_mean_pct": f"{swipe['blank_mean_pct']:.1f}",
+        }
+        for swipe in seen[1:]
+    ]
+    return cells, run, None
+
+
+def middle(rows, column):
+    """The median of a column's cells in the progress line, or ? when none
+    has one: a run whose blank report was missing has none, and its rows
+    still count, so the line mustn't end the session."""
+    values = sorted(float(row[column]) for row in rows if row.get(column))
+    return values[len(values) // 2] if values else "?"
+
+
+def parse_screens(screens, apps):
+    """--screen's name=screen values, as each app's BENCH_SCREEN, as
+    ios_launch.py takes them."""
+    return {
+        name: env["BENCH_SCREEN"]
+        for name, env in ios_launch.parse_screens(screens, [app[:2] for app in apps]).items()
+    }
+
+
 def check_header(path, fields):
     """Whether the CSV is new (or empty), so its header still has to be
     written. Refuses to append to one with other columns, such as a --check
@@ -273,6 +420,23 @@ def main():
     parser.add_argument("--out", required=True, help="the CSV to append to")
     parser.add_argument("--rest", type=float, default=3, help="seconds between runs")
     parser.add_argument(
+        "--screen",
+        action="append",
+        help="name=screen: open the app named in --app on this benchmark screen (BENCH_SCREEN), such as "
+        "angular-lynx=pokedex?busy=100 for the busy Pokédex; once per app",
+    )
+    parser.add_argument(
+        "--blank",
+        action="store_true",
+        help="measure how much of the list is blank in each swipe, with the probe (BENCH_BLANK)",
+    )
+    parser.add_argument("--settle", type=float, help="seconds the runner waits after the launch (default 3)")
+    parser.add_argument(
+        "--simulator",
+        action="store_true",
+        help="run on a booted Simulator (--device is its UDID), to check the apps and the harness",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="measure each swipe with the app's own scroll signpost too, from the probe, in CHECK_FIELDS (a new --out: one with the other columns is refused)",
@@ -280,22 +444,38 @@ def main():
     args = parser.parse_args()
 
     apps = [tuple(app.split("=", 2)) for app in args.app]
-    fields = FIELDS + CHECK_FIELDS if args.check else FIELDS
+    screens = parse_screens(args.screen, apps)
+    # The check's columns, then the blank ones, after the usual ones.
+    fields = FIELDS + (CHECK_FIELDS if args.check else []) + (BLANK_FIELDS if screens or args.blank else [])
     # Before anything is installed or built, so a wrong --out costs nothing.
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     new_file = check_header(args.out, fields)
     swap = all(len(app) == 3 for app in apps)
-    device = device_value(args.device, "ProductType")
-    os_build = f"{device_value(args.device, 'ProductVersion')} ({device_value(args.device, 'BuildVersion')})"
+    if args.simulator:
+        device, os_build = ios_launch.simulator_info(args.device)
+    else:
+        device = device_value(args.device, "ProductType")
+        os_build = f"{device_value(args.device, 'ProductVersion')} ({device_value(args.device, 'BuildVersion')})"
+
+    def install(path):
+        if args.simulator:
+            subprocess.run(["xcrun", "simctl", "install", args.device, path], check=True, capture_output=True)
+        else:
+            devicectl("install", "app", "--device", args.device, path)
+
+    def uninstall(bundle_id, check=True):
+        if args.simulator:
+            command = ["xcrun", "simctl", "uninstall", args.device, bundle_id]
+        else:
+            command = ["xcrun", "devicectl", "device", "uninstall", "app", "--device", args.device, bundle_id]
+        subprocess.run(command, check=check, capture_output=True)
+
     work = tempfile.mkdtemp(prefix="ios-scroll-")
     if swap:
         # Room for the runner: none of the benchmark apps is installed until
         # its turn.
         for _, bundle_id, _ in apps:
-            subprocess.run(
-                ["xcrun", "devicectl", "device", "uninstall", "app", "--device", args.device, bundle_id],
-                capture_output=True,
-            )
+            uninstall(bundle_id, check=False)
     print("building the UI test runner", flush=True)
     xctestrun = build_runner(args.device, args.team, os.path.join(work, "build"))
 
@@ -311,9 +491,17 @@ def main():
                 name, bundle_id = app[0], app[1]
                 if swap and installed != bundle_id:
                     if installed:
-                        devicectl("uninstall", "app", "--device", args.device, installed)
-                    devicectl("install", "app", "--device", args.device, app[2])
+                        uninstall(installed)
+                    install(app[2])
                     installed = bundle_id
+                app_env = {}
+                if name in screens:
+                    app_env["BENCH_SCREEN"] = screens[name]
+                token = uuid.uuid4().hex if args.blank else None
+                if token:
+                    app_env["BENCH_BLANK"] = token
+                if args.settle is not None:
+                    app_env["BENCH_SETTLE"] = str(args.settle)
                 row = {
                     "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                     "device": device,
@@ -321,26 +509,43 @@ def main():
                     "app": name,
                     "bundle_id": bundle_id,
                     "run": run,
-                    "battery_percent": device_value(args.device, "BatteryCurrentCapacity", "com.apple.mobile.battery"),
-                    "charging": device_value(args.device, "BatteryIsCharging", "com.apple.mobile.battery"),
                     "host_load": f"{os.getloadavg()[0]:.1f}",
                 }
+                if not args.simulator:
+                    row["battery_percent"] = device_value(
+                        args.device, "BatteryCurrentCapacity", "com.apple.mobile.battery"
+                    )
+                    row["charging"] = device_value(args.device, "BatteryIsCharging", "com.apple.mobile.battery")
+                if screens or args.blank:
+                    row["screen"] = screens.get(name, "")
                 try:
-                    swipes, thermal = run_once(args.device, xctestrun, bundle_id, args.swipes, work, name, args.check)
+                    swipes, thermal = run_once(
+                        args.device, xctestrun, bundle_id, args.swipes, work, name, app_env, args.check
+                    )
                 except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
                     continue
+                blank = [{} for _ in swipes]
+                if token:
+                    report = read_blank_report(args.device, bundle_id, work, args.simulator)
+                    blank, run_cells, problem = blank_values(report, token, len(swipes))
+                    row.update(run_cells)
+                    if problem:
+                        print(f"{name} run {run}: {problem}", file=sys.stderr, flush=True)
                 for i, values in enumerate(swipes, start=1):
-                    writer.writerow({**row, "swipe": i, "thermal_state": thermal, **values})
+                    writer.writerow({**row, "swipe": i, "thermal_state": thermal, **values, **blank[i - 1]})
                 out.flush()
-                cpu = sorted(float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms"))
-                fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
                 hitches = sum(float(s.get("hitches") or 0) for s in swipes)
                 print(
                     f"{name:>18} run {run:>2}: {len(swipes)} swipes, {hitches:.0f} hitches, "
-                    f"fps median {fps[len(fps) // 2] if fps else '?'}, "
-                    f"CPU median {cpu[len(cpu) // 2] if cpu else '?'} ms, {thermal}, "
-                    f"battery {row['battery_percent']}%",
+                    f"fps median {middle(swipes, 'fps')}, "
+                    f"CPU median {middle(swipes, 'cpu_ms')} ms, "
+                    + (
+                        f"blank median {middle(blank, 'blank_ms')} ms, first row {row.get('first_row_ms', '?')} ms, "
+                        if token
+                        else ""
+                    )
+                    + f"{thermal}, battery {row.get('battery_percent') or '-'}%",
                     flush=True,
                 )
                 time.sleep(args.rest)

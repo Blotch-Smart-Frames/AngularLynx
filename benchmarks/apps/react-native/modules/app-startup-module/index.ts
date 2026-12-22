@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import { pokedexBench } from '../../lib/bench';
 import AppStartupModule from './src/AppStartupModule';
 
 export function reportInitiallyDrawn() {
@@ -31,4 +32,16 @@ export function reportMountEnd() {
 // has no such constant: its harness builds a variant per screen.
 export function launchBenchScreen(): string {
   return Platform.OS === 'ios' ? (AppStartupModule.benchScreen ?? '') : '';
+}
+
+// The busy Pokédex a `pokedex` launch asks for (lib/bench.ts), or null:
+// read once, the first time it's asked.
+let launchPokedex: ReturnType<typeof pokedexBench> | undefined;
+export function launchPokedexBench() {
+  if (launchPokedex === undefined) {
+    launchPokedex = pokedexBench(
+      launchBenchScreen() || (process.env.EXPO_PUBLIC_BENCH_SCREEN ?? ''),
+    );
+  }
+  return launchPokedex;
 }

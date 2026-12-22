@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for ios_scroll.py's reading of the scroll test's metrics.
+"""Tests for ios_scroll.py: its reading of the scroll test's metrics and of
+the probe's blank report into each swipe's columns, the screens its runs
+name, and the CSVs it appends to.
 
     python3 -m unittest discover -s benchmarks/harness -p '*_test.py'
 """
@@ -109,25 +111,116 @@ class SwipeMetricsTest(unittest.TestCase):
         self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))
 
 
-class RunOnceTest(unittest.TestCase):
-    """run_once() on a fake xcodebuild, with the metrics it would read."""
 
-    def run_once(self, rows, check):
+
+def swipe(blank_ms, duration_ms=2500.0, blank_max_pct=0.0, blank_mean_pct=0.0):
+    """One swipe as the probe's report has it (BenchProbe.m, "Blank")."""
+    return {
+        "duration_ms": duration_ms,
+        "ticks": 150,
+        "blank_ticks": 0,
+        "blank_ms": blank_ms,
+        "blank_max_pct": blank_max_pct,
+        "blank_mean_pct": blank_mean_pct,
+    }
+
+
+def report(swipes, token="t", first_row_ns=1_450_000_000, start_ns=1_000_000_000):
+    return {"token": token, "pid": 42, "start_ns": start_ns, "first_row_ns": first_row_ns, "swipes": swipes}
+
+
+class BlankValuesTest(unittest.TestCase):
+    def test_the_first_swipe_is_the_warm_up(self):
+        # XCTest measures every swipe but the first; the probe sees them all.
+        cells, run, problem = ios_scroll.blank_values(report([swipe(999), swipe(10), swipe(20.25)]), "t", 2)
+        self.assertIsNone(problem)
+        self.assertEqual([cell["blank_ms"] for cell in cells], ["10.0", "20.2"])
+        self.assertEqual(cells[0]["probe_scroll_ms"], "2500.0")
+        self.assertEqual(run, {"first_row_ms": "450.0"})
+
+    def test_a_report_from_an_earlier_launch_gives_nothing(self):
+        cells, run, problem = ios_scroll.blank_values(report([swipe(1), swipe(2)], token="old"), "t", 1)
+        self.assertEqual((cells, run), ([{}], {}))
+        self.assertIn("no blank report", problem)
+
+    def test_no_report_gives_nothing(self):
+        cells, run, problem = ios_scroll.blank_values(None, "t", 2)
+        self.assertEqual((cells, run), ([{}, {}], {}))
+        self.assertIsNotNone(problem)
+
+    def test_swipes_that_dont_line_up_give_empty_cells(self):
+        # One swipe too many (or too few) would put each number on the wrong
+        # swipe, so none is used; the first row's time still is.
+        cells, run, problem = ios_scroll.blank_values(report([swipe(1), swipe(2), swipe(3)]), "t", 1)
+        self.assertEqual(cells, [{}])
+        self.assertEqual(run, {"first_row_ms": "450.0"})
+        self.assertIn("3 swipes", problem)
+
+    def test_an_app_without_row_markers(self):
+        cells, run, problem = ios_scroll.blank_values(report([], first_row_ns=None), "t", 2)
+        self.assertEqual((cells, run), ([{}, {}], {}))
+        self.assertIn("pokedex screen", problem)
+
+
+class ScreensTest(unittest.TestCase):
+    def test_each_apps_screen_keeps_its_query(self):
+        apps = [("angular-lynx", "a.b", "A.app"), ("react-lynx", "c.d", "R.app")]
+        screens = ios_scroll.parse_screens(["angular-lynx=pokedex?busy=100&from=launch"], apps)
+        self.assertEqual(screens, {"angular-lynx": "pokedex?busy=100&from=launch"})
+
+    def test_an_unknown_app_is_refused(self):
+        with self.assertRaises(SystemExit):
+            ios_scroll.parse_screens(["flutter=pokedex?busy=100"], [("angular-lynx", "a.b")])
+
+
+class RunOnceTest(unittest.TestCase):
+    """run_once() on a fake xcodebuild, with the metrics it would read, and
+    a busy screen, a blank token, a settle time and the scroll check left in
+    the shell."""
+
+    LEFT = {
+        "TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=500",
+        "TEST_RUNNER_BENCH_BLANK": "old",
+        "TEST_RUNNER_BENCH_SETTLE": "9",
+        "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
+    }
+
+    def run_once(self, rows=({"scroll_ms": "2500.0"},), check=False, app_env=None):
         done = mock.Mock(returncode=0, stdout="BENCH_CONDITIONS thermal=Nominal", stderr="")
         with (
             mock.patch.object(ios_scroll.subprocess, "run", return_value=done) as run,
-            mock.patch.object(ios_scroll, "read_metrics", return_value=rows),
-            mock.patch.dict(os.environ, {"TEST_RUNNER_BENCH_SCROLL_CHECK": "1"}),
+            mock.patch.object(ios_scroll, "read_metrics", return_value=list(rows)),
+            mock.patch.dict(os.environ, self.LEFT),
         ):
-            result = ios_scroll.run_once("udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", check)
-        return result, run.call_args.kwargs["env"]
+            result = ios_scroll.run_once(
+                "udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", app_env, check=check
+            )
+        env = run.call_args.kwargs["env"]
+        return result, {key: value for key, value in env.items() if key in self.LEFT}
 
-    def test_a_run_turns_the_probes_check_off_unless_asked(self):
-        # Whatever the shell had: the CSV's columns follow --check.
-        _, env = self.run_once([{"scroll_ms": "2500.0"}], check=False)
-        self.assertEqual(env["TEST_RUNNER_BENCH_SCROLL_CHECK"], "0")
-        _, env = self.run_once([{"scroll_ms": "2500.0"}], check=True)
-        self.assertEqual(env["TEST_RUNNER_BENCH_SCROLL_CHECK"], "1")
+    def test_a_run_clears_launch_settings_left_in_the_shell(self):
+        # But for the settle time, which changes when the swipes start, not
+        # what they measure, and ios_session.py has no other way to set.
+        self.assertEqual(
+            self.run_once()[1],
+            {
+                "TEST_RUNNER_BENCH_SCREEN": "",
+                "TEST_RUNNER_BENCH_BLANK": "",
+                "TEST_RUNNER_BENCH_SETTLE": "9",
+                "TEST_RUNNER_BENCH_SCROLL_CHECK": "0",
+            },
+        )
+
+    def test_a_run_sets_the_ones_it_names(self):
+        self.assertEqual(
+            self.run_once(check=True, app_env={"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t", "BENCH_SETTLE": "5"})[1],
+            {
+                "TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=100",
+                "TEST_RUNNER_BENCH_BLANK": "t",
+                "TEST_RUNNER_BENCH_SETTLE": "5",
+                "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
+            },
+        )
 
     def test_a_check_keeps_a_run_only_the_app_measured(self):
         rows = [{"app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}]
@@ -152,6 +245,19 @@ class HeaderTest(unittest.TestCase):
             self.assertFalse(ios_scroll.check_header(path, ios_scroll.FIELDS))
             with self.assertRaises(SystemExit):
                 ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.CHECK_FIELDS)
+            with self.assertRaises(SystemExit):
+                ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS)
+
+
+class MiddleTest(unittest.TestCase):
+    def test_the_middle_value(self):
+        self.assertEqual(ios_scroll.middle([{"blank_ms": "30.0"}, {"blank_ms": "10.0"}, {"blank_ms": "20.0"}], "blank_ms"), 20.0)
+
+    def test_a_run_without_a_blank_report(self):
+        # blank_values() gives empty cells when the report is missing or
+        # doesn't line up: the progress line says so rather than failing.
+        cells, _, _ = ios_scroll.blank_values(None, "t", 3)
+        self.assertEqual(ios_scroll.middle(cells, "blank_ms"), "?")
 
 
 if __name__ == "__main__":

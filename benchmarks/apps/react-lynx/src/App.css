@@ -160,6 +160,15 @@ page {
   border-color: #e3e3e3;
 }
 
+/* The probe's row marker (components/PokemonItem.tsx). */
+.row-marker {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
 .card-image {
   display: flex;
   justify-content: center;

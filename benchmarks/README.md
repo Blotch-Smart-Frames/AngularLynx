@@ -390,9 +390,14 @@ theirs. `--blank` has the probe measure how much of the list is blank in
 each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
 (`ios_scroll.BLANK_FIELDS`), so these runs go to CSVs of their own,
 `blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
-chart yet. The apps are the step 5 builds: the screen is named at launch.
+chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
+named at launch, but with the rival these runs compare (ReactLynx below, or
+`react-native`, the Expo 54 app).
 
 ```sh
+ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
+rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival)
+
 # Idle, with the row markers: the same list's baseline
 python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank \
   --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \

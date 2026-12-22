@@ -340,18 +340,18 @@ class CrossCheckTest(unittest.TestCase):
         phone.launch = mock.Mock(side_effect=list(launched))
         return phone
 
-    def cross_check(self, phone, fake, traced=("7", "8"), log=None, drawn=None, report=None, export_error=None):
+    def cross_check(self, phone, fake, traced=("7", "8"), log=None, drawn=None, report=None, export_error=None, app_launch=False):
         """The cross-check of two apps, one launch each. The traces have
         the launches of traced, each with its FullyDrawn mark if it's in
         drawn (all of traced by default); each app's report is report
         (fully drawn by default), and export_error, if any, is what
-        exporting a trace raises. log gathers, in order, each install and
+        exporting a trace raises. app_launch is --app-launch. log gathers, in order, each install and
         each recording's start and stop."""
         drawn = traced if drawn is None else drawn
         report = {"fully_drawn_ms": "500"} if report is None else report
         args = mock.Mock(
             screens=None, apps=["angular-lynx", "react-native"], simulator=False, out=None,
-            app_launch=False, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7,
+            app_launch=app_launch, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7, seconds=10,
         )
         builds = {app: {"pokedex": f"/b/{app}/pokedex.app"} for app in args.apps}
         log = [] if log is None else log
@@ -459,25 +459,58 @@ class CrossCheckTest(unittest.TestCase):
             "angular-lynx pokedex run 1 (no timing in the app's), react-native pokedex run 1 (no timing in the app's)",
         )
 
+    def kept(self):
+        """The work folder the check said it kept, removed after the test."""
+        said = [line for line in self.printed if line.startswith("the check stopped partway")]
+        self.assertEqual(len(said), 1, self.printed)
+        work = said[0].rsplit("kept at ", 1)[1]
+        self.addCleanup(ios_session.shutil.rmtree, work, True)
+        return work
+
+    def test_a_finished_check_removes_its_work_folder(self):
+        made = []
+        mkdtemp = tempfile.mkdtemp
+        with mock.patch.object(ios_session.tempfile, "mkdtemp", side_effect=lambda **k: made.append(mkdtemp(**k)) or made[-1]):
+            self.cross_check(self.phone(), FakePhone("runner"))
+        work = [path for path in made if os.path.basename(path).startswith("ios-cross-check-")]
+        self.assertEqual(len(work), 1, made)
+        self.assertFalse(os.path.exists(work[0]))
+        self.assertFalse(any(line.startswith("the check stopped partway") for line in self.printed))
+
     def test_a_failed_export_keeps_its_trace(self):
-        # The check stops, and removes its work folder, but the recording
-        # it couldn't export is kept to look into or export again.
+        # The check stops, but keeps the recording it couldn't export, to
+        # look into or export again.
         error = subprocess.CalledProcessError(1, ["xcrun", "xctrace", "export"])
         with self.assertRaises(SystemExit) as raised:
             self.cross_check(self.phone(), FakePhone("runner"), export_error=error)
         message = str(raised.exception)
         self.assertTrue(message.startswith("exporting angular-lynx's trace failed ("), message)
-        kept = message.rsplit("it's kept at ", 1)[1]
-        self.addCleanup(ios_session.shutil.rmtree, os.path.dirname(kept), True)
-        self.assertEqual(os.path.basename(kept), "angular-lynx.trace")
-        self.assertTrue(os.path.isdir(kept))
+        trace = message.rsplit("it's kept at ", 1)[1]
+        self.assertEqual(trace, os.path.join(self.kept(), "angular-lynx.trace"))
+        self.assertTrue(os.path.isdir(trace))
 
-    def test_a_recording_is_saved_when_a_launch_fails(self):
+    def test_a_failed_app_launch_export_keeps_its_trace(self):
+        # With --app-launch, each launch has a recording of its own, which
+        # ios_launch.measure exports.
+        def record(udid, bundle_id, trace, seconds, instruments, env=None):
+            os.makedirs(trace)
+
+        error = subprocess.CalledProcessError(1, ["xcrun", "xctrace", "export"])
+        with (
+            mock.patch.object(ios_session.ios_launch, "record", side_effect=record),
+            mock.patch.object(ios_session.ios_launch, "measure", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.cross_check(self.phone(), FakePhone("runner"), app_launch=True)
+        self.assertTrue(os.path.isdir(os.path.join(self.kept(), "angular-lynx-pokedex-1.trace")))
+
+    def test_a_recording_is_saved_and_kept_when_a_launch_fails(self):
         log = []
         phone = self.phone(launched=[RuntimeError("devicectl failed")])
         with self.assertRaises(RuntimeError):
             self.cross_check(phone, FakePhone("runner"), log=log)
         self.assertEqual(log[-1], ("stop", "angular-lynx.trace"))
+        self.assertTrue(os.path.isdir(os.path.join(self.kept(), "angular-lynx.trace")))
 
 
 class NotComparedTest(unittest.TestCase):

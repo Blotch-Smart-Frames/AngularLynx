@@ -1395,6 +1395,7 @@ def cross_check(args, device, builds):
             writer.writeheader()
     installed = None
     launches = []  # (app, screen, run, pid, own values, traced values or None)
+    finished = False
     try:
         for app in args.apps:
             bundle_id = bundle_id_for(app)
@@ -1404,6 +1405,7 @@ def cross_check(args, device, builds):
             installed = bundle_id
             device.warm_up(bundle_id, POKEDEX)
             launches += check_app(args, device, app, bundle_id, checked, work)
+        finished = True
     finally:
         try:
             if installed:
@@ -1411,9 +1413,15 @@ def cross_check(args, device, builds):
         except subprocess.SubprocessError as error:
             print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
         finally:
-            # With the trace of a check that stopped partway, which can be
-            # hundreds of megabytes.
-            shutil.rmtree(work, ignore_errors=True)
+            # A check that stopped partway keeps what it recorded: a trace
+            # it couldn't export, or the recording of a launch that failed,
+            # is all there is to look into (or export again with xcrun
+            # xctrace export). They can be hundreds of megabytes, so it says
+            # where; a check that finished needs none of them.
+            if finished or not os.listdir(work):
+                shutil.rmtree(work, ignore_errors=True)
+            else:
+                print(f"the check stopped partway, so its recordings are kept at {work}", file=sys.stderr, flush=True)
 
     gap = lambda values: (
         f"{float(values['fully_drawn_ms']) - float(values['first_frame_ms']):.1f}"
@@ -1504,11 +1512,8 @@ def check_app(args, device, app, bundle_id, checked, work):
     try:
         data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
     except Exception as error:  # noqa: BLE001 - xctrace's errors, and its XML's
-        # Kept out of the work folder, which the check removes as it stops:
-        # the recording is all there is to look into, or to export again.
-        kept = os.path.join(tempfile.mkdtemp(prefix="ios-cross-check-kept-"), os.path.basename(recording.trace))
-        shutil.move(recording.trace, kept)
-        raise SystemExit(f"exporting {app}'s trace failed ({error}): it's kept at {kept}") from error
+        # The check stops here, and keeps its work folder with the trace.
+        raise SystemExit(f"exporting {app}'s trace failed ({error}): it's kept at {recording.trace}") from error
     shutil.rmtree(recording.trace, ignore_errors=True)
     return [
         (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})

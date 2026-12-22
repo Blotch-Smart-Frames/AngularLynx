@@ -371,10 +371,12 @@ makes them from the touch screen's events (as KIF's in-app taps make them),
 and handed to `-[UIApplication sendEvent:]`, where the Touch mark is made:
 from there on, the hit test, the gesture recognizers and the framework's
 threads are what a finger's touch goes through. Its `hid` time is when the
-probe made the touch. The taps run on the main thread, from a run loop
-timer, so a busy main thread holds them back as it would a finger's. The
-methods and functions are UIKit's and IOKit's private ones, looked up when
-the app runs; on an iOS that lacks one, the probe logs it and doesn't tap.
+probe made the touch. The taps run on the main thread, from the main
+queue, so a busy main thread holds them back as it would a finger's: each
+goes down an interval after the one before did, or as soon as that one has
+lifted, if it lifted later. The methods and functions are UIKit's and
+IOKit's private ones, looked up when the app runs; on an iOS that lacks
+one, the probe logs it and doesn't tap.
 
 Every time in their messages is `CACurrentMediaTime()`, the app's own clock,
 in whole microseconds: Instruments shows a `%f` to four decimals.

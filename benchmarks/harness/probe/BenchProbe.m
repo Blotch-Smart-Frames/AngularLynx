@@ -929,8 +929,9 @@ static void BenchScreenUpdateGlobalProps(id self, SEL _cmd, id data) {
 // methods and functions, looked up when the app runs: fine for the
 // benchmark's apps, which only a harness launches with BENCH_TAP, and a
 // missing one ends the taps with an error in the log rather than a crash.
-// Every tap is on the main thread, from a run loop timer, so a main thread
-// that's busy delays it, as it delays a real touch's delivery.
+// Every tap is on the main thread, from the main queue, so a main thread
+// that's busy delays it, as it delays a real touch's delivery, and each
+// tap starts only once the one before it has lifted.
 //
 // The taps start before the app's first screen, so the heart must start
 // each launch the same, as no favorite: the Pokédex draws its rows before it
@@ -990,7 +991,7 @@ static const uint32_t BenchTapFieldDisplayIntegrated = (11 << 16) | 25;
 
 static CGPoint BenchTapPoint;
 static NSUInteger BenchTapLeft;
-static CFTimeInterval BenchTapHold;
+static CFTimeInterval BenchTapInterval;
 static os_log_t BenchTapLog;
 
 // The touch screen's event for a touch at `location` in the window, down or
@@ -1040,30 +1041,14 @@ static UIWindow *BenchTapWindow(void) {
   return showing;
 }
 
-// Whether the touches event has the methods BenchTapSend fills it with:
-// they're its class's (UITouchesEvent), which is only known once there is
-// one.
-static BOOL BenchTapEventAvailable(void) {
-  UIEvent *event = [UIApplication.sharedApplication _touchesEvent];
-  for (NSString *name in @[ @"_clearTouches", @"_addTouch:forDelayedDelivery:", @"_setHIDEvent:" ]) {
-    if (![event respondsToSelector:NSSelectorFromString(name)]) return NO;
-  }
-  return YES;
-}
-
-static void BenchTapTick(CFRunLoopTimerRef timer, void *info) {
+// One tap: the touch down now, its lift half an interval later, and the
+// next tap an interval after this one went down. Each is chained to the lift
+// before it rather than run from a repeating timer, so a main thread that's
+// busy past a tap's time delays the taps after it without ever starting one
+// while the last is still down: a late tap's lift would otherwise come after
+// the next tap's touch down.
+static void BenchTapNext(void) {
   UIWindow *window = BenchTapWindow();
-  // Not yet: the taps start with the app's first window.
-  if (window == nil) return;
-  static BOOL checked;
-  if (!checked) {
-    checked = YES;
-    if (!BenchTapEventAvailable()) {
-      os_log_error(BenchTapLog, "no taps: this iOS's touches event lacks a method the probe fills it with");
-      CFRunLoopTimerInvalidate(timer);
-      return;
-    }
-  }
   CGPoint location =
       CGPointMake(BenchTapPoint.x * CGRectGetWidth(window.bounds), BenchTapPoint.y * CGRectGetHeight(window.bounds));
   UIView *view = [window hitTest:location withEvent:nil];
@@ -1076,16 +1061,34 @@ static void BenchTapTick(CFRunLoopTimerRef timer, void *info) {
   // Where UIKit looks for the gesture recognizers a touch goes to, on the
   // iOS versions that have it.
   if ([touch respondsToSelector:@selector(setGestureView:)]) [touch setGestureView:view];
+  CFTimeInterval down = CACurrentMediaTime();
   BenchTapSend(touch, UITouchPhaseBegan, location);
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(BenchTapHold * NSEC_PER_SEC)),
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(BenchTapInterval / 2 * NSEC_PER_SEC)),
                  dispatch_get_main_queue(), ^{
                    BenchTapSend(touch, UITouchPhaseEnded, location);
+                   if (--BenchTapLeft == 0) return;
+                   CFTimeInterval wait = MAX(0, down + BenchTapInterval - CACurrentMediaTime());
+                   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(wait * NSEC_PER_SEC)),
+                                  dispatch_get_main_queue(), ^{
+                                    BenchTapNext();
+                                  });
                  });
-  if (--BenchTapLeft == 0) CFRunLoopTimerInvalidate(timer);
 }
 
-// Whether the private functions and methods the taps use are there, but for
-// the touches event's own (BenchTapEventAvailable).
+// How often the probe looks for the app's first window, which the taps start
+// with: far more often than they come, so the first goes within a few
+// milliseconds of the pass that has a window, not up to an interval later.
+static const CFTimeInterval BenchTapWindowPoll = 0.002;
+
+static void BenchTapLookForWindow(CFRunLoopTimerRef timer, void *info) {
+  if (BenchTapWindow() == nil) return;
+  CFRunLoopTimerInvalidate(timer);
+  BenchTapNext();
+}
+
+// Whether every private function and method the taps use is there, checked
+// before the probe removes the favorites, so a launch it can't tap loses
+// nothing.
 static BOOL BenchTapAvailable(void) {
   BenchTapCreateDigitizerEvent = (__typeof__(BenchTapCreateDigitizerEvent))dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerEvent");
   BenchTapCreateFingerEvent = (__typeof__(BenchTapCreateFingerEvent))dlsym(RTLD_DEFAULT, "IOHIDEventCreateDigitizerFingerEvent");
@@ -1100,6 +1103,12 @@ static BOOL BenchTapAvailable(void) {
          @"_setLocationInWindow:resetPrevious:", @"_setIsFirstTouchForView:", @"_setHidEvent:"
        ]) {
     if (![UITouch instancesRespondToSelector:NSSelectorFromString(name)]) return NO;
+  }
+  // UIKit's touches event is a UITouchesEvent, which has the methods
+  // BenchTapSend fills it with; UIEvent itself doesn't.
+  Class touchesEvent = NSClassFromString(@"UITouchesEvent");
+  for (NSString *name in @[ @"_clearTouches", @"_addTouch:forDelayedDelivery:", @"_setHIDEvent:" ]) {
+    if (![touchesEvent instancesRespondToSelector:NSSelectorFromString(name)]) return NO;
   }
   return [UIApplication instancesRespondToSelector:@selector(_touchesEvent)];
 }
@@ -1127,15 +1136,14 @@ static BOOL BenchTapAvailable(void) {
   const char *count = getenv("BENCH_TAP_COUNT");
   const char *interval = getenv("BENCH_TAP_INTERVAL");
   BenchTapLeft = count ? (NSUInteger)MAX(1, atoi(count)) : 60;
-  CFTimeInterval every = interval ? atof(interval) : 0;
-  if (every <= 0) every = 0.05;
-  BenchTapHold = every / 2;
+  BenchTapInterval = interval ? atof(interval) : 0;
+  if (BenchTapInterval <= 0) BenchTapInterval = 0.05;
   // On the main run loop, which UIApplicationMain runs once the app's own
-  // +load methods and main() have: the first tick comes with its first
-  // pass, then every `every` seconds, in every mode, so a scroll or a
-  // gesture in the way doesn't hold the taps back.
+  // +load methods and main() have, in every mode, so a scroll or a gesture
+  // in the way doesn't hold the taps back: the taps themselves go on the
+  // main queue, which the main run loop serves in every mode too.
   CFRunLoopTimerRef timer =
-      CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), every, 0, 0, BenchTapTick, NULL);
+      CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent(), BenchTapWindowPoll, 0, 0, BenchTapLookForWindow, NULL);
   CFRunLoopAddTimer(CFRunLoopGetMain(), timer, kCFRunLoopCommonModes);
   CFRelease(timer);
 }

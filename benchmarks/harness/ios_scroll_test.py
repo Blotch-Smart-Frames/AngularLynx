@@ -82,6 +82,27 @@ class SwipeMetricsTest(unittest.TestCase):
             [{"scroll_ms": "2500.0", "fps": "85.0", "app_scroll_ms": "2510.0", "app_fps": "84.0"}],
         )
 
+    def test_a_check_leaves_a_swipe_uikit_missed_blank(self):
+        # The second swipe has only the app's interval: in a check, the
+        # usual columns stay UIKit's, so it reads as missed, not as agreeing.
+        metrics = results(
+            (f"{UIKIT}.duration", [2.5]),
+            (f"{APP}.duration", [2.51, 2.4]),
+        )
+        self.assertEqual(
+            ios_scroll.swipe_metrics(metrics, check=True),
+            [{"scroll_ms": "2500.0", "app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}],
+        )
+
+    def test_the_apps_interval_replaces_all_of_uikits_without_a_duration(self):
+        metrics = results(
+            (f"{UIKIT}.animation.frame.rate", [60.0]),
+            (f"{UIKIT}.animation.hitch.number", [4.0]),
+            (f"{APP}.duration", [2.4]),
+            (f"{APP}.animation.frame.rate", [80.0]),
+        )
+        self.assertEqual(ios_scroll.swipe_metrics(metrics), [{"scroll_ms": "2400.0", "fps": "80.0"}])
+
     def test_the_check_columns_are_the_apps_scroll_columns(self):
         self.assertEqual(ios_scroll.CHECK_FIELDS, [f"app_{field}" for field in ios_scroll.SCROLL_FIELDS])
         self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))

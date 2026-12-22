@@ -176,14 +176,26 @@ def swipe_metrics(tests, check=False):
     for i in sorted(swipes):
         row = swipes[i]
         app = {field: row.pop(f"app_{field}") for field in SCROLL_FIELDS if f"app_{field}" in row}
-        if not row.get("scroll_ms"):
+        if check:
+            # The check compares the two, so the usual columns stay UIKit's
+            # alone: a swipe UIKit missed shows as one, not as agreement.
+            row.update({f"app_{field}": value for field, value in app.items()})
+        elif not row.get("scroll_ms"):
             # The app's list isn't a UIScrollView (Flutter's): its own
             # signpost measured the swipe, as UIKit's measure the others'.
+            # All of it, so no UIKit value without its duration is left
+            # beside the app's.
+            for field in SCROLL_FIELDS:
+                row.pop(field, None)
             row.update(app)
-        if check:
-            row.update({f"app_{field}": value for field, value in app.items()})
         rows.append(row)
     return rows
+
+
+class NoScroll(RuntimeError):
+    """A run that measured no swipe: the app isn't on its list, or (for an
+    app that signposts its own scrolling) a build from before it did, which
+    measures none however often it runs (ios_session.py drops its scrolling)."""
 
 
 def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
@@ -216,7 +228,7 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)
     if not rows or not any(row.get("scroll_ms") for row in rows):
-        raise RuntimeError("no scroll measured: is the app on its list?")
+        raise NoScroll("no scroll measured: is the app on its list?")
     conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)", result.stdout)
     return rows, conditions.group(1) if conditions else ""
 

@@ -14,8 +14,6 @@ import XCTest
 ///   taken in turn.
 /// - `TAP_COUNT`: how many taps; `TAP_INTERVAL`: seconds from one tap to the
 ///   next; `TAP_START`: seconds to wait once the app is in front.
-/// - `TAP_ON`: `app` to tap at the app's coordinates rather than
-///   SpringBoard's (see below).
 ///
 /// The taps go to SpringBoard's coordinates, which are the screen's, so
 /// XCTest waits for SpringBoard to be idle before each one, and after it.
@@ -26,12 +24,13 @@ import XCTest
 /// more for one app than another, for reasons of its own: the home indicator
 /// takes on the color under it, and recolors (an animation XCTest waits for)
 /// when the app's first screen is darker or lighter than the launch image
-/// SpringBoard drew, which iOS keeps per bundle ID, even across installs.
-/// That put XCTest's first taps half a second later in AngularLynx's
-/// Pokédex than in ReactLynx's (issue #1436). So the first tap benchmark
-/// taps at the app's coordinates (`TAP_ON=app`): XCTest then waits for the
-/// app to idle, the same check it makes of the app before every tap anyway,
-/// and not for SpringBoard.
+/// SpringBoard drew, which iOS keeps per bundle ID, even across installs
+/// (issue #1436). So the tap benchmarks start tapping seconds after launch,
+/// once that has settled. The first tap benchmark, which taps from launch,
+/// doesn't use testTap at all: no tap from outside the app reaches it until
+/// well after it's drawn, whatever XCTest waits for, so the app's probe taps
+/// it from inside (BenchProbe.m's "Tap", issue #1435), and the tapper only
+/// finds where (testWarm, testLocate).
 ///
 /// A tap only goes while the app is in front and no notification banner is
 /// showing: one sent to the home screen would open whatever app's icon is
@@ -65,7 +64,6 @@ final class Tapper: XCTestCase {
     // A notification banner, as XCTest's own check for one in the way names
     // it. Looking reads SpringBoard's accessibility tree, never the app's.
     let banner = springboard.otherElements["NotificationShortLookView"].firstMatch
-    let onApp = env["TAP_ON"] == "app"
     let points = points()
     let count = Int(number("TAP_COUNT", 10))
     let interval = number("TAP_INTERVAL", 1)
@@ -102,7 +100,7 @@ final class Tapper: XCTestCase {
       } else if banner.exists {
         print("TAPPER SKIP \(i) \(started.timeIntervalSince1970) banner mach=\(machStarted)")
       } else {
-        (onApp ? app : springboard).coordinate(withNormalizedOffset: points[i % points.count]).tap()
+        springboard.coordinate(withNormalizedOffset: points[i % points.count]).tap()
         print(
           "TAPPER TAP \(i) \(started.timeIntervalSince1970) \(Date().timeIntervalSince(started)) mach=\(machStarted)")
       }

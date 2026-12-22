@@ -246,9 +246,12 @@ class NoScroll(RuntimeError):
     measures none however often it runs (ios_session.py drops its scrolling)."""
 
 
-# The launch settings run_once() hands the runner: the app's screen and the
-# probe's blank token, which it passes on to the app, and its settle time.
-RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_SETTLE"]
+# The launch settings run_once() owns: the app's screen and the probe's
+# blank token, which the runner passes on to the app and which change what a
+# row measures. BENCH_SETTLE, the runner's wait before the swipes, isn't
+# one: a TEST_RUNNER_BENCH_SETTLE exported in the shell still reaches it, as
+# the only way to lengthen an ios_session.py run's wait.
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK"]
 
 
 def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False):

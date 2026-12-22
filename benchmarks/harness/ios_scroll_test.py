@@ -199,23 +199,25 @@ class RunOnceTest(unittest.TestCase):
         return result, {key: value for key, value in env.items() if key in self.LEFT}
 
     def test_a_run_clears_launch_settings_left_in_the_shell(self):
+        # But for the settle time, which changes when the swipes start, not
+        # what they measure, and ios_session.py has no other way to set.
         self.assertEqual(
             self.run_once()[1],
             {
                 "TEST_RUNNER_BENCH_SCREEN": "",
                 "TEST_RUNNER_BENCH_BLANK": "",
-                "TEST_RUNNER_BENCH_SETTLE": "",
+                "TEST_RUNNER_BENCH_SETTLE": "9",
                 "TEST_RUNNER_BENCH_SCROLL_CHECK": "0",
             },
         )
 
     def test_a_run_sets_the_ones_it_names(self):
         self.assertEqual(
-            self.run_once(check=True, app_env={"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t"})[1],
+            self.run_once(check=True, app_env={"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t", "BENCH_SETTLE": "5"})[1],
             {
                 "TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=100",
                 "TEST_RUNNER_BENCH_BLANK": "t",
-                "TEST_RUNNER_BENCH_SETTLE": "",
+                "TEST_RUNNER_BENCH_SETTLE": "5",
                 "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
             },
         )

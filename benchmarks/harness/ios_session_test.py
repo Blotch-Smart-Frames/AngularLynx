@@ -330,28 +330,52 @@ class FakePhone:
 
 
 class CrossCheckTest(unittest.TestCase):
-    def phone(self):
+    def phone(self, launched=(7, 8)):
         phone = ios_session.Phone.__new__(ios_session.Phone)
         phone.udid, phone.work = "UDID", tempfile.mkdtemp()
         self.addCleanup(ios_session.shutil.rmtree, phone.work, True)
         phone.prepare_runner = mock.Mock()
         phone.warm_up = mock.Mock()
-        phone.launch = mock.Mock(return_value=7)
+        # A pid per app, one launch each (runs=1).
+        phone.launch = mock.Mock(side_effect=list(launched))
         return phone
 
-    def cross_check(self, phone, fake):
+    def cross_check(self, phone, fake, traced=("7", "8"), log=None):
+        """The cross-check of two apps, one launch each. The traces have
+        the launches of traced; log gathers, in order, each install
+        and each recording's start and stop."""
         args = mock.Mock(
             screens=None, apps=["angular-lynx", "react-native"], simulator=False, out=None,
             app_launch=False, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7,
         )
         builds = {app: {"pokedex": f"/b/{app}/pokedex.app"} for app in args.apps}
+        log = [] if log is None else log
+        installs = []
+
+        def run(command, **kwargs):
+            if command[3:5] == ["install", "app"]:
+                log.append(("install", command[-1]))
+            return fake.run(command, **kwargs)
+
+        def recording(udid, trace, limit):
+            made = mock.Mock(trace=trace)
+            made.process.poll.return_value = None
+            made.start.side_effect = lambda: log.append(("start", os.path.basename(trace)))
+            made.stop.side_effect = lambda: log.append(("stop", os.path.basename(trace)))
+            return made
+
+        self.printed = []
         with (
-            mock.patch.object(subprocess, "run", side_effect=fake.run),
+            mock.patch.object(subprocess, "run", side_effect=run),
             mock.patch.object(ios_session, "check_builds"),
-            mock.patch.object(ios_session, "Recording"),
-            mock.patch.object(ios_session, "tables", return_value={"dyld-activity-interval": [], "PointsOfInterestEvents": []}),
+            mock.patch.object(ios_session, "Recording", side_effect=recording),
+            mock.patch.object(
+                ios_session,
+                "tables",
+                return_value={"dyld-activity-interval": [dyld(1_000 * MS, pid) for pid in traced], "PointsOfInterestEvents": []},
+            ),
             mock.patch.object(ios_session, "await_report", return_value={"fully_drawn_ms": "500"}),
-            mock.patch("builtins.print"),
+            mock.patch("builtins.print", side_effect=lambda *a, **k: self.printed.append(" ".join(map(str, a)))),
         ):
             ios_session.cross_check(args, phone, builds)
 
@@ -371,6 +395,55 @@ class CrossCheckTest(unittest.TestCase):
         fake = FakePhone("runner", "console")
         self.cross_check(self.phone(), fake)
         self.assertEqual(fake.installs, [ios_session.ios_mount.OURS, ios_session.ios_mount.RIVAL])
+
+    def test_each_app_has_a_recording_saved_before_the_next_install(self):
+        # One recording for the whole check kept only its last minute or
+        # two on the phone (#1525).
+        log = []
+        self.cross_check(self.phone(), FakePhone("runner"), log=log)
+        self.assertEqual(
+            log,
+            [
+                ("install", "/b/angular-lynx/pokedex.app"),
+                ("start", "angular-lynx.trace"),
+                ("stop", "angular-lynx.trace"),
+                ("install", "/b/react-native/pokedex.app"),
+                ("start", "react-native.trace"),
+                ("stop", "react-native.trace"),
+            ],
+        )
+        self.assertIn("angular-lynx pokedex 1 of 1", " ".join(" ".join(line.split()) for line in self.printed))
+
+    def test_a_launch_the_trace_missed_fails_the_check(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), traced=("7",))
+        self.assertEqual(
+            str(raised.exception),
+            "the trace has 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 isn't in it",
+        )
+        printed = [" ".join(line.split()) for line in self.printed]
+        self.assertIn("angular-lynx pokedex 1 of 1", printed)
+        self.assertIn("react-native pokedex 0 of 1", printed)
+
+    def test_a_recording_is_saved_when_a_launch_fails(self):
+        log = []
+        phone = self.phone(launched=[RuntimeError("devicectl failed")])
+        with self.assertRaises(RuntimeError):
+            self.cross_check(phone, FakePhone("runner"), log=log)
+        self.assertEqual(log[-1], ("stop", "angular-lynx.trace"))
+
+
+class MissingFromTraceTest(unittest.TestCase):
+    def test_counts_each_app_and_screen(self):
+        launches = [
+            ("flutter", "pokedex", 1, 7, {}, {"fully_drawn_ms": "200.0"}),
+            ("flutter", "pokedex", 2, 8, {}, {}),
+            ("flutter", "view-5000", 1, 9, {}, None),
+            ("react-native", "pokedex", 1, 10, {}, {"fully_drawn_ms": ""}),
+        ]
+        missing, made = ios_session.missing_from_trace(launches)
+        self.assertEqual(missing, [("flutter", "pokedex", 2), ("flutter", "view-5000", 1)])
+        self.assertEqual(made, {("flutter", "pokedex"): (1, 2), ("flutter", "view-5000"): (0, 1), ("react-native", "pokedex"): (1, 1)})
 
 
 class ToolErrorTest(unittest.TestCase):

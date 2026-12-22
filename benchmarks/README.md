@@ -196,21 +196,36 @@ it; `run --help` lists the rest.
 
 Before a session's numbers are published, `cross-check` checks the apps'
 own timing against Instruments on the same launches: it records every
-process on the phone once (Points of Interest and dyld Activity) while it
+process on the phone (Points of Interest and dyld Activity) while it
 launches each app's Pokédex as a session does, then prints each launch's
-fully drawn from the app beside the trace's, and the median difference:
+fully drawn from the app beside the trace's, the median difference, and how
+many of each app's launches the trace has:
 
 ```sh
 python3 harness/ios_session.py cross-check --device <UDID> --builds <folder> \
-  --apps angular-lynx,react-native,flutter --runs 5 --screens view:5000 \
+  --apps angular-lynx,react-native,flutter --runs 3 --screens view:5000 \
   --out results/ios/cross-check-<date>.csv
 ```
 
 `--screens` checks those mount screens' `mount_ms` too. The trace times a
 launch from dyld's start of the process and the app from the kernel's, a
-little earlier, so the app's numbers should be larger by about a millisecond
-in every app. On the Simulator, in AngularLynx and ReactLynx, they were 0.6
-to 0.7 ms larger for fully drawn and 0.1 ms for `mount_ms`, launch by launch.
+little earlier, so the app's numbers should be larger by the same few
+milliseconds in every app: about a millisecond on the Simulator (0.6 to
+0.7 ms for fully drawn in AngularLynx and ReactLynx, and 0.1 ms for
+`mount_ms`), and about 2.5 ms on the iPhone 14 Pro (2.3 to 2.8 ms for fully
+drawn in every app, with `mount_ms` within 0.1 ms).
+
+Each app gets a recording of its own, started after its install and
+warm-up and saved before the next app's install. On the phone, a recording
+of every process keeps only its newest minute or two: dyld Activity takes
+tens of thousands of rows a minute, mostly the phone's own processes, and
+xctrace drops the oldest without a word (it has no option to keep more).
+One recording for all three apps' 30 launches (`--runs 5`) kept only
+Flutter's, the last app's. With `--runs 3`, an app's recording holds its 6
+launches in 80 to 100 s; if an app's trace still misses some, check fewer
+screens or runs at a time. The check fails, after printing what it found,
+if any launch isn't in its trace, so a trace that dropped some can't pass
+for one that agrees.
 
 It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
 starts the process suspended while it attaches, so the kernel's start time
@@ -223,8 +238,7 @@ probe's first frame is the main thread's commit of the first visible window,
 and App Launch's "Initial Frame Rendering" ends once the render server has
 the frame, so the app's gap should be larger by a frame or so.
 
-Neither has been run on the iPhone yet: they're the first step of the first
-session.
+`--app-launch` hasn't been run on the iPhone yet.
 
 #### A web view app's memory
 

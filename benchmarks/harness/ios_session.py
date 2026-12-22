@@ -13,8 +13,9 @@ taking turns round by round, each app timing its own launches.
     # The session (meant to take about two hours on the phone)
     python3 ios_session.py run --device <UDID> --builds ~/bench-builds
 
-    # One Instruments recording of every process while the harness launches
-    # a few apps, to check that the trace and the apps' own timing agree
+    # An Instruments recording of every process while the harness launches
+    # each of a few apps, to check that the trace and the apps' own timing
+    # agree
     python3 ios_session.py cross-check --device <UDID> --builds ~/bench-builds \\
         --apps angular-lynx,react-native --runs 5
 
@@ -1313,11 +1314,36 @@ def differences(pairs, columns):
     return found
 
 
+def missing_from_trace(launches):
+    """The launches the trace has nothing of, and how many there were of
+    each app and screen: a trace that dropped its older events (#1525) would
+    otherwise leave the check covering only what it kept, and saying nothing
+    of the rest."""
+    missing = [(app, screen, run) for app, screen, run, _, _, traced in launches if not traced]
+    made = {}
+    for app, screen, _, _, _, traced in launches:
+        found, total = made.get((app, screen), (0, 0))
+        made[(app, screen)] = (found + bool(traced), total + 1)
+    return missing, made
+
+
 def cross_check(args, device, builds):
-    """Checks the apps' own timing against Instruments: one recording of every
-    process while the harness launches each app's Pokédex (and, with
-    --screens, its mount screens) as a session does, then each launch's fully
-    drawn and mount_ms from the app beside the same launch's from the trace.
+    """Checks the apps' own timing against Instruments: a recording of every
+    process while the harness launches an app's Pokédex (and, with --screens,
+    its mount screens) as a session does, one recording per app, then each
+    launch's fully drawn and mount_ms from the app beside the same launch's
+    from the trace.
+
+    A recording per app, rather than one for the whole check, because the
+    phone keeps only the newest minute or two of a recording of every
+    process (#1525): dyld Activity takes tens of thousands of rows a minute,
+    mostly the phone's own processes, and xctrace drops the oldest without a
+    word and has no option to keep more. One recording for three apps' 30
+    launches kept only the last app's. Each app's recording starts after its
+    install and warm-up and is saved before the next install, which keeps it
+    to an app's launches. The summary says how many of the launches each
+    trace has, and the check fails if any is missing, so a trace that lost
+    some can't pass for one that agrees.
 
     The trace times a launch from dyld's start of the process, the app from
     the kernel's, which comes a little before it, so the app's numbers should
@@ -1336,8 +1362,8 @@ def cross_check(args, device, builds):
     if not device.simulator:
         device.prepare_runner()
     # After the runner, which keeps the team trusted with no benchmark app
-    # on the phone, and before the recording, so a phone that's full doesn't
-    # cost one.
+    # on the phone, and before the first install, so a phone that's full
+    # doesn't refuse it.
     clear_benchmark_apps(device)
     work = tempfile.mkdtemp(prefix="ios-cross-check-")
     out = writer = None
@@ -1349,14 +1375,9 @@ def cross_check(args, device, builds):
         writer = csv.DictWriter(out, fieldnames=fields)
         if new_file:
             writer.writeheader()
-    recording = None
     installed = None
     launches = []  # (app, screen, run, pid, own values, traced values or None)
     try:
-        if not args.app_launch:
-            print("recording every process", flush=True)
-            recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
-            recording.start()
         for app in args.apps:
             bundle_id = bundle_id_for(app)
             if installed:
@@ -1364,49 +1385,13 @@ def cross_check(args, device, builds):
             device.install(builds[app][POKEDEX])
             installed = bundle_id
             device.warm_up(bundle_id, POKEDEX)
-            for screen in checked:
-                if screen != POKEDEX:
-                    plain_warm_up(device, bundle_id, screen)
-                memory = screen == POKEDEX
-                for run in range(1, args.runs + 1):
-                    token = uuid.uuid4().hex
-                    env = launch_env(token, screen)
-                    if args.app_launch:
-                        trace = os.path.join(work, f"{app}-{screen}-{run}.trace")
-                        ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
-                        traced = ios_launch.measure(trace)
-                        shutil.rmtree(trace, ignore_errors=True)
-                        own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
-                        launches.append((app, screen, run, "", own, traced))
-                    else:
-                        if memory:
-                            env["BENCH_MEMORY_AT"] = str(args.memory_at)
-                        pid = device.launch(bundle_id, env)
-                        try:
-                            own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
-                        finally:
-                            device.terminate(bundle_id, pid)
-                        launches.append((app, screen, run, pid, own or {}, None))
-                    print(f"{app:>20} {screen:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
-                    time.sleep(args.rest)
+            launches += check_app(args, device, app, bundle_id, checked, work)
     finally:
-        # The recording ends whatever happened, a failed uninstall included,
-        # so xctrace doesn't record on until --time-limit.
         try:
             if installed:
                 device.uninstall(installed)
         except subprocess.SubprocessError as error:
             print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
-        finally:
-            if recording and recording.process and recording.process.poll() is None:
-                print("saving the recording", flush=True)
-                recording.stop()
-    if recording:
-        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
-        launches = [
-            (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
-            for app, screen, run, pid, own, _ in launches
-        ]
     shutil.rmtree(work, ignore_errors=True)
 
     gap = lambda values: (
@@ -1436,6 +1421,72 @@ def cross_check(args, device, builds):
     print("median difference, the app's own minus the trace's:", flush=True)
     for (label, column), values in differences(pairs, columns).items():
         print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
+    missing, made = missing_from_trace(launches)
+    print("launches in the trace:", flush=True)
+    for (app, screen), (found, total) in made.items():
+        print(f"{app + ' ' + screen:>40} {found} of {total}", flush=True)
+    if missing:
+        raise SystemExit(
+            f"the trace has {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
+            + ", ".join(f"{app} {screen} run {run}" for app, screen, run in missing)
+            + (" isn't in it" if len(missing) == 1 else " aren't in it")
+        )
+
+
+def check_app(args, device, app, bundle_id, checked, work):
+    """One app's launches for the cross-check, each with what the trace has
+    of it ({} for a launch it has nothing of): under a recording of their own
+    (#1525), or with --app-launch one per launch."""
+    recording = None
+    launches = []  # (app, screen, run, pid, own values, traced values or None)
+    try:
+        if not args.app_launch:
+            print(f"recording every process while {app} launches", flush=True)
+            recording = Recording(args.device, os.path.join(work, f"{app}.trace"), args.time_limit)
+            recording.start()
+            # A moment before the first launch: on the phone, the first
+            # launch of the first recording wasn't in its trace (#1525),
+            # though xctrace had said it was recording.
+            time.sleep(args.rest)
+        for screen in checked:
+            if screen != POKEDEX:
+                plain_warm_up(device, bundle_id, screen)
+            memory = screen == POKEDEX
+            for run in range(1, args.runs + 1):
+                token = uuid.uuid4().hex
+                env = launch_env(token, screen)
+                if args.app_launch:
+                    trace = os.path.join(work, f"{app}-{screen}-{run}.trace")
+                    ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
+                    traced = ios_launch.measure(trace)
+                    shutil.rmtree(trace, ignore_errors=True)
+                    own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
+                    launches.append((app, screen, run, "", own, traced))
+                else:
+                    if memory:
+                        env["BENCH_MEMORY_AT"] = str(args.memory_at)
+                    pid = device.launch(bundle_id, env)
+                    try:
+                        own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
+                    finally:
+                        device.terminate(bundle_id, pid)
+                    launches.append((app, screen, run, pid, own or {}, None))
+                print(f"{app:>20} {screen:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
+                time.sleep(args.rest)
+    finally:
+        # The recording ends whatever happened, so xctrace doesn't record on
+        # until --time-limit, and it's saved before the next app's install.
+        if recording and recording.process and recording.process.poll() is None:
+            print(f"saving {app}'s recording", flush=True)
+            recording.stop()
+    if not recording:
+        return launches
+    data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+    shutil.rmtree(recording.trace, ignore_errors=True)
+    return [
+        (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
+        for app, screen, run, pid, own, _ in launches
+    ]
 
 
 # MARK: - Main
@@ -1510,7 +1561,7 @@ def main():
     checking.add_argument("--screens", help="kind:count,... of mount screens to check too (default: only the Pokédex)")
     checking.add_argument("--memory-at", type=float, default=7, help="as for run")
     checking.add_argument("--rest", type=float, default=3, help="seconds between launches")
-    checking.add_argument("--time-limit", type=int, default=3600, help="the recording's limit in seconds, in case it isn't stopped")
+    checking.add_argument("--time-limit", type=int, default=3600, help="each app's recording's limit in seconds, in case it isn't stopped")
     checking.add_argument(
         "--app-launch",
         action="store_true",

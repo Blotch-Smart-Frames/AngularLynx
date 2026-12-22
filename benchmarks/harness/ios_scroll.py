@@ -205,9 +205,10 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
         # xcodebuild hands TEST_RUNNER_-prefixed variables to the runner.
         "TEST_RUNNER_BENCH_BUNDLE_ID": bundle_id,
         "TEST_RUNNER_BENCH_SWIPES": str(swipes),
+        # Set either way, so a value left in the shell can't turn the
+        # probe's signpost on in a run whose CSV has no columns for it.
+        "TEST_RUNNER_BENCH_SCROLL_CHECK": "1" if check else "0",
     }
-    if check:
-        env["TEST_RUNNER_BENCH_SCROLL_CHECK"] = "1"
     result = subprocess.run(
         [
             "xcodebuild", "test-without-building",

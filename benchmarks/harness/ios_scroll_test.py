@@ -8,6 +8,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ios_scroll  # noqa: E402
@@ -106,6 +107,37 @@ class SwipeMetricsTest(unittest.TestCase):
     def test_the_check_columns_are_the_apps_scroll_columns(self):
         self.assertEqual(ios_scroll.CHECK_FIELDS, [f"app_{field}" for field in ios_scroll.SCROLL_FIELDS])
         self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))
+
+
+class RunOnceTest(unittest.TestCase):
+    """run_once() on a fake xcodebuild, with the metrics it would read."""
+
+    def run_once(self, rows, check):
+        done = mock.Mock(returncode=0, stdout="BENCH_CONDITIONS thermal=Nominal", stderr="")
+        with (
+            mock.patch.object(ios_scroll.subprocess, "run", return_value=done) as run,
+            mock.patch.object(ios_scroll, "read_metrics", return_value=rows),
+            mock.patch.dict(os.environ, {"TEST_RUNNER_BENCH_SCROLL_CHECK": "1"}),
+        ):
+            result = ios_scroll.run_once("udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", check)
+        return result, run.call_args.kwargs["env"]
+
+    def test_a_run_turns_the_probes_check_off_unless_asked(self):
+        # Whatever the shell had: the CSV's columns follow --check.
+        _, env = self.run_once([{"scroll_ms": "2500.0"}], check=False)
+        self.assertEqual(env["TEST_RUNNER_BENCH_SCROLL_CHECK"], "0")
+        _, env = self.run_once([{"scroll_ms": "2500.0"}], check=True)
+        self.assertEqual(env["TEST_RUNNER_BENCH_SCROLL_CHECK"], "1")
+
+    def test_a_check_keeps_a_run_only_the_app_measured(self):
+        rows = [{"app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}]
+        self.assertEqual(self.run_once(rows, check=True)[0], (rows, "Nominal"))
+        with self.assertRaises(ios_scroll.NoScroll):
+            self.run_once(rows, check=False)
+
+    def test_a_run_with_neither_duration_measured_nothing(self):
+        with self.assertRaises(ios_scroll.NoScroll):
+            self.run_once([{"cpu_ms": "900.0"}], check=True)
 
 
 class HeaderTest(unittest.TestCase):

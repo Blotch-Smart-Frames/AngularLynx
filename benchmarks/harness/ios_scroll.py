@@ -228,7 +228,10 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, check=False):
         rows = read_metrics(result_bundle, check)
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)
-    if not rows or not any(row.get("scroll_ms") for row in rows):
+    # In a check, a run whose swipes only the app's signpost measured is
+    # kept: UIKit missing them is what the check is there to show.
+    measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
+    if not rows or not any(row.get(column) for row in rows for column in measured):
         raise NoScroll("no scroll measured: is the app on its list?")
     conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)", result.stdout)
     return rows, conditions.group(1) if conditions else ""

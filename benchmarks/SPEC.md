@@ -229,11 +229,21 @@ screen, before anything renders, so a link can't ask for them.
   and Flutter are the exceptions: NativeScript runs its JavaScript on the
   UI thread itself, and Flutter its Dart (the Flutter app's README,
   "Marks"), so their slices stop the
-  thread the list scrolls on, and a busy app hitches. That also stops
-  XCTest, which waits for the app's main thread to be idle before each of
-  its swipes, and the probe's first row (below), timed when the main run
-  loop goes to sleep, which a thread with a slice always due never does:
-  `ios_scroll.py` can't run these two apps' busy screens yet.
+  thread the list scrolls on, and a busy app hitches. Their main run loop,
+  with a slice always due, never goes to sleep, which XCTest waits for
+  before and after each swipe and after the launch, so on a busy screen
+  the scroll test skips those waits, in every app (#1639). It also swipes
+  the screen rather than the app (SpringBoard, whose frame is the same,
+  so the swipe is too), with XCTest's check for an alert in the way
+  turned off, so XCTest never reads the app's accessibility tree, which
+  the app answers on its main thread: on Flutter's busy screen that took
+  5 to 10 s a swipe, inside its measured window. And it waits 8 s after
+  each busy swipe rather than 4: Flutter's busy thread takes in one of
+  the swipe's touches between two slices, so its drag went on for about
+  2 s after the finger lifted. On a busy screen, `cpu_ms` and `memory_mb`
+  cover those 8 s, so they don't compare with a plain screen's. The
+  probe's first row and first frame (below) take a run loop that never
+  sleeps into account too.
 
   Each row's marker is a view of its own, as the probe needs ("Blank",
   below), except in two apps. Ionic's rows are the web view's DOM, painted
@@ -402,7 +412,7 @@ of its height blank at once (`blank_max_pct`) and the share blank over the
 swipe (`blank_mean_pct`), with the first frame that had a row in the window
 (`first_row_ms`: the end of the main run loop pass, after Core Animation's
 commit, whose tick first found one, from the process's start, as "Timing"
-takes the first frame), to
+takes the first frame, a run loop that never sleeps included), to
 `Library/Caches/bench-blank.json` in the app's container. `ios_scroll.py`
 copies it off the phone after each run.
 
@@ -435,7 +445,14 @@ for a process's start, so each is a duration from the start:
   probe reports `ActivePrewarm` too, and the harness drops such a launch.
 - **first frame**: the end of the first main run loop pass, after Core
   Animation's commit, in which one of the app's windows was visible: its
-  first frame on its way to the render server.
+  first frame on its way to the render server. A pass ends when the run
+  loop is about to sleep. A main thread with work always due never sleeps
+  (NativeScript's or Flutter's, busy from the launch on, #1639), so once
+  the run loop has gone a second without sleeping, the start of the next
+  pass stands in for the end of the one before. Not sooner: a launch often
+  runs a few passes in a row without sleeping, and taking the first of
+  those would have put the first frame about 10 ms earlier than the
+  harness always has.
 - **fully drawn** and **mount start**: the app's first fully drawn mark and
   its earliest `MountStart`, taken where the app makes them, as they're
   emitted (above, "Marks").

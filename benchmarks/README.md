@@ -459,9 +459,12 @@ start are `ios_launch.py --screen 'angular-lynx=pokedex?busy=100&from=launch'`
 (and the same for the rival), the Pokédex's launches on that screen. Every
 app has the `pokedex` screens, but not every app can be measured on them
 yet ([`SPEC.md`](SPEC.md), "Busy Pokédex"): Flutter's blank columns stay
-empty, since the probe can't see its rows, and NativeScript and Flutter run
-their app's code on the main thread, so the busy screen stops the XCTest
-swipes and the probe's first row there.
+empty, since the probe can't see its rows. NativeScript and Flutter run
+their app's code on the main thread, which a busy screen never lets go to
+sleep, so on a busy screen the UI test doesn't wait for the app to idle,
+swipes the screen rather than the app, and waits 8 s after each swipe
+rather than 4, in every app: a busy run's `cpu_ms` and `memory_mb` don't
+compare with a plain run's.
 
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run

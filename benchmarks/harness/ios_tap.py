@@ -30,14 +30,18 @@ launch never shows it; `installed` is `yes` on the runs right after one.
   while its box moves. One CSV row per tap, with how many frames the box
   stood still in the half second after the touch (and in the half second
   before it, when nothing was tapped).
-- first-tap: the Pokédex, its first row's heart tapped over and over from
-  the moment the app comes to the front. One CSV row per launch, timed from
+- first-tap: the Pokédex, its first row's heart tapped every 50 ms from the
+  app's first window on, by the app's probe itself rather than the tapper
+  (BENCH_TAP, probe/BenchProbe.m's "Tap"): iOS hands an app no touch from
+  outside until well after it's drawn. One CSV row per launch, timed from
   the process starting to the first tap whose change reaches the screen.
 
 How a run goes: the tapper (tapper/, an XCUITest bundle) starts first and
-waits for the app to come to the front. Then `xctrace record --launch` starts
-the app with BENCH_PROBE=1, which turns on its probe (probe/BenchProbe.m), and
-records Points of Interest, dyld Activity and Thermal State. The probe marks
+waits for the app to come to the front (for the first tap, the probe taps
+and the tapper only finds the heart, beforehand). Then `xctrace record
+--launch` starts the app with BENCH_PROBE=1, which turns on its probe
+(probe/BenchProbe.m), and records Points of Interest, dyld Activity and
+Thermal State. The probe marks
 each touch as it reaches the app ("Touch"), the end of each run loop pass
 that changed what the screen watches ("Commit"), and the display link tick
 after it ("Frame"), whose target time is the frame that change is first shown
@@ -84,6 +88,12 @@ POINTS = {
 SCREENS = {"tap": "tap", "update": "update", "busy": "busy", "first-tap": ""}
 
 
+def first_tap_env(env, point, count, interval):
+    """A first tap launch's environment: the app's (launch_envs()), and the
+    probe's taps, at the heart's point (BenchProbe.m's "Tap")."""
+    return {**env, "BENCH_TAP": point, "BENCH_TAP_COUNT": count, "BENCH_TAP_INTERVAL": interval}
+
+
 def launch_envs(bench, apps, screens):
     """Each app's launch environment: BENCH_PROBE=1, which turns on its
     probe, and BENCH_SCREEN, the benchmark's screen or the app's --screen."""
@@ -111,11 +121,13 @@ PLANS = {
     # the animation does there of its own (a turn) would fall after every tap
     # and never before one.
     "busy": (3, 12, 1.37, 25),
-    # As fast as the tapper can, from launch, at the app's coordinates (see
-    # TAP_ON in Tapper.swift). XCTest takes about 0.6 s a tap, so ten fill
-    # most of the recording. More used to run on after Instruments ended the
-    # app, and tapped the home screen (issue #1436).
-    "first-tap": (0, 10, 0.1, 10),
+    # Tapped by the app's probe (BENCH_TAP_COUNT and BENCH_TAP_INTERVAL),
+    # from its first window on: 60 taps 50 ms apart, so the first change
+    # comes within 50 ms of the app starting to answer, for the 3 s that
+    # cover both Lynx apps' starts (on the Simulator too, whose launches are
+    # slower). XCTest's taps couldn't start before about 1 s after launch
+    # (issue #1435).
+    "first-tap": (0, 60, 0.05, 10),
 }
 
 TAP_FIELDS = [
@@ -552,19 +564,20 @@ def main():
             lines = []
             process = None
             try:
-                process, lines = tapper.start("testTap", {
-                    "TAP_APP": bundle_id,
-                    "TAP_POINTS": points[name],
-                    "TAP_COUNT": count,
-                    "TAP_INTERVAL": interval,
-                    "TAP_START": start_wait,
-                    **({"TAP_ON": "app"} if args.bench == "first-tap" else {}),
-                })
-                record(args.device, bundle_id, trace, seconds, envs[name], args.instrument)
-                process.wait(timeout=120)
                 if args.bench == "first-tap":
+                    record(args.device, bundle_id, trace, seconds, first_tap_env(envs[name], points[name], count,
+                                                                                 interval), args.instrument)
                     rows = [measure_first_tap(trace)]
                 else:
+                    process, lines = tapper.start("testTap", {
+                        "TAP_APP": bundle_id,
+                        "TAP_POINTS": points[name],
+                        "TAP_COUNT": count,
+                        "TAP_INTERVAL": interval,
+                        "TAP_START": start_wait,
+                    })
+                    record(args.device, bundle_id, trace, seconds, envs[name], args.instrument)
+                    process.wait(timeout=120)
                     rows = measure_taps(trace, len(points[name].split(";")), count, busy=args.bench == "busy")
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 # Recorded, so every run is in the CSV, and left out of the
@@ -606,9 +619,11 @@ def main():
                 if os.path.exists(trace):
                     shutil.move(trace, kept)
                 # The tapper's own log, with when it tapped, to check a run
-                # whose taps the trace doesn't show.
-                with open(os.path.join(args.keep_traces, f"{args.bench}-{name}-{run}.tapper.log"), "w") as log:
-                    log.writelines(lines)
+                # whose taps the trace doesn't show (none for the first tap,
+                # which the probe taps).
+                if lines:
+                    with open(os.path.join(args.keep_traces, f"{args.bench}-{name}-{run}.tapper.log"), "w") as log:
+                        log.writelines(lines)
             else:
                 shutil.rmtree(trace, ignore_errors=True)
             time.sleep(args.rest)

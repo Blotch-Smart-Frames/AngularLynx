@@ -292,25 +292,43 @@ heart is a `main-thread:catchtap` that swaps the heart's accessibility label and
 
 The **first tap** benchmark uses no screen of its own: it taps the Pokédex's
 first row's heart (accessibility label "Add to favorites" or "Remove from
-favorites") ten times from launch, as fast as XCTest can, about 0.6 s apart.
-XCTest can't tap that early: before each tap it waits for the app to idle,
-so the first tap lands about the time the app is first drawn, often before
-iOS hands the app touches at all, and is lost. So it measures how fast the
-first tap after launch is answered, not how soon an app starts answering.
-It taps at the app's coordinates, so XCTest waits for the app, not for
-SpringBoard as the other tap benchmarks do: right after a launch,
-SpringBoard can stay busy half a second longer for one app than another.
-Its home indicator takes on the color under it, and recolors when the
-app's first screen differs from the launch image SpringBoard drew, which
-iOS keeps per bundle ID, even across installs; on a phone in dark mode,
-that put XCTest's taps half a second later in AngularLynx's Pokédex than in
-ReactLynx's (issue #1436). For the same reason both Lynx apps open on a
-white launch screen in dark mode too, which their light list follows
-without a recolor. The harness gives the first change to the last touch
-before its commit: right while an app answers faster than the taps come,
-and a lower bound when a late answer to one tap lands after the next. With
-`--handler main-thread` (`ios_tap_session.py`), ReactLynx's Pokédex is the
-one with main-thread hearts.
+favorites") from the app's first window on, every 50 ms, 60 times. The app
+taps itself: its probe makes each touch (`BENCH_TAP`, "Probe" below), since
+no touch from outside reaches an app until well after it's drawn. XCTest's
+`tap()` waits for the app and SpringBoard to idle first, which put its first
+tap about 1 s after launch on the iPhone 14 Pro (#1432), long after either
+Lynx app's list was drawn (about 300 ms), so the benchmark timed how fast
+the first tap after launch was answered, not how soon an app starts
+answering (#1435). Sent without those waits, through XCTest's own event
+synthesizer, taps fared no better on the Simulator: sent from before the
+process had started, the first to reach either Lynx app came 350-450 ms
+after it was fully drawn, the moment `tap()`'s did, so it's iOS that holds
+them back. The probe's taps start with the app's first window, about when
+it's fully drawn, and both Lynx apps' first change on the Simulator came
+about 290 ms after fully drawn, at the first tap whose hit test found the
+heart's view (in AngularLynx; a median of 440 ms after with `tap()`). Before the taps start,
+the probe removes the Lynx apps' saved favorites (the `favorites` key of
+the shell's `dev.angularlynx.storage` suite, where both keep them), so the
+heart starts out as no favorite: the Pokédex draws its rows before it has read
+its favorites, then redraws a saved heart, a change no tap made that would
+count as the first tap's answer. Another app's saved favorites aren't
+removed, so only the Lynx apps run this benchmark as it is. The harness
+gives the first change to the last touch before its commit: right while an
+app answers faster than the taps come, and a lower bound when a late
+answer to one tap lands after the next. With `--handler main-thread`
+(`ios_tap_session.py`), ReactLynx's Pokédex is the one with main-thread
+hearts.
+
+The other tap benchmarks are tapped by XCTest, at SpringBoard's
+coordinates, from 3 to 5 s after launch. Right after a launch, SpringBoard
+can stay busy half a second longer for one app than another: its home
+indicator takes on the color under it, and recolors when the app's first
+screen differs from the launch image SpringBoard drew, which iOS keeps per
+bundle ID, even across installs. On a phone in dark mode, that once put
+XCTest's first taps half a second later in AngularLynx's Pokédex than in
+ReactLynx's (issue #1436), which is why both Lynx apps open on a white
+launch screen in dark mode too, which their light list follows without a
+recolor.
 
 The tapper skips a tap, and logs it, when the app isn't in front or a
 notification banner is down: XCTest taps the screen at a point, whatever is
@@ -342,6 +360,21 @@ launch and mount benchmarks run without it. When it's on, it emits
 - **Stall**: the busy screen's box stood still on screen (its presentation
   layer didn't move) for one or more display link ticks, or the ticks came
   late, then moved again.
+
+With `BENCH_TAP=<x>,<y>` in its environment too (the first tap benchmark,
+whose harness finds the heart's point once per app), the probe taps that
+point of the app's window itself, from the first main run loop pass that
+has a window, every `BENCH_TAP_INTERVAL` seconds (0.05), `BENCH_TAP_COUNT`
+times (60), each touch held for half the interval. Each touch is a `UITouch`
+in UIKit's touches event, with an `IOHIDEvent` behind both, made as UIKit
+makes them from the touch screen's events (as KIF's in-app taps make them),
+and handed to `-[UIApplication sendEvent:]`, where the Touch mark is made:
+from there on, the hit test, the gesture recognizers and the framework's
+threads are what a finger's touch goes through. Its `hid` time is when the
+probe made the touch. The taps run on the main thread, from a run loop
+timer, so a busy main thread holds them back as it would a finger's. The
+methods and functions are UIKit's and IOKit's private ones, looked up when
+the app runs; on an iOS that lacks one, the probe logs it and doesn't tap.
 
 Every time in their messages is `CACurrentMediaTime()`, the app's own clock,
 in whole microseconds: Instruments shows a `%f` to four decimals.

@@ -41,6 +41,21 @@ class LaunchEnvsTest(unittest.TestCase):
         self.assertEqual(envs["angular-lynx"], {"BENCH_PROBE": "1"})
         self.assertEqual(envs["react-lynx"], {"BENCH_PROBE": "1", "BENCH_SCREEN": "?handler=main-thread"})
 
+    def test_the_first_tap_has_the_probe_tap_the_heart(self):
+        # The probe taps, from the app's first window (BenchProbe.m's "Tap"),
+        # beside the app's own screen.
+        env = ios_tap.first_tap_env({"BENCH_PROBE": "1", "BENCH_SCREEN": "?handler=main-thread"}, "0.9,0.18", 60, 0.05)
+        self.assertEqual(env, {
+            "BENCH_PROBE": "1",
+            "BENCH_SCREEN": "?handler=main-thread",
+            "BENCH_TAP": "0.9,0.18",
+            "BENCH_TAP_COUNT": 60,
+            "BENCH_TAP_INTERVAL": 0.05,
+        })
+        command = ios_tap.record_command("UDID", "com.angularlynx.bench.rival", "run.trace", 10, env)
+        self.assertIn("BENCH_TAP=0.9,0.18", command)
+        self.assertIn("BENCH_TAP_INTERVAL=0.05", command)
+
     def test_the_recording_launches_the_app_with_them(self):
         command = ios_tap.record_command(
             "UDID", "com.angularlynx.bench.rival", "run.trace", 20, {"BENCH_PROBE": "1", "BENCH_SCREEN": "busy"}

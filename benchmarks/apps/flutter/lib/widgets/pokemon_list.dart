@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/pokemon.dart';
 import '../data/pokemon_api.dart';
 import '../screens/pokemon_sheet.dart';
+import '../startup.dart';
 import '../theme.dart';
 import 'common.dart';
 
@@ -40,6 +41,16 @@ class PokemonList extends StatelessWidget {
     final count = 1 + rows + (fetchingNextPage ? 1 : 0);
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
+        // The scroll benchmark's interval (SPEC.md, "Scrolling"): Flutter
+        // sends ScrollStartNotification as the drag starts and
+        // ScrollEndNotification once the list is at rest, and none between
+        // the drag and the deceleration it throws, so the two span what
+        // UIKit's scroll signposts do. Depth 0 is this list, not a scroll
+        // view inside a row.
+        if (notification.depth == 0) {
+          if (notification is ScrollStartNotification) AppStartup.reportScrollStart();
+          if (notification is ScrollEndNotification) AppStartup.reportScrollEnd();
+        }
         final metrics = notification.metrics;
         if (onEndReached != null && metrics.extentAfter < metrics.viewportDimension * 0.5) onEndReached!();
         return false;

@@ -12,8 +12,13 @@
 // neither can be on.
 //
 // And it hands a Lynx app the screen to open on at launch, when the app is
-// launched with BENCH_SCREEN=<screen> in its environment ("Screen", at the
-// very end), as each other app's own native code does.
+// launched with BENCH_SCREEN=<screen> in its environment ("Screen", near
+// the end), as each other app's own native code does.
+//
+// And it signposts a UIScrollView's scrolling the way Flutter's app signposts
+// its own list's, to check the scroll test's two measures against each
+// other, when the app is launched with BENCH_SCROLL_CHECK=1 ("Scroll check",
+// at the very end).
 //
 // It emits os_signpost events in the Points of Interest category, which the
 // harness reads with Instruments, as it reads fully drawn:
@@ -598,5 +603,102 @@ static void BenchScreenUpdateGlobalProps(id self, SEL _cmd, id data) {
   BenchScreenValue = [NSString stringWithUTF8String:screen];
   BenchScreenUpdateGlobalPropsOriginal =
       (void *)BenchProbeSwap(lynxView, update, (IMP)BenchScreenUpdateGlobalProps);
+}
+@end
+
+// MARK: - Scroll check
+//
+// The scroll benchmark's own interval (benchmarks/SPEC.md, "Scrolling"),
+// emitted for a UIScrollView, to check it against UIKit's. The scroll test
+// measures an app's swipes with UIKit's Scroll_DraggingAndDeceleration
+// signposts, which only a UIScrollView emits, or, for an app whose list isn't
+// one (Flutter), with the "Scroll" animation interval the app emits itself in
+// the benchmark's subsystem. For the two to be charted side by side, the
+// second has to measure what the first does: so with BENCH_SCROLL_CHECK=1 in
+// its environment (`ios_scroll.py --check`), a UIScrollView app emits the
+// app's interval too, over the same span, and one run measures each swipe
+// both ways.
+//
+// The interval begins as a scroll view's pan gesture begins, which is where
+// UIKit's begins (its drag), and ends once the drag has ended and the
+// deceleration it threw, if any, has stopped: the first display link tick
+// at which the scroll view isn't decelerating, up to a frame after UIKit's
+// own end (see the link's rate below). It's an animation interval, as UIKit's is and Flutter's is, so iOS
+// counts the frames and hitches in it the same way.
+
+static os_log_t BenchScrollLog;
+static os_signpost_id_t BenchScrollID;
+static __weak UIScrollView *BenchScrollView;
+static CADisplayLink *BenchScrollLink;
+static void (*BenchScrollOriginalDidMoveToWindow)(id, SEL);
+
+static void BenchScrollEnd(void) {
+  if (BenchScrollID == OS_SIGNPOST_ID_NULL) return;
+  os_signpost_interval_end(BenchScrollLog, BenchScrollID, "Scroll");
+  BenchScrollID = OS_SIGNPOST_ID_NULL;
+  BenchScrollLink.paused = YES;
+}
+
+@interface BenchScrollWatcher : NSObject
+@end
+
+@implementation BenchScrollWatcher
+- (void)pan:(UIPanGestureRecognizer *)pan {
+  UIScrollView *view = (UIScrollView *)pan.view;
+  if (pan.state == UIGestureRecognizerStateBegan) {
+    // A drag that catches the list as it decelerates is a new interval, as
+    // it's a new one of UIKit's.
+    BenchScrollEnd();
+    BenchScrollView = view;
+    BenchScrollID = os_signpost_id_generate(BenchScrollLog);
+    os_signpost_animation_interval_begin(BenchScrollLog, BenchScrollID, "Scroll");
+  } else if (pan.state >= UIGestureRecognizerStateEnded) {
+    // Ended, canceled or failed (the states from Ended on). The deceleration
+    // starts after the pan's action, so the link looks from the next tick on.
+    if (view == BenchScrollView && BenchScrollID != OS_SIGNPOST_ID_NULL) BenchScrollLink.paused = NO;
+  }
+}
+
+- (void)tick:(CADisplayLink *)link {
+  UIScrollView *view = BenchScrollView;
+  if (view == nil || !view.isDecelerating) BenchScrollEnd();
+}
+@end
+
+static BenchScrollWatcher *BenchScrollWatcherInstance;
+
+// Every scroll view that reaches a window gets the watcher on its pan
+// gesture, once: Lynx, React Native and UIKit's own lists alike.
+static void BenchScrollDidMoveToWindow(id self, SEL _cmd) {
+  BenchScrollOriginalDidMoveToWindow(self, _cmd);
+  UIScrollView *view = self;
+  static char watched;
+  if (view.window == nil || objc_getAssociatedObject(view, &watched) != nil) return;
+  objc_setAssociatedObject(view, &watched, @YES, OBJC_ASSOCIATION_RETAIN);
+  [view.panGestureRecognizer addTarget:BenchScrollWatcherInstance action:@selector(pan:)];
+}
+
+@interface BenchScrollCheck : NSObject
+@end
+
+@implementation BenchScrollCheck
++ (void)load {
+  const char *enabled = getenv("BENCH_SCROLL_CHECK");
+  if (enabled == NULL || strcmp(enabled, "1") != 0) return;
+  // The subsystem, category and name the scroll test asks for
+  // (harness/ios-scroll/Tests/ScrollBench.swift), and Flutter's app emits.
+  BenchScrollLog = os_log_create("com.angularlynx.bench", "Scroll");
+  BenchScrollWatcherInstance = [BenchScrollWatcher new];
+  BenchScrollLink = [CADisplayLink displayLinkWithTarget:BenchScrollWatcherInstance selector:@selector(tick:)];
+  // No faster than 60 Hz, so the link doesn't raise the screen's rate above
+  // the one UIKit asks for as the deceleration slows (a ProMotion screen
+  // runs at the fastest rate anything on it asks for), at the cost of an
+  // end up to 17 ms late. The link changes no layer, so the app sends the
+  // screen no frame for it.
+  BenchScrollLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+  BenchScrollLink.paused = YES;
+  [BenchScrollLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+  BenchScrollOriginalDidMoveToWindow = (void *)BenchProbeSwap(
+      [UIScrollView class], @selector(didMoveToWindow), (IMP)BenchScrollDidMoveToWindow);
 }
 @end

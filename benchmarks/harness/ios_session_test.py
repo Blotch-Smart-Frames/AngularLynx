@@ -107,9 +107,10 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([m.csv_name for m in plans["react-native"]], ["launch"])
         self.assertFalse(ios_session.needs_network("rows"))
 
-    def test_flutter_has_no_scrolling_to_measure(self):
-        # Its ListView isn't a UIScrollView, so the scroll test measures
-        # nothing there, and three failed runs would end the session (#1526).
+    def test_flutter_scrolls_too(self):
+        # Its ListView isn't a UIScrollView, but it signposts its own
+        # scrolling, which the scroll test measures in place of UIKit's
+        # (#1624), so its turns scroll as every other app's do.
         plans = ios_session.plan(
             ["angular-lynx", "flutter"],
             [("view", 1500)],
@@ -118,7 +119,7 @@ class PlanTest(unittest.TestCase):
             {"launch": 5, "mount": 5, "scroll": 2},
         )
         self.assertEqual([m.csv_name for m in plans["angular-lynx"]], ["scroll", "launch", "mount-view-1500"])
-        self.assertEqual([m.csv_name for m in plans["flutter"]], ["launch", "mount-view-1500"])
+        self.assertEqual([m.csv_name for m in plans["flutter"]], ["scroll", "launch", "mount-view-1500"])
 
 
 class ReportTest(unittest.TestCase):
@@ -594,9 +595,9 @@ class TurnTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
         self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
 
-    def test_flutters_turn_scrolls_nothing_and_warms_up_its_install(self):
-        # With no scroll run to be the install's first launch, the runner's
-        # warm-up is, as for a session measuring no scrolling.
+    def test_flutters_turn_scrolls_first(self):
+        # As every app's turn does: the first scroll run is the install's
+        # first launch, so the runner's warm-up isn't needed.
         plans = ios_session.plan(
             ["flutter"],
             [],
@@ -606,9 +607,12 @@ class TurnTest(unittest.TestCase):
         )
         session, device, _ = self.session()
         session.run_launches = mock.Mock()
-        session.turn("flutter", plans["flutter"])
-        device.scroll.assert_not_called()
-        device.warm_up.assert_called_once_with(ios_session.bundle_id_for("flutter"), "pokedex")
+        session.args = mock.Mock(swipes=10, rest=0, tolerance=2)
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "900.0"}], "Nominal")
+        with mock.patch.object(ios_session.time, "sleep"):
+            session.turn("flutter", plans["flutter"])
+        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter")
+        device.warm_up.assert_not_called()
         session.run_launches.assert_called_once()
 
 

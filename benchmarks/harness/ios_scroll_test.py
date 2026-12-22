@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Tests for ios_scroll.py's reading of the scroll test's metrics.
+
+    python3 -m unittest discover -s benchmarks/harness -p '*_test.py'
+"""
+
+import os
+import sys
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_scroll  # noqa: E402
+
+UIKIT = "com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration"
+# XCTest names a custom signpost metric for the signpost's name alone, as the
+# Flutter app's run on the Simulator showed: XCTMetric_OSSignpost-Scroll.
+APP = "com.apple.dt.XCTMetric_OSSignpost-Scroll"
+CPU = "com.apple.dt.XCTMetric_CPU-com.angularlynx.bench.flutter"
+
+
+def results(*metrics):
+    """xcresulttool's metrics for one test run, from (identifier, values)."""
+    return [{"testRuns": [{"metrics": [{"identifier": i, "measurements": v} for i, v in metrics]}]}]
+
+
+class SwipeMetricsTest(unittest.TestCase):
+    def test_a_scroll_view_apps_swipes_come_from_uikit(self):
+        rows = ios_scroll.swipe_metrics(
+            results(
+                (f"{UIKIT}.duration", [2.5, 2.4]),
+                (f"{UIKIT}.animation.frame.rate", [85.0, 86.0]),
+                (f"{UIKIT}.animation.hitch.time.ratio", [1.5, 0.0]),
+                (f"{CPU}.time", [0.9, 0.8]),
+            )
+        )
+        self.assertEqual(
+            rows,
+            [
+                {"scroll_ms": "2500.0", "fps": "85.0", "hitch_ratio": "1.5", "cpu_ms": "900.0"},
+                {"scroll_ms": "2400.0", "fps": "86.0", "hitch_ratio": "0.0", "cpu_ms": "800.0"},
+            ],
+        )
+
+    def test_an_app_uikit_never_signposted_takes_its_own_signposts(self):
+        # Flutter's: its list isn't a UIScrollView, so only its own
+        # animation interval has the swipe, in the same columns.
+        rows = ios_scroll.swipe_metrics(
+            results(
+                (f"{APP}.duration", [2.833]),
+                (f"{APP}.animation.frame.rate", [80.0]),
+                (f"{APP}.animation.hitch.number", [2.0]),
+                (f"{APP}.animation.hitches.total.duration", [16.7]),
+                (f"{APP}.animation.hitch.time.ratio", [5.9]),
+                (f"{CPU}.time", [1.432]),
+            )
+        )
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "scroll_ms": "2833.0",
+                    "fps": "80.0",
+                    "hitches": "2.0",
+                    "hitch_ms": "16.7",
+                    "hitch_ratio": "5.9",
+                    "cpu_ms": "1432.0",
+                }
+            ],
+        )
+
+    def test_uikit_wins_and_a_check_keeps_both(self):
+        metrics = results(
+            (f"{UIKIT}.duration", [2.5]),
+            (f"{UIKIT}.animation.frame.rate", [85.0]),
+            (f"{APP}.duration", [2.51]),
+            (f"{APP}.animation.frame.rate", [84.0]),
+        )
+        self.assertEqual(ios_scroll.swipe_metrics(metrics), [{"scroll_ms": "2500.0", "fps": "85.0"}])
+        self.assertEqual(
+            ios_scroll.swipe_metrics(metrics, check=True),
+            [{"scroll_ms": "2500.0", "fps": "85.0", "app_scroll_ms": "2510.0", "app_fps": "84.0"}],
+        )
+
+    def test_the_check_columns_are_the_apps_scroll_columns(self):
+        self.assertEqual(ios_scroll.CHECK_FIELDS, [f"app_{field}" for field in ios_scroll.SCROLL_FIELDS])
+        self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))
+
+
+if __name__ == "__main__":
+    unittest.main()

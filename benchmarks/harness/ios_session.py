@@ -230,6 +230,8 @@ class Measure:
         # still has to make, and how many samples there were before it.
         self.pending = 0
         self.pending_before = 0
+        # Scroll runs in a row that measured no swipe (ios_scroll.NoScroll).
+        self.no_scroll = 0
 
     @property
     def name(self):
@@ -911,6 +913,24 @@ class Session:
             row["host_load"] = f"{os.getloadavg()[0]:.1f}"
             try:
                 swipes, thermal = self.device.scroll(bundle_id, self.args.swipes, measure.app)
+            except ios_scroll.NoScroll as error:
+                # Kept to this app's scrolling: a build that measures no
+                # swipe (Flutter's from before it signposted its scrolling,
+                # #1624) would otherwise end the session at its first turn,
+                # with the other apps' and its own launches still to make.
+                measure.no_scroll += 1
+                print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
+                if measure.no_scroll >= FAILURES_IN_A_ROW:
+                    print(
+                        f"{measure.app}: {measure.no_scroll} scroll runs in a row measured no swipe: "
+                        "leaving its scrolling out (rebuild it with `ios_session.py build --force`)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    measure.pending = 0
+                    measure.done = True
+                    return
+                continue
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 self.failures += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
@@ -920,6 +940,7 @@ class Session:
             finally:
                 self.previous = (measure.app, POKEDEX)
             self.failures = 0
+            measure.no_scroll = 0
             measure.runs += 1
             made += 1
             rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]

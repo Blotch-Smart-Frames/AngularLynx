@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_scroll  # noqa: E402
 import ios_session  # noqa: E402
 
 MS = 1_000_000
@@ -594,6 +595,20 @@ class TurnTest(unittest.TestCase):
         session.turn("flutter", measures)
         self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
         self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
+
+    def test_a_build_that_measures_no_scroll_loses_only_its_scrolling(self):
+        # A Flutter build from before it signposted its scrolling measures
+        # no swipe however often it runs: three in a row end its scrolling,
+        # not the session.
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 3, 10, 5)
+        session, device, _ = self.session()
+        session.args.swipes = 3
+        device.scroll.side_effect = ios_scroll.NoScroll("no scroll measured")
+        session.run_scrolls(measure)
+        self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
+        self.assertTrue(measure.done)
+        self.assertEqual((measure.runs, session.failures), (0, 0))
+        session.write.assert_not_called()
 
     def test_flutters_turn_scrolls_first(self):
         # As every app's turn does: the first scroll run is the install's

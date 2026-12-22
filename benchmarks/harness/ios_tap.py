@@ -300,14 +300,19 @@ def measure_first_tap(trace):
     offset = clock_offset(events)
     to_ms = lambda seconds: f"{(seconds * 1e9 + offset - start) / 1e6:.1f}"
     ups = [e for e in events if e["name"] == "Touch" and e["phase"] == "up"]
+    # The app taps itself, so a launch with no touch wasn't measured: an app
+    # built before the probe's taps, or a probe that logged why it couldn't
+    # tap ("Tap" in BenchProbe.m). Not an app that never answered.
+    if not ups:
+        raise RuntimeError("no touch reached the app: is it built with the probe's taps? (its log says why not)")
     row = {
         "fully_drawn_ms": f"{(fully_drawn - start) / 1e6:.1f}" if fully_drawn else "",
-        "first_touch_ms": to_ms(ups[0]["now"]) if ups else "",
+        "first_touch_ms": to_ms(ups[0]["now"]),
         "thermal_state": thermal,
     }
     # The first frame after a touch: a change before any touch is the app's
     # own first render.
-    frames = [e for e in events if e["name"] == "Frame" and ups and e["commit"] >= ups[0]["now"]]
+    frames = [e for e in events if e["name"] == "Frame" and e["commit"] >= ups[0]["now"]]
     if frames:
         frame = frames[0]
         answered = [u for u in ups if u["now"] <= frame["commit"]]

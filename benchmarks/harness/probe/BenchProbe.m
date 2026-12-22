@@ -612,9 +612,12 @@ static void BenchTimingWrapShell(void) {
 // - blank_mean_pct: the share of the list's height blank, averaged over the
 //   swipe's time.
 //
-// And first_row_ns: the wall clock at the first tick with a row in the
-// window, beside the process's start_ns (as in "Timing"), so the harness has
-// the first frame with a row on screen from the launch.
+// And first_row_ns: the wall clock at the end of the main run loop pass,
+// after Core Animation's commit, whose display link tick first found a row
+// in the window, beside the process's start_ns (as in "Timing"): the first
+// frame with a row on its way to the render server, measured as "Timing"
+// measures the first frame. The tick alone could come before its pass's
+// commit, which may be the one that carries the row.
 //
 // The report is Library/Caches/bench-blank.json in the app's container,
 // written on a background queue when the first row shows and after each
@@ -632,6 +635,7 @@ static __weak UIScrollView *BenchBlankList;
 static CFTimeInterval BenchBlankLastTick;
 static uint64_t BenchBlankStart;
 static uint64_t BenchBlankFirstRow;
+static BOOL BenchBlankFirstRowPending;
 // The swipe in progress, and the swipes done.
 static BOOL BenchBlankInSwipe;
 static NSUInteger BenchBlankTicks;
@@ -725,9 +729,18 @@ static void BenchBlankWrite(void) {
     if (!CGRectIntersectsRect(rect, host.bounds)) continue;
     [spans addObject:[NSValue valueWithCGPoint:CGPointMake(CGRectGetMinY(rect), CGRectGetMaxY(rect))]];
   }
-  if (spans.count > 0 && BenchBlankFirstRow == 0) {
-    BenchBlankFirstRow = clock_gettime_nsec_np(CLOCK_REALTIME);
-    BenchBlankWrite();
+  if (spans.count > 0 && BenchBlankFirstRow == 0 && !BenchBlankFirstRowPending) {
+    // Timed after this pass's commit, as BenchTimingAfterCommit times the
+    // first frame (order 2000001, after Core Animation's 2000000), once.
+    BenchBlankFirstRowPending = YES;
+    CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
+        NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, false, 2000001,
+        ^(CFRunLoopObserverRef o, CFRunLoopActivity activity) {
+          BenchBlankFirstRow = clock_gettime_nsec_np(CLOCK_REALTIME);
+          BenchBlankWrite();
+        });
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
+    CFRelease(observer);
   }
   // A list whose rows are all blank has no marker in it to find it by: the
   // one found last, while it's still in a window.

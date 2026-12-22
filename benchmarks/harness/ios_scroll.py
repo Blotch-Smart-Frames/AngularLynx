@@ -50,8 +50,9 @@ probe measure how much of the list is blank in each swipe (BenchProbe.m,
 
 - screen: the BENCH_SCREEN the run opened on.
 - first_row_ms: from the process starting to the first frame with a row of
-  the list in the window: the launch's first frame of the list, which a
-  launch busy from the start (pokedex?busy=100&from=launch) holds up.
+  the list in the window (after the commit that carries it): the launch's
+  first frame of the list, which a launch busy from the start
+  (pokedex?busy=100&from=launch) holds up.
 - blank_ms: the time in the swipe some of the list was blank (a stretch of
   at least 16 pt with no row drawn), blank_max_pct the most of the list's
   height blank at once and blank_mean_pct the share blank over the swipe.

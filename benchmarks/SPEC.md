@@ -307,8 +307,10 @@ list starting to track the finger until it's neither dragged nor
 decelerating, the interval UIKit's scroll signposts time, and the probe
 writes its ticks, the time any of the list was blank (`blank_ms`), the most
 of its height blank at once (`blank_max_pct`) and the share blank over the
-swipe (`blank_mean_pct`), with the time of the first tick that had a row in
-the window (`first_row_ms`, from the process's start, as in "Timing"), to
+swipe (`blank_mean_pct`), with the first frame that had a row in the window
+(`first_row_ms`: the end of the main run loop pass, after Core Animation's
+commit, whose tick first found one, from the process's start, as "Timing"
+takes the first frame), to
 `Library/Caches/bench-blank.json` in the app's container. `ios_scroll.py`
 copies it off the phone after each run.
 

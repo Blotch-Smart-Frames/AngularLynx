@@ -1392,7 +1392,10 @@ def cross_check(args, device, builds):
                 device.uninstall(installed)
         except subprocess.SubprocessError as error:
             print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
-    shutil.rmtree(work, ignore_errors=True)
+        finally:
+            # With the trace of a check that stopped partway, which can be
+            # hundreds of megabytes.
+            shutil.rmtree(work, ignore_errors=True)
 
     gap = lambda values: (
         f"{float(values['fully_drawn_ms']) - float(values['first_frame_ms']):.1f}"

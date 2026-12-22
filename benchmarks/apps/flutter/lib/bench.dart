@@ -32,7 +32,7 @@ class PokedexBench {
     if (uri == null || uri.path != 'pokedex') return null;
     // A number as the other apps read it (`Number(…)`), so `busy=100.0` or
     // `busy=2.5` asks every app for the same slices; anything that isn't a
-    // positive finite number is none, so a slice can't run forever.
+    // positive finite number (NaN, Infinity) is none.
     final busy = double.tryParse(uri.queryParameters['busy'] ?? '') ?? 0;
     return PokedexBench(
       busy: busy.isFinite && busy > 0 ? busy : 0,

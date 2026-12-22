@@ -155,7 +155,9 @@ apps), or the tabs. The rows screen is always a build of its own
 (`BENCH_SCREEN=rows` when it's built): its instrument wraps the renderer
 from the first module the app loads ("Rows" below), so only that build has
 it, and no other screen pays for it. The same screens also open by deep
-link, `{scheme}://bench/mount?kind=...&count=...`.
+link, `{scheme}://bench/mount?kind=...&count=...`, except the busy Pokédex:
+its markers and slices are read once, from the launch's or the build's
+screen, before anything renders, so a link can't ask for them.
 
 - **Mount**: renders `count` elements of the kind in a plain (not virtualized)
   wrapping container: `view` is a 10×10 box with a background color, `text`

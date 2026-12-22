@@ -237,7 +237,10 @@ screen, before anything renders, so a link can't ask for them.
   so the swipe is too), with XCTest's check for an alert in the way
   turned off, so XCTest never reads the app's accessibility tree, which
   the app answers on its main thread: on Flutter's busy screen that took
-  5 to 10 s a swipe, inside its measured window. And it waits 8 s after
+  5 to 10 s a swipe, inside its measured window. Before each busy swipe
+  it checks instead that the app is still in front and SpringBoard shows
+  no alert or banner, and fails the run if not, so a swipe that went
+  elsewhere is never measured. And it waits 8 s after
   each busy swipe rather than 4: Flutter's busy thread takes in one of
   the swipe's touches between two slices, so its drag went on for about
   2 s after the finger lifted. On a busy screen, `cpu_ms` and `memory_mb`

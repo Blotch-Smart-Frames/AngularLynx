@@ -112,7 +112,14 @@ final class ScrollBench: XCTestCase {
       // yet, so the framework builds them (and fetches their details) while
       // the list moves, which is the work a scroll benchmark is for. The
       // list holds 300 Pokémon, more than ten swipes reach.
-      swiped.swipeUp(velocity: .fast)
+      // A busy run swipes the screen, not the app, so XCTest no longer
+      // checks that nothing covers the app: the run fails instead of
+      // measuring a swipe that went elsewhere (inTheWay).
+      if busy, let reason = Self.inTheWay(of: app, springboard: springboard) {
+        XCTFail("\(bundleID) can't take the swipe: \(reason)")
+      } else {
+        swiped.swipeUp(velocity: .fast)
+      }
       // swipeUp returns when the finger lifts, and the list moves on: the
       // drag and the deceleration measure about 2.5 s together, in every app
       // so far. Four seconds leaves room for a slower one. A busy screen gets
@@ -259,7 +266,8 @@ final class ScrollBench: XCTestCase {
   /// (harness/tapper). The check for an alert is skipped too
   /// (`setDoesNotHandleUIInterruptions:`, XCUIApplication's own and
   /// private): it reads the app in front's tree whichever element is
-  /// swiped, and the harness runs on a phone with nothing to interrupt it.
+  /// swiped. testScroll checks SpringBoard for an alert or banner before
+  /// each swipe instead (inTheWay).
   static func swipeTarget(_ springboard: XCUIApplication) throws -> XCUIApplication {
     let selector = NSSelectorFromString("setDoesNotHandleUIInterruptions:")
     guard springboard.responds(to: selector) else {
@@ -270,6 +278,21 @@ final class ScrollBench: XCTestCase {
     typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
     unsafeBitCast(springboard.method(for: selector), to: Setter.self)(springboard, selector, true)
     return springboard
+  }
+
+  /// Why a swipe at the screen wouldn't reach the app, or nil if it would:
+  /// the app has left the front, or SpringBoard shows an alert or a
+  /// notification banner over it. Read from the app's state and
+  /// SpringBoard's own accessibility tree, never the app's, which a busy
+  /// main thread answers slowly (swipeTarget); the banner is found as the
+  /// tapper finds it (harness/tapper).
+  static func inTheWay(of app: XCUIApplication, springboard: XCUIApplication) -> String? {
+    if app.state != .runningForeground { return "it isn't in front (state \(app.state.rawValue))" }
+    if springboard.alerts.firstMatch.exists { return "an alert is showing" }
+    if springboard.otherElements["NotificationShortLookView"].firstMatch.exists {
+      return "a notification banner is showing"
+    }
+    return nil
   }
 
   /// A screenshot in the result bundle, to check a run by eye: the list on

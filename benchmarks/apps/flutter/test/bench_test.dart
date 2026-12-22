@@ -15,9 +15,16 @@ void main() {
       expect(bench.from, 'drawn');
     });
 
+    test('reads a decimal busy as the other apps do', () {
+      expect(PokedexBench.parse('pokedex?busy=100.0')!.busy, 100);
+      expect(PokedexBench.parse('pokedex?busy=2.5')!.busy, 2.5);
+    });
+
     test('takes no slices for a busy that is not a positive number', () {
       expect(PokedexBench.parse('pokedex?busy=-5')!.busy, 0);
       expect(PokedexBench.parse('pokedex?busy=lots')!.busy, 0);
+      expect(PokedexBench.parse('pokedex?busy=Infinity')!.busy, 0);
+      expect(PokedexBench.parse('pokedex?busy=NaN')!.busy, 0);
     });
 
     test('is null for any other screen', () {

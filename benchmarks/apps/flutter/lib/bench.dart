@@ -23,15 +23,21 @@ const sentinelRow = Color(0xFFFEFEFD);
 class PokedexBench {
   const PokedexBench({required this.busy, required this.from});
 
-  final int busy;
+  final double busy;
   final String from;
 
   /// The screen's, or null for any other screen.
   static PokedexBench? parse(String screen) {
     final uri = Uri.tryParse(screen.replaceFirst(RegExp('^/+'), ''));
     if (uri == null || uri.path != 'pokedex') return null;
-    final busy = int.tryParse(uri.queryParameters['busy'] ?? '') ?? 0;
-    return PokedexBench(busy: busy > 0 ? busy : 0, from: uri.queryParameters['from'] == 'launch' ? 'launch' : 'drawn');
+    // A number as the other apps read it (`Number(…)`), so `busy=100.0` or
+    // `busy=2.5` asks every app for the same slices; anything that isn't a
+    // positive finite number is none, so a slice can't run forever.
+    final busy = double.tryParse(uri.queryParameters['busy'] ?? '') ?? 0;
+    return PokedexBench(
+      busy: busy.isFinite && busy > 0 ? busy : 0,
+      from: uri.queryParameters['from'] == 'launch' ? 'launch' : 'drawn',
+    );
   }
 }
 
@@ -50,12 +56,12 @@ var _busySlices = false;
 /// a slice ends. Once per process. [now] runs the first slice before
 /// returning, for a launch busy from the start; otherwise it waits for the
 /// thread's next turn.
-void startBusy(int ms, {bool now = false}) {
+void startBusy(double ms, {bool now = false}) {
   if (_busySlices || ms <= 0) return;
   _busySlices = true;
   void slice() {
     final watch = Stopwatch()..start();
-    while (watch.elapsedMilliseconds < ms) {
+    while (watch.elapsedMicroseconds < ms * 1000) {
       // Busy on purpose.
     }
     Timer.run(slice);

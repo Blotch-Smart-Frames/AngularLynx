@@ -239,7 +239,7 @@ How soon each app shows what a tap changed. Each benchmark is a screen built int
 - **Busy:** the tap screen, plus a small box that slides back and forth forever. Its button spends 50 ms busy on its handler's thread before it counts the tap. It shows what a busy handler costs a running animation: how many frames the box stood still.
 - **First tap:** the Pokédex's first row's heart, tapped over and over from launch. It times the process starting to the first change a tap made.
 
-ReactLynx builds the tap, update and busy screens twice. One build uses its default tap handler, which runs on the background thread. The other uses a main-thread handler that sets the elements itself.
+ReactLynx builds the tap, update and busy screens twice, and the Pokédex for the first tap. One build uses its default tap handler, which runs on the background thread. The other uses a main-thread handler that sets the elements itself.
 
 :::details How a tap is timed
 

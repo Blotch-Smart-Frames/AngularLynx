@@ -3,6 +3,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 
 import './App.css';
 import { TabBar } from './components/TabBar';
+import { HandlerContext, handlerOf } from './lib/bench';
 import { queryClient } from './lib/queryClient';
 import { shell } from './lib/shell';
 import { useNavigation } from './navigation';
@@ -31,14 +32,15 @@ const parseBenchScreen = (value: string) => {
 };
 
 /**
- * The screen to open on instead of the tabs, or null for them. The launch's
- * comes first: the iOS harnesses launch the app with BENCH_SCREEN in its
- * environment, which the benchmark's probe hands to the page as the
- * `benchScreen` global prop (harness/probe/BenchProbe.m, "Screen"), so one
- * build opens on every screen. Without it, the build's (BENCH_SCREEN in
- * lynx.config.ts), for the Android harnesses, which launch the app with
- * nothing to say which. Read as the app first renders, on each thread: both have the global
- * props by then, and render the same screen.
+ * The screen to open on instead of the tabs, or null for them; one with no
+ * name, such as `?handler=main-thread`, opens the tabs with those handlers
+ * (HandlerContext). The launch's comes first: the iOS harnesses launch the
+ * app with BENCH_SCREEN in its environment, which the benchmark's probe hands
+ * to the page as the `benchScreen` global prop (harness/probe/BenchProbe.m,
+ * "Screen"), so one build opens on every screen. Without it, the build's
+ * (BENCH_SCREEN in lynx.config.ts), for the Android harnesses, which launch
+ * the app with nothing to say which. Read as the app first renders, on each
+ * thread: both have the global props by then, and render the same screen.
  */
 const launchScreen = () =>
   parseBenchScreen(lynx.__globalProps.benchScreen || process.env.BENCH_SCREEN);
@@ -68,9 +70,11 @@ export function App() {
   }
 
   return (
-    <QueryClientProvider client={queryClient}>
-      <Tabs />
-    </QueryClientProvider>
+    <HandlerContext.Provider value={handlerOf(benchScreen?.params ?? {})}>
+      <QueryClientProvider client={queryClient}>
+        <Tabs />
+      </QueryClientProvider>
+    </HandlerContext.Provider>
   );
 }
 

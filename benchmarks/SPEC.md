@@ -166,6 +166,30 @@ link, `{scheme}://bench/mount?kind=...&count=...`.
   sorts or formats a lot would. It shows what a busy handler costs a running
   animation.
 
+- **Busy Pokédex** (`pokedex?busy=<ms>&from=<drawn|launch>`; AngularLynx,
+  ReactLynx and React Native's Expo 54 app so far): the Pokédex itself, the
+  tabs and all, with two changes. Each row draws a row marker, a 1px strip
+  in `#FEFEFD` (the probe's fourth sentinel, near enough to white not to
+  show) down its left edge, from its top to its bottom, so the probe can tell
+  a row that's drawn from a blank stretch of the list ("Blank", below). And
+  the app keeps its own thread busy: slices of `busy` ms of the thread doing
+  nothing else, each started by a `setTimeout(…, 0)`, so whatever was
+  waiting for the thread runs between two (a row the list asks for, a
+  response, a scroll event), until the process ends. They start once the
+  Pokédex is fully drawn (`from=drawn`, the default), while the scroll test
+  swipes, or before the app renders anything (`from=launch`), for a launch
+  busy from the start. `pokedex` alone draws the markers with nothing busy,
+  the same list's baseline.
+
+  The thread is the one each app's own code runs on, which is where a busy
+  app's work lands, and differs: Lynx's main thread in AngularLynx, which
+  runs the whole app and builds each row the list asks for; the background
+  thread in ReactLynx, which runs React and the app's code, while the main
+  thread, which applies React's changes to the elements, stays free; React
+  Native's JavaScript thread. In every app the list scrolls on the UI thread,
+  which isn't busy, so a busy app shows less as hitches than as rows that
+  are late or blank.
+
 ReactLynx builds each of those three screens twice: with its default
 `bindtap`, which runs on the background thread and changes the screen
 through React's state, and with `handler=main-thread` (`tap?handler=main-thread`),
@@ -261,6 +285,26 @@ launch and mount benchmarks run without it. When it's on, it emits
 
 Every time in their messages is `CACurrentMediaTime()`, the app's own clock,
 in whole microseconds: Instruments shows a `%f` to four decimals.
+
+**Blank**: how much of the list is blank while it scrolls, for
+`ios_scroll.py --blank`, on only when the app is launched with
+`BENCH_BLANK=<token>` (the scroll test passes it, and only that). At every
+display link tick, the probe takes the row markers of the busy Pokédex
+(above) that are in the window, finds the scroll view they're in (the list:
+Lynx's `<list>` and React Native's `FlatList` are both a `UIScrollView`),
+and adds up the stretches of the list's visible height, top to bottom, that
+no marker covers. A stretch of 16 pt or more is blank: a row that isn't
+built yet, or the end of the rows loaded so far. Anything shorter is the 8 pt
+between two rows and the borders around the marker. A row that's built
+before its details (the types) arrive isn't blank. Each swipe is from the
+list starting to track the finger until it's neither dragged nor
+decelerating, the interval UIKit's scroll signposts time, and the probe
+writes its ticks, the time any of the list was blank (`blank_ms`), the most
+of its height blank at once (`blank_max_pct`) and the share blank over the
+swipe (`blank_mean_pct`), with the time of the first tick that had a row in
+the window (`first_row_ms`, from the process's start, as in "Timing"), to
+`Library/Caches/bench-blank.json` in the app's container. `ios_scroll.py`
+copies it off the phone after each run.
 
 The Frame was checked against the frames iOS showed, on the iPhone 14 Pro on
 2026-11-29: one run of the tap screen in AngularLynx and in ReactLynx,

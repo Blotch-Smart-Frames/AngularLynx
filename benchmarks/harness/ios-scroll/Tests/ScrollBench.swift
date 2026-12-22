@@ -13,6 +13,11 @@ import XCTest
 /// - `BENCH_BUNDLE_ID`: the app to drive (required)
 /// - `BENCH_SWIPES`: how many swipes to measure (default 10)
 /// - `BENCH_SETTLE`: seconds to wait after the launch (default 3)
+/// - `BENCH_SCREEN`: the benchmark screen the app opens on, handed to its
+///   environment, such as `pokedex?busy=100` for the busy Pokédex
+///   (benchmarks/SPEC.md, "Busy Pokédex"); none for the plain Pokédex
+/// - `BENCH_BLANK`: the probe's token for measuring how much of the list is
+///   blank, handed to the app's environment too (BenchProbe.m, "Blank")
 final class ScrollBench: XCTestCase {
   func testScroll() throws {
     let environment = ProcessInfo.processInfo.environment
@@ -34,6 +39,12 @@ final class ScrollBench: XCTestCase {
     print("BENCH_CONDITIONS thermal=\(thermal)")
 
     let app = XCUIApplication(bundleIdentifier: bundleID)
+    // What the app reads at launch, which only the runner's own environment
+    // can carry to it: the screen, and the probe's blank measurement. Kept
+    // for the launch after the local network prompt too.
+    for key in ["BENCH_SCREEN", "BENCH_BLANK"] {
+      if let value = environment[key], !value.isEmpty { app.launchEnvironment[key] = value }
+    }
     // launch() ends the app if it's running, so every run starts from a new
     // process, as the launch benchmark's do.
     app.launch()

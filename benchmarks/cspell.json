@@ -23,7 +23,7 @@
       "ignoreRegExpList": ["markdown-inline-code"]
     }
   ],
-  "// words": "The tools, metrics and app ids the harness and the apps name (bellard is QuickJS's repository, which node-mount.mjs builds): Xcode's and Android's build settings and tools, the C and Foundation functions the probe calls, launch-time metrics (TTID, TTFD), signpost names, and the Pokémon the tests use.",
+  "// words": "The tools, metrics and app ids the harness and the apps name (bellard is QuickJS's repository, which node-mount.mjs builds): Xcode's and Android's build settings and tools, the C and Foundation functions and Core Animation properties the probe calls, launch-time metrics (TTID, TTFD), signpost names, and the Pokémon the tests use.",
   "words": [
     "aapt",
     "angularnative",
@@ -106,6 +106,7 @@
     "strcmp",
     "styleext",
     "subviews",
+    "superlayer",
     "surfaceflinger",
     "swmansion",
     "thermalservice",

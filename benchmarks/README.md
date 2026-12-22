@@ -381,6 +381,48 @@ from Maven (Hermes V1's is
 `com/facebook/hermes/hermes-ios/<version>/hermes-ios-<version>-hermes-ios-release.tar.gz`)
 and set `HERMES_ENGINE_TARBALL_PATH` to it for `expo prebuild`.
 
+#### Scrolling while the app is busy
+
+The same scroll runs, with each app's own thread kept busy while the UI
+test swipes (#843): the busy Pokédex ([`SPEC.md`](SPEC.md), "Busy
+Pokédex"), named at launch with `--screen`, as the other harnesses name
+theirs. `--blank` has the probe measure how much of the list is blank in
+each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
+(`ios_scroll.BLANK_FIELDS`), so these runs go to CSVs of their own,
+`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
+chart yet. The apps are the step 5 builds: the screen is named at launch.
+
+```sh
+# Idle, with the row markers: the same list's baseline
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen angular-lynx=pokedex --screen react-lynx=pokedex \
+  --out results/ios/blank-idle-<date>-react-lynx.csv
+
+# Busy from fully drawn on: 100 ms slices of the app's own thread
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen 'angular-lynx=pokedex?busy=100' --screen 'react-lynx=pokedex?busy=100' \
+  --out results/ios/blank-busy-<date>-react-lynx.csv
+
+# Busy from the launch on: first_row_ms is each launch's first frame with a
+# row on screen. A slower start may need a longer --settle
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank --settle 6 \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen 'angular-lynx=pokedex?busy=100&from=launch' \
+  --screen 'react-lynx=pokedex?busy=100&from=launch' \
+  --out results/ios/blank-busy-launch-<date>-react-lynx.csv
+```
+
+The launch's own first frame and fully drawn with the thread busy from the
+start are `ios_launch.py --screen 'angular-lynx=pokedex?busy=100&from=launch'`
+(and the same for the rival), the Pokédex's launches on that screen. Only
+AngularLynx, ReactLynx and `react-native` (Expo 54) have the `pokedex`
+screens so far.
+
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run
 `xcodegen` there (`brew install xcodegen`) to make the project again.

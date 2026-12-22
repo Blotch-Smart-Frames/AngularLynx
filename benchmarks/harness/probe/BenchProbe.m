@@ -15,6 +15,10 @@
 // launched with BENCH_SCREEN=<screen> in its environment ("Screen", at the
 // very end), as each other app's own native code does.
 //
+// And it measures how much of a list is blank while it scrolls, for
+// ios_scroll.py's --blank, when the app is launched with BENCH_BLANK=<token>
+// in its environment ("Blank", before "Screen").
+//
 // It emits os_signpost events in the Points of Interest category, which the
 // harness reads with Instruments, as it reads fully drawn:
 //
@@ -82,12 +86,22 @@ static CFTimeInterval BenchProbeLastTick;
 
 // The sentinel colors, as 8-bit sRGB: the tap screen's box and the update
 // screen's rows switch between the first two; the third is the busy
-// screen's moving box.
+// screen's moving box; the fourth is the row marker, a 1-pt strip down each
+// row of a Pokédex launched on a `pokedex` screen ("Blank", below), near
+// enough to white that a row looks the same with it.
 static const uint8_t BenchProbeSentinels[][3] = {
     {0xFE, 0x01, 0x02},
     {0x02, 0x01, 0xFE},
     {0x01, 0xFE, 0x02},
+    {0xFE, 0xFE, 0xFD},
 };
+static const int BenchProbeMoverSentinel = 2;
+static const int BenchProbeRowSentinel = 3;
+
+// "Blank"'s, defined there: whether it's on, and what it does with a layer
+// whose background is or was the row marker.
+static const char *BenchBlankToken;
+static void BenchBlankNoteBackground(CALayer *layer, BOOL marker);
 
 // Which sentinel the color is (an index into BenchProbeSentinels), or -1.
 static int BenchProbeSentinel(CGColorRef color) {
@@ -209,15 +223,29 @@ static void BenchProbeAfterCommit(CFRunLoopObserverRef observer, CFRunLoopActivi
   BenchProbeLink.paused = NO;
 }
 
+static IMP BenchProbeSwap(Class cls, SEL selector, IMP replacement);
 static void (*BenchProbeOriginalSetBackgroundColor)(id, SEL, CGColorRef);
 static void BenchProbeSetBackgroundColor(id self, SEL _cmd, CGColorRef color) {
   BenchProbeOriginalSetBackgroundColor(self, _cmd, color);
   int sentinel = BenchProbeSentinel(color);
-  if (sentinel == 2) {
+  // Every background goes to "Blank" when it's on, a marker or not: a layer
+  // that was a row's marker and is given another color is no longer one.
+  if (BenchBlankToken != NULL) BenchBlankNoteBackground(self, sentinel == BenchProbeRowSentinel);
+  // The rest is the probe's own, which may be off when "Blank" is on.
+  if (BenchProbeLog == NULL) return;
+  if (sentinel == BenchProbeMoverSentinel) {
     if ([NSThread isMainThread]) BenchProbeWatchMover(self);
-  } else if (sentinel >= 0) {
+  } else if (sentinel >= 0 && sentinel != BenchProbeRowSentinel) {
     BenchProbeNoteChange();
   }
+}
+
+// Swaps CALayer's background setter once, for the probe, "Blank" or both,
+// whichever +load runs first.
+static void BenchProbeWatchBackgrounds(void) {
+  if (BenchProbeOriginalSetBackgroundColor != NULL) return;
+  BenchProbeOriginalSetBackgroundColor = (void *)BenchProbeSwap(
+      [CALayer class], @selector(setBackgroundColor:), (IMP)BenchProbeSetBackgroundColor);
 }
 
 static void (*BenchProbeOriginalSetAccessibilityLabel)(id, SEL, NSString *);
@@ -264,8 +292,7 @@ static IMP BenchProbeSwap(Class cls, SEL selector, IMP replacement) {
   if (enabled == NULL || strcmp(enabled, "1") != 0) return;
   BenchProbeLog = os_log_create("com.angularlynx.bench.probe", "PointsOfInterest");
 
-  BenchProbeOriginalSetBackgroundColor = (void *)BenchProbeSwap(
-      [CALayer class], @selector(setBackgroundColor:), (IMP)BenchProbeSetBackgroundColor);
+  BenchProbeWatchBackgrounds();
   BenchProbeOriginalSetAccessibilityLabel = (void *)BenchProbeSwap(
       [UIView class], @selector(setAccessibilityLabel:), (IMP)BenchProbeSetAccessibilityLabel);
   BenchProbeOriginalSendEvent = (void *)BenchProbeSwap(
@@ -546,6 +573,252 @@ static void BenchTimingWrapShell(void) {
     double delay = MAX(0, BenchTimingMemoryAt - elapsed);
     BenchTimingWriteLater(YES, delay);
   }
+}
+@end
+
+// MARK: - Blank
+//
+// How much of a list is blank while it scrolls (benchmarks/SPEC.md,
+// "Blank"), for ios_scroll.py's --blank. On only when the app is launched
+// with BENCH_BLANK=<token> in its environment: the scroll test passes it,
+// and ios_scroll.py reads it back to know the report is that launch's.
+//
+// A Pokédex launched on a `pokedex` screen draws a 1-pt strip in the row
+// marker color (the fourth sentinel) down the whole height of each row. A
+// row is drawn once its strip is in the window, so at every display link
+// tick the probe finds the scroll view the strips are in, and adds up the
+// stretches of it, top to bottom, that no strip covers. A stretch of at
+// least BenchBlankMinimumGap points is blank: a row that hasn't been built
+// yet, or the end of the rows loaded so far. Anything shorter is the gap
+// between two rows, and the borders the strip sits inside.
+//
+// It's all measured in UIKit, on the main thread, from what's in the window:
+// the list scrolls there in every app, whichever thread builds its rows, so
+// a row that the app's own thread is too busy to build shows up as blank
+// here, the same way in every framework. A row that's built but hasn't had
+// its details yet (the types) isn't blank.
+//
+// A swipe is from the list's scroll view starting to track a finger until
+// it's neither dragged nor decelerating, the interval UIKit's own scroll
+// signposts time (XCTest's scrollingAndDecelerationMetric). For each one the
+// report has:
+//
+// - duration_ms: how long it lasted, by the ticks;
+// - ticks: the display link ticks in it;
+// - blank_ticks and blank_ms: the ticks in which some of the list was blank,
+//   and their time (each tick counts from the one before, so a tick that
+//   came late counts in full);
+// - blank_max_pct: the most of the list's height blank at any tick;
+// - blank_mean_pct: the share of the list's height blank, averaged over the
+//   swipe's time.
+//
+// And first_row_ns: the wall clock at the first tick with a row in the
+// window, beside the process's start_ns (as in "Timing"), so the harness has
+// the first frame with a row on screen from the launch.
+//
+// The report is Library/Caches/bench-blank.json in the app's container,
+// written on a background queue when the first row shows and after each
+// swipe, which the harness copies off the phone after the run.
+
+// The shortest stretch with no row that counts as blank, in points: taller
+// than the 8 pt between two rows and the 1 pt borders above and below the
+// strip, and shorter than a row (about 100 pt in every app).
+static const CGFloat BenchBlankMinimumGap = 16;
+
+// The row markers' layers, weakly held (main thread only).
+static NSHashTable<CALayer *> *BenchBlankMarkers;
+static CADisplayLink *BenchBlankLink;
+static __weak UIScrollView *BenchBlankList;
+static CFTimeInterval BenchBlankLastTick;
+static uint64_t BenchBlankStart;
+static uint64_t BenchBlankFirstRow;
+// The swipe in progress, and the swipes done.
+static BOOL BenchBlankInSwipe;
+static NSUInteger BenchBlankTicks;
+static NSUInteger BenchBlankBlankTicks;
+static CFTimeInterval BenchBlankDuration;
+static CFTimeInterval BenchBlankBlankTime;
+static double BenchBlankArea;
+static double BenchBlankMax;
+static NSMutableArray<NSDictionary *> *BenchBlankSwipes;
+static dispatch_queue_t BenchBlankQueue;
+
+static void BenchBlankAddMarker(CALayer *layer, BOOL marker) {
+  if (marker) {
+    [BenchBlankMarkers addObject:layer];
+    BenchBlankLink.paused = NO;
+  } else {
+    [BenchBlankMarkers removeObject:layer];
+  }
+}
+
+static void BenchBlankNoteBackground(CALayer *layer, BOOL marker) {
+  if ([NSThread isMainThread]) {
+    // Most layers never are a marker: nothing to do for them.
+    if (marker || [BenchBlankMarkers containsObject:layer]) BenchBlankAddMarker(layer, marker);
+    return;
+  }
+  if (!marker) return;
+  // A framework that sets a background off the main thread: noted on it.
+  __weak CALayer *weakLayer = layer;
+  dispatch_async(dispatch_get_main_queue(), ^{
+    CALayer *strong = weakLayer;
+    if (strong != nil) BenchBlankAddMarker(strong, YES);
+  });
+}
+
+// Writes the report so far, off the main thread.
+static void BenchBlankWrite(void) {
+  NSMutableDictionary *report = [@{
+    @"token" : @(BenchBlankToken),
+    @"pid" : @(getpid()),
+    @"start_ns" : @(BenchBlankStart),
+    @"swipes" : [BenchBlankSwipes copy],
+  } mutableCopy];
+  if (BenchBlankFirstRow) report[@"first_row_ns"] = @(BenchBlankFirstRow);
+  dispatch_async(BenchBlankQueue, ^{
+    NSData *json = [NSJSONSerialization dataWithJSONObject:report options:0 error:NULL];
+    NSString *caches =
+        NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject;
+    [json writeToFile:[caches stringByAppendingPathComponent:@"bench-blank.json"] atomically:YES];
+  });
+}
+
+@interface BenchBlankTicker : NSObject
+@end
+
+@implementation BenchBlankTicker
+- (void)tick:(CADisplayLink *)link {
+  CFTimeInterval interval = BenchBlankLastTick > 0 ? link.timestamp - BenchBlankLastTick
+                                                   : link.targetTimestamp - link.timestamp;
+  BenchBlankLastTick = link.timestamp;
+
+  // Each visible marker's span, top to bottom in the window, in the first
+  // scroll view one is in (the list).
+  UIScrollView *list = nil;
+  UIWindow *window = nil;
+  NSMutableArray<NSValue *> *spans = [NSMutableArray array];
+  for (CALayer *layer in BenchBlankMarkers) {
+    BOOL visible = YES;
+    UIScrollView *scroll = nil;
+    UIWindow *host = nil;
+    for (CALayer *l = layer; l != nil; l = l.superlayer) {
+      if (l.hidden || l.opacity <= 0.01) {
+        visible = NO;
+        break;
+      }
+      id delegate = l.delegate;
+      if (scroll == nil && [delegate isKindOfClass:[UIScrollView class]]) scroll = delegate;
+      if ([delegate isKindOfClass:[UIWindow class]]) {
+        host = delegate;
+        break;
+      }
+    }
+    if (!visible || host == nil || scroll == nil) continue;
+    if (list == nil) {
+      list = scroll;
+      window = host;
+    } else if (scroll != list) {
+      continue;
+    }
+    CGRect rect = [layer convertRect:layer.bounds toLayer:host.layer];
+    if (!CGRectIntersectsRect(rect, host.bounds)) continue;
+    [spans addObject:[NSValue valueWithCGPoint:CGPointMake(CGRectGetMinY(rect), CGRectGetMaxY(rect))]];
+  }
+  if (spans.count > 0 && BenchBlankFirstRow == 0) {
+    BenchBlankFirstRow = clock_gettime_nsec_np(CLOCK_REALTIME);
+    BenchBlankWrite();
+  }
+  // A list whose rows are all blank has no marker in it to find it by: the
+  // one found last, while it's still in a window.
+  if (list == nil) {
+    list = BenchBlankList;
+    window = list.window;
+  }
+  if (list == nil || window == nil) return;
+  BenchBlankList = list;
+
+  BOOL moving = list.isTracking || list.isDragging || list.isDecelerating;
+  if (!moving) {
+    if (!BenchBlankInSwipe) return;
+    BenchBlankInSwipe = NO;
+    [BenchBlankSwipes addObject:@{
+      @"duration_ms" : @(BenchBlankDuration * 1000),
+      @"ticks" : @(BenchBlankTicks),
+      @"blank_ticks" : @(BenchBlankBlankTicks),
+      @"blank_ms" : @(BenchBlankBlankTime * 1000),
+      @"blank_max_pct" : @(BenchBlankMax * 100),
+      @"blank_mean_pct" : @(BenchBlankDuration > 0 ? BenchBlankArea / BenchBlankDuration * 100 : 0),
+    }];
+    BenchBlankWrite();
+    return;
+  }
+  if (!BenchBlankInSwipe) {
+    BenchBlankInSwipe = YES;
+    BenchBlankTicks = 0;
+    BenchBlankBlankTicks = 0;
+    BenchBlankDuration = 0;
+    BenchBlankBlankTime = 0;
+    BenchBlankArea = 0;
+    BenchBlankMax = 0;
+  }
+
+  // The list's part of the window, and the stretches of it no row covers.
+  CGRect visible = CGRectIntersection([list convertRect:list.bounds toView:nil], window.bounds);
+  CGFloat height = CGRectGetHeight(visible);
+  if (CGRectIsNull(visible) || height <= 0) return;
+  [spans sortUsingComparator:^NSComparisonResult(NSValue *a, NSValue *b) {
+    CGFloat ay = a.CGPointValue.x, by = b.CGPointValue.x;
+    return ay < by ? NSOrderedAscending : ay > by ? NSOrderedDescending : NSOrderedSame;
+  }];
+  CGFloat blank = 0;
+  CGFloat covered = CGRectGetMinY(visible);
+  for (NSValue *span in spans) {
+    CGPoint s = span.CGPointValue;
+    if (s.x - covered >= BenchBlankMinimumGap) blank += MIN(s.x, CGRectGetMaxY(visible)) - covered;
+    covered = MAX(covered, s.y);
+    if (covered >= CGRectGetMaxY(visible)) break;
+  }
+  if (CGRectGetMaxY(visible) - covered >= BenchBlankMinimumGap) blank += CGRectGetMaxY(visible) - covered;
+  double fraction = MAX(0, MIN(1, blank / height));
+
+  BenchBlankTicks++;
+  BenchBlankDuration += interval;
+  if (fraction > 0) {
+    BenchBlankBlankTicks++;
+    BenchBlankBlankTime += interval;
+  }
+  BenchBlankArea += fraction * interval;
+  BenchBlankMax = MAX(BenchBlankMax, fraction);
+}
+@end
+
+static BenchBlankTicker *BenchBlankTickerInstance;
+
+@interface BenchBlank : NSObject
+@end
+
+@implementation BenchBlank
++ (void)load {
+  const char *token = getenv("BENCH_BLANK");
+  if (token == NULL || token[0] == '\0') return;
+  BenchBlankMarkers = [NSHashTable weakObjectsHashTable];
+  BenchBlankSwipes = [NSMutableArray array];
+  BenchBlankStart = BenchTimingProcessStart();
+  BenchBlankQueue = dispatch_queue_create(
+      "com.angularlynx.bench.blank",
+      dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+  BenchBlankTickerInstance = [BenchBlankTicker new];
+  BenchBlankLink = [CADisplayLink displayLinkWithTarget:BenchBlankTickerInstance
+                                               selector:@selector(tick:)];
+  // Every frame the app may draw, as the probe's own link (above).
+  BenchBlankLink.preferredFrameRateRange = CAFrameRateRangeMake(60, 120, 120);
+  // Until the first marker: an app without them pays for no ticks.
+  BenchBlankLink.paused = YES;
+  [BenchBlankLink addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+  // Last, so the setter never sees the token before the table is there.
+  BenchBlankToken = token;
+  BenchProbeWatchBackgrounds();
 }
 @end
 

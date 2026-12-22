@@ -1501,7 +1501,14 @@ def check_app(args, device, app, bundle_id, checked, work):
             recording.stop()
     if not recording:
         return launches
-    data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+    try:
+        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+    except Exception as error:  # noqa: BLE001 - xctrace's errors, and its XML's
+        # Kept out of the work folder, which the check removes as it stops:
+        # the recording is all there is to look into, or to export again.
+        kept = os.path.join(tempfile.mkdtemp(prefix="ios-cross-check-kept-"), os.path.basename(recording.trace))
+        shutil.move(recording.trace, kept)
+        raise SystemExit(f"exporting {app}'s trace failed ({error}): it's kept at {kept}") from error
     shutil.rmtree(recording.trace, ignore_errors=True)
     return [
         (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})

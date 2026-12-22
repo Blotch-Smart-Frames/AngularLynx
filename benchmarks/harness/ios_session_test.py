@@ -459,6 +459,19 @@ class CrossCheckTest(unittest.TestCase):
             "angular-lynx pokedex run 1 (no timing in the app's), react-native pokedex run 1 (no timing in the app's)",
         )
 
+    def test_a_failed_export_keeps_its_trace(self):
+        # The check stops, and removes its work folder, but the recording
+        # it couldn't export is kept to look into or export again.
+        error = subprocess.CalledProcessError(1, ["xcrun", "xctrace", "export"])
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), export_error=error)
+        message = str(raised.exception)
+        self.assertTrue(message.startswith("exporting angular-lynx's trace failed ("), message)
+        kept = message.rsplit("it's kept at ", 1)[1]
+        self.addCleanup(ios_session.shutil.rmtree, os.path.dirname(kept), True)
+        self.assertEqual(os.path.basename(kept), "angular-lynx.trace")
+        self.assertTrue(os.path.isdir(kept))
+
     def test_a_recording_is_saved_when_a_launch_fails(self):
         log = []
         phone = self.phone(launched=[RuntimeError("devicectl failed")])

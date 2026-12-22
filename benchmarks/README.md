@@ -227,6 +227,8 @@ screens or runs at a time. The check fails, after printing what it found,
 unless both the app and its trace time every launch (fully drawn, and the
 mount on a mount screen), so a trace that dropped some, kept a launch without
 its marks, or a report that didn't come can't pass for a check that agrees.
+If exporting an app's trace fails, the check stops and keeps that trace,
+saying where, to look into or export again with `xcrun xctrace export`.
 
 It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
 starts the process suspended while it attaches, so the kernel's start time

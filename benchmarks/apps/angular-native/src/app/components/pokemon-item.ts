@@ -2,11 +2,18 @@ import { Component, computed, inject, input } from '@angular/core';
 import { Text, TouchableOpacity, View } from '@ng-native/components';
 import { NativeNavigation } from '@ng-native/router';
 import { injectQuery } from '@tanstack/angular-query-experimental';
+import { SENTINEL_ROW, pokedexBench } from '../bench/busy-pokedex.ts';
 import { capitalize, typeColor, type Pokemon } from '../data/pokemon.ts';
 import { PokemonApi } from '../data/pokemon-api.ts';
 import { openPokemon } from '../pages/open-pokemon.ts';
 import { FavoriteButton } from './favorite-button.ts';
 import { PokemonImage } from './pokemon-image.ts';
+
+/**
+ * The row marker's color on a `pokedex` launch, or null: read once, as the module loads, so a row
+ * pays nothing for it.
+ */
+const ROW_MARKER = pokedexBench() ? SENTINEL_ROW : null;
 
 /**
  * The reference's PokemonItem: a card that fetches its own Pokémon for the type dots.
@@ -24,6 +31,11 @@ import { PokemonImage } from './pokemon-image.ts';
       [testID]="'pokemon_tile_' + pokemon().id"
       (press)="open()"
     >
+      @if (marker) {
+        <!-- The probe's row marker, on a benchmark launch that measures how much of the list is
+             blank (bench/busy-pokedex.ts). -->
+        <view class="marker" [style.backgroundColor]="marker"></view>
+      }
       <view class="image">
         <app-pokemon-image [uri]="pokemon().imageUrl" [size]="56" />
       </view>
@@ -70,6 +82,13 @@ import { PokemonImage } from './pokemon-image.ts';
       border-width: 1px;
       border-color: #e3e3e3;
       background-color: #fff;
+    }
+    .marker {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 1px;
     }
     .image {
       width: 64px;
@@ -126,6 +145,7 @@ export class PokemonItem {
     capitalize(this.pokemon().name || (this.detail.data()?.name ?? '')),
   );
   protected readonly color = typeColor;
+  protected readonly marker = ROW_MARKER;
 
   protected open(): void {
     openPokemon(this.#nav, this.pokemon().id);

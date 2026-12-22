@@ -195,14 +195,16 @@ link, `{scheme}://bench/mount?kind=...&count=...`.
   sorts or formats a lot would. It shows what a busy handler costs a running
   animation.
 
-- **Busy Pokédex** (`pokedex?busy=<ms>&from=<drawn|launch>`; AngularLynx,
-  ReactLynx and React Native's Expo 54 app so far): the Pokédex itself, the
+- **Busy Pokédex** (`pokedex?busy=<ms>&from=<drawn|launch>`; every app):
+  the Pokédex itself, the
   tabs and all, with two changes. Each row draws a row marker, a 1px strip
   in `#FEFEFD` (the probe's fourth sentinel, near enough to white not to
   show) down its left edge, from its top to its bottom, so the probe can tell
   a row that's drawn from a blank stretch of the list ("Blank", below). And
   the app keeps its own thread busy: slices of `busy` ms of the thread doing
-  nothing else, each started by a `setTimeout(…, 0)`, so whatever was
+  nothing else, each started by a `setTimeout(…, 0)` (`Timer.run` in
+  Flutter; the web view holds a timer set from a timer, a few deep, to 4 ms
+  at least, as the HTML standard has browsers do), so whatever was
   waiting for the thread runs between two (a row the list asks for, a
   response, a scroll event), until the process ends. They start once the
   Pokédex is fully drawn (`from=drawn`, the default), while the scroll test
@@ -215,9 +217,29 @@ link, `{scheme}://bench/mount?kind=...&count=...`.
   runs the whole app and builds each row the list asks for; the background
   thread in ReactLynx, which runs React and the app's code, while the main
   thread, which applies React's changes to the elements, stays free; React
-  Native's JavaScript thread. In every app the list scrolls on the UI thread,
-  which isn't busy, so a busy app shows less as hitches than as rows that
-  are late or blank.
+  Native's JavaScript thread in both Expo apps and in Angular Native, which
+  runs Angular and its renderer there; the main thread of the web view's
+  content process in Ionic, which runs the page's JavaScript, layout and
+  painting, while the web view scrolls in the app's own process. In those
+  apps the list scrolls on the UI thread, which isn't busy, so a busy app
+  shows less as hitches than as rows that are late or blank. NativeScript
+  and Flutter are the exceptions: NativeScript runs its JavaScript on the
+  UI thread itself, and Flutter its Dart (the Flutter app's README,
+  "Marks"), so their slices stop the
+  thread the list scrolls on, and a busy app hitches. That also stops
+  XCTest, which waits for the app's main thread to be idle before each of
+  its swipes, and the probe's first row (below), timed when the main run
+  loop goes to sleep, which a thread with a slice always due never does:
+  `ios_scroll.py` can't run these two apps' busy screens yet.
+
+  Each row's marker is a view of its own, as the probe needs ("Blank",
+  below), except in two apps. Ionic's rows are the web view's DOM, painted
+  into its tiles, so its marker is promoted to a layer of its own
+  (`will-change: transform`), which WebKit draws in the app's process as a
+  plain color layer, the probe seeing its background as a native view's.
+  Flutter paints every row, the marker too, into its own Metal layer,
+  which the probe can't see into, and its `ListView` isn't a
+  `UIScrollView`: its blank columns stay empty.
 
 ReactLynx builds each of those three screens twice: with its default
 `bindtap`, which runs on the background thread and changes the screen
@@ -326,7 +348,10 @@ in whole microseconds: Instruments shows a `%f` to four decimals.
 `BENCH_BLANK=<token>` (the scroll test passes it, and only that). At every
 display link tick, the probe takes the row markers of the busy Pokédex
 (above) that are in the window, finds the scroll view they're in (the list:
-Lynx's `<list>` and React Native's `FlatList` are both a `UIScrollView`),
+Lynx's `<list>`, React Native's `FlatList`, NativeScript's `ListView` (a
+`UITableView`) and the Ionic app's scrolling `<div>` (a scroll view WebKit
+makes in the app's process) are each a `UIScrollView`; Flutter's list isn't,
+and its markers aren't layers, so it has no blank columns),
 and adds up the stretches of the list's visible height, top to bottom, that
 no marker covers. A stretch of 16 pt or more is blank: a row that isn't
 built yet, or the end of the rows loaded so far. Anything shorter is the 8 pt

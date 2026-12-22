@@ -424,7 +424,7 @@ each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
 `blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
 chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
 named at launch, but with the rival these runs compare (ReactLynx below, or
-`react-native`, the Expo 54 app).
+any other app, built as step 5 builds it).
 
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
@@ -456,9 +456,12 @@ python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank --settle 6 \
 
 The launch's own first frame and fully drawn with the thread busy from the
 start are `ios_launch.py --screen 'angular-lynx=pokedex?busy=100&from=launch'`
-(and the same for the rival), the Pokédex's launches on that screen. Only
-AngularLynx, ReactLynx and `react-native` (Expo 54) have the `pokedex`
-screens so far.
+(and the same for the rival), the Pokédex's launches on that screen. Every
+app has the `pokedex` screens, but not every app can be measured on them
+yet ([`SPEC.md`](SPEC.md), "Busy Pokédex"): Flutter's blank columns stay
+empty, since the probe can't see its rows, and NativeScript and Flutter run
+their app's code on the main thread, so the busy screen stops the XCTest
+swipes and the probe's first row there.
 
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run

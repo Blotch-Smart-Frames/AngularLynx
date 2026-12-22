@@ -2,7 +2,11 @@ import ListEmpty from '@/components/ListEmpty';
 import PokemonList from '@/components/PokemonList';
 import TabScreenFrame from '@/components/TabScreenFrame';
 import { usePokemonList } from '@/lib/hooks/usePokemonList';
-import { reportFullyDrawn } from '@/modules/app-startup-module';
+import { startBusy } from '@/lib/bench';
+import {
+  launchPokedexBench,
+  reportFullyDrawn,
+} from '@/modules/app-startup-module';
 import { useEffect, useMemo } from 'react';
 
 export default function Index() {
@@ -13,6 +17,10 @@ export default function Index() {
     if (pokemon.isSuccess) {
       requestAnimationFrame(() => {
         reportFullyDrawn();
+        // The busy Pokédex's slices, once it's drawn (lib/bench.ts), on the
+        // JavaScript thread's next turn.
+        const bench = launchPokedexBench();
+        if (bench?.from === 'drawn') startBusy(bench.busy);
       });
     }
   }, [pokemon.isSuccess]);

@@ -130,6 +130,16 @@ the web app was built with: `BENCH_SCREEN` set when the web app is built, such a
 `BENCH_SCREEN='mount?kind=view&count=1500' node scripts/build.mjs`, then the same `xcodebuild`.
 `kind` is `view`, `text` or `image`, and `count` any number (the benchmark uses 1500 and 5000).
 
+### The busy Pokédex
+
+A `pokedex` screen (`pokedex?busy=100`, `../../SPEC.md`, "Busy Pokédex") opens on the tabs as a
+plain launch does, with a row marker in each of the Pokédex's rows (`src/app/components/pokemon-item.ts`)
+and the page's JavaScript thread kept busy in slices (`src/app/data/bench.ts`): from fully drawn
+(`src/app/pages/pokedex.ts`), or before Angular bootstraps (`from=launch`, `src/main.ts`), for
+`ios_scroll.py --blank`. The marker has a layer of its own (`will-change: transform`), which WebKit
+draws in the app's process as a plain color layer, so the probe sees it as it sees a native view;
+the rest of the row is painted into the web view's tiles.
+
 ### Android
 
 `npm install @capacitor/android@9.0.0` (it isn't a dependency, since the benchmark is iOS-only), then

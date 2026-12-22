@@ -71,9 +71,11 @@ probe measure how much of the list is blank in each swipe (BenchProbe.m,
 - probe_scroll_ms: how long the probe saw the list move in the swipe, which
   should be about scroll_ms, UIKit's own signposts' time.
 
-Only the Lynx apps and React Native's Expo 54 app (react-native) have the
-`pokedex` screens so far; an app without them opens on its plain Pokédex
-and draws no row, so its blank columns stay empty.
+Every app has the `pokedex` screens. Flutter's rows aren't layers the probe
+can see, and its list isn't a UIScrollView, so its blank columns stay
+empty. NativeScript and Flutter run the app's code on the main thread, which
+XCTest waits to be idle before each swipe, so their busy screens stall the
+run (SPEC.md, "Busy Pokédex").
 
 --simulator runs it on a booted Simulator instead, with --device its UDID,
 for checking the apps and the harness: the Simulator's numbers aren't the

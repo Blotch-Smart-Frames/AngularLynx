@@ -204,7 +204,8 @@ link, `{scheme}://bench/mount?kind=...&count=...`.
   the app keeps its own thread busy: slices of `busy` ms of the thread doing
   nothing else, each started by a `setTimeout(…, 0)` (`Timer.run` in
   Flutter; the web view holds a timer set from a timer, a few deep, to 4 ms
-  at least, as the HTML standard has browsers do), so whatever was
+  at least, as the HTML standard has browsers do), except the first of a
+  `from=launch` run, which runs at once, so whatever was
   waiting for the thread runs between two (a row the list asks for, a
   response, a scroll event), until the process ends. They start once the
   Pokédex is fully drawn (`from=drawn`, the default), while the scroll test

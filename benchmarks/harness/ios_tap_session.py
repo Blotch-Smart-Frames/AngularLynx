@@ -12,10 +12,10 @@ benchmark's screen, named in its environment (BENCH_SCREEN).
 - first-tap: the Pokédex, a launch that names no screen.
 
 `--handler main-thread` launches ReactLynx's screens with its main-thread
-handlers (`tap?handler=main-thread`, SPEC.md); the Pokédex has none, so that
-session skips the first tap. AngularLynx is installed as
-com.angularlynx.bench.angularlynx and the rival as com.angularlynx.bench.rival,
-as for the mount benchmark, and the results are appended to
+handlers (`tap?handler=main-thread`, SPEC.md), and its Pokédex with a
+main-thread heart (`?handler=main-thread`) for the first tap. AngularLynx is
+installed as com.angularlynx.bench.angularlynx and the rival as
+com.angularlynx.bench.rival, as for the mount benchmark, and the results are appended to
 ../results/ios/<bench>-<date>-<rival>[-main-thread].csv.
 """
 
@@ -40,19 +40,13 @@ def build(app, bundle_id):
 
 
 def plan(benches, handler):
-    """Each benchmark to run, as (bench, the rival's --screen or None), and
-    the ones skipped: with a handler other than the default, the rival opens
-    each screen with it, and the Pokédex, which has none, is skipped."""
-    runs, skipped = [], []
-    for bench in benches:
-        screen = BENCHES[bench]
-        if handler == "default":
-            runs.append((bench, None))
-        elif not screen:
-            skipped.append(bench)
-        else:
-            runs.append((bench, f"{screen}?handler={handler}"))
-    return runs, skipped
+    """Each benchmark to run, as (bench, the rival's --screen or None): with a
+    handler other than the default, the rival opens each screen with it. The
+    Pokédex, a launch that names no screen, takes it too, as `?handler=...`:
+    ReactLynx's has a main-thread heart, which the first tap taps."""
+    if handler == "default":
+        return [(bench, None) for bench in benches]
+    return [(bench, f"{BENCHES[bench]}?handler={handler}") for bench in benches]
 
 
 def tap_command(args, bench, ours, theirs, rival, rival_screen, out):
@@ -78,13 +72,14 @@ def main():
     parser.add_argument("--runs", type=int, default=10, help="launches per app and benchmark")
     parser.add_argument("--benches", default=",".join(BENCHES), help="which, comma-separated")
     args = parser.parse_args()
+    # Only ReactLynx builds its screens with other handlers: another rival
+    # would open its ordinary screens, and its results be labeled with the
+    # handler all the same.
+    if args.handler != "default" and args.rival != "react-lynx":
+        parser.error(f"--handler {args.handler} is only built for react-lynx")
     date = datetime.date.today().isoformat()
     rival = args.rival if args.handler == "default" else f"{args.rival}-{args.handler}"
-    runs, skipped = plan(args.benches.split(","), args.handler)
-    for bench in skipped:
-        print(f"== {bench}: skipped, the Pokédex has no {args.handler} handlers", flush=True)
-    if not runs:
-        return
+    runs = plan(args.benches.split(","), args.handler)
     # One build of each app runs every benchmark, each launch naming its
     # screen.
     print("== building", flush=True)

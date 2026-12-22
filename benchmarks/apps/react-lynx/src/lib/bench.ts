@@ -1,3 +1,5 @@
+import { createContext } from '@lynx-js/react';
+
 // The colors the benchmark's probe watches for (benchmarks/harness/probe):
 // a native view's background set to one of them is a change the harness
 // times. Nothing else in the app uses them.
@@ -15,6 +17,15 @@ export type Handler = 'default' | 'main-thread';
 
 export const handlerOf = (params: Record<string, string>): Handler =>
   params.handler === 'main-thread' ? 'main-thread' : 'default';
+
+/**
+ * The Pokédex's handlers, for the first-tap benchmark (SPEC.md,
+ * "Benchmark screens"): a launch screen that names no screen but a handler,
+ * `?handler=main-thread`, opens the tabs with a main-thread heart on each
+ * row (components/FavoriteButton.tsx). A context, as the tabs are several
+ * components away from the row's heart.
+ */
+export const HandlerContext = createContext<Handler>('default');
 
 /** The busy screen's moving box, which the probe follows frame by frame. */
 export const SENTINEL_MOVER = '#01fe02';

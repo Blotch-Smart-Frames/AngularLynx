@@ -196,6 +196,10 @@ through React's state, and with `handler=main-thread` (`tap?handler=main-thread`
 a `main-thread:bindtap` whose `'main thread'` function sets the boxes' colors
 (`setStyleProperty`) and the texts (`setAttribute('text', …)` on each
 `<text>`'s `<raw-text>`) on the elements itself, which is what a ReactLynx app does when a tap has to answer at once.
+Its Pokédex has the same two builds for the first tap (below): with
+`?handler=main-thread`, a launch screen that names no screen, each row's
+heart is a `main-thread:catchtap` that swaps the heart's accessibility label and icon
+(`setAttribute`) itself, then saves the favorite it drew on the background thread.
 
 - **Rows** (`rows`, AngularLynx and Angular Native only): Angular Native's
   own renderer benchmark, from its repository's canary app
@@ -250,7 +254,9 @@ ReactLynx's (issue #1436). For the same reason both Lynx apps open on a
 white launch screen in dark mode too, which their light list follows
 without a recolor. The harness gives the first change to the last touch
 before its commit: right while an app answers faster than the taps come,
-and a lower bound when a late answer to one tap lands after the next.
+and a lower bound when a late answer to one tap lands after the next. With
+`--handler main-thread` (`ios_tap_session.py`), ReactLynx's Pokédex is the
+one with main-thread hearts.
 
 The tapper skips a tap, and logs it, when the app isn't in front or a
 notification banner is down: XCTest taps the screen at a point, whatever is

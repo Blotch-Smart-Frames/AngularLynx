@@ -45,7 +45,7 @@ final class ScrollBench: XCTestCase {
     print("BENCH_CONDITIONS thermal=\(thermal)")
 
     let app = XCUIApplication(bundleIdentifier: bundleID)
-    let busy = Self.isBusy(screen: environment["BENCH_SCREEN"])
+    let busy = try Self.isBusy(screen: environment["BENCH_SCREEN"])
     if busy { try Self.skipIdleWaits(for: bundleID) }
     // What the app reads at launch, which only the runner's own environment
     // can carry to it: the screen, and the probe's blank measurement and
@@ -115,6 +115,10 @@ final class ScrollBench: XCTestCase {
       // A busy run swipes the screen, not the app, so XCTest no longer
       // checks that nothing covers the app: the run fails instead of
       // measuring a swipe that went elsewhere (inTheWay).
+      // The run loop first: XCTest learns of the app's state there, so after
+      // a Thread.sleep `app.state` could still say it's in front (Tapper's
+      // wait).
+      if busy { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
       if busy, let reason = Self.inTheWay(of: app, springboard: springboard) {
         XCTFail("\(bundleID) can't take the swipe: \(reason)")
       } else {
@@ -127,8 +131,13 @@ final class ScrollBench: XCTestCase {
       // swipe's touches between two slices, so its drag went on for about
       // 2 s after the finger lifted, and the list came to rest 4.5-5.5 s
       // after the swipe on the Simulator, past a 4 s window, which XCTest
-      // then measured none of (issue #1639).
-      Thread.sleep(forTimeInterval: busy ? 8 : 4)
+      // then measured none of (issue #1639). A busy run waits on the run
+      // loop, so the next swipe's inTheWay sees the app's state as it is.
+      if busy {
+        RunLoop.current.run(until: Date().addingTimeInterval(8))
+      } else {
+        Thread.sleep(forTimeInterval: 4)
+      }
       stopMeasuring()
     }
     attachScreenshot(named: "after")
@@ -194,10 +203,21 @@ final class ScrollBench: XCTestCase {
 
   /// Whether the screen keeps the app's own thread busy: the busy Pokédex,
   /// `pokedex?busy=<ms>` with more than 0 ms (benchmarks/SPEC.md, "Busy
-  /// Pokédex"), which every app reads as a number.
-  static func isBusy(screen: String?) -> Bool {
-    guard let screen, let items = URLComponents(string: screen)?.queryItems else { return false }
-    let busy = items.last { $0.name == "busy" }?.value.flatMap(Double.init) ?? 0
+  /// Pokédex"), which every app reads as a number. It reads the value as
+  /// written and refuses a percent-encoded one: the apps don't all decode it
+  /// (NativeScript's parsePokedexBench doesn't), so `busy=%31%30%30` would
+  /// leave one app idle while this runner swiped it as a busy one.
+  static func isBusy(screen: String?) throws -> Bool {
+    guard let screen, let items = URLComponents(string: screen)?.percentEncodedQueryItems else {
+      return false
+    }
+    guard let value = items.last(where: { $0.name == "busy" })?.value else { return false }
+    if value.contains("%") {
+      throw NSError(
+        domain: "ScrollBench", code: 2,
+        userInfo: [NSLocalizedDescriptionKey: "BENCH_SCREEN's busy must be a plain number, not \(value)"])
+    }
+    let busy = Double(value) ?? 0
     return busy.isFinite && busy > 0
   }
 

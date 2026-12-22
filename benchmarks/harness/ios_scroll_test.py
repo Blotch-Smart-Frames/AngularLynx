@@ -1,6 +1,10 @@
-"""Tests for how ios_scroll.py reads the probe's blank report into each
-swipe's columns, the screens its runs name, and the CSVs it appends to
-(python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
+#!/usr/bin/env python3
+"""Tests for ios_scroll.py: its reading of the scroll test's metrics and of
+the probe's blank report into each swipe's columns, the screens its runs
+name, and the CSVs it appends to.
+
+    python3 -m unittest discover -s benchmarks/harness -p '*_test.py'
+"""
 
 import os
 import sys
@@ -10,6 +14,103 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ios_scroll  # noqa: E402
+
+UIKIT = "com.apple.dt.XCTMetric_OSSignpost-Scroll_DraggingAndDeceleration"
+# XCTest names a custom signpost metric for the signpost's name alone, as the
+# Flutter app's run on the Simulator showed: XCTMetric_OSSignpost-Scroll.
+APP = "com.apple.dt.XCTMetric_OSSignpost-Scroll"
+CPU = "com.apple.dt.XCTMetric_CPU-com.angularlynx.bench.flutter"
+
+
+def results(*metrics):
+    """xcresulttool's metrics for one test run, from (identifier, values)."""
+    return [{"testRuns": [{"metrics": [{"identifier": i, "measurements": v} for i, v in metrics]}]}]
+
+
+class SwipeMetricsTest(unittest.TestCase):
+    def test_a_scroll_view_apps_swipes_come_from_uikit(self):
+        rows = ios_scroll.swipe_metrics(
+            results(
+                (f"{UIKIT}.duration", [2.5, 2.4]),
+                (f"{UIKIT}.animation.frame.rate", [85.0, 86.0]),
+                (f"{UIKIT}.animation.hitch.time.ratio", [1.5, 0.0]),
+                (f"{CPU}.time", [0.9, 0.8]),
+            )
+        )
+        self.assertEqual(
+            rows,
+            [
+                {"scroll_ms": "2500.0", "fps": "85.0", "hitch_ratio": "1.5", "cpu_ms": "900.0"},
+                {"scroll_ms": "2400.0", "fps": "86.0", "hitch_ratio": "0.0", "cpu_ms": "800.0"},
+            ],
+        )
+
+    def test_an_app_uikit_never_signposted_takes_its_own_signposts(self):
+        # Flutter's: its list isn't a UIScrollView, so only its own
+        # animation interval has the swipe, in the same columns.
+        rows = ios_scroll.swipe_metrics(
+            results(
+                (f"{APP}.duration", [2.833]),
+                (f"{APP}.animation.frame.rate", [80.0]),
+                (f"{APP}.animation.hitch.number", [2.0]),
+                (f"{APP}.animation.hitches.total.duration", [16.7]),
+                (f"{APP}.animation.hitch.time.ratio", [5.9]),
+                (f"{CPU}.time", [1.432]),
+            )
+        )
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "scroll_ms": "2833.0",
+                    "fps": "80.0",
+                    "hitches": "2.0",
+                    "hitch_ms": "16.7",
+                    "hitch_ratio": "5.9",
+                    "cpu_ms": "1432.0",
+                }
+            ],
+        )
+
+    def test_uikit_wins_and_a_check_keeps_both(self):
+        metrics = results(
+            (f"{UIKIT}.duration", [2.5]),
+            (f"{UIKIT}.animation.frame.rate", [85.0]),
+            (f"{APP}.duration", [2.51]),
+            (f"{APP}.animation.frame.rate", [84.0]),
+        )
+        self.assertEqual(ios_scroll.swipe_metrics(metrics), [{"scroll_ms": "2500.0", "fps": "85.0"}])
+        self.assertEqual(
+            ios_scroll.swipe_metrics(metrics, check=True),
+            [{"scroll_ms": "2500.0", "fps": "85.0", "app_scroll_ms": "2510.0", "app_fps": "84.0"}],
+        )
+
+    def test_a_check_leaves_a_swipe_uikit_missed_blank(self):
+        # The second swipe has only the app's interval: in a check, the
+        # usual columns stay UIKit's, so it reads as missed, not as agreeing.
+        metrics = results(
+            (f"{UIKIT}.duration", [2.5]),
+            (f"{APP}.duration", [2.51, 2.4]),
+        )
+        self.assertEqual(
+            ios_scroll.swipe_metrics(metrics, check=True),
+            [{"scroll_ms": "2500.0", "app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}],
+        )
+
+    def test_the_apps_interval_replaces_every_uikit_column_without_a_duration(self):
+        metrics = results(
+            (f"{UIKIT}.animation.frame.rate", [60.0]),
+            (f"{UIKIT}.animation.hitch.number", [4.0]),
+            (f"{APP}.duration", [2.4]),
+            (f"{APP}.animation.frame.rate", [80.0]),
+        )
+        self.assertEqual(ios_scroll.swipe_metrics(metrics), [{"scroll_ms": "2400.0", "fps": "80.0"}])
+
+    def test_the_check_columns_are_the_apps_scroll_columns(self):
+        self.assertEqual(ios_scroll.CHECK_FIELDS, [f"app_{field}" for field in ios_scroll.SCROLL_FIELDS])
+        self.assertTrue(set(ios_scroll.SCROLL_FIELDS) <= set(ios_scroll.FIELDS))
+
+
 
 
 def swipe(blank_ms, duration_ms=2500.0, blank_max_pct=0.0, blank_mean_pct=0.0):
@@ -73,40 +174,75 @@ class ScreensTest(unittest.TestCase):
 
 
 class RunOnceTest(unittest.TestCase):
-    def env(self, app_env):
-        """The environment run_once() gives xcodebuild, with a busy screen,
-        a blank token and a settle time left in the shell."""
+    """run_once() on a fake xcodebuild, with the metrics it would read, and
+    a busy screen, a blank token, a settle time and the scroll check left in
+    the shell."""
+
+    LEFT = {
+        "TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=500",
+        "TEST_RUNNER_BENCH_BLANK": "old",
+        "TEST_RUNNER_BENCH_SETTLE": "9",
+        "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
+    }
+
+    def run_once(self, rows=({"scroll_ms": "2500.0"},), check=False, app_env=None):
         done = mock.Mock(returncode=0, stdout="BENCH_CONDITIONS thermal=Nominal", stderr="")
-        left = {"TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=500", "TEST_RUNNER_BENCH_BLANK": "old", "TEST_RUNNER_BENCH_SETTLE": "9"}
         with (
             mock.patch.object(ios_scroll.subprocess, "run", return_value=done) as run,
-            mock.patch.object(ios_scroll, "read_metrics", return_value=[{"scroll_ms": "2500.0"}]),
-            mock.patch.dict(os.environ, left),
+            mock.patch.object(ios_scroll, "read_metrics", return_value=list(rows)),
+            mock.patch.dict(os.environ, self.LEFT),
         ):
-            ios_scroll.run_once("udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", app_env)
-        return {key: value for key, value in run.call_args.kwargs["env"].items() if key in left}
+            result = ios_scroll.run_once(
+                "udid", "x.xctestrun", "com.example", 3, tempfile.gettempdir(), "app", app_env, check=check
+            )
+        env = run.call_args.kwargs["env"]
+        return result, {key: value for key, value in env.items() if key in self.LEFT}
 
     def test_a_run_clears_launch_settings_left_in_the_shell(self):
         self.assertEqual(
-            self.env(None),
-            {"TEST_RUNNER_BENCH_SCREEN": "", "TEST_RUNNER_BENCH_BLANK": "", "TEST_RUNNER_BENCH_SETTLE": ""},
+            self.run_once()[1],
+            {
+                "TEST_RUNNER_BENCH_SCREEN": "",
+                "TEST_RUNNER_BENCH_BLANK": "",
+                "TEST_RUNNER_BENCH_SETTLE": "",
+                "TEST_RUNNER_BENCH_SCROLL_CHECK": "0",
+            },
         )
 
     def test_a_run_sets_the_ones_it_names(self):
         self.assertEqual(
-            self.env({"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t"}),
-            {"TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=100", "TEST_RUNNER_BENCH_BLANK": "t", "TEST_RUNNER_BENCH_SETTLE": ""},
+            self.run_once(check=True, app_env={"BENCH_SCREEN": "pokedex?busy=100", "BENCH_BLANK": "t"})[1],
+            {
+                "TEST_RUNNER_BENCH_SCREEN": "pokedex?busy=100",
+                "TEST_RUNNER_BENCH_BLANK": "t",
+                "TEST_RUNNER_BENCH_SETTLE": "",
+                "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
+            },
         )
+
+    def test_a_check_keeps_a_run_only_the_app_measured(self):
+        rows = [{"app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}]
+        self.assertEqual(self.run_once(rows, check=True)[0], (rows, "Nominal"))
+        with self.assertRaises(ios_scroll.NoScroll):
+            self.run_once(rows, check=False)
+
+    def test_a_run_with_neither_duration_measured_nothing(self):
+        with self.assertRaises(ios_scroll.NoScroll):
+            self.run_once([{"cpu_ms": "900.0"}], check=True)
 
 
 class HeaderTest(unittest.TestCase):
     def test_a_csv_with_other_columns_is_refused(self):
+        # A --check run's rows appended under a plain run's header (or the
+        # other way round) would put each value under the wrong heading.
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "scroll.csv")
             self.assertTrue(ios_scroll.check_header(path, ios_scroll.FIELDS))
             with open(path, "w") as file:
                 file.write(",".join(ios_scroll.FIELDS) + "\n")
             self.assertFalse(ios_scroll.check_header(path, ios_scroll.FIELDS))
+            with self.assertRaises(SystemExit):
+                ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.CHECK_FIELDS)
             with self.assertRaises(SystemExit):
                 ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS)
 

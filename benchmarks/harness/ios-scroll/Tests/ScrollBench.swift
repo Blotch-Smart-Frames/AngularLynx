@@ -3,7 +3,9 @@ import XCTest
 
 /// One run of the scroll benchmark: launches an installed benchmark app,
 /// waits for its list, then swipes up through it, measuring each swipe with
-/// Apple's own scroll metric (frames, hitches) and the app's CPU and memory.
+/// Apple's own scroll metric (frames, hitches), or the same metric over the
+/// app's own scroll signpost for an app whose list isn't a UIScrollView, and
+/// the app's CPU and memory.
 ///
 /// `ios_scroll.py` runs it once per launch, alternating apps, and reads the
 /// metrics from the result bundle. It takes its settings from the
@@ -18,6 +20,9 @@ import XCTest
 ///   (benchmarks/SPEC.md, "Busy Pokédex"); none for the plain Pokédex
 /// - `BENCH_BLANK`: the probe's token for measuring how much of the list is
 ///   blank, handed to the app's environment too (BenchProbe.m, "Blank")
+/// - `BENCH_SCROLL_CHECK`: 1 to launch the app with it, so the probe
+///   signposts a UIScrollView's scrolling as Flutter's app signposts its own,
+///   and each swipe is measured both ways (`ios_scroll.py --check`)
 final class ScrollBench: XCTestCase {
   func testScroll() throws {
     let environment = ProcessInfo.processInfo.environment
@@ -40,10 +45,13 @@ final class ScrollBench: XCTestCase {
 
     let app = XCUIApplication(bundleIdentifier: bundleID)
     // What the app reads at launch, which only the runner's own environment
-    // can carry to it: the screen, and the probe's blank measurement. Kept
-    // for the launch after the local network prompt too.
+    // can carry to it: the screen, and the probe's blank measurement and
+    // scroll check. Kept for the launch after the local network prompt too.
     for key in ["BENCH_SCREEN", "BENCH_BLANK"] {
       if let value = environment[key], !value.isEmpty { app.launchEnvironment[key] = value }
+    }
+    if environment["BENCH_SCROLL_CHECK"] == "1" {
+      app.launchEnvironment["BENCH_SCROLL_CHECK"] = "1"
     }
     // launch() ends the app if it's running, so every run starts from a new
     // process, as the launch benchmark's do.
@@ -77,9 +85,18 @@ final class ScrollBench: XCTestCase {
       metrics: [
         // UIKit's own signposts for a scroll view's drag and deceleration:
         // the frames it drew and the hitches (frames late to the screen).
-        // Every app scrolls a UIScrollView: React Native's FlatList and Lynx's
-        // <list> alike.
+        // Every app but Flutter scrolls a UIScrollView: React Native's
+        // FlatList and Lynx's <list> alike.
         XCTOSSignpostMetric.scrollingAndDecelerationMetric,
+        // The same span, signposted by an app whose list isn't a
+        // UIScrollView: Flutter's draws itself in one FlutterView, so UIKit
+        // never signposts it. The app begins an animation interval as the
+        // drag starts and ends it when the list is at rest, and iOS counts
+        // its frames and hitches as it does for UIKit's interval
+        // (benchmarks/SPEC.md, "Scrolling"). An app emits one or the other,
+        // so each swipe has one of the two metrics, unless the probe's check
+        // is on (BENCH_SCROLL_CHECK), when a UIScrollView app emits both.
+        XCTOSSignpostMetric(subsystem: "com.angularlynx.bench", category: "Scroll", name: "Scroll"),
         XCTCPUMetric(application: app),
         XCTMemoryMetric(application: app),
       ],

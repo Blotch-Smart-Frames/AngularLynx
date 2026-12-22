@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Measures every benchmark app on an iPhone in one session: the Pokédex's
 launch, the screens of many elements, Angular Native's 1,000-row benchmark
-(the rows screen, AngularLynx and Angular Native only) and scrolling (every
-app but Flutter, whose list isn't a UIScrollView: NO_SCROLL_APPS), the apps
-taking turns round by round, each app timing its own launches.
+(the rows screen, AngularLynx and Angular Native only) and scrolling, the
+apps taking turns round by round, each app timing its own launches.
 
     # Before the session, on the Mac: each app built for the phone into one
     # folder, and the rows screen's build of the two apps that have one (ten
@@ -130,14 +129,6 @@ APPS = [
     "flutter",
 ]
 OURS = "angular-lynx"
-# The apps whose scrolling the scroll test can't measure, which plan() gives
-# no scroll runs (#1526). The test reads UIKit's signposts for a
-# UIScrollView's drag and deceleration (ios-scroll/Tests/ScrollBench.swift),
-# and Flutter draws its ListView itself, inside one FlutterView: the swipes
-# scroll it, but UIKit signposts nothing, so each run measured no scroll,
-# and the three failures in a row it took ended the session at Flutter's
-# first turn.
-NO_SCROLL_APPS = ["flutter"]
 POKEDEX = "pokedex"
 # Angular Native's renderer benchmark, which only the two Angular apps that
 # share its renderer's model have a screen for (benchmarks/SPEC.md, "Rows").
@@ -239,6 +230,8 @@ class Measure:
         # still has to make, and how many samples there were before it.
         self.pending = 0
         self.pending_before = 0
+        # Scroll runs in a row that measured no swipe (ios_scroll.NoScroll).
+        self.no_scroll = 0
 
     @property
     def name(self):
@@ -337,11 +330,13 @@ def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
     first (its first run is the Pokédex's warm-up), then the Pokédex's
     launches, then each mount screen, then the rows screen, for the apps
-    that have one. The apps in NO_SCROLL_APPS have no scrolling to measure."""
+    that have one. Every app scrolls, Flutter included: its list isn't a
+    UIScrollView, so it signposts its own scrolling, which the scroll test
+    measures in place of UIKit's (ios_scroll.py, #1624)."""
     plans = {}
     for app in apps:
         items = []
-        if "scroll" in measures and app not in NO_SCROLL_APPS:
+        if "scroll" in measures:
             items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
         if "launch" in measures:
             items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))
@@ -918,6 +913,24 @@ class Session:
             row["host_load"] = f"{os.getloadavg()[0]:.1f}"
             try:
                 swipes, thermal = self.device.scroll(bundle_id, self.args.swipes, measure.app)
+            except ios_scroll.NoScroll as error:
+                # Kept to this app's scrolling: a build that measures no
+                # swipe (Flutter's from before it signposted its scrolling,
+                # #1624) would otherwise end the session at its first turn,
+                # with the other apps' and its own launches still to make.
+                measure.no_scroll += 1
+                print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
+                if measure.no_scroll >= FAILURES_IN_A_ROW:
+                    print(
+                        f"{measure.app}: {measure.no_scroll} scroll runs in a row measured no swipe: "
+                        "leaving its scrolling out (rebuild it with `ios_session.py build --force`)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    measure.pending = 0
+                    measure.done = True
+                    return
+                continue
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 self.failures += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
@@ -927,6 +940,7 @@ class Session:
             finally:
                 self.previous = (measure.app, POKEDEX)
             self.failures = 0
+            measure.no_scroll = 0
             measure.runs += 1
             made += 1
             rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]
@@ -1546,12 +1560,6 @@ def main():
         {"launch": args.launch_runs, "mount": args.mount_runs, "rows": args.rows_runs, "scroll": args.scroll_runs},
         {"launch": args.launch_turn, "mount": args.mount_turn, "rows": args.rows_turn, "scroll": args.scroll_turn},
     )
-    if "scroll" in measures:
-        # Said up front, so a session asked for every measure doesn't read
-        # as having lost Flutter's scrolling partway.
-        for app in args.apps:
-            if app in NO_SCROLL_APPS:
-                print(f"{app}: its scrolling isn't measured, as its list isn't a UIScrollView", flush=True)
     needed = sorted({build_for(m.screen) for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)
     session = Session(args, device, builds)

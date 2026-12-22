@@ -1314,16 +1314,28 @@ def differences(pairs, columns):
     return found
 
 
-def missing_from_trace(launches):
-    """The launches the trace has nothing of, and how many there were of
-    each app and screen: a trace that dropped its older events (#1525) would
-    otherwise leave the check covering only what it kept, and saying nothing
-    of the rest."""
-    missing = [(app, screen, run) for app, screen, run, _, _, traced in launches if not traced]
+def timed(screen, traced, app_launch=False):
+    """Whether the trace has what the check compares for a launch: fully
+    drawn, and the mount on a mount screen, or with --app-launch fully drawn
+    and the first frame. A launch the trace has without them (its dyld
+    launch, but no FullyDrawn mark) is in no median, so it isn't covered."""
+    if not traced or not traced.get("fully_drawn_ms"):
+        return False
+    if app_launch:
+        return bool(traced.get("first_frame_ms"))
+    return screen == POKEDEX or bool(traced.get("mount_ms"))
+
+
+def missing_from_trace(launches, app_launch=False):
+    """The launches the trace has no timing for (timed()), and how many of
+    each app and screen it has: a trace that dropped its older events (#1525)
+    would otherwise leave the check covering only what it kept, and saying
+    nothing of the rest."""
+    missing = [(app, screen, run) for app, screen, run, _, _, traced in launches if not timed(screen, traced, app_launch)]
     made = {}
     for app, screen, _, _, _, traced in launches:
         found, total = made.get((app, screen), (0, 0))
-        made[(app, screen)] = (found + bool(traced), total + 1)
+        made[(app, screen)] = (found + timed(screen, traced, app_launch), total + 1)
     return missing, made
 
 
@@ -1424,15 +1436,15 @@ def cross_check(args, device, builds):
     print("median difference, the app's own minus the trace's:", flush=True)
     for (label, column), values in differences(pairs, columns).items():
         print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
-    missing, made = missing_from_trace(launches)
-    print("launches in the trace:", flush=True)
+    missing, made = missing_from_trace(launches, args.app_launch)
+    print("launches the trace times:", flush=True)
     for (app, screen), (found, total) in made.items():
         print(f"{app + ' ' + screen:>40} {found} of {total}", flush=True)
     if missing:
         raise SystemExit(
-            f"the trace has {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
+            f"the trace times {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
             + ", ".join(f"{app} {screen} run {run}" for app, screen, run in missing)
-            + (" isn't in it" if len(missing) == 1 else " aren't in it")
+            + (" has no timing in it" if len(missing) == 1 else " have no timing in it")
         )
 
 

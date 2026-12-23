@@ -433,6 +433,10 @@ def plan(apps, screens, measures, runs, per_turn):
             items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
         if "blank" in measures:
             for variant, screen in BLANK_SCREENS.items():
+                if variant == "busy-launch" and app in NO_BLANK_APPS:
+                    # It's made for its first row, which the probe can't see
+                    # in these apps, so it would only heat the phone.
+                    continue
                 items.append(Measure(app, "blank", screen, *runs["blank"], per_turn["blank"], variant))
         if "launch" in measures:
             items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))

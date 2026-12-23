@@ -907,10 +907,11 @@ class BlankTest(unittest.TestCase):
         self.assertIn("by itself", ios_session.measures_problem(["blank", "mount"]))
         self.assertIn("unknown measures: tap", ios_session.measures_problem(["tap"]))
 
-    def test_every_app_makes_the_three(self):
-        plans = ios_session.plan(["flutter"], [], ("blank",), {"blank": (4, 6)}, {"blank": 2})
+    def test_every_app_makes_the_three_but_flutter_whose_first_row_cant_be_seen(self):
+        plans = ios_session.plan(["react-lynx", "flutter"], [], ("blank",), {"blank": (4, 6)}, {"blank": 2})
+        self.assertEqual([m.csv_name for m in plans["flutter"]], ["blank-idle", "blank-busy"])
         self.assertEqual(
-            [(m.csv_name, m.screen) for m in plans["flutter"]],
+            [(m.csv_name, m.screen) for m in plans["react-lynx"]],
             [
                 ("blank-idle", "pokedex"),
                 ("blank-busy", "pokedex?busy=100"),

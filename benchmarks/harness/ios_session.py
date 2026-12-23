@@ -1025,36 +1025,69 @@ class Session:
             )
         measure.finish_turn(before, self.args.tolerance)
 
+    def busy_ended(self):
+        """What the session's folder says of the last busy run: when its app
+        was closed, BUSY if that isn't sure, or None before the first."""
+        try:
+            with open(os.path.join(self.folder, BUSY_ENDED)) as file:
+                return file.read().strip() or BUSY
+        except FileNotFoundError:
+            return None
+
+    def note_busy(self, ended):
+        with open(os.path.join(self.folder, BUSY_ENDED), "w") as file:
+            file.write(f"{ended}\n")
+
+    def start_rest(self):
+        """The phone's rest counts from now: the busy app is known to have
+        closed."""
+        self.note_busy(f"{time.time():.0f}")
+
+    def settle_busy(self):
+        """Closes the busy app that an earlier session here may have left
+        running (it was killed, or couldn't close it), so the rest after it
+        can start."""
+        if self.busy_ended() != BUSY:
+            return
+        try:
+            self.device.close_benchmark()
+        except (subprocess.SubprocessError, RuntimeError) as error:
+            raise SystemExit(f"couldn't close the last session's busy app: {error}")
+        self.start_rest()
+
     def rest_left(self):
         """Seconds of BLANK_REST still to go before the next run. Counted from
         the time in the session's folder, not one kept in memory, so a session
-        that's stopped and started again can't cut the phone's rest short."""
-        try:
-            with open(os.path.join(self.folder, BUSY_ENDED)) as file:
-                ended = float(file.read())
-        except (OSError, ValueError):
+        that's stopped and started again can't cut the phone's rest short. All
+        of it while a busy app may still be running (BUSY)."""
+        ended = self.busy_ended()
+        if ended is None:
             return 0
+        if ended == BUSY:
+            return BLANK_REST
+        ended = float(ended)
         # At most the whole rest, should the Mac's clock have been set back.
         return min(BLANK_REST, max(0, math.ceil(ended + BLANK_REST - time.time())))
 
     def end_busy(self, measure):
         """Closes a busy Pokédex's app, and starts the phone's rest. After a
         run that failed too, whose app would stay busy through the rest. A
-        busy app that can't be closed ends the session, whose finish()
-        uninstalls it: a rest beside it would be none."""
+        busy app that can't be closed ends the session: a rest beside it would
+        be none, so it starts once finish() has uninstalled the app, or the
+        next session has closed it (settle_busy())."""
         problem = None
         try:
             self.device.close_benchmark()
         except (subprocess.SubprocessError, RuntimeError) as error:
             problem = f"{measure.app}: couldn't close the app: {error}"
-        if measure.variant != "idle":
-            with open(os.path.join(self.folder, BUSY_ENDED), "w") as file:
-                file.write(f"{time.time():.0f}\n")
+        if measure.variant == "idle":
             if problem:
-                raise SystemExit(f"{problem}: ending the session")
+                # It does no work, and the next run's launch ends it.
+                print(problem, file=sys.stderr, flush=True)
         elif problem:
-            # An idle one does no work, and the next run's launch ends it.
-            print(problem, file=sys.stderr, flush=True)
+            raise SystemExit(f"{problem}: ending the session")
+        else:
+            self.start_rest()
 
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
@@ -1076,6 +1109,11 @@ class Session:
                 if measure.variant in BLANK_SETTLE:
                     app_env["BENCH_SETTLE"] = str(BLANK_SETTLE[measure.variant])
                 row["screen"] = measure.screen
+                if measure.variant != "idle":
+                    # Before the app opens, not after: however the session
+                    # stops from here on, Ctrl+C at any point included, its
+                    # folder says that the phone still needs its rest.
+                    self.note_busy(BUSY)
             try:
                 swipes, thermal = self.device.scroll(bundle_id, swiped, measure.app, app_env)
             except ios_scroll.NoScroll as error:
@@ -1117,12 +1155,6 @@ class Session:
                 if self.failures >= FAILURES_IN_A_ROW:
                     raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
                 continue
-            except KeyboardInterrupt:
-                # Stopped by hand, often to start again: that run heated the
-                # phone too, so it's rested before the next.
-                if blank:
-                    self.end_busy(measure)
-                raise
             finally:
                 self.previous = (measure.app, measure.screen)
             cells = [{} for _ in swipes]
@@ -1273,6 +1305,10 @@ class Session:
         if self.installed:
             try:
                 self.device.uninstall(bundle_id_for(self.installed[0]))
+                if self.busy_ended() == BUSY:
+                    # A session stopped in a busy run: uninstalling the app
+                    # closed it.
+                    self.start_rest()
             except subprocess.CalledProcessError as error:
                 print(f"uninstalling {self.installed[0]} failed: {error.stderr}", file=sys.stderr, flush=True)
         split_for_website(self.folder, self.args.out_dir, self.date)
@@ -1280,8 +1316,10 @@ class Session:
 
 EXPORTED = "exported.txt"
 DEVICE = "device.txt"
-# When the last busy run's app was closed, in seconds since 1970.
+# When the last busy run's app was closed, in seconds since 1970, or BUSY from
+# before the run until that's sure.
 BUSY_ENDED = "busy-ended.txt"
+BUSY = "running"
 
 
 def split_for_website(folder, out_dir, date):
@@ -1890,6 +1928,7 @@ def main():
     # Before anything changes the phone or the exports: a session that
     # isn't this phone's to carry on stops here, with both as they were.
     session.resume(plans)
+    session.settle_busy()
     if "blank" not in measures and session.rest_left():
         raise SystemExit(f"the phone rests for {session.rest_left()} s more after its last busy run: start again then")
     started = time.monotonic()

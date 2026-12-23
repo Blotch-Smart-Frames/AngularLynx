@@ -962,20 +962,51 @@ class BlankTest(unittest.TestCase):
         rests = [call.args[3]["BENCH_REST"] for call in device.scroll.call_args_list]
         self.assertEqual(rests, ["0", "0", str(ios_session.BLANK_REST - 60)])
 
-    def test_a_session_started_again_still_rests_the_phone(self):
+    def stopped_session(self, device):
+        """A session stopped by hand in a busy run, finished as main() does."""
+        session = self.session(device)
+        session.installed = ("react-lynx", "pokedex")
+        session.close = mock.Mock()
+        session.date = "2026-12-23"
+        with self.assertRaises(KeyboardInterrupt):
+            session.run_scrolls(self.measure("busy"))
+        with mock.patch.object(ios_session, "split_for_website"):
+            with mock.patch.object(ios_session.time, "time", return_value=1000):
+                session.finish()
+        return session
+
+    def test_a_session_stopped_at_any_point_of_a_busy_run_still_rests_the_phone(self):
+        for step in ("scroll", "blank_report", "close_benchmark"):
+            with self.subTest(step):
+                device = mock.Mock()
+                device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+                getattr(device, step).side_effect = KeyboardInterrupt
+                again = self.session(device)
+                again.folder = self.stopped_session(device).folder
+                with mock.patch.object(ios_session.time, "time", return_value=1100):
+                    self.assertEqual(again.rest_left(), ios_session.BLANK_REST - 100)
+                with mock.patch.object(ios_session.time, "time", return_value=5000):
+                    self.assertEqual(again.rest_left(), 0)
+
+    def test_the_rest_starts_only_once_the_busy_app_is_known_to_be_closed(self):
         device = mock.Mock()
         device.scroll.side_effect = KeyboardInterrupt
-        stopped = self.session(device)
-        with mock.patch.object(ios_session.time, "time", return_value=1000):
-            with self.assertRaises(KeyboardInterrupt):
-                stopped.run_scrolls(self.measure("busy"))
-        device.close_benchmark.assert_called_once_with()
-        again = self.session(device)
-        again.folder = stopped.folder
-        with mock.patch.object(ios_session.time, "time", return_value=1100):
-            self.assertEqual(again.rest_left(), ios_session.BLANK_REST - 100)
-        with mock.patch.object(ios_session.time, "time", return_value=5000):
-            self.assertEqual(again.rest_left(), 0)
+        device.uninstall.side_effect = subprocess.CalledProcessError(1, "devicectl", stderr="no phone")
+        session = self.stopped_session(device)
+        with mock.patch.object(ios_session.time, "time", return_value=9000):
+            self.assertEqual(session.rest_left(), ios_session.BLANK_REST)
+            device.close_benchmark.side_effect = RuntimeError("it's still running")
+            with self.assertRaisesRegex(SystemExit, "couldn't close"):
+                session.settle_busy()
+            self.assertEqual(session.busy_ended(), ios_session.BUSY)
+            device.close_benchmark.side_effect = None
+            session.settle_busy()
+        with mock.patch.object(ios_session.time, "time", return_value=9100):
+            self.assertEqual(session.rest_left(), ios_session.BLANK_REST - 100)
+            # Nothing to close or start over once the rest is counting.
+            device.close_benchmark.reset_mock()
+            session.settle_busy()
+            device.close_benchmark.assert_not_called()
 
     def test_a_failed_busy_run_closes_its_app_and_rests_the_phone_too(self):
         device = mock.Mock()

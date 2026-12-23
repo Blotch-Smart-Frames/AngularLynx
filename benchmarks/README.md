@@ -62,7 +62,7 @@ The first session, run while the Mac was building the other apps, is in `results
 
 The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
 
-The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. Flutter's 119, checked the same way, are new frames: it paints at 120 Hz to the end of a swipe. It isn't charted either.
+The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. Flutter's 119 are frames it paints, at 120 Hz to the end of a swipe, though the check can't say that each differs from the last. It isn't charted either.
 
 The check of an app's own scroll signpost against UIKit's (step 5, `--check`) is in `results/ios/scroll-check`. The two gave every swipe the same hitches, and frame rates within 1%, so Flutter's scrolling is charted beside the others'. The check isn't charted.
 

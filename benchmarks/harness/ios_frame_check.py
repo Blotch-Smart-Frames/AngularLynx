@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Splits the scroll metric's frame rate into the app's frames and the
 screen's: for each swipe in a trace recorded with Instruments' Display and
-Hitches instruments (README step 9), how many new frames a second the app
+Hitches instruments (README step 9), how many frames a second the app
 sent the screen, and how many times a second the screen swapped in a frame.
 
     python3 ios_frame_check.py traces/*.trace
@@ -14,7 +14,8 @@ where its list, like every other app's, draws 60 new frames a second (#996).
 An app that draws itself into a Metal layer (Flutter) sends its frames
 straight to that layer, past Core Animation's commits, so Hitches lists next to
 none of them. Its frames are the ones it painted: its GPU writes to its
-full-screen surfaces, one a command buffer (#1631).
+full-screen surfaces, one a command buffer (#1631). That counts what it
+painted, not whether each frame differs from the last.
 
 A swipe is a run of the app's frames with no gap over 300 ms, lasting at
 least a second: the launch and the rows' images arriving draw shorter runs.

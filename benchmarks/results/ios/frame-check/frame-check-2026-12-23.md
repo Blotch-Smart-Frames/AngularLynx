@@ -1,4 +1,4 @@
-# Flutter scrolls at 119 frames a second, and they're new frames (#1631)
+# Flutter paints about 120 frames a second as it scrolls (#1631)
 
 On 23 December 2026, on the iPhone 14 Pro (iOS 27.2.1), Flutter's Pokédex
 (release build, Flutter 3.50.4) was recorded once with Instruments' Display and
@@ -7,7 +7,7 @@ step 9). The scroll benchmark had measured it at about 119 frames a second,
 where the other apps are at about 85. React Native 0.88's 110 had turned out to
 be frames shown twice (`frame-check-2026-12-18.md`), so this checks Flutter's.
 
-**Flutter paints a new frame for nearly every one the screen shows.** It painted
+**Flutter paints a frame for nearly every one the screen shows.** It painted
 about 120 a second, to the end of each swipe. UIKit moves the other apps' lists
 60 times a second as they slow. Flutter moves its list itself, and keeps to the
 screen's 120 Hz.
@@ -16,7 +16,8 @@ Flutter draws into a Metal layer of its own, past Core Animation's commits, so
 Hitches' table of updates holds three rows for the whole recording.
 `ios_frame_check.py` counts the frames the app painted instead: its GPU writes
 to its full-screen surfaces, one a command buffer. That says a frame was
-painted, not that it differs from the last one.
+painted, not that it differs from the last one: this check can't say how many of
+the 120 look different.
 
 The first swipe starts slower (85 a second for its first 400 ms). The benchmark
 leaves each launch's first swipe out.

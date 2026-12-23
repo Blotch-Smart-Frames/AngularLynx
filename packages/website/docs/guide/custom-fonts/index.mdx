@@ -109,6 +109,7 @@ export class Greeting {
 - **Text switches when the font arrives.** Until then, text that names the family shows the system font.
 - **Write `src` as a CSS `url()`**, the same value you'd put in `@font-face`.
 - **Repeat calls are safe.** A second call for the same family returns the same promise.
+- **Give it a family name that none of your `@font-face` rules use.** On Android, the `@font-face` font is the one shown.
 
 ### Limitations of runtime fonts
 

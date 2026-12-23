@@ -236,7 +236,7 @@ The times below run from the finger lifting to the first frame that can show the
 - **Nor does React Native's:** its box kept moving too, since its handler is busy on the JavaScript thread.
 - **ReactLynx answers its first tap after launch a little sooner than AngularLynx,** a median of 415 ms after launch against 469. With main-thread handlers it's 403 ms against 461. That's about one tap sooner, as the taps come 50 ms apart.
 - **Both are fully drawn at the same time,** 162 to 170 ms after launch. Their first change comes 240 to 300 ms after that, with 5 or 6 taps unanswered first (the probe can't tell which tap a change answers).
-- **React Native answers its first tap soonest,** a median of about 305 ms after launch against AngularLynx's 468 in the same session. AngularLynx was fully drawn sooner (160 ms against 199 ms). React Native's heart changed about 100 ms after it was drawn, with up to 3 taps unanswered first in all but one launch.
+- **React Native answers its first tap sooner than AngularLynx,** a median of about 305 ms after launch against 468 in the same session. AngularLynx was fully drawn sooner (160 ms against 199 ms). React Native's heart changed about 100 ms after it was drawn, with up to 3 taps unanswered first in all but one launch.
 
 How soon each app shows what a tap changed. Each benchmark is a screen built into both apps, launched in turn, and tapped by an [XCTest](https://developer.apple.com/documentation/xctest) UI test bundle (the **tapper**).
 

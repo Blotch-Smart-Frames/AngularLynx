@@ -133,7 +133,8 @@ in the same columns for a swipe UIKit didn't measure.
 The probe (`harness/probe`, "Scroll check") emits the same interval for a
 `UIScrollView` when the app is launched with `BENCH_SCROLL_CHECK=1`, so
 `ios_scroll.py --check` measures one app's swipes both ways, to check that the
-two agree.
+two agree. On the iPhone they do: the same hitches in every swipe, and frame
+rates within 1% (`results/ios/scroll-check`).
 
 ## Benchmark screens
 

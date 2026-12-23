@@ -58,7 +58,14 @@ appId: ${APP_ID}
 - tapOn:
     text: 'Photo(,| taken on) .*'
     index: 0
+# iOS suspends the picker's process once it closes, and Maestro's driver reads
+# that process along with every screen for as long as it runs. When it reads it
+# just then, it gets no answer and tries three times, 92 seconds in all, before
+# it reads the app: on a PR's run of 2026-12-22 (#1635) that outlasted a
+# 30-second wait here twice, with "uploaded as image/jpeg" on screen both
+# times. So this waits longer than the driver can. It ends as soon as the text
+# shows, so a run without the stall takes no longer.
 - extendedWaitUntil:
     visible: 'Photo: uploaded as image/jpeg'
-    timeout: 30000
+    timeout: 120000
 - takeScreenshot: photo

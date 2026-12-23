@@ -320,12 +320,14 @@ them back. The probe's taps start with the app's first window, about when
 it's fully drawn, and both Lynx apps' first change on the Simulator came
 about 290 ms after fully drawn, at the first tap whose hit test found the
 heart's view (in AngularLynx; a median of 440 ms after with `tap()`). Before the taps start,
-the probe removes the Lynx apps' saved favorites (the `favorites` key of
-the shell's `dev.angularlynx.storage` suite, where both keep them), so the
-heart starts out as no favorite: the Pokédex draws its rows before it has read
-its favorites, then redraws a saved heart, a change no tap made that would
-count as the first tap's answer. Another app's saved favorites aren't
-removed, so only the Lynx apps run this benchmark as it is. The harness
+the probe removes the saved favorites, so the heart starts out as no
+favorite: the Pokédex draws its rows before it has read its favorites, then
+redraws a saved heart, a change no tap made that would count as the first
+tap's answer. It removes the Lynx apps' (the `favorites` key of the shell's
+`dev.angularlynx.storage` suite, where both keep them) and the React Native
+apps' (the `favorites` key of AsyncStorage's manifest, which Zustand's
+`persist` reads). Another app's saved favorites aren't removed, so only the
+Lynx and React Native apps run this benchmark as it is. The harness
 gives the first change to the last touch before its commit: right while an
 app answers faster than the taps come, and a lower bound when a late
 answer to one tap lands after the next. With `--handler main-thread`
@@ -367,7 +369,10 @@ launch and mount benchmarks run without it. When it's on, it emits
 - **Commit**: the end of a main run loop pass, after Core Animation's commit,
   in which a layer's background was set to a sentinel color (`#FE0102`,
   `#0201FE`; nothing else in the apps uses them) or a view's accessibility
-  label changed from one text to another (the heart).
+  label changed from one of the heart's two labels to the other ("Add to
+  favorites", "Remove from favorites"). Only the heart's: some
+  other label changes as React Native's Pokédex starts, which the first tap
+  would count as its answer.
 - **Frame**: the display link tick after that commit, whose target time is
   the first frame the commit can be shown in.
 - **Stall**: the busy screen's box stood still on screen (its presentation

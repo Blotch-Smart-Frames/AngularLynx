@@ -373,7 +373,10 @@ python3 harness/ios_probe_check.py <folder>/*.trace
 #    testScroll does, with no metrics, while Instruments records. It closes
 #    the app if it's open, so xctrace launches the app only once testSwipe
 #    prints BENCH_SWIPE_READY. With Time Profiler, xctrace (Xcode 27.2) says
-#    the recording failed, but saves it
+#    the recording failed, but saves it. testSwipe fails if something covers
+#    the app, and its trace then holds only the swipes before that, so it's
+#    renamed, out of the check's way: record that app again (swipe.log says
+#    what was in the way)
 xcodebuild build-for-testing -project harness/ios-scroll/ScrollBench.xcodeproj \
   -scheme ScrollBench -destination id=<UDID> -derivedDataPath <folder>/runner \
   DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates
@@ -383,10 +386,12 @@ TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
 TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
   -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
   -only-testing:ScrollBench/ScrollBench/testSwipe > <folder>/swipe.log &
+swiping=$!
 until grep -q BENCH_SWIPE_READY <folder>/swipe.log; do sleep 0.2; done
 xcrun xctrace record --device <UDID> --instrument Display --instrument Hitches \
   --instrument 'Time Profiler' --no-prompt --time-limit 22s \
   --output <folder>/<app>.trace --launch -- <bundle id>
+wait $swiping || mv <folder>/<app>.trace <folder>/<app>.trace-failed
 python3 harness/ios_frame_check.py <folder>/*.trace
 ```
 

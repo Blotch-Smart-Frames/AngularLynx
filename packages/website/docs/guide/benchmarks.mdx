@@ -226,25 +226,30 @@ On the iOS Simulator, that change cut the instructions AngularLynx runs per swip
 
 What happens to the list when an app has a lot to do, such as parsing a big response? Here each app's own thread is kept busy, in stretches of 100 ms, while the list is swiped.
 
-- **AngularLynx's list goes blank for a moment.** Part of it was blank for about 180 ms of a swipe of 2.5 seconds. At most 17% of the list was blank at once.
-- **ReactLynx's and React Native's lists stay filled.** ReactLynx had a gap for about 5 ms a swipe, and React Native had none.
-- **With nothing busy, every list stays filled.** AngularLynx had a gap for about 5 ms a swipe, ReactLynx for 2, and React Native had none.
-- **AngularLynx shows its first row soonest when it's busy from launch:** about 475 ms after the start. React Native 0.81 took about 760 ms, and ReactLynx about 1,130. One of AngularLynx's three launches took 725, as long as React Native's.
+- **AngularLynx's list goes blank for a moment.** Part of it was blank for about 205 ms of a swipe of 2.5 seconds. At most 17% of the list was blank at once. It never [hitched](/guide/glossary#hitch).
+- **NativeScript Angular's list stutters.** It showed about 13 frames a second, with about 200 ms of hitches in each second of scrolling. Apple calls anything over 10 bad. Some swipes had gaps too.
+- **ReactLynx's and React Native's lists stay filled and smooth.** ReactLynx had a gap for about 5 ms a swipe, and React Native had none.
+- **With nothing busy, every list stays filled.** No app had a gap for more than about 7 ms a swipe.
+- **AngularLynx showed its first row soonest when it's busy from launch:** about 590 ms after the start. React Native 0.81 took about 760 ms, NativeScript Angular 1,075 and ReactLynx 1,130. AngularLynx's launches varied: two took about 470 ms, and two just over 700, as long as React Native's.
 
-The gaps come from which [thread](/guide/concepts/threads) is busy:
+It depends on which [thread](/guide/concepts/threads) is busy:
 
 - **AngularLynx builds rows on the thread your code runs on.** A row the list asks for waits until your code is done. The list itself keeps moving.
+- **NativeScript runs your code on the phone's [UI thread](/guide/glossary#ui-thread),** which also moves the list. So the list stands still until your code is done.
 - **ReactLynx and React Native run your code on a different thread** from the one that puts rows on screen, so that thread stays free.
 
 To keep a list filled in AngularLynx, move long work to the [background thread](/guide/glossary#background-thread) or split it into short pieces.
 
-Three apps took turns on 23 December 2026, on iOS 27.2.1:
+Four apps ran on 23 December 2026, on iOS 27.2.1:
 
 - **The versions** are the ones in [Scrolling in detail](#scrolling).
-- **Three launches of each screen,** and a fourth of AngularLynx's idle list. That's fewer than in the other measures, so read these numbers as rough.
+- **Three launches of each screen,** and four of AngularLynx's. That's fewer than in the other measures, so read these numbers as rough.
+- **NativeScript Angular ran later that day** than the other two. AngularLynx ran both times, and its blank time stayed in the same range.
 - **Five swipes a launch,** and one on a launch that's busy from the start.
-- **Only three apps, because a busy thread heats the phone.** Each launch started on a cool phone, and the phone rested five minutes after every busy one.
+- **Only four apps so far, because a busy thread heats the phone.** Each launch started on a cool phone, and the phone rested five minutes after every busy one.
 - **The phone was plugged in,** at 100%.
+
+In the second chart, NativeScript Angular's 100% is a frame or two. It reloads its whole list when the next page arrives, and the probe finds no row until that's done. It happens with nothing busy too, and we don't know whether it can be seen.
 
 <BusyCharts />
 
@@ -509,7 +514,7 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 - **AngularLynx isn't the same build in every session.** Each session measured AngularLynx's master of that day. So its numbers move between sessions (the versions are in the table above).
 - **Instruments' App Launch template samples the CPU** while it records, which slows every app a little. It's the same for every app, and it's how Apple measures a launch.
 - **Scrolling's CPU and memory don't compare with older versions of this page.** The test used to swipe the app's list, so it counted some of XCTest's own work, and its measured time was about 2 seconds longer a swipe. NativeScript Angular's CPU fell most with the new test, from about 2,135 ms a swipe to 455, and its memory from 182 MB to 56. Frame rates and swipe times stayed the same.
-- **Smooth scrolling on an idle phone shows little.** In every app, the list scrolls on the phone's [UI thread](/guide/glossary#ui-thread). So a framework shows in a scroll only when building the rows coming into view takes too long. [Scrolling while the app is busy](#busy-scrolling) shows more, so far for three apps.
+- **Smooth scrolling on an idle phone shows little.** In every app, the list scrolls on the phone's [UI thread](/guide/glossary#ui-thread). So a framework shows in a scroll only when building the rows coming into view takes too long. [Scrolling while the app is busy](#busy-scrolling) shows more, so far for four apps.
 - **The free Apple team used to sign the apps allows three apps on a phone at once.** So until 16 December each other framework ran in its own session against AngularLynx, two apps at a time. On 18 December, five apps took turns in one session, each installed for its turn. On 23 December, all eight took turns for scrolling. AngularLynx's dots come from every session.
 - **"Drawn" is each framework's own signal.** Each app marks it the way its framework tells a component its output is committed. See below.
 

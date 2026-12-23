@@ -402,7 +402,7 @@ const BusySessionCharts = ({
   step,
 }: {
   readonly variant: BusyVariant;
-  readonly metric: 'blankMs' | 'blankMaxPct' | 'firstRowMs';
+  readonly metric: 'blankMs' | 'blankMaxPct' | 'hitchRatio' | 'firstRowMs';
   readonly unit: string;
   readonly axisLabel: string;
   /** The axis is rounded up to a whole one of these. */
@@ -486,6 +486,22 @@ export const BusyCharts = () => {
           unit="%"
           axisLabel="Percent of the list's height"
           step={5}
+        />
+      </figure>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          Hitches while the app is busy
+        </figcaption>
+        <p className={styles['summary']}>
+          Milliseconds of hitches per second of scrolling. Under 5 is good, over
+          10 is bad.
+        </p>
+        <BusySessionCharts
+          variant="busy"
+          metric="hitchRatio"
+          unit="ms/s"
+          axisLabel="Milliseconds of hitches per second"
+          step={50}
         />
       </figure>
       <figure className={styles['figure']}>

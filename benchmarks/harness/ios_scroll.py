@@ -270,6 +270,17 @@ class NoScroll(RuntimeError):
 RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK"]
 
 
+def failure_reason(output):
+    """Why a UI test failed, from xcodebuild's output: the test's own failures
+    ("ScrollBench.swift:119: error: -[ScrollBench.ScrollBench testScroll] :
+    failed - … can't take the swipe: a notification banner is showing"), or
+    without any, such as a runner that never started, the end of the output.
+    The end alone doesn't say: xcodebuild follows a failed test with the
+    diagnostics it collected, which push the failure out of it."""
+    failures = [line.strip() for line in output.splitlines() if re.search(r"error: -\[", line)]
+    return "\n".join(dict.fromkeys(failures)) or output.strip()[-800:]
+
+
 def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False):
     """One launch's swipes. app_env is what the runner hands the app's
     environment (BENCH_SCREEN, BENCH_BLANK), and BENCH_SETTLE for the runner
@@ -304,7 +315,7 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
     )
     try:
         if result.returncode != 0:
-            raise RuntimeError(f"the UI test failed: {(result.stdout + result.stderr).strip()[-800:]}")
+            raise RuntimeError(f"the UI test failed: {failure_reason(result.stdout + result.stderr)}")
         rows = read_metrics(result_bundle, check)
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)

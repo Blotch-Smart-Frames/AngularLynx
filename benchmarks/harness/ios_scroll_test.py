@@ -284,5 +284,19 @@ class MiddleTest(unittest.TestCase):
         self.assertEqual(ios_scroll.middle(cells, "blank_ms"), "?")
 
 
+class FailureReasonTest(unittest.TestCase):
+    def test_names_the_tests_own_failure_not_the_diagnostics_after_it(self):
+        failure = (
+            "/x/Tests/ScrollBench.swift:119: error: -[ScrollBench.ScrollBench testScroll] : failed - "
+            "com.angularlynx.bench.rival can't take the swipe: a notification banner is showing"
+        )
+        output = f"Test Case started\n{failure}\n" + "Partial devicectl diagnose bundle located here\n" * 50
+        self.assertEqual(ios_scroll.failure_reason(output), failure)
+
+    def test_a_runner_that_never_started_leaves_the_end_of_the_output(self):
+        output = "x" * 900 + "Timed out while enabling automation mode."
+        self.assertEqual(ios_scroll.failure_reason(output), output[-800:])
+
+
 if __name__ == "__main__":
     unittest.main()

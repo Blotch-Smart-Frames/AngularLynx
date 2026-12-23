@@ -901,6 +901,16 @@ class BlankTest(unittest.TestCase):
         swipe = {"duration_ms": 2500, "blank_ms": 40, "blank_max_pct": 12, "blank_mean_pct": 1}
         return {"token": token, "start_ns": 1, "first_row_ns": 300_000_001, "swipes": [swipe] * swipes}
 
+    def test_a_session_exports_for_the_page_unless_told_not_to(self):
+        for no_export, calls in ((False, 1), (True, 0)):
+            session = self.session(mock.Mock())
+            session.installed = None
+            session.date = "2026-12-23"
+            session.args.no_export = no_export
+            with mock.patch.object(ios_session, "split_for_website") as export, mock.patch.object(session, "close"):
+                session.finish()
+            self.assertEqual(export.call_count, calls)
+
     def test_busy_runs_need_a_session_of_their_own(self):
         self.assertIsNone(ios_session.measures_problem(["blank"]))
         self.assertIsNone(ios_session.measures_problem(["launch", "mount", "rows", "scroll"]))

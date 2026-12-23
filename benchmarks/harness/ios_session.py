@@ -1315,7 +1315,8 @@ class Session:
                     self.start_rest()
             except subprocess.CalledProcessError as error:
                 print(f"uninstalling {self.installed[0]} failed: {error.stderr}", file=sys.stderr, flush=True)
-        split_for_website(self.folder, self.args.out_dir, self.date)
+        if not self.args.no_export:
+            split_for_website(self.folder, self.args.out_dir, self.date)
 
 
 EXPORTED = "exported.txt"
@@ -1801,7 +1802,7 @@ def check_app(args, device, app, bundle_id, checked, work):
 # MARK: - Main
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -1866,6 +1867,11 @@ def main():
     running.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
     running.add_argument("--out-dir", help="where the CSVs go (default ../results/ios, or ios-simulator)")
     running.add_argument(
+        "--no-export",
+        action="store_true",
+        help="keep only the session's own CSVs, without the per-rival ones the Benchmarks page reads (ios_short.py)",
+    )
+    running.add_argument(
         "--date",
         default=datetime.date.today().isoformat(),
         help="the CSVs' date, and the session-<date> folder a session carries on from (default: today)",
@@ -1888,7 +1894,7 @@ def main():
     checking.add_argument("--team", default=os.environ.get("TEAM_ID", "F64LTK85F6"), help="the runner's signing team")
     checking.add_argument("--out", help="a CSV to append both sources' values to")
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "build":
         build(args)
         return

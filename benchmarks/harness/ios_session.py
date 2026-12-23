@@ -204,6 +204,9 @@ BLANK_COOL = 1200
 # Seconds the phone rests after a busy run, its app closed, before any other
 # run: a phone that reads nominal again can still be warm inside.
 BLANK_REST = 300
+# How often Phone.close_benchmark() looks for the app and ends it before it
+# gives up.
+CLOSE_TRIES = 5
 # The measures made with the scroll test, whose launch allows the local
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
@@ -683,14 +686,25 @@ class Phone:
     def close_benchmark(self):
         """Ends the benchmark app the UI test left open: a busy one would go
         on heating the phone until the next run. Found by its path, since
-        XCTest launched it and only it knows the process. True if one was."""
+        XCTest launched it and only it knows the process. Returns once the
+        phone lists none, as terminate() says nothing of a kill that failed,
+        and raises RuntimeError if it can't be made sure of."""
         output = os.path.join(self.work, "processes.json")
-        self.devicectl("info", "processes", "--json-output", output)
-        with open(output) as file:
-            running = benchmark_processes(json.load(file))
-        for pid in running:
-            self.terminate(None, pid)
-        return bool(running)
+        problem = "it's still running"
+        for _ in range(CLOSE_TRIES):
+            try:
+                self.devicectl("info", "processes", "--json-output", output)
+                with open(output) as file:
+                    running = benchmark_processes(json.load(file))
+            except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                problem = str(error)
+                continue
+            if not running:
+                return
+            for pid in running:
+                self.terminate(None, pid)
+            time.sleep(1)
+        raise RuntimeError(problem)
 
 
 class Simulator:
@@ -1013,15 +1027,22 @@ class Session:
 
     def end_busy(self, measure):
         """Closes a busy Pokédex's app, and starts the phone's rest. After a
-        run that failed too, whose app would stay busy through the rest."""
+        run that failed too, whose app would stay busy through the rest. A
+        busy app that can't be closed ends the session, whose finish()
+        uninstalls it: a rest beside it would be none."""
+        problem = None
         try:
             self.device.close_benchmark()
-        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-            # The next run's launch ends it anyway, only later.
-            print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
+        except (subprocess.SubprocessError, RuntimeError) as error:
+            problem = f"{measure.app}: couldn't close the app: {error}"
         if measure.variant != "idle":
             with open(os.path.join(self.folder, BUSY_ENDED), "w") as file:
                 file.write(f"{time.time():.0f}\n")
+            if problem:
+                raise SystemExit(f"{problem}: ending the session")
+        elif problem:
+            # An idle one does no work, and the next run's launch ends it.
+            print(problem, file=sys.stderr, flush=True)
 
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
@@ -1069,8 +1090,13 @@ class Session:
                 # Not tried again: the phone comes first, and what it would
                 # measure while iOS slows it down isn't the app's. (The UI
                 # test closes the app itself.)
-                self.end_busy(measure)
-                raise SystemExit(f"{measure.app} {measure.name}: {error}: ending the session")
+                hot = f"{measure.app} {measure.name}: {error}: ending the session"
+                try:
+                    self.end_busy(measure)
+                except SystemExit as closing:
+                    # The heat is still what to say first.
+                    hot += f" ({closing})"
+                raise SystemExit(hot)
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 if blank:
                     self.end_busy(measure)

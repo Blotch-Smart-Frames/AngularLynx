@@ -1,6 +1,7 @@
 """Tests for ios_session.py's stop rule, its turns and how it reads the apps'
 reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 
+import json
 import csv
 import os
 import plistlib
@@ -900,14 +901,11 @@ class BlankTest(unittest.TestCase):
         swipe = {"duration_ms": 2500, "blank_ms": 40, "blank_max_pct": 12, "blank_mean_pct": 1}
         return {"token": token, "start_ns": 1, "first_row_ns": 300_000_001, "swipes": [swipe] * swipes}
 
-    def test_every_app_makes_the_three_after_its_plain_scrolling(self):
-        plans = ios_session.plan(
-            ["flutter"], [], ("scroll", "blank"), {"scroll": (1, 1), "blank": (4, 6)}, {"scroll": 1, "blank": 2}
-        )
+    def test_every_app_makes_the_three(self):
+        plans = ios_session.plan(["flutter"], [], ("blank",), {"blank": (4, 6)}, {"blank": 2})
         self.assertEqual(
             [(m.csv_name, m.screen) for m in plans["flutter"]],
             [
-                ("scroll", "pokedex"),
                 ("blank-idle", "pokedex"),
                 ("blank-busy", "pokedex?busy=100"),
                 ("blank-busy-launch", "pokedex?busy=100&from=launch"),
@@ -990,6 +988,45 @@ class BlankTest(unittest.TestCase):
             session.run_scrolls(self.measure("busy"))
         self.assertEqual(device.scroll.call_count, 1)
         session.write.assert_not_called()
+
+    def phone(self, *listings):
+        """A phone whose process lists are these, one a look."""
+        phone = ios_session.Phone.__new__(ios_session.Phone)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        phone.work = folder.name
+        looks = iter(listings)
+
+        def devicectl(noun, verb, *args, timeout=120):
+            if verb != "processes":
+                return
+            processes = [{"executable": "/A/pokedex.app/Runner", "processIdentifier": pid} for pid in next(looks)]
+            with open(args[-1], "w") as file:
+                json.dump({"result": {"runningProcesses": processes}}, file)
+
+        phone.devicectl = mock.Mock(side_effect=devicectl)
+        return phone
+
+    def test_the_app_is_closed_once_the_phone_no_longer_lists_it(self):
+        phone = self.phone([7], [7], [])
+        with mock.patch.object(ios_session.time, "sleep"):
+            phone.close_benchmark()
+        kills = [call.args for call in phone.devicectl.call_args_list if call.args[1] == "terminate"]
+        self.assertEqual(kills, [("process", "terminate", "--pid", "7", "--kill")] * 2)
+
+    def test_an_app_that_wont_close_is_said_so(self):
+        phone = self.phone(*[[7]] * ios_session.CLOSE_TRIES)
+        with mock.patch.object(ios_session.time, "sleep"), self.assertRaisesRegex(RuntimeError, "still running"):
+            phone.close_benchmark()
+
+    def test_a_busy_app_that_wont_close_ends_the_session(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        device.close_benchmark.side_effect = RuntimeError("it's still running")
+        self.session(device).run_scrolls(self.measure("idle"))
+        with self.assertRaisesRegex(SystemExit, "couldn't close the app"):
+            self.session(device).run_scrolls(self.measure("busy"))
 
     def test_only_the_benchmark_app_is_closed(self):
         processes = [

@@ -230,7 +230,7 @@ What happens to the list when an app has a lot to do, such as parsing a big resp
 - **NativeScript Angular's list stutters.** It showed about 13 frames a second, with about 200 ms of hitches in each second of scrolling. Apple calls anything over 10 bad. Some swipes had gaps too.
 - **ReactLynx's and React Native's lists stay filled and smooth.** ReactLynx had a gap for about 5 ms a swipe, and React Native had none.
 - **With nothing busy, every list stays filled.** No app had a gap for more than about 7 ms a swipe.
-- **AngularLynx showed its first row soonest when it's busy from launch:** about 590 ms after the start. React Native 0.81 took about 760 ms, NativeScript Angular 1,075 and ReactLynx 1,130. AngularLynx's launches varied: two took about 470 ms, and two just over 700, as long as React Native's.
+- **Busy from launch, AngularLynx and React Native 0.81 show their first row soonest:** about 590 and 760 ms after the start. That's too close to call: AngularLynx's launches took from 465 to 725 ms, and React Native's from 685 to 800. NativeScript Angular took about 1,075 ms, and ReactLynx 1,130.
 
 It depends on which [thread](/guide/concepts/threads) is busy:
 

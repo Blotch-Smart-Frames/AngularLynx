@@ -472,7 +472,9 @@ the CPU time a swipe on the idle screen, and in Flutter, whose rows the probe
 can't see. The results of 23 December are
 three runs of each screen in three apps (`--apps
 angular-lynx,react-lynx,react-native --blank-runs=3:3 --blank-turn=1`), which
-took 104 minutes, most of it rest.
+took 104 minutes, most of it rest. NativeScript Angular's three, and a fourth
+of AngularLynx's to compare them with, were added to the same session later
+that day, in 47 minutes.
 
 By hand, two apps at a time. **These commands protect the phone from nothing:**
 they don't wait for it to cool, stop when it gets hot, close the app or rest

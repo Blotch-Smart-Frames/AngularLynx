@@ -408,7 +408,16 @@ const BusySessionCharts = ({
   /** The axis is rounded up to a whole one of these. */
   readonly step: number;
 }) => {
-  const sessions = BUSY_SESSIONS.filter((s) => s.variant === variant);
+  // Without the apps that don't have this metric (Flutter's rows can't be
+  // seen, so it has no blank time), or a panel would name an app it doesn't
+  // show.
+  const sessions = BUSY_SESSIONS.filter(
+    (session) =>
+      session.variant === variant &&
+      session.runs.some(
+        (run) => run.app === session.rival && run[metric] !== undefined,
+      ),
+  );
   const values = sessions.flatMap((session) =>
     session.runs.flatMap((run) => run[metric] ?? []),
   );

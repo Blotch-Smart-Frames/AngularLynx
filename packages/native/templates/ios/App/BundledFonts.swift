@@ -14,7 +14,8 @@ import UIKit
 /// The build plugin puts the main bundle's fonts in the app as files, listed
 /// in fonts.json (its bundled-fonts.ts). A font iOS can't read is left out,
 /// and Lynx loads it from the bundle. So are all of them in the app `ng serve
-/// --platform ios` runs, whose bundle comes from the dev server.
+/// --platform ios` runs, whose bundle comes from the dev server: an ejected
+/// project still has the last `ng build`'s files, which can be older.
 enum BundledFonts {
   private struct Font: Decodable {
     let family: String
@@ -22,8 +23,10 @@ enum BundledFonts {
   }
 
   static func register(from folder: URL) {
-    let dir = folder.appendingPathComponent("angular-lynx-fonts")
-    // No list: the app has no fonts, or its bundle is the dev server's.
+    let path = "angular-lynx-fonts"
+    guard DevServer.shared.remoteURL(for: path) == nil else { return }
+    let dir = folder.appendingPathComponent(path)
+    // No list: the app has no fonts.
     guard let list = try? Data(contentsOf: dir.appendingPathComponent("fonts.json")),
       let fonts = try? JSONDecoder().decode([Font].self, from: list)
     else { return }

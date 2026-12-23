@@ -20,10 +20,13 @@ import org.json.JSONArray
  * so a font the first screen doesn't use costs nothing at launch. A font that
  * isn't here, or that Android can't read, returns null, and Lynx loads it from
  * the bundle. So do all of them in the app `ng serve --platform android` runs,
- * whose bundle comes from the dev server.
+ * whose bundle comes from the dev server: an ejected project still has the
+ * last `ng build`'s files, which can be older.
  */
 class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     private val assets = context.applicationContext.assets
+
+    // Lazy, so it's read once MainActivity has told DevServer its address.
     private val files: Map<String, String> by lazy(::readList)
 
     // With null for a file Android couldn't read, so it's tried only once.
@@ -40,7 +43,8 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     }
 
     private fun readList(): Map<String, String> {
-        // No list: the app has no fonts, or its bundle is the dev server's.
+        if (DevServer.remoteUrl("$DIR/$LIST") != null) return emptyMap()
+        // No list: the app has no fonts.
         if (assets.list(DIR)?.contains(LIST) != true) return emptyMap()
         return try {
             val fonts = JSONArray(assets.open("$DIR/$LIST").use { it.reader().readText() })

@@ -75,6 +75,21 @@ class ScrollTablesTest(unittest.TestCase):
         # The mean of the launch's swipes, as the website charts it.
         self.assertIn("| angular-lynx | 1 | 150.0 / 150.0 | 250.0 / 250.0 |", loaded)
 
+    def test_a_csv_of_two_screens_makes_two_tables(self):
+        out = self.summarize([
+            swipe("300.0", swiped="screen", screen="pokedex"),
+            swipe("900.0", swiped="screen", screen="pokedex?busy=100") | {"app": "react-lynx"},
+        ])
+        idle, busy = out.split("Scrolling, pokedex?busy=100")
+        self.assertNotIn("react-lynx", idle)
+        self.assertNotIn("angular-lynx", busy)
+
+    def test_a_screens_old_runs_stay_out_of_its_new_ones(self):
+        out = self.summarize([swipe("400.0", screen="pokedex")], [swipe("300.0", swiped="screen", screen="pokedex")])
+        self.assertIn("300.0 / 300.0", out)
+        self.assertIn("400.0 / 400.0", out)
+        self.assertIn("Scrolling, pokedex, without a swiped column", out)
+
     def test_a_launch_in_two_rivals_csvs_counts_once(self):
         ours = swipe("300.0", swiped="screen")
         out = self.summarize([ours, {**ours, "app": "react-lynx"}], [ours, {**ours, "app": "flutter"}])

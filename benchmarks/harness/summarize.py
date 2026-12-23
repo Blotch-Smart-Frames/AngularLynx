@@ -83,14 +83,14 @@ def scroll_title(rows):
     and its adb swipes read nothing from the app. A busy Pokédex's runs name
     their screen, and each screen measures something else, so each gets a
     table of its own."""
-    if rows[0].get("screen"):
-        return f"Scrolling, {rows[0]['screen']}"
-    return UNTAGGED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
+    screen = rows[0].get("screen")
+    title = UNTAGGED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
+    return title.replace(SCROLLING, f"{SCROLLING}, {screen}", 1) if screen else title
 
 
 def scroll_runs(rows):
     """Each launch's swipes, added up as the website does, with the launch's
-    run and timestamp."""
+    run and timestamp, and the table it goes in."""
     runs = defaultdict(list)
     for row in rows:
         if row.get("scroll_ms"):
@@ -112,7 +112,7 @@ def scroll_runs(rows):
         blank = having("blank_ms")
         fast = sorted(float(s["fast_fps"]) for s in having("fast_fps"))
         last = max(swipes, key=lambda s: int(s["swipe"]))
-        yield launch, {
+        yield launch, scroll_title(swipes), {
             "blank_ms_per_swipe": sum(float(s["blank_ms"]) for s in blank) / len(blank) if blank else None,
             "first_row_ms": float(last["first_row_ms"]) if last.get("first_row_ms") else None,
             "hitch_ratio": per_second("hitch_ms", lambda s: float(s["hitch_ms"])),
@@ -191,13 +191,14 @@ def main(paths):
             rows_table(rows)
             continue
         if rows and "swipe" in rows[0]:
-            title = scroll_title(rows)
-            samples, order, scroll_launches = scrolls.setdefault(
-                title, (defaultdict(lambda: defaultdict(list)), [], defaultdict(int))
-            )
-            for launched, values in scroll_runs(rows):
+            # Each launch's own table: ios_scroll.py takes a --screen per app,
+            # so one CSV can hold launches of two screens.
+            for launched, title, values in scroll_runs(rows):
                 if (title, launched) in counted:
                     continue
+                samples, order, scroll_launches = scrolls.setdefault(
+                    title, (defaultdict(lambda: defaultdict(list)), [], defaultdict(int))
+                )
                 counted.add((title, launched))
                 app = launched[0]
                 if app not in order:

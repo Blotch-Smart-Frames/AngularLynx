@@ -23,7 +23,8 @@ both measures gave each of those the same count and the same lateness.
 
 **The app's interval is a frame or two longer,** because the probe ends it at
 the first display link tick after the list stops. The frame rate and the hitch
-ratio are per second of the interval, so they come out lower, by 1% at most.
+ratio are per second of the interval, so they come out lower: the frame rate by
+1% at most, and the hitch ratio by 0.2 ms/s at most.
 Flutter's app ends its interval as its list's `ScrollEndNotification` is sent,
 not at a tick, so that part of the difference is the probe's.
 

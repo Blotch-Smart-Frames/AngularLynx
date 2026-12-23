@@ -497,12 +497,49 @@ static BOOL BenchTimingWindowVisible(void) {
   return NO;
 }
 
+// How long the main run loop may go without sleeping before the end of a
+// pass is taken from the start of the next one instead (BenchTimingAfterCommit,
+// and "Blank"'s first row), in nanoseconds.
+//
+// A frame is timed when the run loop is about to sleep (or exits), after
+// Core Animation's commit, as a rule. A main thread with work always due
+// never sleeps, though: an app busy from its launch on
+// (pokedex?busy=…&from=launch) in NativeScript or Flutter, whose busy thread
+// is the main thread, ran hundreds of passes without one on the Simulator,
+// and its first frame and first row were never timed (issue #1639). So the
+// start of the pass after the one that carried the frame stands in for its
+// end, but only once the run loop has gone this long since without
+// sleeping: an app's launch often runs a few passes in a row without
+// sleeping, and taking the first of those would time its frame a few
+// milliseconds earlier than the harness always has (10 ms in both Lynx apps
+// on the Simulator), while a run loop that never sleeps waits only this long
+// for its time to be written.
+static const uint64_t BenchPassEndWait = NSEC_PER_SEC;
+
+// Whether a window was visible at the start of the main run loop pass under
+// way, and the start of the first pass after one that had it visible
+// (BenchTimingAfterCommit's kCFRunLoopBeforeTimers).
+static BOOL BenchTimingVisibleAtPassStart;
+static uint64_t BenchTimingPassEnd;
+
 // After Core Animation's commit, as BenchProbeAfterCommit is: the pass that
-// first had a window visible has committed it.
+// first had a window visible has committed it. When the run loop is about to
+// sleep, or after BenchPassEndWait without, the start of the pass after it
+// (see BenchPassEndWait).
 static void BenchTimingAfterCommit(CFRunLoopObserverRef observer, CFRunLoopActivity activity,
                                    void *info) {
-  if (!BenchTimingWindowVisible()) return;
+  BOOL visible = BenchTimingWindowVisible();
   uint64_t now = BenchTimingNow();
+  if (activity == kCFRunLoopBeforeTimers) {
+    BOOL ended = BenchTimingVisibleAtPassStart;
+    BenchTimingVisibleAtPassStart = visible;
+    if (!ended || !visible) return;
+    if (BenchTimingPassEnd == 0) BenchTimingPassEnd = now;
+    if (now - BenchTimingPassEnd < BenchPassEndWait) return;
+    now = BenchTimingPassEnd;
+  } else if (!visible) {
+    return;
+  }
   os_unfair_lock_lock(&BenchTimingLock);
   BenchTimingFirstFrame = now;
   BOOL drawn = BenchTimingFullyDrawn != 0;
@@ -571,8 +608,9 @@ static void BenchTimingWrapShell(void) {
                                               }];
   BenchTimingWrapShell();
 
-  CFRunLoopObserverRef observer = CFRunLoopObserverCreate(
-      NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 2000001, BenchTimingAfterCommit, NULL);
+  CFRunLoopObserverRef observer =
+      CFRunLoopObserverCreate(NULL, kCFRunLoopBeforeTimers | kCFRunLoopBeforeWaiting | kCFRunLoopExit, true,
+                              2000001, BenchTimingAfterCommit, NULL);
   CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);
   CFRelease(observer);
 
@@ -742,12 +780,31 @@ static void BenchBlankWrite(void) {
   }
   if (spans.count > 0 && BenchBlankFirstRow == 0 && !BenchBlankFirstRowPending) {
     // Timed after this pass's commit, as BenchTimingAfterCommit times the
-    // first frame (order 2000001, after Core Animation's 2000000), once.
+    // first frame (order 2000001, after Core Animation's 2000000), once:
+    // when the run loop is about to sleep (or exits), or after
+    // BenchPassEndWait without sleeping, at the start of the pass after the
+    // next one. The tick runs at the end of one pass of CFRunLoop's loop,
+    // after its wait, and the commit that carries what it found comes in the
+    // next (on the Simulator, in that pass's sources, before it sleeps): the
+    // first pass start after the tick is too early, the second is after it.
     BenchBlankFirstRowPending = YES;
+    __block BOOL nextPass = NO;
+    __block uint64_t passEnd = 0;
     CFRunLoopObserverRef observer = CFRunLoopObserverCreateWithHandler(
-        NULL, kCFRunLoopBeforeWaiting | kCFRunLoopExit, false, 2000001,
+        NULL, kCFRunLoopBeforeTimers | kCFRunLoopBeforeWaiting | kCFRunLoopExit, true, 2000001,
         ^(CFRunLoopObserverRef o, CFRunLoopActivity activity) {
-          BenchBlankFirstRow = clock_gettime_nsec_np(CLOCK_REALTIME);
+          uint64_t now = clock_gettime_nsec_np(CLOCK_REALTIME);
+          if (activity == kCFRunLoopBeforeTimers) {
+            if (!nextPass) {
+              nextPass = YES;
+              return;
+            }
+            if (passEnd == 0) passEnd = now;
+            if (now - passEnd < BenchPassEndWait) return;
+            now = passEnd;
+          }
+          CFRunLoopObserverInvalidate(o);
+          BenchBlankFirstRow = now;
           BenchBlankWrite();
         });
     CFRunLoopAddObserver(CFRunLoopGetMain(), observer, kCFRunLoopCommonModes);

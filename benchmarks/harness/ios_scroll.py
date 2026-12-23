@@ -12,7 +12,8 @@ every framework: it drives the app by its bundle ID), waits for the list,
 then swipes up through it, always further, eleven times. XCTest runs a
 measure block once before the runs it reports, so the first swipe is a
 warm-up and the next ten are measured, each from the finger landing until
-four seconds later, when every app's list has come to rest:
+four seconds later (eight on a busy screen, below), when every app's list
+has come to rest:
 
 - XCTOSSignpostMetric.scrollingAndDecelerationMetric: UIKit's own signposts
   for a scroll view's drag and deceleration, as Xcode's scroll performance
@@ -74,8 +75,11 @@ probe measure how much of the list is blank in each swipe (BenchProbe.m,
 Every app has the `pokedex` screens. Flutter's rows aren't layers the probe
 can see, and its list isn't a UIScrollView, so its blank columns stay
 empty. NativeScript and Flutter run the app's code on the main thread, which
-XCTest waits to be idle before each swipe, so their busy screens stall the
-run (SPEC.md, "Busy Pokédex").
+their busy screens never let go to sleep, so on a busy screen (busy=<ms>
+over 0) the UI test skips XCTest's waits for the app to idle, swipes the
+screen rather than the app, and waits 8 s after each swipe rather than 4, in
+every app: a busy run's cpu_ms and memory_mb cover the longer window, so
+they don't compare with a plain run's (SPEC.md, "Busy Pokédex").
 
 --simulator runs it on a booted Simulator instead, with --device its UDID,
 for checking the apps and the harness: the Simulator's numbers aren't the

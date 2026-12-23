@@ -10,6 +10,7 @@ vi.mock('./background-entry.js', () => ({
   createBackgroundEntries: vi.fn(() => ({ _backgroundEntries: true })),
 }));
 vi.mock('./background-minify.js', () => ({ applyBackgroundMinify: vi.fn() }));
+vi.mock('./bundled-fonts.js', () => ({ applyBundledFonts: vi.fn() }));
 vi.mock('./render-page-cache.js', () => ({
   applyRenderPageWithoutCache: vi.fn(),
 }));
@@ -54,6 +55,7 @@ import { applyAngularRules } from './angular.js';
 import { applyAttributeSelectors } from './attribute-selectors.js';
 import { createBackgroundEntries } from './background-entry.js';
 import { applyBackgroundMinify } from './background-minify.js';
+import { applyBundledFonts } from './bundled-fonts.js';
 import { applyRenderPageWithoutCache } from './render-page-cache.js';
 import { applyColorScheme } from './color-scheme.js';
 import { applyCSS } from './css.js';
@@ -277,6 +279,13 @@ describe('pluginAngularLynx', () => {
       const collector = vi.mocked(applyNativeFeatures).mock.calls[0][1];
       expect(collector).toEqual(nativeFeatures);
       expect(vi.mocked(applyAngularRules).mock.calls[0][4]).toBe(collector);
+    });
+
+    it('calls applyBundledFonts with api', () => {
+      const plugin = pluginAngularLynx();
+      plugin.setup(mockApi);
+
+      expect(applyBundledFonts).toHaveBeenCalledWith(mockApi);
     });
 
     it('calls applyResolve with api', () => {

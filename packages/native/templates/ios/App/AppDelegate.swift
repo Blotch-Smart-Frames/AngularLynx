@@ -39,6 +39,8 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)
     LynxEnv.sharedInstance().prepareConfig(config)
+    // Before any LynxView, so the first screen is drawn in the app's own fonts.
+    BundledFonts.register(from: BundleResourceFetcher.root)
     // LynxService's image service decodes through SDWebImage, which only
     // understands WebP once the coder is registered. rspeedy emits WebP for
     // some image imports.

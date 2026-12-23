@@ -11,6 +11,7 @@ import { applyEntry } from './entry.js';
 import { applyGenerator } from './generator.js';
 import { applyLayers } from './layers.js';
 import { applyMangleExports } from './mangle-exports.js';
+import { applyBundledFonts } from './bundled-fonts.js';
 import {
   applyNativeFeatures,
   createNativeFeaturesCollector,
@@ -122,6 +123,9 @@ export const pluginAngularLynx = (
       // file ng build --platform reads.
       const nativeFeatures = createNativeFeaturesCollector();
       applyNativeFeatures(api, nativeFeatures);
+      // The main bundle's @font-face fonts as files, which the shells
+      // register before the first screen (see bundled-fonts.ts).
+      applyBundledFonts(api);
       const angularRules = applyAngularRules(
         api,
         normalizedOptions,

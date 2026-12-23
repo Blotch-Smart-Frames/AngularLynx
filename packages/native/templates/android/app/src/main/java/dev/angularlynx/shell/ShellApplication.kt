@@ -47,6 +47,10 @@ class ShellApplication : Application() {
         // LynxView, so its first text finds them.
         TypefaceCache.addLazyProvider(SystemFontFamilies)
 
+        // The app's own fonts, so its first screen is drawn in them
+        // (BundledFonts.kt). After the system's, which win a name both have.
+        TypefaceCache.addLazyProvider(BundledFonts(this))
+
         // Lynx's libraries are built for release, where Lynx logs at INFO: a
         // line for every touch, flush, layout, event listener and main-thread
         // module call, each a call from native code back into Java and an

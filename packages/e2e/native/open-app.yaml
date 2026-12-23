@@ -7,19 +7,20 @@
 # - explorer: Lynx Explorer, opening BUNDLE_URL from a local static server.
 appId: ${APP_ID}
 ---
-# Stops the app first, so every flow starts from a fresh app process. The
-# camera is the only runtime permission either host asks for (Explorer's QR
-# scanner; the app's own build asks for none), so it's all this grants.
-# launchApp's default grants every permission the app lists, which on Android
-# Maestro reads from the APK it copies off the emulator on every launch: that
-# step sat 6 to 18 minutes in 7 of 60 CI runs (src/native/maestro.ts).
-- launchApp:
-    permissions:
-      camera: allow
+# Each way starts with launchApp, which stops the app first, so every flow
+# starts from a fresh app process. The camera is the only runtime permission
+# either host asks for (Explorer's QR scanner; the app's own build asks for
+# none), so it's all this grants. launchApp's default grants every permission
+# the app lists, which on Android Maestro reads from the APK it copies off the
+# emulator on every launch: that step sat 6 to 18 minutes in 7 of 60 CI runs
+# (src/native/maestro.ts).
 - runFlow:
     when:
       true: ${OPEN_WITH == 'shell'}
     commands:
+      - launchApp:
+          permissions:
+            camera: allow
       # The counter fixture's text, rendered inside the root component. Not
       # the generated title: Android only exposes elements that aren't
       # flattened, which the fixtures control (fixtures/counter.ts).
@@ -38,21 +39,25 @@ appId: ${APP_ID}
     when:
       true: ${OPEN_WITH != 'shell'}
     commands:
-      # Retried because on a fresh CI simulator, the first deep link after
-      # Explorer's first launch can be dropped: Explorer stays on its home
-      # screen and only fetches the bundle long after the wait below has
-      # timed out.
+      # Each try starts Explorer again, so it has one page at most. Every link
+      # opens a page of its own over the last one, and a link sent while the
+      # simulator stalls still arrives, just late. This used to send another
+      # to the same Explorer after 20 seconds: on the nightly run of
+      # 2026-12-23 (#1653) the second link's page showed "Count: 0", the flow
+      # opened its lazy page there, and the third link's page then covered it.
+      #
+      # iOS asks before it opens a link in an app ("Open in “LynxExplorer”?"),
+      # but the harness approves Explorer's scheme before the flows
+      # (approveExplorerLinks in src/native/ios.ts), so there's no prompt to
+      # answer. In that run it came up after the flow stopped looking for it.
       - retry:
-          maxRetries: 2
+          maxRetries: 1
           commands:
+            - launchApp:
+                permissions:
+                  camera: allow
             - openLink: lynx://open?url=${BUNDLE_URL}
-            # iOS asks before an app opens its own URL scheme, even when the
-            # app is already in front ("Open in “LynxExplorer”?"). Maestro
-            # text matching is a full-string regex, so this can't tap "Open
-            # lazy page".
-            - tapOn:
-                text: Open
-                optional: true
+            # A minute, as for the app's own build above.
             - extendedWaitUntil:
                 visible: 'Count: 0'
-                timeout: 20000
+                timeout: 60000

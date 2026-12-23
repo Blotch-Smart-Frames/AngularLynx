@@ -387,6 +387,32 @@ export const IOS_GRANTS = [
 ] as const;
 
 /**
+ * Lets links open Lynx Explorer without iOS asking first ("Open in
+ * “LynxExplorer”?"), by saving the answer iOS would after a person taps Open:
+ * LaunchServices keeps it per scheme and per app the link came from, which
+ * for one `simctl` opens is CoreSimulatorBridge.
+ *
+ * open-app.yaml used to tap Open, and iOS draws the prompt late on GitHub's
+ * macOS runners, like the permission prompts {@link IOS_GRANTS} avoids: on
+ * the nightly run of 2026-12-23 it came up after the flow stopped looking for
+ * it, and the link opened 58 seconds after it was sent (#1653).
+ */
+const approveExplorerLinks = (udid: string, logFile: string) =>
+  simctl(
+    [
+      'spawn',
+      udid,
+      'defaults',
+      'write',
+      'com.apple.launchservices.schemeapproval',
+      'com.apple.CoreSimulator.CoreSimulatorBridge-->lynx',
+      '-string',
+      EXPLORER.ios.bundleId,
+    ],
+    logFile,
+  );
+
+/**
  * Layer 6 on iOS: installs the app's own simulator build, or Lynx Explorer
  * opening the bundle, on the simulator and runs the Maestro flows against it.
  */
@@ -420,6 +446,8 @@ export const runOnIosSimulator = async ({
     for (const service of IOS_GRANTS) {
       await simctl(['privacy', udid, 'grant', service, appId], logFile);
     }
+  } else {
+    await approveExplorerLinks(udid, logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,

@@ -9,7 +9,18 @@
 # Manager answers with made-up clients depends on the emulator's Google Play
 # services (the API 34 image's refuses Sign in with Google's option, which
 # the app reads as failed), not on the app.
+#
+# iOS shows the sign-in from a process of its own, com.apple.SafariViewService,
+# which outlives the app that asked for it. On iOS 26 and later, Maestro's
+# driver reads that process along with every screen for as long as it runs,
+# and once the next flow has stopped the app it no longer answers: the driver
+# waited 66 to 92 seconds for it, longer than open-app.yaml waits for the
+# first screen, so the next flow (purchases.yaml) failed on "Count: 0" with
+# the app on screen, in 7 of 44 CI runs (#1653). So this stops the process,
+# whether the flow passed or not.
 appId: ${APP_ID}
+onFlowComplete:
+  - stopApp: com.apple.SafariViewService
 ---
 - runFlow: open-app.yaml
 - tapOn: Open storage

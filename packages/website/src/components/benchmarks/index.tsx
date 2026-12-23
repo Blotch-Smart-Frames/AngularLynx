@@ -414,7 +414,8 @@ export const ScrollCharts = () => {
           Frames the screen showed per second while the list moved, as Apple's
           scroll metric counts them. The iPhone 14 Pro's screen runs at up to
           120. Higher is better, except for React Native 0.88: its screen shows
-          frames twice, and its list draws as often as the others.
+          frames twice, and its list draws about 85 new ones a second, as every
+          app's but Flutter's does.
         </p>
         <ScrollSessionCharts
           metric="fps"
@@ -564,6 +565,15 @@ export const TapTable = ({
 };
 
 /**
+ * The day the first tap became the app's own, its probe's from its first
+ * window on (#1641). The sessions before it were tapped by XCTest,
+ * which can't tap before about 1 s after launch on the iPhone, so they time
+ * how fast a late first tap is answered, not how soon an app starts
+ * answering, and the table says which each row is.
+ */
+const PROBE_TAPS_SINCE = '2026-12-22';
+
+/**
  * The first tap after launch: from the process starting to the first change a
  * tap made, and how many taps the app didn't answer before it.
  */
@@ -575,6 +585,7 @@ export const FirstTapTable = () => {
       <thead>
         <tr>
           <th>App</th>
+          <th>Tapped by</th>
           <th>First tap answered</th>
           <th>Fully drawn</th>
           <th>Taps before it</th>
@@ -589,6 +600,9 @@ export const FirstTapTable = () => {
                 {app === 'angular-lynx'
                   ? ` (with ${APPS[session.rival]?.label ?? session.rival})`
                   : ''}
+              </td>
+              <td>
+                {session.date >= PROBE_TAPS_SINCE ? 'The app itself' : 'XCTest'}
               </td>
               <td>
                 {medianAndP90(
@@ -706,7 +720,7 @@ const RowsCaption = ({ session }: { readonly session: RowsSession }) => {
   const battery = session.steps.flatMap((s) =>
     s.batteryPercent === undefined ? [] : [s.batteryPercent],
   );
-  const plugged = session.steps.some((s) => s.charging);
+  const charging = session.steps.some((s) => s.charging);
   const perApp = ['angular-lynx', session.rival].map((app) => {
     // A launch is a run and its timestamp: run numbers start again at 1 each
     // time the harness appends to a CSV.
@@ -729,7 +743,7 @@ const RowsCaption = ({ session }: { readonly session: RowsSession }) => {
             ? ''
             : ` to ${Math.max(...battery)}`
         }%`}
-      {plugged ? ', plugged in' : ''}. Each dot is one launch's step, timed in
+      {charging ? ', charging' : ''}. Each dot is one launch's step, timed in
       the app from the step's start to its commit to native. Release builds.{' '}
       <a href="/guide/benchmarks#method-rows">How we measured</a>
     </p>

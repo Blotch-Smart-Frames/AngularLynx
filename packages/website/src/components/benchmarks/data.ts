@@ -38,7 +38,7 @@ export type Launch = {
   readonly peakMemoryMb?: number;
   readonly thermalState: string;
   readonly batteryPercent?: number;
-  /** Whether the phone was plugged in. Undefined in a CSV without the column. */
+  /** Whether the phone was charging. Undefined in a CSV without the column. */
   readonly charging?: boolean;
   /**
    * The app launched before it, from the CSV's `previous_app` column, which
@@ -479,6 +479,33 @@ export type ScrollSession = {
   readonly rival: string;
   readonly runs: readonly ScrollRun[];
 };
+
+/**
+ * Fails the website's build when the scroll CSVs were measured two ways. One
+ * without a `swiped` column (ios_scroll.py) is from before the UI test swiped
+ * the screen rather than the app (#1644), and its CPU time and memory count
+ * XCTest's own reads of the app, far more in some apps than in others. The
+ * charts and verdicts set every session side by side, so one app measured
+ * again would look faster than the rest for that alone: replace every scroll
+ * CSV together. It goes by the rows, so a CSV with only its header (a session
+ * whose every run failed) has no method to clash with the others'.
+ */
+const requireOneScrollMethod = (files: readonly string[]): void => {
+  const holding = (swipedScreen: boolean) =>
+    files.filter((file) =>
+      parseCsv<'swiped'>(scrollFiles(file) as string).some(
+        (row) => Boolean(row.swiped) === swipedScreen,
+      ),
+    );
+  const screen = holding(true);
+  const app = holding(false);
+  if (screen.length > 0 && app.length > 0) {
+    throw new Error(
+      `benchmarks/results/ios: ${screen.join(', ')} swiped the screen, but ${app.join(', ')} swiped the app, so their CPU and memory don't compare. Measure those apps again too, or keep the new CSVs in their session's folder.`,
+    );
+  }
+};
+requireOneScrollMethod(scrollFiles.keys());
 
 export const SCROLL_SESSIONS: readonly ScrollSession[] = scrollFiles
   .keys()

@@ -41,6 +41,21 @@ class LaunchEnvsTest(unittest.TestCase):
         self.assertEqual(envs["angular-lynx"], {"BENCH_PROBE": "1"})
         self.assertEqual(envs["react-lynx"], {"BENCH_PROBE": "1", "BENCH_SCREEN": "?handler=main-thread"})
 
+    def test_the_first_tap_has_the_probe_tap_the_heart(self):
+        # The probe taps, from the app's first window (BenchProbe.m's "Tap"),
+        # beside the app's own screen.
+        env = ios_tap.first_tap_env({"BENCH_PROBE": "1", "BENCH_SCREEN": "?handler=main-thread"}, "0.9,0.18", 60, 0.05)
+        self.assertEqual(env, {
+            "BENCH_PROBE": "1",
+            "BENCH_SCREEN": "?handler=main-thread",
+            "BENCH_TAP": "0.9,0.18",
+            "BENCH_TAP_COUNT": 60,
+            "BENCH_TAP_INTERVAL": 0.05,
+        })
+        command = ios_tap.record_command("UDID", "com.angularlynx.bench.rival", "run.trace", 10, env)
+        self.assertIn("BENCH_TAP=0.9,0.18", command)
+        self.assertIn("BENCH_TAP_INTERVAL=0.05", command)
+
     def test_the_recording_launches_the_app_with_them(self):
         command = ios_tap.record_command(
             "UDID", "com.angularlynx.bench.rival", "run.trace", 20, {"BENCH_PROBE": "1", "BENCH_SCREEN": "busy"}
@@ -49,6 +64,43 @@ class LaunchEnvsTest(unittest.TestCase):
             command[command.index("--no-prompt") + 1 :],
             ["--env", "BENCH_PROBE=1", "--env", "BENCH_SCREEN=busy", "--launch", "--", "com.angularlynx.bench.rival"],
         )
+
+
+def touch(phase, now):
+    return {"name": "Touch", "phase": phase, "now": now, "hid": now, "time": int(now * 1e9)}
+
+
+def commit(at):
+    return {"name": "Commit", "commit": at, "first": at, "last": at, "changes": 1, "time": int(at * 1e9)}
+
+
+def frame(commit_at, target):
+    return {"name": "Frame", "commit": commit_at, "target": target, "changes": 1, "time": int(target * 1e9)}
+
+
+class MeasureFirstTapTest(unittest.TestCase):
+    def measure(self, events):
+        # The trace's clock is the app's, from a process started at 1 s, fully
+        # drawn at 1.3 s.
+        with mock.patch.object(ios_tap, "probe_events", return_value=(int(1e9), int(1.3e9), events, "Nominal")):
+            return ios_tap.measure_first_tap("run.trace")
+
+    def test_the_first_change_after_a_touch_and_the_taps_before_it(self):
+        row = self.measure([
+            touch("down", 1.25), touch("up", 1.275),
+            touch("down", 1.30), touch("up", 1.325),
+            commit(1.33), frame(1.33, 1.34),
+        ])
+        self.assertEqual(row["first_touch_ms"], "275.0")
+        self.assertEqual(row["first_change_ms"], "340.0")
+        self.assertEqual(row["taps_before"], 1)
+        self.assertEqual(row["tap_to_frame_ms"], "15.0")
+
+    def test_a_launch_no_touch_reached_is_an_error_not_unanswered(self):
+        # An app built before the probe's taps still marks its own changes:
+        # without a touch, the launch wasn't measured at all.
+        with self.assertRaisesRegex(RuntimeError, "no touch reached the app"):
+            self.measure([commit(1.3), frame(1.3, 1.31)])
 
 
 class PlanTest(unittest.TestCase):

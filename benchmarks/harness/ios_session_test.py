@@ -12,6 +12,8 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_launch  # noqa: E402
+import ios_scroll  # noqa: E402
 import ios_session  # noqa: E402
 
 MS = 1_000_000
@@ -107,9 +109,10 @@ class PlanTest(unittest.TestCase):
         self.assertEqual([m.csv_name for m in plans["react-native"]], ["launch"])
         self.assertFalse(ios_session.needs_network("rows"))
 
-    def test_flutter_has_no_scrolling_to_measure(self):
-        # Its ListView isn't a UIScrollView, so the scroll test measures
-        # nothing there, and three failed runs would end the session (#1526).
+    def test_flutter_scrolls_too(self):
+        # Its ListView isn't a UIScrollView, but it signposts its own
+        # scrolling, which the scroll test measures in place of UIKit's
+        # (#1624), so its turns scroll as every other app's do.
         plans = ios_session.plan(
             ["angular-lynx", "flutter"],
             [("view", 1500)],
@@ -118,7 +121,7 @@ class PlanTest(unittest.TestCase):
             {"launch": 5, "mount": 5, "scroll": 2},
         )
         self.assertEqual([m.csv_name for m in plans["angular-lynx"]], ["scroll", "launch", "mount-view-1500"])
-        self.assertEqual([m.csv_name for m in plans["flutter"]], ["launch", "mount-view-1500"])
+        self.assertEqual([m.csv_name for m in plans["flutter"]], ["scroll", "launch", "mount-view-1500"])
 
 
 class ReportTest(unittest.TestCase):
@@ -330,28 +333,66 @@ class FakePhone:
 
 
 class CrossCheckTest(unittest.TestCase):
-    def phone(self):
+    def phone(self, launched=(7, 8)):
         phone = ios_session.Phone.__new__(ios_session.Phone)
         phone.udid, phone.work = "UDID", tempfile.mkdtemp()
         self.addCleanup(ios_session.shutil.rmtree, phone.work, True)
         phone.prepare_runner = mock.Mock()
         phone.warm_up = mock.Mock()
-        phone.launch = mock.Mock(return_value=7)
+        # A pid per app, one launch each (runs=1).
+        phone.launch = mock.Mock(side_effect=list(launched))
         return phone
 
-    def cross_check(self, phone, fake):
+    def cross_check(self, phone, fake, traced=("7", "8"), log=None, drawn=None, report=None, export_error=None, app_launch=False):
+        """The cross-check of two apps, one launch each. The traces have
+        the launches of traced, each with its FullyDrawn mark if it's in
+        drawn (all of traced by default); each app's report is report
+        (fully drawn by default), and export_error, if any, is what
+        exporting a trace raises. app_launch is --app-launch. log gathers, in order, each install and
+        each recording's start and stop."""
+        drawn = traced if drawn is None else drawn
+        report = {"fully_drawn_ms": "500"} if report is None else report
         args = mock.Mock(
             screens=None, apps=["angular-lynx", "react-native"], simulator=False, out=None,
-            app_launch=False, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7,
+            app_launch=app_launch, device="UDID", time_limit=60, runs=1, rest=0, memory_at=7, seconds=10,
         )
         builds = {app: {"pokedex": f"/b/{app}/pokedex.app"} for app in args.apps}
+        log = [] if log is None else log
+        installs = []
+
+        def run(command, **kwargs):
+            if command[3:5] == ["install", "app"]:
+                log.append(("install", command[-1]))
+            return fake.run(command, **kwargs)
+
+        def recording(udid, trace, limit):
+            made = mock.Mock(trace=trace)
+            made.process.poll.return_value = None
+            def start():
+                # A trace on disk, as xctrace saves one, for a failed export to keep.
+                os.makedirs(trace, exist_ok=True)
+                log.append(("start", os.path.basename(trace)))
+
+            made.start.side_effect = start
+            made.stop.side_effect = lambda: log.append(("stop", os.path.basename(trace)))
+            return made
+
+        self.printed = []
         with (
-            mock.patch.object(subprocess, "run", side_effect=fake.run),
+            mock.patch.object(subprocess, "run", side_effect=run),
             mock.patch.object(ios_session, "check_builds"),
-            mock.patch.object(ios_session, "Recording"),
-            mock.patch.object(ios_session, "tables", return_value={"dyld-activity-interval": [], "PointsOfInterestEvents": []}),
-            mock.patch.object(ios_session, "await_report", return_value={"fully_drawn_ms": "500"}),
-            mock.patch("builtins.print"),
+            mock.patch.object(ios_session, "Recording", side_effect=recording),
+            mock.patch.object(
+                ios_session,
+                "tables",
+                return_value={
+                    "dyld-activity-interval": [dyld(1_000 * MS, pid) for pid in traced],
+                    "PointsOfInterestEvents": [event(1_190 * MS, "Fully Drawn", pid=pid) for pid in drawn],
+                },
+                side_effect=export_error,
+            ),
+            mock.patch.object(ios_session, "await_report", return_value=report),
+            mock.patch("builtins.print", side_effect=lambda *a, **k: self.printed.append(" ".join(map(str, a)))),
         ):
             ios_session.cross_check(args, phone, builds)
 
@@ -371,6 +412,165 @@ class CrossCheckTest(unittest.TestCase):
         fake = FakePhone("runner", "console")
         self.cross_check(self.phone(), fake)
         self.assertEqual(fake.installs, [ios_session.ios_mount.OURS, ios_session.ios_mount.RIVAL])
+
+    def test_each_app_has_a_recording_saved_before_the_next_install(self):
+        # One recording for the whole check kept only its last minute or
+        # two on the phone (#1525).
+        log = []
+        self.cross_check(self.phone(), FakePhone("runner"), log=log)
+        self.assertEqual(
+            log,
+            [
+                ("install", "/b/angular-lynx/pokedex.app"),
+                ("start", "angular-lynx.trace"),
+                ("stop", "angular-lynx.trace"),
+                ("install", "/b/react-native/pokedex.app"),
+                ("start", "react-native.trace"),
+                ("stop", "react-native.trace"),
+            ],
+        )
+        self.assertIn("angular-lynx pokedex 1 of 1", " ".join(" ".join(line.split()) for line in self.printed))
+
+    def test_a_launch_the_trace_missed_fails_the_check(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), traced=("7",))
+        self.assertEqual(
+            str(raised.exception),
+            "the check compares 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 (no timing in the trace's)",
+        )
+        printed = [" ".join(line.split()) for line in self.printed]
+        self.assertIn("angular-lynx pokedex 1 of 1", printed)
+        self.assertIn("react-native pokedex 0 of 1", printed)
+
+    def test_a_launch_the_trace_has_without_fully_drawn_fails_the_check(self):
+        # The dyld launch alone is in no median, so it can't count.
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), drawn=("7",))
+        self.assertEqual(
+            str(raised.exception),
+            "the check compares 1 of the 2 launches, so the medians cover only those: react-native pokedex run 1 (no timing in the trace's)",
+        )
+
+    def test_a_launch_whose_report_never_came_fails_the_check(self):
+        # The trace times both launches, but with no report to pair them
+        # with they're in no median.
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), report={})
+        self.assertEqual(
+            str(raised.exception),
+            "the check compares 0 of the 2 launches, so the medians cover only those: "
+            "angular-lynx pokedex run 1 (no timing in the app's), react-native pokedex run 1 (no timing in the app's)",
+        )
+
+    def kept(self):
+        """The work folder the check said it kept, removed after the test."""
+        said = [line for line in self.printed if line.startswith("the check stopped partway")]
+        self.assertEqual(len(said), 1, self.printed)
+        work = said[0].rsplit("kept at ", 1)[1]
+        self.addCleanup(ios_session.shutil.rmtree, work, True)
+        return work
+
+    def test_a_finished_check_removes_its_work_folder(self):
+        made = []
+        mkdtemp = tempfile.mkdtemp
+        with mock.patch.object(ios_session.tempfile, "mkdtemp", side_effect=lambda **k: made.append(mkdtemp(**k)) or made[-1]):
+            self.cross_check(self.phone(), FakePhone("runner"))
+        work = [path for path in made if os.path.basename(path).startswith("ios-cross-check-")]
+        self.assertEqual(len(work), 1, made)
+        self.assertFalse(os.path.exists(work[0]))
+        self.assertFalse(any(line.startswith("the check stopped partway") for line in self.printed))
+
+    def test_a_failed_export_keeps_its_trace(self):
+        # The check stops, but keeps the recording it couldn't export, to
+        # look into or export again.
+        error = subprocess.CalledProcessError(1, ["xcrun", "xctrace", "export"])
+        with self.assertRaises(SystemExit) as raised:
+            self.cross_check(self.phone(), FakePhone("runner"), export_error=error)
+        message = str(raised.exception)
+        self.assertTrue(message.startswith("exporting angular-lynx's trace failed ("), message)
+        trace = message.rsplit("it's kept at ", 1)[1]
+        self.assertEqual(trace, os.path.join(self.kept(), "angular-lynx.trace"))
+        self.assertTrue(os.path.isdir(trace))
+
+    def test_a_failed_app_launch_export_keeps_its_trace(self):
+        # With --app-launch, each launch has a recording of its own, which
+        # ios_launch.measure exports.
+        def record(udid, bundle_id, trace, seconds, instruments, env=None):
+            os.makedirs(trace)
+
+        error = subprocess.CalledProcessError(1, ["xcrun", "xctrace", "export"])
+        with (
+            mock.patch.object(ios_session.ios_launch, "record", side_effect=record),
+            mock.patch.object(ios_session.ios_launch, "measure", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            self.cross_check(self.phone(), FakePhone("runner"), app_launch=True)
+        self.assertTrue(os.path.isdir(os.path.join(self.kept(), "angular-lynx-pokedex-1.trace")))
+
+    def test_a_recording_is_saved_and_kept_when_a_launch_fails(self):
+        log = []
+        phone = self.phone(launched=[RuntimeError("devicectl failed")])
+        with self.assertRaises(RuntimeError):
+            self.cross_check(phone, FakePhone("runner"), log=log)
+        self.assertEqual(log[-1], ("stop", "angular-lynx.trace"))
+        self.assertTrue(os.path.isdir(os.path.join(self.kept(), "angular-lynx.trace")))
+
+
+class NotComparedTest(unittest.TestCase):
+    # What the app's report has of a launch: fully drawn, and a mount.
+    OWN = {"fully_drawn_ms": "210.0", "mount_ms": "130.0", "first_frame_ms": "160.0"}
+
+    def test_counts_each_app_and_screen(self):
+        launches = [
+            ("flutter", "pokedex", 1, 7, self.OWN, {"fully_drawn_ms": "200.0"}),
+            ("flutter", "pokedex", 2, 8, self.OWN, {}),
+            ("flutter", "view-5000", 1, 9, self.OWN, None),
+            ("flutter", "view-5000", 2, 11, self.OWN, {"fully_drawn_ms": "300.0", "mount_ms": "120.0"}),
+        ]
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(missing, [("flutter", "pokedex", 2, "the trace's"), ("flutter", "view-5000", 1, "the trace's")])
+        self.assertEqual(made, {("flutter", "pokedex"): (1, 2), ("flutter", "view-5000"): (1, 2)})
+
+    def test_a_launch_the_trace_has_without_its_timing_is_not_covered(self):
+        # Its dyld launch but no FullyDrawn mark (traced_launch() gives
+        # empty values), or a mount screen's launch with no mount: it's in
+        # no median, so the check mustn't count it.
+        launches = [
+            ("react-native", "pokedex", 1, 10, self.OWN, {"fully_drawn_ms": "", "mount_ms": ""}),
+            ("react-native", "view-5000", 1, 12, self.OWN, {"fully_drawn_ms": "300.0", "mount_ms": ""}),
+        ]
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(missing, [("react-native", "pokedex", 1, "the trace's"), ("react-native", "view-5000", 1, "the trace's")])
+        self.assertEqual(made, {("react-native", "pokedex"): (0, 1), ("react-native", "view-5000"): (0, 1)})
+
+    def test_a_launch_whose_report_never_came_is_not_covered(self):
+        # await_report() timed out ({}), or the report had no mount: the
+        # trace's timing alone pairs with nothing.
+        traced = {"fully_drawn_ms": "300.0", "mount_ms": "120.0"}
+        launches = [
+            ("flutter", "pokedex", 1, 7, {}, traced),
+            ("flutter", "view-5000", 1, 9, {"fully_drawn_ms": "310.0", "mount_ms": ""}, traced),
+            ("flutter", "view-5000", 2, 11, {}, None),
+        ]
+        missing, made = ios_session.not_compared(launches)
+        self.assertEqual(
+            missing,
+            [
+                ("flutter", "pokedex", 1, "the app's"),
+                ("flutter", "view-5000", 1, "the app's"),
+                ("flutter", "view-5000", 2, "the app's and the trace's"),
+            ],
+        )
+        self.assertEqual(made, {("flutter", "pokedex"): (0, 1), ("flutter", "view-5000"): (0, 2)})
+
+    def test_an_app_launch_check_needs_the_first_frame(self):
+        launches = [
+            ("flutter", "pokedex", 1, "", self.OWN, {"fully_drawn_ms": "200.0", "first_frame_ms": "150.0"}),
+            ("flutter", "pokedex", 2, "", self.OWN, {"fully_drawn_ms": "200.0", "first_frame_ms": ""}),
+            ("flutter", "pokedex", 3, "", {"fully_drawn_ms": "210.0"}, {"fully_drawn_ms": "200.0", "first_frame_ms": "150.0"}),
+        ]
+        missing, _ = ios_session.not_compared(launches, app_launch=True)
+        self.assertEqual(missing, [("flutter", "pokedex", 2, "the trace's"), ("flutter", "pokedex", 3, "the app's")])
 
 
 class ToolErrorTest(unittest.TestCase):
@@ -419,11 +619,60 @@ class ReadReportTest(unittest.TestCase):
         self.assertEqual(timeouts, [1.0])
 
 
+def write_rows(path, fields, *rows):
+    """A session's CSV, with the columns fields and the rows' cells."""
+    with open(path, "w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+class ResumeHeaderTest(unittest.TestCase):
+    """resume() on a scroll.csv from before the UI test swiped the screen
+    (#1644), which has no `swiped` column."""
+
+    OLD = [field for field in ios_scroll.FIELDS if field != "swiped"]
+
+    def resume(self, folder, fields, runs):
+        write_rows(
+            os.path.join(folder, "scroll.csv"),
+            fields,
+            *(
+                {"app": "flutter", "device": "iPhone15,4", "os_build": "27.2", "run": run, "swipe": 1, "cpu_ms": "400.0"}
+                for run in range(1, runs + 1)
+            ),
+        )
+        session = ios_session.Session.__new__(ios_session.Session)
+        session.folder, session.machine, session.os_build = folder, "iPhone15,4", "27.2"
+        session.device = mock.Mock(udid="00008120-000A")
+        session.args = mock.Mock(tolerance=0.02)
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 4, 10, 2)
+        session.resume({"flutter": [measure]})
+        return measure
+
+    def test_an_old_csv_with_runs_still_to_make_is_refused_before_any(self):
+        # Found only at the first write, it would cost the run just made.
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(SystemExit, "other columns"):
+                self.resume(folder, self.OLD, 2)
+            # Nor does the refused session claim the folder for its phone.
+            self.assertFalse(os.path.exists(os.path.join(folder, ios_session.DEVICE)))
+
+    def test_an_old_csv_with_every_run_there_can_be_exported_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertTrue(self.resume(folder, self.OLD, 10).done)
+
+    def test_a_csv_with_this_sessions_columns_carries_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.resume(folder, ios_scroll.FIELDS, 2).runs, 2)
+
+
 class ResumeDeviceTest(unittest.TestCase):
+    LAUNCH = {"app": "flutter", "device": "iPhone15,4", "os_build": "26.2 (23C55)", "run": 1, "fully_drawn_ms": "200"}
+
     def test_another_phones_runs_are_not_carried_on(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open(os.path.join(folder, "launch.csv"), "w") as file:
-                file.write("app,device,os_build,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),200\n")
+            write_rows(os.path.join(folder, "launch.csv"), ios_launch.FIELDS, self.LAUNCH)
             session = ios_session.Session.__new__(ios_session.Session)
             session.folder, session.machine, session.os_build = folder, "iPhone17,1", "26.2 (23C55)"
             session.device = mock.Mock(udid="00008120-000A")
@@ -438,8 +687,7 @@ class ResumeDeviceTest(unittest.TestCase):
 
     def test_another_phone_of_the_same_model_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open(os.path.join(folder, "launch.csv"), "w") as file:
-                file.write("app,device,os_build,run,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),1,200\n")
+            write_rows(os.path.join(folder, "launch.csv"), ios_launch.FIELDS, self.LAUNCH)
             session = ios_session.Session.__new__(ios_session.Session)
             session.folder, session.machine, session.os_build = folder, "iPhone15,4", "26.2 (23C55)"
             session.device = mock.Mock(udid="00008120-000A")
@@ -594,9 +842,23 @@ class TurnTest(unittest.TestCase):
         self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
         self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
 
-    def test_flutters_turn_scrolls_nothing_and_warms_up_its_install(self):
-        # With no scroll run to be the install's first launch, the runner's
-        # warm-up is, as for a session measuring no scrolling.
+    def test_a_build_that_measures_no_scroll_loses_only_its_scrolling(self):
+        # A Flutter build from before it signposted its scrolling measures
+        # no swipe however often it runs: three in a row end its scrolling,
+        # not the session.
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 3, 10, 5)
+        session, device, _ = self.session()
+        session.args.swipes = 3
+        device.scroll.side_effect = ios_scroll.NoScroll("no scroll measured")
+        session.run_scrolls(measure)
+        self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
+        self.assertTrue(measure.done)
+        self.assertEqual((measure.runs, session.failures), (0, 0))
+        session.write.assert_not_called()
+
+    def test_flutters_turn_scrolls_first(self):
+        # As every app's turn does: the first scroll run is the install's
+        # first launch, so the runner's warm-up isn't needed.
         plans = ios_session.plan(
             ["flutter"],
             [],
@@ -606,9 +868,12 @@ class TurnTest(unittest.TestCase):
         )
         session, device, _ = self.session()
         session.run_launches = mock.Mock()
-        session.turn("flutter", plans["flutter"])
-        device.scroll.assert_not_called()
-        device.warm_up.assert_called_once_with(ios_session.bundle_id_for("flutter"), "pokedex")
+        session.args = mock.Mock(swipes=10, rest=0, tolerance=2)
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "900.0"}], "Nominal")
+        with mock.patch.object(ios_session.time, "sleep"):
+            session.turn("flutter", plans["flutter"])
+        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter")
+        device.warm_up.assert_not_called()
         session.run_launches.assert_called_once()
 
 

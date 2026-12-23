@@ -1,4 +1,7 @@
-import { launchBenchScreen } from '@/modules/app-startup-module';
+import {
+  launchBenchScreen,
+  launchPokedexBench,
+} from '@/modules/app-startup-module';
 
 // A benchmark launch opens straight on one of its screens, e.g.
 // "mount?kind=view&count=1500". The iOS harnesses name it in the app's
@@ -18,7 +21,9 @@ export function redirectSystemPath({
   initial: boolean;
 }) {
   const screen = initial ? launchBenchScreen() || BENCH_SCREEN : '';
-  if (screen) {
+  // A `pokedex` screen is the Pokédex itself, with the benchmark's row
+  // markers and busy slices (lib/bench.ts): the tabs, as on a plain launch.
+  if (screen && !launchPokedexBench()) {
     return `/bench/${screen}`;
   }
   return path;

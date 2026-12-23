@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../bench.dart';
 import '../config.dart';
 import '../data/pokemon.dart';
 import '../data/pokemon_api.dart';
@@ -63,7 +64,12 @@ class _PokedexScreenState extends State<PokedexScreen> {
         // after the commit that renders them, not when the data arrives. The
         // setState above schedules that frame, and a post-frame callback
         // added now runs at its end.
-        WidgetsBinding.instance.addPostFrameCallback((_) => AppStartup.reportFullyDrawn());
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          AppStartup.reportFullyDrawn();
+          // The busy Pokédex's slices, once it's drawn (bench.dart), on the
+          // thread's next turn.
+          if (pokedexBench case PokedexBench(from: 'drawn', :final busy)) startBusy(busy);
+        });
       }
     } catch (_) {
       if (!mounted) return;

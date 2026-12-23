@@ -68,6 +68,8 @@ export function App() {
   if (benchScreen?.name === 'busy') {
     return <BenchBusy params={benchScreen.params} />;
   }
+  // `pokedex` is the Pokédex itself, with the benchmark's row markers and
+  // busy slices (lib/bench.ts, pokedexBench): the tabs, below.
 
   return (
     <HandlerContext.Provider value={handlerOf(benchScreen?.params ?? {})}>

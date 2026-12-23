@@ -13,6 +13,11 @@ import {
 } from '@tanstack/angular-query-experimental';
 import { App } from './app/app';
 import { routes } from './app/app.routes';
+import { POKEDEX_BENCH, startBusy } from './app/data/bench';
+
+// The busy Pokédex from the launch on (app/data/bench.ts): the first slice runs before Angular
+// bootstraps, so before anything renders.
+if (POKEDEX_BENCH?.from === 'launch') startBusy(POKEDEX_BENCH.busy, true);
 
 runNativeScriptAngularApp({
   appModuleBootstrap: () =>

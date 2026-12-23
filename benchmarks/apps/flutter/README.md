@@ -104,6 +104,15 @@ a launch from the home screen, takes the build's.
 | `FIXTURE_ORIGIN` | `http://localhost:8787` | The fixture server (`node ../../fixtures/server.mjs`); `API` is `{origin}/api/v2`, `SPRITES` `{origin}/sprites/pokemon`. The Simulator reaches the Mac at localhost; a phone needs the Mac's LAN address |
 | `BENCH_SCREEN`   | empty                   | A screen to launch straight into, such as `mount?kind=view&count=1500` (`kind` is `view`, `text` or `image`). The tabs, the list and its requests never exist in that build                              |
 
+A `pokedex` screen (`pokedex?busy=100`, `../../SPEC.md`, "Busy Pokédex") opens on the tabs as a
+plain launch does, with a row marker in each of the Pokédex's rows (`lib/widgets/pokemon_list.dart`)
+and Dart's UI thread, which Flutter runs on iOS's main thread, kept busy in slices (`lib/bench.dart`):
+from fully drawn (`lib/screens/pokedex.dart`), or before `runApp` (`from=launch`, `lib/main.dart`).
+Flutter paints the marker into its own Metal layer with the rest of the row, which the probe can't
+see into, and its list isn't a `UIScrollView`, so the blank columns of `ios_scroll.py --blank` stay
+empty for it; and since the slices stop the main thread, which XCTest waits on, `ios_scroll.py`
+can't scroll it busy yet (the SPEC says why).
+
 The bundle ID is `BENCH_BUNDLE_ID` in the Xcode project (`com.angularlynx.bench.flutter`), which
 only the app's target reads, so it can be set on the `xcodebuild` command line without renaming
 the plugins' resource bundles as `PRODUCT_BUNDLE_IDENTIFIER` would. The URL scheme is

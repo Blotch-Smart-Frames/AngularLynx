@@ -18,9 +18,13 @@ each row's timestamp.
 A scroll CSV (ios_scroll.py, a row per swipe) is summed per launch first,
 as the website charts it: hitch milliseconds per second scrolled, frames
 per second scrolled, CPU milliseconds per swipe, and the memory after the
-last swipe. An Android scroll CSV (android_scroll.py) has no CPU column and
-adds fast_fps, each launch's median over its swipes. Its launches aren't split by what ran before: each run starts a
-new process and measures only after the list has loaded.
+last swipe. An iOS scroll CSV without a `swiped` column is from before the
+UI test swiped the screen rather than the app in every run (#1644), so its
+CPU and memory can count XCTest's own reads of the app: it gets a table of its
+own, which says so, rather than being pooled with later ones. An Android scroll CSV
+(android_scroll.py) has no CPU column and adds fast_fps, each launch's median
+over its swipes. Its launches aren't split by what ran before: each run starts
+a new process and measures only after the list has loaded.
 
 A rows CSV (ios_session.py's rows screen, a row per step of each launch)
 gets a table of its own: each step's median and p90 per app, with the
@@ -53,6 +57,21 @@ def percentile(values, p):
 # fast_fps is android_scroll.py's (the first 400 ms of each swipe), and
 # cpu_ms ios_scroll.py's: a table leaves out a column no run has.
 SCROLL_METRICS = ["hitch_ratio", "fps", "fast_fps", "cpu_ms_per_swipe", "memory_mb"]
+
+
+# The scroll tables' titles. The second is for iOS runs whose CPU time and
+# memory don't compare with the others' (ios_scroll.FIELDS, "swiped"). It says
+# "can": a plain screen's runs swiped the app then, but a busy screen's already
+# swiped the screen (#1639), and those CSVs don't say which they are.
+SCROLLING = "Scrolling"
+UNTAGGED = "Scrolling, without a swiped column (its CPU and memory can count XCTest's reads of the app: don't compare them)"
+
+
+
+def scroll_title(rows):
+    """The table a scroll CSV's runs go in. Android's has no cpu_ms column,
+    and its adb swipes read nothing from the app."""
+    return UNTAGGED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
 
 
 def scroll_runs(rows):
@@ -138,10 +157,12 @@ def main(paths):
     # Launch and scroll CSVs measure different things, so each kind gets its
     # own table when both are given.
     launch = (defaultdict(lambda: defaultdict(list)), defaultdict(int), [])
-    scroll = (defaultdict(lambda: defaultdict(list)), defaultdict(int), [])
-    # A scroll launch can lack a metric, so its metrics' samples don't count
-    # its launches.
-    scroll_launches = defaultdict(int)
+    # Each scroll table's samples, apps' order and launches, by its title: a
+    # scroll launch can lack a metric, so its metrics' samples don't count its
+    # launches.
+    scrolls = {
+        title: (defaultdict(lambda: defaultdict(list)), [], defaultdict(int)) for title in (SCROLLING, UNTAGGED)
+    }
     for path in paths:
         with open(path, newline="") as file:
             rows = list(csv.DictReader(file))
@@ -149,7 +170,7 @@ def main(paths):
             rows_table(rows)
             continue
         if rows and "swipe" in rows[0]:
-            samples, _, order = scroll
+            samples, order, scroll_launches = scrolls[scroll_title(rows)]
             for app, values in scroll_runs(rows):
                 if app not in order:
                     order.append(app)
@@ -182,10 +203,13 @@ def main(paths):
             for metric in METRICS:
                 if row.get(metric):
                     samples[app][metric].append(float(row[metric]))
-    both = launch[2] and scroll[2]
+    several = sum(bool(order) for order in (launch[2], *(order for _, order, _ in scrolls.values()))) > 1
     for title, (samples, failed, order), metrics, runs in (
         ("Launches", launch, METRICS, None),
-        ("Scrolling", scroll, SCROLL_METRICS, scroll_launches),
+        *(
+            (title, (samples, defaultdict(int), order), SCROLL_METRICS, launches)
+            for title, (samples, order, launches) in scrolls.items()
+        ),
     ):
         if not order:
             continue
@@ -194,7 +218,9 @@ def main(paths):
             for m in metrics
             if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe") or any(samples[app][m] for app in order)
         ]
-        if both:
+        # The app-swiped table says what it is even alone, since its numbers
+        # may be read beside a later run's.
+        if several or title == UNTAGGED:
             print(f"\n{title}\n")
         table(order, samples, metrics, failed, runs)
 

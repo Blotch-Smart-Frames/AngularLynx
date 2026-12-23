@@ -62,7 +62,9 @@ The first session, run while the Mac was building the other apps, is in `results
 
 The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
 
-The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. It isn't charted either.
+The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. Flutter's 119 are frames it paints, at 120 Hz to the end of a swipe, though the check can't say that each differs from the last. It isn't charted either.
+
+The check of an app's own scroll signpost against UIKit's (step 5, `--check`) is in `results/ios/scroll-check`. The two gave every swipe the same hitches, and frame rates within 1%, so Flutter's scrolling is charted beside the others'. The check isn't charted.
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
@@ -75,7 +77,7 @@ The check of the scroll metric's frame rate against the frames each app drew (st
 [`harness/ios_session.py`](harness/ios_session.py) measures every app on
 the iPhone in one session: the Pokédex's launches, the six screens of many
 elements, Angular Native's 1,000-row benchmark (AngularLynx and Angular
-Native only, below) and scrolling (every app but Flutter, below). It's meant to take about two hours of phone time,
+Native only, below) and scrolling. It's meant to take about two hours of phone time,
 where the sessions per rival below took more than ten (#1455); it hasn't run
 on the phone yet, so that's an estimate: about 30 minutes of the Pokédex's
 launches, 50 of mount screens, and 30 to 80 of scrolling, less as
@@ -130,14 +132,19 @@ How it differs from the sessions per rival:
   old fixed count: `--launch-runs 10:20` Pokédex launches,
   `--mount-runs 5:10` per screen and `--scroll-runs 4:10` scroll runs of ten
   swipes, in turns of 5, 5 and 2 (`--launch-turn` and so on).
-- **No scrolling for Flutter.** The scroll test measures each swipe with
-  UIKit's signposts for a `UIScrollView`'s drag and deceleration
-  (`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), and Flutter draws
-  its `ListView` itself, inside one `FlutterView`: the swipes scroll it, but
-  nothing is measured. So the session gives Flutter's turns its launches and
-  mount screens only (`NO_SCROLL_APPS` in `ios_session.py`), rather than
-  three scroll runs that measure nothing and end the session, as they ended
-  #1433's (#1526).
+- **Flutter's scrolling, from its own signpost.** The scroll test measures
+  each swipe with UIKit's signposts for a `UIScrollView`'s drag and
+  deceleration (`XCTOSSignpostMetric.scrollingAndDecelerationMetric`), and
+  Flutter draws its `ListView` itself, inside one `FlutterView`, so UIKit
+  signposts nothing (#1526). Flutter's app signposts the same span itself:
+  an animation interval named `Scroll` in the `com.angularlynx.bench`
+  subsystem, from the drag's start until the list is at rest, which the
+  test measures with the same metric ([`SPEC.md`](SPEC.md), "Scrolling",
+  #1624). iOS counts an animation interval's frames and hitches the same way
+  whoever emits it. `ios_scroll.py --check` measures a `UIScrollView` app
+  both ways (step 5), and on the iPhone the two agreed
+  (`results/ios/scroll-check`), so Flutter's numbers are charted beside the
+  others'.
 - **Angular Native's own benchmark, too.** Angular Native's repository
   times its renderer with a screen of 1,000 rows and
   js-framework-benchmark's steps (replace, update every 10th row, select,
@@ -196,21 +203,40 @@ it; `run --help` lists the rest.
 
 Before a session's numbers are published, `cross-check` checks the apps'
 own timing against Instruments on the same launches: it records every
-process on the phone once (Points of Interest and dyld Activity) while it
+process on the phone (Points of Interest and dyld Activity) while it
 launches each app's Pokédex as a session does, then prints each launch's
-fully drawn from the app beside the trace's, and the median difference:
+fully drawn from the app beside the trace's, the median difference, and how
+many of each app's launches the trace has:
 
 ```sh
 python3 harness/ios_session.py cross-check --device <UDID> --builds <folder> \
-  --apps angular-lynx,react-native,flutter --runs 5 --screens view:5000 \
+  --apps angular-lynx,react-native,flutter --runs 3 --screens view:5000 \
   --out results/ios/cross-check-<date>.csv
 ```
 
 `--screens` checks those mount screens' `mount_ms` too. The trace times a
 launch from dyld's start of the process and the app from the kernel's, a
-little earlier, so the app's numbers should be larger by about a millisecond
-in every app. On the Simulator, in AngularLynx and ReactLynx, they were 0.6
-to 0.7 ms larger for fully drawn and 0.1 ms for `mount_ms`, launch by launch.
+little earlier, so the app's numbers should be larger by the same few
+milliseconds in every app: about a millisecond on the Simulator (0.6 to
+0.7 ms for fully drawn in AngularLynx and ReactLynx, and 0.1 ms for
+`mount_ms`), and about 2.5 ms on the iPhone 14 Pro (2.3 to 2.8 ms for fully
+drawn in every app, with `mount_ms` within 0.1 ms).
+
+Each app gets a recording of its own, started after its install and
+warm-up and saved before the next app's install. On the phone, a recording
+of every process keeps only its newest minute or two: dyld Activity takes
+tens of thousands of rows a minute, mostly the phone's own processes, and
+xctrace drops the oldest without a word (it has no option to keep more).
+One recording for all three apps' 30 launches (`--runs 5`) kept only
+Flutter's, the last app's. With `--runs 3`, an app's recording holds its 6
+launches in 80 to 100 s; if an app's trace still misses some, check fewer
+screens or runs at a time. The check fails, after printing what it found,
+unless both the app and its trace time every launch (fully drawn, and the
+mount on a mount screen), so a trace that dropped some, kept a launch without
+its marks, or a report that didn't come can't pass for a check that agrees.
+A check that stops partway (an export that fails, a launch that does) keeps
+the recordings it made and says where, to look into or export again with
+`xcrun xctrace export`; one that finishes removes them.
 
 It doesn't let xctrace launch the apps, as `ios_launch.py` does: xctrace
 starts the process suspended while it attaches, so the kernel's start time
@@ -223,8 +249,7 @@ probe's first frame is the main thread's commit of the first visible window,
 and App Launch's "Initial Frame Rendering" ends once the render server has
 the frame, so the app's gap should be larger by a frame or so.
 
-Neither has been run on the iPhone yet: they're the first step of the first
-session.
+`--app-launch` hasn't been run on the iPhone yet.
 
 #### A web view app's memory
 
@@ -285,13 +310,28 @@ python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 # 5. Scrolling: a UI test swipes up each app's list once, then ten times
 #    measured, each launch
 #    (harness/ios-scroll). With a third field, each app's .app, it keeps one
-#    of the two installed at a time, beside the test's own runner app
+#    of the two installed at a time, beside the test's own runner app. Turn on
+#    Do Not Disturb first: a run whose app a banner covers fails. A CSV
+#    without a swiped column is from before #1644, and its CPU and memory
+#    don't compare with a later one's (SPEC.md, "Scrolling"): summarize.py tables
+#    them apart, and the website doesn't build with both
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
 rival=$(sh harness/build_ios_app.sh react-native com.angularlynx.bench.rival)
 python3 harness/ios_scroll.py --device <UDID> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
   --app react-native=com.angularlynx.bench.rival="$rival" \
   --out results/ios/scroll-<date>-react-native.csv
+#    With --check, each app's probe also signposts its UIScrollView's
+#    scrolling as Flutter's app signposts its own, and the CSV holds the
+#    two measures of each swipe side by side (app_fps beside fps, and so on):
+#    they agreed on 23 December (results/ios/scroll-check). Run it again
+#    after changing either signpost, on an app that hitches too.
+#    Its CSV goes in a folder of its own, as frame-check's does, so neither
+#    summarize.py's scroll-*.csv nor the Benchmarks page counts its runs
+python3 harness/ios_scroll.py --device <UDID> --runs 3 --check \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-native=com.angularlynx.bench.rival="$rival" \
+  --out results/ios/scroll-check/<date>.csv
 
 # 6. Sizes, and the medians
 sh harness/ios_size.sh <app> path/to/App.app >> results/ios/size.csv
@@ -305,10 +345,13 @@ python3 harness/summarize.py results/ios/scroll-*.csv
 #    step 5. The scroll test's runner comes off first, to leave room for the
 #    tapper's under the free team's three apps; step 5 left a benchmark app
 #    on, which keeps the team trusted meanwhile. Turn on Do Not Disturb
-#    first: a notification banner that drops in can take a tap (SPEC.md)
+#    first: a notification banner that drops in can take a tap (SPEC.md).
+#    React Native needs `expo prebuild` with com.angularlynx.bench.rival
+#    first, as in step 5
 xcrun devicectl device uninstall app --device <UDID> com.angularlynx.bench.scroll.xctrunner
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --runs 10
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler main-thread --runs 10
+python3 harness/ios_tap_session.py --device <UDID> --rival react-native --runs 10
 python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv results/ios/busy-*.csv results/ios/first-tap-*.csv
 
 # 8. The probe's frames against the frames iOS showed (SPEC.md, "Probe"): one
@@ -330,7 +373,10 @@ python3 harness/ios_probe_check.py <folder>/*.trace
 #    testScroll does, with no metrics, while Instruments records. It closes
 #    the app if it's open, so xctrace launches the app only once testSwipe
 #    prints BENCH_SWIPE_READY. With Time Profiler, xctrace (Xcode 27.2) says
-#    the recording failed, but saves it
+#    the recording failed, but saves it. testSwipe fails if something covers
+#    the app, and its trace then holds only the swipes before that, so it's
+#    renamed, out of the check's way: record that app again (swipe.log says
+#    what was in the way)
 xcodebuild build-for-testing -project harness/ios-scroll/ScrollBench.xcodeproj \
   -scheme ScrollBench -destination id=<UDID> -derivedDataPath <folder>/runner \
   DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates
@@ -340,10 +386,12 @@ TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
 TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
   -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
   -only-testing:ScrollBench/ScrollBench/testSwipe > <folder>/swipe.log &
+swiping=$!
 until grep -q BENCH_SWIPE_READY <folder>/swipe.log; do sleep 0.2; done
 xcrun xctrace record --device <UDID> --instrument Display --instrument Hitches \
   --instrument 'Time Profiler' --no-prompt --time-limit 22s \
   --output <folder>/<app>.trace --launch -- <bundle id>
+wait $swiping || mv <folder>/<app>.trace <folder>/<app>.trace-failed
 python3 harness/ios_frame_check.py <folder>/*.trace
 ```
 
@@ -380,6 +428,58 @@ CocoaPods' cache holds a broken Hermes download. Download the release tarball
 from Maven (Hermes V1's is
 `com/facebook/hermes/hermes-ios/<version>/hermes-ios-<version>-hermes-ios-release.tar.gz`)
 and set `HERMES_ENGINE_TARBALL_PATH` to it for `expo prebuild`.
+
+#### Scrolling while the app is busy
+
+The same scroll runs, with each app's own thread kept busy while the UI
+test swipes (#843): the busy Pokédex ([`SPEC.md`](SPEC.md), "Busy
+Pokédex"), named at launch with `--screen`, as the other harnesses name
+theirs. `--blank` has the probe measure how much of the list is blank in
+each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
+(`ios_scroll.BLANK_FIELDS`), so these runs go to CSVs of their own,
+`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
+chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
+named at launch, but with the rival these runs compare (ReactLynx below, or
+any other app, built as step 5 builds it).
+
+```sh
+ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
+rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival)
+
+# Idle, with the row markers: the same list's baseline
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen angular-lynx=pokedex --screen react-lynx=pokedex \
+  --out results/ios/blank-idle-<date>-react-lynx.csv
+
+# Busy from fully drawn on: 100 ms slices of the app's own thread
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen 'angular-lynx=pokedex?busy=100' --screen 'react-lynx=pokedex?busy=100' \
+  --out results/ios/blank-busy-<date>-react-lynx.csv
+
+# Busy from the launch on: first_row_ms is each launch's first frame with a
+# row on screen. A slower start may need a longer --settle
+python3 harness/ios_scroll.py --device <UDID> --runs 10 --blank --settle 6 \
+  --app angular-lynx=com.angularlynx.bench.angularlynx="$ours" \
+  --app react-lynx=com.angularlynx.bench.rival="$rival" \
+  --screen 'angular-lynx=pokedex?busy=100&from=launch' \
+  --screen 'react-lynx=pokedex?busy=100&from=launch' \
+  --out results/ios/blank-busy-launch-<date>-react-lynx.csv
+```
+
+The launch's own first frame and fully drawn with the thread busy from the
+start are `ios_launch.py --screen 'angular-lynx=pokedex?busy=100&from=launch'`
+(and the same for the rival), the Pokédex's launches on that screen. Every
+app has the `pokedex` screens, but not every app can be measured on them
+yet ([`SPEC.md`](SPEC.md), "Busy Pokédex"): Flutter's blank columns stay
+empty, since the probe can't see its rows. NativeScript and Flutter run
+their app's code on the main thread, which a busy screen never lets go to
+sleep, so on a busy screen the UI test doesn't wait for the app to idle, and
+waits 8 s after each swipe rather than 4, in every app: a busy run's `cpu_ms`
+and `memory_mb` don't compare with a plain run's.
 
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run

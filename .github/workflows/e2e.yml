@@ -583,6 +583,29 @@ jobs:
         timeout-minutes: 10
         run: curl -fsSL "https://get.maestro.mobile.dev" | bash
       - run: echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      # The version of each Swift package the shell pins (project.ts), so a
+      # changed pin starts an empty cache, and any other edit to that file,
+      # which changes most weeks, keeps this one.
+      - name: Swift packages' versions
+        id: swift-packages
+        run: |
+          pins=$(node --input-type=module -e "
+            const { GOOGLE_SIGN_IN_PACKAGE: google } = await import('./packages/native/src/ios/project.ts');
+            console.log('GoogleSignIn-' + google.version);
+          ")
+          echo "pins=$pins" >> "$GITHUB_OUTPUT"
+      # SwiftPM's own cache: its clones of Google's sign-in SDK and the
+      # packages that brings (39 MB), and their parsed manifests. Without it,
+      # each job cloned all seven again (issue #1654). SwiftPM still asks
+      # GitHub for each package's versions, so a cache never holds one back,
+      # and it clones a package whose cached copy is missing or damaged.
+      # Before the simulator starts booting, for the same reason as Maestro's
+      # cache above.
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/org.swift.swiftpm
+          key: swift-packages-${{ runner.os }}-${{ steps.swift-packages.outputs.pins }}
       # Booting the simulator is the slowest step, so start it first (run-
       # native.ts needs only Node). The simulator keeps booting while the
       # steps below run; the test step waits for it to finish. So does a

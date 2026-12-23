@@ -1,5 +1,6 @@
 import { runOnMainThread } from '@lynx-js/react';
 
+import { pokedexBench, startBusy } from './bench';
 import { shell } from './shell';
 
 let reported = false;
@@ -27,5 +28,9 @@ export const reportFullyDrawn = (): void => {
     'main thread';
   })().then(() => {
     shell().AngularLynxShell?.reportFullyDrawn();
+    // The busy Pokédex's slices, once it's drawn (lib/bench.ts), on the
+    // background thread's next turn.
+    const bench = pokedexBench();
+    if (bench?.from === 'drawn') startBusy(bench.busy);
   });
 };

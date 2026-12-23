@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Measures every benchmark app on an iPhone in one session: the Pokédex's
 launch, the screens of many elements, Angular Native's 1,000-row benchmark
-(the rows screen, AngularLynx and Angular Native only) and scrolling (every
-app but Flutter, whose list isn't a UIScrollView: NO_SCROLL_APPS), the apps
-taking turns round by round, each app timing its own launches.
+(the rows screen, AngularLynx and Angular Native only) and scrolling, the
+apps taking turns round by round, each app timing its own launches.
 
     # Before the session, on the Mac: each app built for the phone into one
     # folder, and the rows screen's build of the two apps that have one (ten
@@ -13,8 +12,9 @@ taking turns round by round, each app timing its own launches.
     # The session (meant to take about two hours on the phone)
     python3 ios_session.py run --device <UDID> --builds ~/bench-builds
 
-    # One Instruments recording of every process while the harness launches
-    # a few apps, to check that the trace and the apps' own timing agree
+    # An Instruments recording of every process while the harness launches
+    # each of a few apps, to check that the trace and the apps' own timing
+    # agree
     python3 ios_session.py cross-check --device <UDID> --builds ~/bench-builds \\
         --apps angular-lynx,react-native --runs 5
 
@@ -130,14 +130,6 @@ APPS = [
     "flutter",
 ]
 OURS = "angular-lynx"
-# The apps whose scrolling the scroll test can't measure, which plan() gives
-# no scroll runs (#1526). The test reads UIKit's signposts for a
-# UIScrollView's drag and deceleration (ios-scroll/Tests/ScrollBench.swift),
-# and Flutter draws its ListView itself, inside one FlutterView: the swipes
-# scroll it, but UIKit signposts nothing, so each run measured no scroll,
-# and the three failures in a row it took ended the session at Flutter's
-# first turn.
-NO_SCROLL_APPS = ["flutter"]
 POKEDEX = "pokedex"
 # Angular Native's renderer benchmark, which only the two Angular apps that
 # share its renderer's model have a screen for (benchmarks/SPEC.md, "Rows").
@@ -239,6 +231,8 @@ class Measure:
         # still has to make, and how many samples there were before it.
         self.pending = 0
         self.pending_before = 0
+        # Scroll runs in a row that measured no swipe (ios_scroll.NoScroll).
+        self.no_scroll = 0
 
     @property
     def name(self):
@@ -248,6 +242,11 @@ class Measure:
     def csv_name(self):
         """Its CSV in the session's folder: launch, scroll, rows or mount-<kind>-<count>."""
         return "launch" if self.kind == "launch" else self.name
+
+    @property
+    def fields(self):
+        """Its CSV's columns."""
+        return {"scroll": ios_scroll.FIELDS, "rows": ROWS_FIELDS}.get(self.kind, ios_launch.FIELDS)
 
     def turn_runs(self):
         """How many runs this turn makes: per_turn (or what's left of a turn
@@ -337,11 +336,13 @@ def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
     first (its first run is the Pokédex's warm-up), then the Pokédex's
     launches, then each mount screen, then the rows screen, for the apps
-    that have one. The apps in NO_SCROLL_APPS have no scrolling to measure."""
+    that have one. Every app scrolls, Flutter included: its list isn't a
+    UIScrollView, so it signposts its own scrolling, which the scroll test
+    measures in place of UIKit's (ios_scroll.py, #1624)."""
     plans = {}
     for app in apps:
         items = []
-        if "scroll" in measures and app not in NO_SCROLL_APPS:
+        if "scroll" in measures:
             items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
         if "launch" in measures:
             items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))
@@ -868,7 +869,7 @@ class Session:
             measure.runs += 1
             made += 1
             measure.samples.append(float(row["fully_drawn_ms"]))
-            self.write(name, ios_launch.FIELDS, [row])
+            self.write(name, measure.fields, [row])
             print(
                 f"{measure.app:>20} {measure.screen:<18} run {measure.runs:>2}: "
                 f"first frame {row['first_frame_ms'] or '-':>7} ms, fully drawn {row['fully_drawn_ms']:>7} ms, "
@@ -897,7 +898,7 @@ class Session:
             measure.runs += 1
             made += 1
             base = {key: row[key] for key in ROWS_FIELDS if key in row}
-            self.write("rows", ROWS_FIELDS, [{**base, **step} for step in steps])
+            self.write("rows", measure.fields, [{**base, **step} for step in steps])
             total = sum(float(step["phase_ms"]) for step in steps if step["phase_ms"] != "")
             measure.samples.append(total)
             print(
@@ -918,6 +919,24 @@ class Session:
             row["host_load"] = f"{os.getloadavg()[0]:.1f}"
             try:
                 swipes, thermal = self.device.scroll(bundle_id, self.args.swipes, measure.app)
+            except ios_scroll.NoScroll as error:
+                # Kept to this app's scrolling: a build that measures no
+                # swipe (Flutter's from before it signposted its scrolling,
+                # #1624) would otherwise end the session at its first turn,
+                # with the other apps' and its own launches still to make.
+                measure.no_scroll += 1
+                print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
+                if measure.no_scroll >= FAILURES_IN_A_ROW:
+                    print(
+                        f"{measure.app}: {measure.no_scroll} scroll runs in a row measured no swipe: "
+                        "leaving its scrolling out (rebuild it with `ios_session.py build --force`)",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    measure.pending = 0
+                    measure.done = True
+                    return
+                continue
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 self.failures += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
@@ -927,11 +946,12 @@ class Session:
             finally:
                 self.previous = (measure.app, POKEDEX)
             self.failures = 0
+            measure.no_scroll = 0
             measure.runs += 1
             made += 1
             rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]
             measure.samples += [float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms")]
-            self.write("scroll", ios_scroll.FIELDS, rows)
+            self.write("scroll", measure.fields, rows)
             fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
             print(
                 f"{measure.app:>20} scroll run {measure.runs:>2}: {len(swipes)} swipes, "
@@ -1013,6 +1033,13 @@ class Session:
                         "give this session another --date or --out-dir"
                     )
                 resume_measure(measure, rows, self.args.tolerance)
+                # A CSV with other columns, such as a scroll.csv from before
+                # its `swiped` column (#1644), can't take this session's runs.
+                # writer() refuses it too, but only once a run is made, which
+                # would lose the run. One whose runs are all there is only
+                # exported again, with its own columns, so it's fine as it is.
+                if not measure.done:
+                    ios_mount.check_outs([path], measure.fields)
                 if measure.runs:
                     print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
         # Only once the runs there are found to be this phone's, so a phone
@@ -1313,11 +1340,54 @@ def differences(pairs, columns):
     return found
 
 
+def timed(screen, values, app_launch=False):
+    """Whether one side of a launch (the app's report, or the trace) has what
+    the check compares: fully drawn, and the mount on a mount screen, or with
+    --app-launch fully drawn and the first frame. A launch the trace has
+    without them (its dyld launch, but no FullyDrawn mark), or whose report
+    didn't come, is in no median, so it isn't covered."""
+    if not values or not values.get("fully_drawn_ms"):
+        return False
+    if app_launch:
+        return bool(values.get("first_frame_ms"))
+    return screen == POKEDEX or bool(values.get("mount_ms"))
+
+
+def not_compared(launches, app_launch=False):
+    """The launches the check can't compare, as (app, screen, run, whose
+    timing is missing), and how many of each app and screen it can: both
+    the app and the trace have to time a launch (timed()) for it to be in
+    the medians. A trace that dropped its older events (#1525), or a report
+    that timed out, would otherwise leave the check covering only what it
+    kept, and saying nothing of the rest."""
+    missing, made = [], {}
+    for app, screen, run, _, own, traced in launches:
+        app_side, trace_side = timed(screen, own, app_launch), timed(screen, traced, app_launch)
+        if not (app_side and trace_side):
+            whose = "the app's and the trace's" if not (app_side or trace_side) else ("the app's" if trace_side else "the trace's")
+            missing.append((app, screen, run, whose))
+        found, total = made.get((app, screen), (0, 0))
+        made[(app, screen)] = (found + (app_side and trace_side), total + 1)
+    return missing, made
+
+
 def cross_check(args, device, builds):
-    """Checks the apps' own timing against Instruments: one recording of every
-    process while the harness launches each app's Pokédex (and, with
-    --screens, its mount screens) as a session does, then each launch's fully
-    drawn and mount_ms from the app beside the same launch's from the trace.
+    """Checks the apps' own timing against Instruments: a recording of every
+    process while the harness launches an app's Pokédex (and, with --screens,
+    its mount screens) as a session does, one recording per app, then each
+    launch's fully drawn and mount_ms from the app beside the same launch's
+    from the trace.
+
+    A recording per app, rather than one for the whole check, because the
+    phone keeps only the newest minute or two of a recording of every
+    process (#1525): dyld Activity takes tens of thousands of rows a minute,
+    mostly the phone's own processes, and xctrace drops the oldest without a
+    word and has no option to keep more. One recording for three apps' 30
+    launches kept only the last app's. Each app's recording starts after its
+    install and warm-up and is saved before the next install, which keeps it
+    to an app's launches. The summary says how many of the launches each
+    trace has, and the check fails if any is missing, so a trace that lost
+    some can't pass for one that agrees.
 
     The trace times a launch from dyld's start of the process, the app from
     the kernel's, which comes a little before it, so the app's numbers should
@@ -1336,8 +1406,8 @@ def cross_check(args, device, builds):
     if not device.simulator:
         device.prepare_runner()
     # After the runner, which keeps the team trusted with no benchmark app
-    # on the phone, and before the recording, so a phone that's full doesn't
-    # cost one.
+    # on the phone, and before the first install, so a phone that's full
+    # doesn't refuse it.
     clear_benchmark_apps(device)
     work = tempfile.mkdtemp(prefix="ios-cross-check-")
     out = writer = None
@@ -1349,14 +1419,10 @@ def cross_check(args, device, builds):
         writer = csv.DictWriter(out, fieldnames=fields)
         if new_file:
             writer.writeheader()
-    recording = None
     installed = None
     launches = []  # (app, screen, run, pid, own values, traced values or None)
+    finished = False
     try:
-        if not args.app_launch:
-            print("recording every process", flush=True)
-            recording = Recording(args.device, os.path.join(work, "session.trace"), args.time_limit)
-            recording.start()
         for app in args.apps:
             bundle_id = bundle_id_for(app)
             if installed:
@@ -1364,50 +1430,24 @@ def cross_check(args, device, builds):
             device.install(builds[app][POKEDEX])
             installed = bundle_id
             device.warm_up(bundle_id, POKEDEX)
-            for screen in checked:
-                if screen != POKEDEX:
-                    plain_warm_up(device, bundle_id, screen)
-                memory = screen == POKEDEX
-                for run in range(1, args.runs + 1):
-                    token = uuid.uuid4().hex
-                    env = launch_env(token, screen)
-                    if args.app_launch:
-                        trace = os.path.join(work, f"{app}-{screen}-{run}.trace")
-                        ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
-                        traced = ios_launch.measure(trace)
-                        shutil.rmtree(trace, ignore_errors=True)
-                        own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
-                        launches.append((app, screen, run, "", own, traced))
-                    else:
-                        if memory:
-                            env["BENCH_MEMORY_AT"] = str(args.memory_at)
-                        pid = device.launch(bundle_id, env)
-                        try:
-                            own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
-                        finally:
-                            device.terminate(bundle_id, pid)
-                        launches.append((app, screen, run, pid, own or {}, None))
-                    print(f"{app:>20} {screen:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
-                    time.sleep(args.rest)
+            launches += check_app(args, device, app, bundle_id, checked, work)
+        finished = True
     finally:
-        # The recording ends whatever happened, a failed uninstall included,
-        # so xctrace doesn't record on until --time-limit.
         try:
             if installed:
                 device.uninstall(installed)
         except subprocess.SubprocessError as error:
             print(f"uninstalling {installed} failed: {error}", file=sys.stderr, flush=True)
         finally:
-            if recording and recording.process and recording.process.poll() is None:
-                print("saving the recording", flush=True)
-                recording.stop()
-    if recording:
-        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
-        launches = [
-            (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
-            for app, screen, run, pid, own, _ in launches
-        ]
-    shutil.rmtree(work, ignore_errors=True)
+            # A check that stopped partway keeps what it recorded: a trace
+            # it couldn't export, or the recording of a launch that failed,
+            # is all there is to look into (or export again with xcrun
+            # xctrace export). They can be hundreds of megabytes, so it says
+            # where; a check that finished needs none of them.
+            if finished or not os.listdir(work):
+                shutil.rmtree(work, ignore_errors=True)
+            else:
+                print(f"the check stopped partway, so its recordings are kept at {work}", file=sys.stderr, flush=True)
 
     gap = lambda values: (
         f"{float(values['fully_drawn_ms']) - float(values['first_frame_ms']):.1f}"
@@ -1436,6 +1476,75 @@ def cross_check(args, device, builds):
     print("median difference, the app's own minus the trace's:", flush=True)
     for (label, column), values in differences(pairs, columns).items():
         print(f"{label:>40} {column}: {statistics.median(values):+.1f} ms over {len(values)} launches", flush=True)
+    missing, made = not_compared(launches, args.app_launch)
+    print("launches both the app and the trace time:", flush=True)
+    for (app, screen), (found, total) in made.items():
+        print(f"{app + ' ' + screen:>40} {found} of {total}", flush=True)
+    if missing:
+        raise SystemExit(
+            f"the check compares {len(launches) - len(missing)} of the {len(launches)} launches, so the medians cover only those: "
+            + ", ".join(f"{app} {screen} run {run} (no timing in {whose})" for app, screen, run, whose in missing)
+        )
+
+
+def check_app(args, device, app, bundle_id, checked, work):
+    """One app's launches for the cross-check, each with what the trace has
+    of it ({} for a launch it has nothing of): under a recording of their own
+    (#1525), or with --app-launch one per launch."""
+    recording = None
+    launches = []  # (app, screen, run, pid, own values, traced values or None)
+    try:
+        if not args.app_launch:
+            print(f"recording every process while {app} launches", flush=True)
+            recording = Recording(args.device, os.path.join(work, f"{app}.trace"), args.time_limit)
+            recording.start()
+            # A moment before the first launch: on the phone, the first
+            # launch of the first recording wasn't in its trace (#1525),
+            # though xctrace had said it was recording.
+            time.sleep(args.rest)
+        for screen in checked:
+            if screen != POKEDEX:
+                plain_warm_up(device, bundle_id, screen)
+            memory = screen == POKEDEX
+            for run in range(1, args.runs + 1):
+                token = uuid.uuid4().hex
+                env = launch_env(token, screen)
+                if args.app_launch:
+                    trace = os.path.join(work, f"{app}-{screen}-{run}.trace")
+                    ios_launch.record(args.device, bundle_id, trace, args.seconds, [], env=env)
+                    traced = ios_launch.measure(trace)
+                    shutil.rmtree(trace, ignore_errors=True)
+                    own = report_values(device.read_report(bundle_id, 30), token, False, partial=True) or {}
+                    launches.append((app, screen, run, "", own, traced))
+                else:
+                    if memory:
+                        env["BENCH_MEMORY_AT"] = str(args.memory_at)
+                    pid = device.launch(bundle_id, env)
+                    try:
+                        own = await_report(device, bundle_id, token, memory, 20, args.memory_at if memory else 1)
+                    finally:
+                        device.terminate(bundle_id, pid)
+                    launches.append((app, screen, run, pid, own or {}, None))
+                print(f"{app:>20} {screen:<18} run {run:>2}: {launches[-1][4].get('fully_drawn_ms') or '-'} ms in the app", flush=True)
+                time.sleep(args.rest)
+    finally:
+        # The recording ends whatever happened, so xctrace doesn't record on
+        # until --time-limit, and it's saved before the next app's install.
+        if recording and recording.process and recording.process.poll() is None:
+            print(f"saving {app}'s recording", flush=True)
+            recording.stop()
+    if not recording:
+        return launches
+    try:
+        data = tables(recording.trace, "dyld-activity-interval", "PointsOfInterestEvents")
+    except Exception as error:  # noqa: BLE001 - xctrace's errors, and its XML's
+        # The check stops here, and keeps its work folder with the trace.
+        raise SystemExit(f"exporting {app}'s trace failed ({error}): it's kept at {recording.trace}") from error
+    shutil.rmtree(recording.trace, ignore_errors=True)
+    return [
+        (app, screen, run, pid, own, traced_launch(data["dyld-activity-interval"], data["PointsOfInterestEvents"], str(pid)) or {})
+        for app, screen, run, pid, own, _ in launches
+    ]
 
 
 # MARK: - Main
@@ -1510,7 +1619,7 @@ def main():
     checking.add_argument("--screens", help="kind:count,... of mount screens to check too (default: only the Pokédex)")
     checking.add_argument("--memory-at", type=float, default=7, help="as for run")
     checking.add_argument("--rest", type=float, default=3, help="seconds between launches")
-    checking.add_argument("--time-limit", type=int, default=3600, help="the recording's limit in seconds, in case it isn't stopped")
+    checking.add_argument("--time-limit", type=int, default=3600, help="each app's recording's limit in seconds, in case it isn't stopped")
     checking.add_argument(
         "--app-launch",
         action="store_true",
@@ -1546,12 +1655,6 @@ def main():
         {"launch": args.launch_runs, "mount": args.mount_runs, "rows": args.rows_runs, "scroll": args.scroll_runs},
         {"launch": args.launch_turn, "mount": args.mount_turn, "rows": args.rows_turn, "scroll": args.scroll_turn},
     )
-    if "scroll" in measures:
-        # Said up front, so a session asked for every measure doesn't read
-        # as having lost Flutter's scrolling partway.
-        for app in args.apps:
-            if app in NO_SCROLL_APPS:
-                print(f"{app}: its scrolling isn't measured, as its list isn't a UIScrollView", flush=True)
     needed = sorted({build_for(m.screen) for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)
     session = Session(args, device, builds)

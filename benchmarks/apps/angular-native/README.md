@@ -147,6 +147,12 @@ exist in such a launch, and the screen reports `TTFD` (and `MountEnd`) after the
 all `count` elements. The rows screen still needs a build of its own (`EXPO_PUBLIC_BENCH_SCREEN=rows`),
 whose bundle has the instrument.
 
+A `pokedex` screen (`pokedex?busy=100`, `../../SPEC.md`, "Busy Pokédex") opens on the tabs as a
+plain launch does, with a row marker in each of the Pokédex's rows (`src/app/components/pokemon-item.ts`)
+and React Native's JavaScript thread, where Angular Native runs the whole app, kept busy in slices
+(`src/app/bench/busy-pokedex.ts`): from fully drawn (`src/app/pages/pokedex.ts`), or before the app
+mounts (`from=launch`, `src/main.ts`), for `ios_scroll.py --blank`.
+
 A launch that names no screen, such as a launch from the home screen, opens on the one the bundle was built with:
 `EXPO_PUBLIC_BENCH_SCREEN`. Give such a build its own bundle ID so it installs beside the main
 app:

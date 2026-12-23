@@ -17,7 +17,7 @@ final class BundleResourceFetcher: NSObject, LynxTemplateProvider,
   static let shared = BundleResourceFetcher()
 
   /// The folder reference that holds the contents of `dist/`.
-  private let root: URL = Bundle.main.resourceURL!.appendingPathComponent(
+  static let root: URL = Bundle.main.resourceURL!.appendingPathComponent(
     "LynxBundle", isDirectory: true)
 
   /// Maps a URL from the bundle to a file in the app, or nil for remote URLs.
@@ -47,9 +47,9 @@ final class BundleResourceFetcher: NSObject, LynxTemplateProvider,
     }
     path = path.removingPercentEncoding ?? path
     while path.hasPrefix("/") { path.removeFirst() }
-    let file = root.appendingPathComponent(path).standardizedFileURL
+    let file = Self.root.appendingPathComponent(path).standardizedFileURL
     // Never serve files outside LynxBundle, whatever the URL says.
-    guard file.path.hasPrefix(root.standardizedFileURL.path),
+    guard file.path.hasPrefix(Self.root.standardizedFileURL.path),
       FileManager.default.fileExists(atPath: file.path)
     else { return nil }
     return file

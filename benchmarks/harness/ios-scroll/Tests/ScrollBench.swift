@@ -287,9 +287,10 @@ final class ScrollBench: XCTestCase {
   /// app's accessibility tree) and checks that no alert is in the way (the
   /// tree again), and the app answers both on its main thread, inside the
   /// swipe's measured window. So its CPU time counted the harness's work,
-  /// more of it the bigger the app's tree: most of NativeScript's, about 2.8 s
-  /// a swipe where the scroll itself took 0.2 s on the Simulator, and its
-  /// memory grew with every read (issue #1644). On Flutter's busy screen the
+  /// more of it the bigger the app's tree: on the Simulator, NativeScript's
+  /// went from about 2.8 s a swipe to 0.2 s without them (and with a window
+  /// about 2 s shorter, as XCTest no longer waits for the app to idle after
+  /// the swipe), and its memory fell by more than half (issue #1644). On Flutter's busy screen the
   /// two took 5-10 s a swipe on the Simulator, and NativeScript's up to 3 s:
   /// their busy thread is the main thread. SpringBoard answers from its own
   /// process, which isn't measured, its frame is the screen, as the app's

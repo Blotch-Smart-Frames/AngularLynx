@@ -129,8 +129,11 @@ the same, so the swipe is too, with XCTest's check for an alert in the way
 turned off (#1644). Swiping the app's element has XCTest read the app's
 accessibility tree first, which the app answers on its main thread, inside
 the swipe's measured window, so its `cpu_ms` and `memory_mb` counted the
-harness's work. On the Simulator, that was most of the NativeScript app's
-CPU (about 2.8 s a swipe, 0.2 s without it) and over half its memory.
+harness's work. On the Simulator, the NativeScript app's CPU went from about
+2.8 s a swipe to 0.2 s with the change, and its memory fell by more than
+half. That compares the two tests, not the reads alone: the new one's window
+is also about 2 s shorter a swipe, as XCTest no longer waits for the app to
+idle after the finger lifts.
 Before each swipe the test checks instead that the app is still in front and
 SpringBoard shows no alert or banner, and fails the run if not, so a swipe
 that went elsewhere is never measured. A CSV says so in its `swiped` column

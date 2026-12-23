@@ -203,19 +203,20 @@ final class ScrollBench: XCTestCase {
 
   /// Whether the screen keeps the app's own thread busy: the busy Pokédex,
   /// `pokedex?busy=<ms>` with more than 0 ms (benchmarks/SPEC.md, "Busy
-  /// Pokédex"), which every app reads as a number. It reads the value as
-  /// written and refuses a percent-encoded one: the apps don't all decode it
-  /// (NativeScript's parsePokedexBench doesn't), so `busy=%31%30%30` would
-  /// leave one app idle while this runner swiped it as a busy one.
+  /// Pokédex"), which every app reads as a number. It refuses a query with
+  /// any percent-encoding, in a name or a value: the apps don't all decode
+  /// it (NativeScript's parsePokedexBench doesn't, Flutter's does), so
+  /// `busy=%31%30%30` or `b%75sy=100` would leave some apps idle and others
+  /// busy, whichever way this runner read it.
   static func isBusy(screen: String?) throws -> Bool {
-    guard let screen, let items = URLComponents(string: screen)?.percentEncodedQueryItems else {
-      return false
-    }
-    guard let value = items.last(where: { $0.name == "busy" })?.value else { return false }
-    if value.contains("%") {
+    guard let screen, let components = URLComponents(string: screen) else { return false }
+    if let query = components.percentEncodedQuery, query.contains("%") {
       throw NSError(
         domain: "ScrollBench", code: 2,
-        userInfo: [NSLocalizedDescriptionKey: "BENCH_SCREEN's busy must be a plain number, not \(value)"])
+        userInfo: [NSLocalizedDescriptionKey: "BENCH_SCREEN's query must be written plain, not \(query)"])
+    }
+    guard let value = components.queryItems?.last(where: { $0.name == "busy" })?.value else {
+      return false
     }
     let busy = Double(value) ?? 0
     return busy.isFinite && busy > 0

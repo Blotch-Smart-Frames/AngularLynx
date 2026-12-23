@@ -243,6 +243,11 @@ class Measure:
         """Its CSV in the session's folder: launch, scroll, rows or mount-<kind>-<count>."""
         return "launch" if self.kind == "launch" else self.name
 
+    @property
+    def fields(self):
+        """Its CSV's columns."""
+        return {"scroll": ios_scroll.FIELDS, "rows": ROWS_FIELDS}.get(self.kind, ios_launch.FIELDS)
+
     def turn_runs(self):
         """How many runs this turn makes: per_turn (or what's left of a turn
         cut short), but never past maximum."""
@@ -864,7 +869,7 @@ class Session:
             measure.runs += 1
             made += 1
             measure.samples.append(float(row["fully_drawn_ms"]))
-            self.write(name, ios_launch.FIELDS, [row])
+            self.write(name, measure.fields, [row])
             print(
                 f"{measure.app:>20} {measure.screen:<18} run {measure.runs:>2}: "
                 f"first frame {row['first_frame_ms'] or '-':>7} ms, fully drawn {row['fully_drawn_ms']:>7} ms, "
@@ -893,7 +898,7 @@ class Session:
             measure.runs += 1
             made += 1
             base = {key: row[key] for key in ROWS_FIELDS if key in row}
-            self.write("rows", ROWS_FIELDS, [{**base, **step} for step in steps])
+            self.write("rows", measure.fields, [{**base, **step} for step in steps])
             total = sum(float(step["phase_ms"]) for step in steps if step["phase_ms"] != "")
             measure.samples.append(total)
             print(
@@ -946,7 +951,7 @@ class Session:
             made += 1
             rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]
             measure.samples += [float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms")]
-            self.write("scroll", ios_scroll.FIELDS, rows)
+            self.write("scroll", measure.fields, rows)
             fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
             print(
                 f"{measure.app:>20} scroll run {measure.runs:>2}: {len(swipes)} swipes, "
@@ -1028,6 +1033,13 @@ class Session:
                         "give this session another --date or --out-dir"
                     )
                 resume_measure(measure, rows, self.args.tolerance)
+                # A CSV with other columns, such as a scroll.csv from before
+                # its `swiped` column (#1644), can't take this session's runs.
+                # writer() refuses it too, but only once a run is made, which
+                # would lose the run. One whose runs are all there is only
+                # exported again, with its own columns, so it's fine as it is.
+                if not measure.done:
+                    ios_mount.check_outs([path], measure.fields)
                 if measure.runs:
                     print(f"{measure.app} {measure.name}: {measure.runs} runs already", flush=True)
         # Only once the runs there are found to be this phone's, so a phone

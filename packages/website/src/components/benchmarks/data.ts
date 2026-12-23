@@ -487,14 +487,19 @@ export type ScrollSession = {
  * XCTest's own reads of the app, far more in some apps than in others. The
  * charts and verdicts set every session side by side, so one app measured
  * again would look faster than the rest for that alone: replace every scroll
- * CSV together.
+ * CSV together. It goes by the rows, so a CSV with only its header (a session
+ * whose every run failed) has no method to clash with the others'.
  */
 const requireOneScrollMethod = (files: readonly string[]): void => {
-  const swipedScreen = (file: string) =>
-    parseCsv<'swiped'>(scrollFiles(file) as string).some((row) => row.swiped);
-  const screen = files.filter(swipedScreen);
-  if (screen.length > 0 && screen.length < files.length) {
-    const app = files.filter((file) => !screen.includes(file));
+  const holding = (swipedScreen: boolean) =>
+    files.filter((file) =>
+      parseCsv<'swiped'>(scrollFiles(file) as string).some(
+        (row) => Boolean(row.swiped) === swipedScreen,
+      ),
+    );
+  const screen = holding(true);
+  const app = holding(false);
+  if (screen.length > 0 && app.length > 0) {
     throw new Error(
       `benchmarks/results/ios: ${screen.join(', ')} swiped the screen, but ${app.join(', ')} swiped the app, so their CPU and memory don't compare. Measure those apps again too, or keep the new CSVs in their session's folder.`,
     );

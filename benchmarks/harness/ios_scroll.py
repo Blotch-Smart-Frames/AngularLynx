@@ -29,7 +29,10 @@ has come to rest:
   frames and hitches as it does for UIKit's interval (SPEC.md, "Scrolling").
   A swipe UIKit didn't measure takes these, in the same columns.
 - XCTCPUMetric: the app's CPU time and instructions over the swipe, on every
-  thread.
+  thread. The test swipes the screen (SpringBoard, whose frame is the app's),
+  not the app, so XCTest never asks the app for its accessibility tree inside
+  the window. A CSV without the `swiped` column is from before that (#1644):
+  its cpu_ms and memory_mb count the app's answers too, and don't compare.
 - XCTMemoryMetric: the app's physical footprint at the end of the swipe.
 
 The runner is an app of its own. A free Apple team can have three apps on a
@@ -76,10 +79,10 @@ Every app has the `pokedex` screens. Flutter's rows aren't layers the probe
 can see, and its list isn't a UIScrollView, so its blank columns stay
 empty. NativeScript and Flutter run the app's code on the main thread, which
 their busy screens never let go to sleep, so on a busy screen (busy=<ms>
-over 0) the UI test skips XCTest's waits for the app to idle, swipes the
-screen rather than the app, and waits 8 s after each swipe rather than 4, in
-every app: a busy run's cpu_ms and memory_mb cover the longer window, so
-they don't compare with a plain run's (SPEC.md, "Busy Pokédex").
+over 0) the UI test skips XCTest's waits for the app to idle and waits 8 s
+after each swipe rather than 4, in every app: a busy run's cpu_ms and
+memory_mb cover the longer window, so they don't compare with a plain run's
+(SPEC.md, "Busy Pokédex").
 
 --simulator runs it on a booted Simulator instead, with --device its UDID,
 for checking the apps and the harness: the Simulator's numbers aren't the
@@ -127,6 +130,12 @@ FIELDS = [
     "battery_percent",
     "charging",
     "host_load",
+    # What the UI test swiped, as it says itself: screen (SpringBoard) since
+    # #1644. A CSV without the column swiped the app, and its cpu_ms and
+    # memory_mb count what XCTest's reads of the app's accessibility tree
+    # took, so the two don't compare: summarize.py tables them apart, check_header() refuses to
+    # append one to the other, and the Benchmarks page refuses to chart both.
+    "swiped",
 ]
 # --check's columns: the app's own scroll signpost's metric, beside UIKit's.
 CHECK_FIELDS = ["app_scroll_ms", "app_fps", "app_hitches", "app_hitch_ms", "app_hitch_ratio"]
@@ -303,8 +312,11 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
     measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
     if not rows or not any(row.get(column) for row in rows for column in measured):
         raise NoScroll("no scroll measured: is the app on its list?")
-    conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)", result.stdout)
-    return rows, conditions.group(1) if conditions else ""
+    conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)(?: swiped=(\w+))?", result.stdout)
+    thermal, swiped = conditions.groups(default="") if conditions else ("", "")
+    # From the runner itself, not assumed: it's what decides whether the
+    # CPU time counts XCTest's own reads of the app (FIELDS).
+    return [{**row, "swiped": swiped} for row in rows], thermal
 
 
 def devicectl(*args):

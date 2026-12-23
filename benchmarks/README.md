@@ -307,7 +307,11 @@ python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 # 5. Scrolling: a UI test swipes up each app's list once, then ten times
 #    measured, each launch
 #    (harness/ios-scroll). With a third field, each app's .app, it keeps one
-#    of the two installed at a time, beside the test's own runner app
+#    of the two installed at a time, beside the test's own runner app. Turn on
+#    Do Not Disturb first: a run whose app a banner covers fails. A CSV
+#    without a swiped column is from before #1644, and its CPU and memory
+#    don't compare with a later one's (SPEC.md, "Scrolling"): summarize.py tables
+#    them apart, and the website doesn't build with both
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
 rival=$(sh harness/build_ios_app.sh react-native com.angularlynx.bench.rival)
 python3 harness/ios_scroll.py --device <UDID> --runs 10 \
@@ -464,10 +468,9 @@ app has the `pokedex` screens, but not every app can be measured on them
 yet ([`SPEC.md`](SPEC.md), "Busy Pokédex"): Flutter's blank columns stay
 empty, since the probe can't see its rows. NativeScript and Flutter run
 their app's code on the main thread, which a busy screen never lets go to
-sleep, so on a busy screen the UI test doesn't wait for the app to idle,
-swipes the screen rather than the app, and waits 8 s after each swipe
-rather than 4, in every app: a busy run's `cpu_ms` and `memory_mb` don't
-compare with a plain run's.
+sleep, so on a busy screen the UI test doesn't wait for the app to idle, and
+waits 8 s after each swipe rather than 4, in every app: a busy run's `cpu_ms`
+and `memory_mb` don't compare with a plain run's.
 
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run

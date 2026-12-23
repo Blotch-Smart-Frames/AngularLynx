@@ -170,6 +170,31 @@ ROWS_FIELDS = [
     "charging",
     "host_load",
 ]
+# The busy Pokédex's scroll runs (benchmarks/SPEC.md, "Busy Pokédex"), each a
+# CSV of its own, blank-<variant>.csv: the BENCH_SCREEN each opens on. The
+# slice is 100 ms, about what a big change detection or a JSON parse holds a
+# phone's thread for.
+BLANK_SCREENS = {
+    # The same list with nothing busy: what each app leaves blank anyway.
+    "idle": "pokedex",
+    # Busy from fully drawn on, while the UI test swipes.
+    "busy": "pokedex?busy=100",
+    # Busy before the app renders anything, for the launch's first row.
+    "busy-launch": "pokedex?busy=100&from=launch",
+}
+# How many swipes a run of each variant measures, if not --swipes: a launch
+# has one first row however far it's swiped, so a busy launch's run measures
+# one swipe (and the test's unmeasured first), rather than 80 s more of them.
+BLANK_SWIPES = {"busy-launch": 1}
+# Seconds the runner waits after each variant's launch before it swipes, if
+# not its own 3: a start with the thread busy takes longer to draw the list.
+BLANK_SETTLE = {"busy-launch": 6}
+# Flutter paints its rows into one Metal layer, so the probe sees none of
+# them: its blank columns stay empty (benchmarks/SPEC.md, "Busy Pokédex").
+NO_BLANK_APPS = ["flutter"]
+# The measures made with the scroll test, whose launch allows the local
+# network prompt and so needs no warm-up before it.
+SCROLL_KINDS = ("scroll", "blank")
 # Where the probe writes its report, in the app's data container.
 REPORT = "Library/Caches/bench-timing.json"
 # A session whose launches fail this many times in a row measures nothing.
@@ -213,14 +238,17 @@ def bundle_id_for(app):
 
 class Measure:
     """One thing measured for one app: its Pokédex launches, one mount screen,
-    the rows screen, or scrolling. samples holds the value the stop rule
-    watches, one per launch (fully drawn, or the rows screen's steps added
-    up) or per swipe (CPU time); runs counts launches or scroll runs."""
+    the rows screen, scrolling, or one of the busy Pokédex's scroll runs.
+    samples holds the value the stop rule watches, one per launch (fully
+    drawn, or the rows screen's steps added up) or per swipe (CPU time, or
+    what samples_of() says of a busy one); runs counts launches or scroll
+    runs."""
 
-    def __init__(self, app, kind, screen, minimum, maximum, per_turn):
+    def __init__(self, app, kind, screen, minimum, maximum, per_turn, variant=None):
         self.app = app
-        self.kind = kind  # "launch", "mount", "rows" or "scroll"
+        self.kind = kind  # "launch", "mount", "rows", "scroll" or "blank"
         self.screen = screen
+        self.variant = variant  # a "blank" measure's, of BLANK_SCREENS
         self.minimum = minimum
         self.maximum = maximum
         self.per_turn = per_turn
@@ -236,17 +264,37 @@ class Measure:
 
     @property
     def name(self):
+        if self.kind == "blank":
+            return f"blank-{self.variant}"
         return "scroll" if self.kind == "scroll" else self.screen
 
     @property
     def csv_name(self):
-        """Its CSV in the session's folder: launch, scroll, rows or mount-<kind>-<count>."""
+        """Its CSV in the session's folder: launch, scroll, rows,
+        blank-<variant> or mount-<kind>-<count>."""
         return "launch" if self.kind == "launch" else self.name
 
     @property
     def fields(self):
         """Its CSV's columns."""
-        return {"scroll": ios_scroll.FIELDS, "rows": ROWS_FIELDS}.get(self.kind, ios_launch.FIELDS)
+        return {
+            "scroll": ios_scroll.FIELDS,
+            "blank": ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS,
+            "rows": ROWS_FIELDS,
+        }.get(self.kind, ios_launch.FIELDS)
+
+    def samples_of(self, rows):
+        """What the stop rule watches in a scroll run's rows, a row per swipe.
+        CPU time for plain scrolling, and for an idle Pokédex, whose list is
+        never blank. A busy thread's CPU time is the busy work's, the same in
+        every swipe, so a busy run watches what it's made for: how long the
+        list was blank in each swipe, or a busy launch's first row, one a
+        run. Flutter has neither (NO_BLANK_APPS), so its CPU time again."""
+        if self.kind == "scroll" or self.variant == "idle" or self.app in NO_BLANK_APPS:
+            return [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
+        if self.variant == "busy-launch":
+            return [float(row["first_row_ms"]) for row in rows if row["swipe"] in (1, "1") and row.get("first_row_ms")]
+        return [float(row["blank_ms"]) for row in rows if row.get("blank_ms")]
 
     def turn_runs(self):
         """How many runs this turn makes: per_turn (or what's left of a turn
@@ -268,14 +316,15 @@ class Measure:
 def stable(samples, before, runs, minimum, maximum, tolerance):
     """Whether a measurement can stop: at maximum runs, or with at least
     minimum runs and a median that moved by at most tolerance (a fraction of
-    it) when the last turn's samples were added to the samples before it."""
+    it) when the last turn's samples were added to the samples before it. A
+    median of 0 that stayed 0 is steady too: a list that's never blank."""
     if runs >= maximum:
         return True
     if runs < minimum or before == 0 or len(samples) <= before:
         return False
     now = statistics.median(samples)
     then = statistics.median(samples[:before])
-    return now > 0 and abs(now - then) / now <= tolerance
+    return abs(now - then) <= tolerance * now
 
 
 def resume_measure(measure, rows, tolerance):
@@ -286,14 +335,14 @@ def resume_measure(measure, rows, tolerance):
     last per_turn runs are that turn, and a measurement whose median was
     still moving carries on rather than stopping at its minimum. A turn the
     stop cut short is finished first, and judged whole."""
-    if measure.kind == "scroll":
+    if measure.kind in SCROLL_KINDS:
         runs = list(dict.fromkeys(row["run"] for row in rows))
         measure.runs = len(runs)
-        measure.samples = [float(row["cpu_ms"]) for row in rows if row.get("cpu_ms")]
+        measure.samples = measure.samples_of(rows)
 
         def samples_before(count):
             earlier = set(runs[:count])
-            return sum(1 for row in rows if row.get("cpu_ms") and row["run"] in earlier)
+            return len(measure.samples_of([row for row in rows if row["run"] in earlier]))
 
     elif measure.kind == "rows":
         # A row per step: each launch's are added up, as run_rows does.
@@ -334,16 +383,20 @@ def rows_totals(rows):
 
 def plan(apps, screens, measures, runs, per_turn):
     """Every app's measurements, in the order a turn makes them: scrolling
-    first (its first run is the Pokédex's warm-up), then the Pokédex's
-    launches, then each mount screen, then the rows screen, for the apps
-    that have one. Every app scrolls, Flutter included: its list isn't a
-    UIScrollView, so it signposts its own scrolling, which the scroll test
-    measures in place of UIKit's (ios_scroll.py, #1624)."""
+    first (its first run is the Pokédex's warm-up), then the busy Pokédex's
+    scroll runs, then the Pokédex's launches, then each mount screen, then the
+    rows screen, for the apps that have one. Every app scrolls, Flutter
+    included: its list isn't a UIScrollView, so it signposts its own
+    scrolling, which the scroll test measures in place of UIKit's
+    (ios_scroll.py, #1624)."""
     plans = {}
     for app in apps:
         items = []
         if "scroll" in measures:
             items.append(Measure(app, "scroll", POKEDEX, *runs["scroll"], per_turn["scroll"]))
+        if "blank" in measures:
+            for variant, screen in BLANK_SCREENS.items():
+                items.append(Measure(app, "blank", screen, *runs["blank"], per_turn["blank"], variant))
         if "launch" in measures:
             items.append(Measure(app, "launch", POKEDEX, *runs["launch"], per_turn["launch"]))
         if "mount" in measures:
@@ -599,8 +652,11 @@ class Phone:
         if result.returncode != 0:
             raise RuntimeError(f"the warm-up failed: {(result.stdout + result.stderr).strip()[-800:]}")
 
-    def scroll(self, bundle_id, swipes, name):
-        return ios_scroll.run_once(self.udid, self.xctestrun, bundle_id, swipes, self.work, name)
+    def scroll(self, bundle_id, swipes, name, app_env=None):
+        return ios_scroll.run_once(self.udid, self.xctestrun, bundle_id, swipes, self.work, name, app_env)
+
+    def blank_report(self, bundle_id):
+        return ios_scroll.read_blank_report(self.udid, bundle_id, self.work)
 
 
 class Simulator:
@@ -656,7 +712,7 @@ class Simulator:
     def warm_up(self, bundle_id, build):
         return plain_warm_up(self, bundle_id)
 
-    def scroll(self, bundle_id, swipes, name):
+    def scroll(self, bundle_id, swipes, name, app_env=None):
         raise SystemExit("scrolling runs on a phone: leave it out with --measures launch,mount,rows")
 
 
@@ -910,15 +966,26 @@ class Session:
         measure.finish_turn(before, self.args.tolerance)
 
     def run_scrolls(self, measure):
-        """A turn of scroll runs, each a launch and its swipes (ios_scroll)."""
+        """A turn of scroll runs, each a launch and its swipes (ios_scroll):
+        the plain Pokédex's, or a busy one's, whose rows also have what the
+        probe saw of the list's blank space."""
         bundle_id = bundle_id_for(measure.app)
+        blank = measure.kind == "blank"
+        swiped = BLANK_SWIPES.get(measure.variant, self.args.swipes)
         before = measure.turn_start()
         turn, made = measure.turn_runs(), 0
         while made < turn:
             row = self.base_row(measure.app, measure.runs + 1)
             row["host_load"] = f"{os.getloadavg()[0]:.1f}"
+            app_env, token = {}, None
+            if blank:
+                token = uuid.uuid4().hex
+                app_env = {"BENCH_SCREEN": measure.screen, "BENCH_BLANK": token}
+                if measure.variant in BLANK_SETTLE:
+                    app_env["BENCH_SETTLE"] = str(BLANK_SETTLE[measure.variant])
+                row["screen"] = measure.screen
             try:
-                swipes, thermal = self.device.scroll(bundle_id, self.args.swipes, measure.app)
+                swipes, thermal = self.device.scroll(bundle_id, swiped, measure.app, app_env)
             except ios_scroll.NoScroll as error:
                 # Kept to this app's scrolling: a build that measures no
                 # swipe (Flutter's from before it signposted its scrolling,
@@ -944,18 +1011,42 @@ class Session:
                     raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
                 continue
             finally:
-                self.previous = (measure.app, POKEDEX)
+                self.previous = (measure.app, measure.screen)
+            cells = [{} for _ in swipes]
+            if blank and measure.app not in NO_BLANK_APPS:
+                cells, run_cells, problem = ios_scroll.blank_values(
+                    self.device.blank_report(bundle_id), token, len(swipes)
+                )
+                row.update(run_cells)
+                if problem:
+                    # Made again, unlike ios_scroll.py's, which keeps it: a
+                    # run without its blank columns has nothing for the stop
+                    # rule, or for the page.
+                    self.failures += 1
+                    print(f"{measure.app} {measure.name}: {problem}", file=sys.stderr, flush=True)
+                    if self.failures >= FAILURES_IN_A_ROW:
+                        raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
+                    continue
             self.failures = 0
             measure.no_scroll = 0
             measure.runs += 1
             made += 1
-            rows = [{**row, "swipe": i, "thermal_state": thermal, **values} for i, values in enumerate(swipes, 1)]
-            measure.samples += [float(s["cpu_ms"]) for s in swipes if s.get("cpu_ms")]
-            self.write("scroll", measure.fields, rows)
+            rows = [
+                {**row, "swipe": i, "thermal_state": thermal, **values, **cells[i - 1]}
+                for i, values in enumerate(swipes, 1)
+            ]
+            measure.samples += measure.samples_of(rows)
+            self.write(measure.csv_name, measure.fields, rows)
             fps = sorted(float(s["fps"]) for s in swipes if s.get("fps"))
             print(
-                f"{measure.app:>20} scroll run {measure.runs:>2}: {len(swipes)} swipes, "
-                f"fps median {fps[len(fps) // 2] if fps else '?'}, {thermal}",
+                f"{measure.app:>20} {measure.name} run {measure.runs:>2}: {len(swipes)} swipes, "
+                f"fps median {fps[len(fps) // 2] if fps else '?'}, "
+                + (
+                    f"blank median {ios_scroll.middle(cells, 'blank_ms')} ms, first row {row.get('first_row_ms', '?')} ms, "
+                    if blank
+                    else ""
+                )
+                + thermal,
                 flush=True,
             )
             time.sleep(self.args.rest)
@@ -968,7 +1059,7 @@ class Session:
         for screen, measures in by_screen(items):
             build = build_for(screen)
             installed = self.swap_in(app, build)
-            if installed and measures[0].kind != "scroll":
+            if installed and measures[0].kind not in SCROLL_KINDS:
                 print(f"== {app} {build}: warming up", flush=True)
                 try:
                     self.device.warm_up(bundle_id, build)
@@ -979,7 +1070,7 @@ class Session:
                     self.device.warm_up(bundle_id, build)
                 finally:
                     self.previous = (app, build)
-            if self.previous != (app, screen) and measures[0].kind != "scroll":
+            if self.previous != (app, screen) and measures[0].kind not in SCROLL_KINDS:
                 # So the screen's first measured launch follows a launch of
                 # the same screen, as each install's warm-up made it when each
                 # screen was a build of its own: the files it reads are in
@@ -993,7 +1084,7 @@ class Session:
                 finally:
                     self.previous = (app, screen)
             for measure in measures:
-                if measure.kind == "scroll":
+                if measure.kind in SCROLL_KINDS:
                     self.run_scrolls(measure)
                 elif measure.kind == "rows":
                     self.run_rows(measure)
@@ -1578,15 +1669,23 @@ def main():
     running.add_argument(
         "--measures",
         default=None,
-        help="comma-separated: launch, mount, rows, scroll (default: all four, or launch,mount,rows with --simulator)",
+        help="comma-separated: launch, mount, rows, scroll and blank, the busy Pokédex's scroll runs "
+        "(default: the first four, or launch,mount,rows with --simulator)",
     )
     running.add_argument("--launch-runs", type=parse_runs, default=(10, 20), help="Pokédex launches per app, MIN:MAX")
     running.add_argument("--mount-runs", type=parse_runs, default=(5, 10), help="launches per mount screen, MIN:MAX")
     running.add_argument("--scroll-runs", type=parse_runs, default=(4, 10), help="scroll runs per app, MIN:MAX")
+    running.add_argument(
+        "--blank-runs",
+        type=parse_runs,
+        default=(4, 6),
+        help="scroll runs of each of the busy Pokédex's screens per app, MIN:MAX",
+    )
     running.add_argument("--rows-runs", type=parse_runs, default=(10, 20), help="launches of the rows screen per app, MIN:MAX")
     running.add_argument("--launch-turn", type=positive, default=5, help="Pokédex launches per turn")
     running.add_argument("--mount-turn", type=positive, default=5, help="launches per mount screen per turn")
     running.add_argument("--scroll-turn", type=positive, default=2, help="scroll runs per turn")
+    running.add_argument("--blank-turn", type=positive, default=2, help="scroll runs of each busy Pokédex screen per turn")
     running.add_argument("--rows-turn", type=positive, default=5, help="launches of the rows screen per turn")
     running.add_argument(
         "--tolerance",
@@ -1642,7 +1741,7 @@ def main():
         return
 
     measures = (args.measures or ("launch,mount,rows" if args.simulator else "launch,mount,rows,scroll")).split(",")
-    unknown = set(measures) - {"launch", "mount", "rows", "scroll"}
+    unknown = set(measures) - {"launch", "mount", "rows", "scroll", "blank"}
     if unknown:
         parser.error(f"unknown measures: {', '.join(sorted(unknown))}")
     if not args.out_dir:
@@ -1652,8 +1751,20 @@ def main():
         args.apps,
         screens,
         measures,
-        {"launch": args.launch_runs, "mount": args.mount_runs, "rows": args.rows_runs, "scroll": args.scroll_runs},
-        {"launch": args.launch_turn, "mount": args.mount_turn, "rows": args.rows_turn, "scroll": args.scroll_turn},
+        {
+            "launch": args.launch_runs,
+            "mount": args.mount_runs,
+            "rows": args.rows_runs,
+            "scroll": args.scroll_runs,
+            "blank": args.blank_runs,
+        },
+        {
+            "launch": args.launch_turn,
+            "mount": args.mount_turn,
+            "rows": args.rows_turn,
+            "scroll": args.scroll_turn,
+            "blank": args.blank_turn,
+        },
     )
     needed = sorted({build_for(m.screen) for items in plans.values() for m in items})
     check_builds(builds, args.apps, needed, args.simulator)
@@ -1663,7 +1774,7 @@ def main():
     session.resume(plans)
     started = time.monotonic()
     try:
-        if "scroll" in measures or not args.simulator:
+        if set(SCROLL_KINDS) & set(measures) or not args.simulator:
             # On the phone the runner keeps the team trusted while no
             # benchmark app is installed (#867), and allows the local
             # network prompt after each install of a build that needs it

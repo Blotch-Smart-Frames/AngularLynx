@@ -59,6 +59,45 @@ class ScrollTablesTest(unittest.TestCase):
         del android["cpu_ms"]
         self.assertNotIn("Scrolling", self.summarize([android]))
 
+    def test_each_busy_screen_gets_a_table_with_its_blank_time(self):
+        def busy(screen, blank_ms, number):
+            blank = {"blank_ms": blank_ms, "blank_max_pct": f"{float(blank_ms) / 10}", "first_row_ms": "250.0"}
+            return swipe("300.0", swiped="screen", screen=screen, **blank) | {"swipe": number}
+
+        out = self.summarize(
+            [busy("pokedex", "0.0", "1")],
+            [busy("pokedex?busy=100", "100.0", "1"), busy("pokedex?busy=100", "200.0", "2")],
+        )
+        idle, loaded = out.split("Scrolling, pokedex?busy=100")
+        self.assertIn("Scrolling, pokedex", idle)
+        self.assertIn("| angular-lynx | 1 | 0.0 / 0.0 | 0.0 / 0.0 | 250.0 / 250.0 |", idle)
+        # The mean time and the most at once of the launch's swipes, as the
+        # website charts them.
+        self.assertIn("| angular-lynx | 1 | 150.0 / 150.0 | 20.0 / 20.0 | 250.0 / 250.0 |", loaded)
+
+    def test_a_csv_of_two_screens_makes_two_tables(self):
+        out = self.summarize([
+            swipe("300.0", swiped="screen", screen="pokedex"),
+            swipe("900.0", swiped="screen", screen="pokedex?busy=100") | {"app": "react-lynx"},
+        ])
+        idle, busy = out.split("Scrolling, pokedex?busy=100")
+        self.assertNotIn("react-lynx", idle)
+        self.assertNotIn("angular-lynx", busy)
+
+    def test_a_screens_old_runs_stay_out_of_its_new_ones(self):
+        out = self.summarize([swipe("400.0", screen="pokedex")], [swipe("300.0", swiped="screen", screen="pokedex")])
+        self.assertIn("300.0 / 300.0", out)
+        self.assertIn("400.0 / 400.0", out)
+        self.assertIn("Scrolling, pokedex, without a swiped column", out)
+
+    def test_a_launch_in_two_rivals_csvs_counts_once(self):
+        ours = swipe("300.0", swiped="screen")
+        out = self.summarize([ours, {**ours, "app": "react-lynx"}], [ours, {**ours, "app": "flutter"}])
+        self.assertIn("| angular-lynx | 1 |", out)
+
+    def test_a_plain_scroll_table_has_no_blank_columns(self):
+        self.assertNotIn("blank_ms", self.summarize([swipe("300.0", swiped="screen")]))
+
 
 if __name__ == "__main__":
     unittest.main()

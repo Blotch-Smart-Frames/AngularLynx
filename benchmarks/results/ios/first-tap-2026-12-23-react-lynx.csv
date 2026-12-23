@@ -1,0 +1,23 @@
+timestamp,device,os_build,app,bundle_id,bench,run,fully_drawn_ms,first_touch_ms,first_change_ms,taps_before,tap_to_frame_ms,thermal_state,battery_percent,charging,host_load,installed,error
+2026-12-23T14:00:41+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,1,193.7,153.4,489.0,6,23.2,Nominal,100,false,83.8,yes,
+2026-12-23T14:01:22+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,1,168.5,121.0,400.8,5,21.5,Nominal,100,false,81.3,yes,
+2026-12-23T14:01:54+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,2,166.3,117.1,401.2,5,27.7,Nominal,100,false,100.1,,
+2026-12-23T14:02:42+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,2,170.9,127.3,475.6,6,36.4,Nominal,100,false,133.4,yes,
+2026-12-23T14:03:13+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,3,163.2,117.0,447.8,6,19.4,Nominal,100,false,127.3,,
+2026-12-23T14:03:57+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,3,,,,,,,100,false,107.8,yes,xctrace hung while recording and was stopped
+2026-12-23T14:06:43+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,4,,,,,,,100,false,62.3,,xctrace hung while recording and was stopped
+2026-12-23T14:08:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,4,273.2,236.3,579.1,6,34.7,Nominal,100,false,123.9,yes,
+2026-12-23T14:09:01+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,5,154.1,117.1,450.9,6,21.2,Nominal,100,false,97.1,,
+2026-12-23T14:09:59+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,5,238.4,167.4,502.4,6,31.7,Nominal,100,false,61.3,yes,
+2026-12-23T14:10:25+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,6,159.7,115.1,404.9,5,31.5,Nominal,100,false,58.4,,
+2026-12-23T14:11:08+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,6,173.9,133.8,475.6,6,31.6,Nominal,100,false,70.1,yes,
+2026-12-23T14:11:37+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,7,155.8,115.5,462.9,6,34.4,Nominal,100,false,82.1,,
+2026-12-23T14:12:18+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,7,184.3,136.7,474.3,6,27.5,Nominal,100,false,72.6,yes,
+2026-12-23T14:12:45+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,8,164.8,118.4,406.6,5,32.8,Nominal,100,false,68.0,,
+2026-12-23T14:13:28+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,8,199.9,158.8,495.7,6,28.4,Nominal,100,false,90.6,yes,
+2026-12-23T14:14:01+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,9,168.2,124.6,457.2,6,20.1,Nominal,100,false,118.9,,
+2026-12-23T14:14:44+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,9,171.2,121.7,465.6,6,33.7,Nominal,100,false,103.4,yes,
+2026-12-23T14:15:10+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,10,173.8,118.7,461.0,6,31.6,Nominal,100,false,93.1,,
+2026-12-23T14:15:54+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,first-tap,10,165.1,124.9,458.9,6,19.5,Nominal,100,false,100.8,yes,
+2026-12-23T14:28:42+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,11,168.8,127.7,410.2,5,25.2,Nominal,100,false,193.0,yes,
+2026-12-23T14:29:12+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,first-tap,12,194.4,140.2,419.5,5,23.4,Nominal,100,false,191.4,,

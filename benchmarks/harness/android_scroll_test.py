@@ -280,8 +280,8 @@ class SummarizeTest(unittest.TestCase):
                 **measure(frames(P120, 241)), "memory_mb": "100.0" if swipe == 2 else "",
             })
         rows = list(csv.DictReader(io.StringIO(out.getvalue())))
-        ((app, values),) = list(summarize.scroll_runs(rows))
-        self.assertEqual(app, "angular-lynx")
+        ((launch, _, values),) = list(summarize.scroll_runs(rows))
+        self.assertEqual(launch, ("angular-lynx", "1", "2026-11-28T00:00:00+00:00"))
         self.assertAlmostEqual(values["fps"], 120.0)
         self.assertAlmostEqual(values["fast_fps"], 120.0)
         self.assertEqual(values["hitch_ratio"], 0.0)

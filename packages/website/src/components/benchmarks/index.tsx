@@ -1,6 +1,8 @@
 import {
   APPS,
   APP_ORDER,
+  BUSY_SESSIONS,
+  type BusyVariant,
   deviceName,
   LAUNCHES,
   MOUNTS,
@@ -389,6 +391,129 @@ const ScrollCaption = () => {
   );
 };
 
+/**
+ * One panel per session of a busy variant, a dot per launch.
+ */
+const BusySessionCharts = ({
+  variant,
+  metric,
+  unit,
+  axisLabel,
+  step,
+}: {
+  readonly variant: BusyVariant;
+  readonly metric: 'blankMs' | 'blankMaxPct' | 'firstRowMs';
+  readonly unit: string;
+  readonly axisLabel: string;
+  /** The axis is rounded up to a whole one of these. */
+  readonly step: number;
+}) => {
+  const sessions = BUSY_SESSIONS.filter((s) => s.variant === variant);
+  const values = sessions.flatMap((session) =>
+    session.runs.flatMap((run) => run[metric] ?? []),
+  );
+  const xMax = Math.ceil(Math.max(...values, step) / step) * step;
+  return (
+    <div className={styles['sessions']}>
+      {panelsOf(sessions).map((panel) => (
+        <div key={panel.id}>
+          <p className={styles['session']}>With {names(panel.rivals)}</p>
+          <MetricChart
+            points={panel.runs.flatMap((run) => {
+              const value = run[metric];
+              return value === undefined
+                ? []
+                : [
+                    {
+                      app: run.app,
+                      label: APPS[run.app]?.label ?? run.app,
+                      value,
+                      key: runKey(run),
+                    },
+                  ];
+            })}
+            labels={['angular-lynx', ...panel.rivals].map(
+              (app) => APPS[app]?.label ?? app,
+            )}
+            unit={unit}
+            axisLabel={axisLabel}
+            xMax={xMax}
+          />
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/**
+ * Scrolling with each app's own thread busy: how long the list is blank, and
+ * how soon a launch that's busy from the start shows a row.
+ */
+export const BusyCharts = () => {
+  if (BUSY_SESSIONS.length === 0) return null;
+  const runs = BUSY_SESSIONS.flatMap((session) => session.runs);
+  const devices = [...new Set(runs.map((run) => deviceName(run.device)))];
+  const builds = [...new Set(runs.map((run) => run.osBuild))];
+  return (
+    <div className={styles['charts']}>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          Blank list while the app is busy
+        </figcaption>
+        <p className={styles['summary']}>
+          Milliseconds of a swipe with part of the list blank, a row not drawn
+          yet. Lower is better.
+        </p>
+        <BusySessionCharts
+          variant="busy"
+          metric="blankMs"
+          unit="ms"
+          axisLabel="Blank milliseconds per swipe"
+          step={50}
+        />
+      </figure>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          Most of the list blank at once
+        </figcaption>
+        <p className={styles['summary']}>
+          The biggest share of the list's height without a row, in any of a
+          launch's swipes. Lower is better.
+        </p>
+        <BusySessionCharts
+          variant="busy"
+          metric="blankMaxPct"
+          unit="%"
+          axisLabel="Percent of the list's height"
+          step={5}
+        />
+      </figure>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          First row when the app is busy from launch
+        </figcaption>
+        <p className={styles['summary']}>
+          From the process starting to the first frame with a row in it. Lower
+          is better.
+        </p>
+        <BusySessionCharts
+          variant="busy-launch"
+          metric="firstRowMs"
+          unit="ms"
+          axisLabel="Milliseconds from launch"
+          step={200}
+        />
+      </figure>
+      <p className={styles['caption']}>
+        {devices.join(', ')}, iOS {builds.join(', ')},{' '}
+        {dateRange(runs.map((run) => run.timestamp))}. Each dot is one launch;
+        the blank time is the mean of its swipes. Release builds.{' '}
+        <a href="/guide/benchmarks#method">How we measured</a>
+      </p>
+    </div>
+  );
+};
+
 /** The scroll charts: hitches, frame rate, CPU and memory. */
 export const ScrollCharts = () => {
   if (SCROLL_SESSIONS.length === 0) return null;
@@ -565,15 +690,6 @@ export const TapTable = ({
 };
 
 /**
- * The day the first tap became the app's own, its probe's from its first
- * window on (#1641). The sessions before it were tapped by XCTest,
- * which can't tap before about 1 s after launch on the iPhone, so they time
- * how fast a late first tap is answered, not how soon an app starts
- * answering, and the table says which each row is.
- */
-const PROBE_TAPS_SINCE = '2026-12-22';
-
-/**
  * The first tap after launch: from the process starting to the first change a
  * tap made, and how many taps the app didn't answer before it.
  */
@@ -585,7 +701,6 @@ export const FirstTapTable = () => {
       <thead>
         <tr>
           <th>App</th>
-          <th>Tapped by</th>
           <th>First tap answered</th>
           <th>Fully drawn</th>
           <th>Taps before it</th>
@@ -600,9 +715,6 @@ export const FirstTapTable = () => {
                 {app === 'angular-lynx'
                   ? ` (with ${APPS[session.rival]?.label ?? session.rival})`
                   : ''}
-              </td>
-              <td>
-                {session.date >= PROBE_TAPS_SINCE ? 'The app itself' : 'XCTest'}
               </td>
               <td>
                 {medianAndP90(

@@ -284,5 +284,28 @@ class MiddleTest(unittest.TestCase):
         self.assertEqual(ios_scroll.middle(cells, "blank_ms"), "?")
 
 
+class TooHotTest(unittest.TestCase):
+    def test_a_run_the_phone_was_too_hot_for_says_so(self):
+        line = "ScrollBench.swift:172: error: -[ScrollBench.ScrollBench testScroll] : failed - "
+        failed = mock.Mock(returncode=65, stdout=line + "BENCH_TOO_HOT the phone was Serious during the run\n", stderr="")
+        with mock.patch.object(ios_scroll.subprocess, "run", return_value=failed):
+            with self.assertRaisesRegex(ios_scroll.TooHot, "^the phone was Serious during the run"):
+                ios_scroll.run_once("UDID", "x.xctestrun", "app", 5, "/tmp", "app")
+
+
+class FailureReasonTest(unittest.TestCase):
+    def test_names_the_tests_own_failure_not_the_diagnostics_after_it(self):
+        failure = (
+            "/x/Tests/ScrollBench.swift:119: error: -[ScrollBench.ScrollBench testScroll] : failed - "
+            "com.angularlynx.bench.rival can't take the swipe: a notification banner is showing"
+        )
+        output = f"Test Case started\n{failure}\n" + "Partial devicectl diagnose bundle located here\n" * 50
+        self.assertEqual(ios_scroll.failure_reason(output), failure)
+
+    def test_a_runner_that_never_started_leaves_the_end_of_the_output(self):
+        output = "x" * 900 + "Timed out while enabling automation mode."
+        self.assertEqual(ios_scroll.failure_reason(output), output[-800:])
+
+
 if __name__ == "__main__":
     unittest.main()

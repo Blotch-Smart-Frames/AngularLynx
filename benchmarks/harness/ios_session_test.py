@@ -2,6 +2,7 @@
 reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 
 import csv
+import json
 import os
 import plistlib
 import signal
@@ -872,9 +873,233 @@ class TurnTest(unittest.TestCase):
         device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "900.0"}], "Nominal")
         with mock.patch.object(ios_session.time, "sleep"):
             session.turn("flutter", plans["flutter"])
-        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter")
+        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter", {})
         device.warm_up.assert_not_called()
         session.run_launches.assert_called_once()
+
+
+class BlankTest(unittest.TestCase):
+    """The busy Pokédex's scroll runs (#1633)."""
+
+    def measure(self, variant, app="react-lynx", runs=(1, 1, 1)):
+        return ios_session.Measure(app, "blank", ios_session.BLANK_SCREENS[variant], *runs, variant)
+
+    def session(self, device):
+        session = ios_session.Session.__new__(ios_session.Session)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        session.folder = folder.name
+        session.device = device
+        session.args = mock.Mock(swipes=2, rest=0, tolerance=0.02)
+        session.failures = 0
+        session.previous = ""
+        session.base_row = lambda app, run: {"app": app, "run": run}
+        session.write = mock.Mock()
+        return session
+
+    def report(self, token, swipes):
+        swipe = {"duration_ms": 2500, "blank_ms": 40, "blank_max_pct": 12, "blank_mean_pct": 1}
+        return {"token": token, "start_ns": 1, "first_row_ns": 300_000_001, "swipes": [swipe] * swipes}
+
+    def test_busy_runs_need_a_session_of_their_own(self):
+        self.assertIsNone(ios_session.measures_problem(["blank"]))
+        self.assertIsNone(ios_session.measures_problem(["launch", "mount", "rows", "scroll"]))
+        self.assertIn("by itself", ios_session.measures_problem(["blank", "mount"]))
+        self.assertIn("unknown measures: tap", ios_session.measures_problem(["tap"]))
+
+    def test_every_app_makes_the_three(self):
+        plans = ios_session.plan(["flutter"], [], ("blank",), {"blank": (4, 6)}, {"blank": 2})
+        self.assertEqual(
+            [(m.csv_name, m.screen) for m in plans["flutter"]],
+            [
+                ("blank-idle", "pokedex"),
+                ("blank-busy", "pokedex?busy=100"),
+                ("blank-busy-launch", "pokedex?busy=100&from=launch"),
+            ],
+        )
+
+    def test_a_run_names_its_screen_and_keeps_what_the_probe_saw(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        session = self.session(device)
+        measure = self.measure("busy-launch")
+        session.run_scrolls(measure)
+        _, swipes, _, env = device.scroll.call_args.args
+        self.assertEqual((swipes, env["BENCH_SCREEN"], env["BENCH_SETTLE"]), (1, "pokedex?busy=100&from=launch", "6"))
+        name, fields, rows = session.write.call_args.args
+        self.assertEqual((name, len(rows)), ("blank-busy-launch", 1))
+        self.assertEqual((rows[0]["first_row_ms"], rows[0]["blank_ms"], rows[0]["screen"]), ("300.0", "40.0", measure.screen))
+        self.assertLessEqual(set(rows[0]), set(fields))
+        self.assertEqual((measure.samples, measure.done), ([300.0], True))
+
+    def test_a_run_without_its_blank_report_is_made_again(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.return_value = None
+        session = self.session(device)
+        with self.assertRaises(SystemExit):
+            session.run_scrolls(self.measure("busy"))
+        self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
+        session.write.assert_not_called()
+
+    def test_a_run_waits_for_a_cool_phone_and_closes_its_app(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        self.session(device).run_scrolls(self.measure("busy"))
+        self.assertEqual(device.scroll.call_args.args[3]["BENCH_COOL"], str(ios_session.BLANK_COOL))
+        device.close_benchmark.assert_called_once_with()
+
+    def test_the_phone_rests_after_a_busy_run_but_not_an_idle_one(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        session = self.session(device)
+        with mock.patch.object(ios_session.time, "time", side_effect=[1000, 1060]):
+            for variant in ("idle", "busy", "idle"):
+                session.run_scrolls(self.measure(variant))
+        rests = [call.args[3]["BENCH_REST"] for call in device.scroll.call_args_list]
+        self.assertEqual(rests, ["0", "0", str(ios_session.BLANK_REST - 60)])
+
+    def stopped_session(self, device):
+        """A session stopped by hand in a busy run, finished as main() does."""
+        session = self.session(device)
+        session.installed = ("react-lynx", "pokedex")
+        session.close = mock.Mock()
+        session.date = "2026-12-23"
+        with self.assertRaises(KeyboardInterrupt):
+            session.run_scrolls(self.measure("busy"))
+        with mock.patch.object(ios_session, "split_for_website"):
+            with mock.patch.object(ios_session.time, "time", return_value=1000):
+                session.finish()
+        return session
+
+    def test_a_session_stopped_at_any_point_of_a_busy_run_still_rests_the_phone(self):
+        for step in ("scroll", "blank_report", "close_benchmark"):
+            with self.subTest(step):
+                device = mock.Mock()
+                device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+                getattr(device, step).side_effect = KeyboardInterrupt
+                again = self.session(device)
+                again.folder = self.stopped_session(device).folder
+                with mock.patch.object(ios_session.time, "time", return_value=1100):
+                    self.assertEqual(again.rest_left(), ios_session.BLANK_REST - 100)
+                with mock.patch.object(ios_session.time, "time", return_value=5000):
+                    self.assertEqual(again.rest_left(), 0)
+
+    def test_the_rest_starts_only_once_the_busy_app_is_known_to_be_closed(self):
+        device = mock.Mock()
+        device.scroll.side_effect = KeyboardInterrupt
+        device.uninstall.side_effect = subprocess.CalledProcessError(1, "devicectl", stderr="no phone")
+        session = self.stopped_session(device)
+        with mock.patch.object(ios_session.time, "time", return_value=9000):
+            self.assertEqual(session.rest_left(), ios_session.BLANK_REST)
+            device.close_benchmark.side_effect = RuntimeError("it's still running")
+            with self.assertRaisesRegex(SystemExit, "couldn't close"):
+                session.settle_busy()
+            self.assertEqual(session.busy_ended(), ios_session.BUSY)
+            device.close_benchmark.side_effect = None
+            session.settle_busy()
+        with mock.patch.object(ios_session.time, "time", return_value=9100):
+            self.assertEqual(session.rest_left(), ios_session.BLANK_REST - 100)
+            # Nothing to close or start over once the rest is counting.
+            device.close_benchmark.reset_mock()
+            session.settle_busy()
+            device.close_benchmark.assert_not_called()
+
+    def test_a_failed_busy_run_closes_its_app_and_rests_the_phone_too(self):
+        device = mock.Mock()
+        device.scroll.side_effect = RuntimeError("the UI test failed")
+        session = self.session(device)
+        with self.assertRaises(SystemExit):
+            session.run_scrolls(self.measure("busy"))
+        self.assertEqual(device.close_benchmark.call_count, ios_session.FAILURES_IN_A_ROW)
+        self.assertGreater(int(device.scroll.call_args.args[3]["BENCH_REST"]), 0)
+
+    def test_a_hot_phone_ends_the_session_at_once(self):
+        device = mock.Mock()
+        device.scroll.side_effect = ios_session.ios_scroll.TooHot("the phone was Serious during the run")
+        session = self.session(device)
+        with self.assertRaisesRegex(SystemExit, "Serious during the run"):
+            session.run_scrolls(self.measure("busy"))
+        self.assertEqual(device.scroll.call_count, 1)
+        session.write.assert_not_called()
+
+    def phone(self, *listings):
+        """A phone whose process lists are these, one a look."""
+        phone = ios_session.Phone.__new__(ios_session.Phone)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        phone.work = folder.name
+        looks = iter(listings)
+
+        def devicectl(noun, verb, *args, timeout=120):
+            if verb != "processes":
+                return
+            processes = [{"executable": "/A/pokedex.app/Runner", "processIdentifier": pid} for pid in next(looks)]
+            with open(args[-1], "w") as file:
+                json.dump({"result": {"runningProcesses": processes}}, file)
+
+        phone.devicectl = mock.Mock(side_effect=devicectl)
+        return phone
+
+    def test_the_app_is_closed_once_the_phone_no_longer_lists_it(self):
+        phone = self.phone([7], [7], [])
+        with mock.patch.object(ios_session.time, "sleep"):
+            phone.close_benchmark()
+        kills = [call.args for call in phone.devicectl.call_args_list if call.args[1] == "terminate"]
+        self.assertEqual(kills, [("process", "terminate", "--pid", "7", "--kill")] * 2)
+
+    def test_an_app_that_wont_close_is_said_so(self):
+        phone = self.phone(*[[7]] * ios_session.CLOSE_TRIES)
+        with mock.patch.object(ios_session.time, "sleep"), self.assertRaisesRegex(RuntimeError, "still running"):
+            phone.close_benchmark()
+
+    def test_a_busy_app_that_wont_close_ends_the_session(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        device.close_benchmark.side_effect = RuntimeError("it's still running")
+        self.session(device).run_scrolls(self.measure("idle"))
+        with self.assertRaisesRegex(SystemExit, "couldn't close the app"):
+            self.session(device).run_scrolls(self.measure("busy"))
+
+    def test_only_the_benchmark_app_is_closed(self):
+        processes = [
+            {"executable": "/private/var/containers/Bundle/Application/A/pokedex.app/Runner", "processIdentifier": 7},
+            {"executable": "/Applications/Camera.app/Camera", "processIdentifier": 8},
+            {"processIdentifier": 9},
+        ]
+        self.assertEqual(ios_session.benchmark_processes({"result": {"runningProcesses": processes}}), [7])
+
+    def test_flutters_run_counts_without_a_blank_report(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        session = self.session(device)
+        measure = self.measure("busy", "flutter")
+        session.run_scrolls(measure)
+        device.blank_report.assert_not_called()
+        self.assertEqual(measure.samples, [9.0])
+
+    def test_a_list_that_is_never_blank_is_steady(self):
+        rows = [{"run": run, "swipe": "1", "cpu_ms": "9", "blank_ms": "0.0"} for run in ("1", "2", "3", "4")]
+        measure = self.measure("busy", runs=(4, 6, 2))
+        ios_session.resume_measure(measure, rows, 0.02)
+        self.assertEqual((measure.runs, measure.samples, measure.done), (4, [0.0] * 4, True))
+
+    def test_each_variant_is_exported_under_its_own_name(self):
+        with tempfile.TemporaryDirectory() as out:
+            folder = os.path.join(out, "session-2026-12-23")
+            os.makedirs(folder)
+            fields = self.measure("busy").fields
+            rows = [{"app": app, "run": 1, "swipe": 1} for app in ("angular-lynx", "react-lynx")]
+            with open(os.path.join(folder, "blank-busy.csv"), "w", newline="") as file:
+                writer = csv.DictWriter(file, fieldnames=fields)
+                writer.writeheader()
+                writer.writerows(rows)
+            ios_session.split_for_website(folder, out, "2026-12-23")
+            self.assertTrue(os.path.exists(os.path.join(out, "blank-busy-2026-12-23-react-lynx.csv")))
 
 
 class PreviousAppTest(unittest.TestCase):

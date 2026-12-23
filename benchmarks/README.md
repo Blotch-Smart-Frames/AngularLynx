@@ -437,10 +437,47 @@ Pokédex"), named at launch with `--screen`, as the other harnesses name
 theirs. `--blank` has the probe measure how much of the list is blank in
 each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
 (`ios_scroll.BLANK_FIELDS`), so these runs go to CSVs of their own,
-`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
-chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
+`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page charts under
+"Scrolling while the app is busy" and `summarize.py` tables per screen. The apps are the Pokédex builds, as in step 5, since the screen is
 named at launch, but with the rival these runs compare (ReactLynx below, or
 any other app, built as step 5 builds it).
+
+On the iPhone, `ios_session.py` makes these runs for every app in one
+session, taking turns as its other measures do:
+
+```sh
+python3 harness/ios_session.py run --device <UDID> --builds <folder> --measures blank
+```
+
+It's left out of the default measures, since a busy thread heats the phone,
+and iOS slows a hot phone's CPU. On 23 December, two apps' turns took an
+iPhone 14 Pro from nominal to serious. So each of these runs:
+
+- waits for the phone to read nominal before it opens the app (`BENCH_COOL`,
+  20 minutes at most)
+- measures five swipes, not ten, and one on a launch that's busy from the start
+- closes its app when it ends
+- leaves the phone to rest for five minutes after a busy run, whatever it reads,
+  also when the session is stopped and started again
+
+A session of these runs makes no others, which would start on a warm phone.
+And it ends if a busy app can't be closed.
+
+If the phone gets hot all the same, or doesn't cool, the run closes its app
+and the session ends there. Let the phone cool, then run the same command
+again: it carries on from the runs in the session's folder. Each app makes
+`--blank-runs` of each screen (4 to 6), and stops once a median settles: the
+time blank a swipe on the busy screen, the first row on a busy launch, and
+the CPU time a swipe on the idle screen, and in Flutter, whose rows the probe
+can't see. The results of 23 December are
+three runs of each screen in three apps (`--apps
+angular-lynx,react-lynx,react-native --blank-runs=3:3 --blank-turn=1`), which
+took 104 minutes, most of it rest.
+
+By hand, two apps at a time. **These commands protect the phone from nothing:**
+they don't wait for it to cool, stop when it gets hot, close the app or rest
+the phone, so close the busy app yourself, and leave the phone five minutes
+after each busy run. `--runs 1 --swipes 5` a time makes that easier.
 
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)

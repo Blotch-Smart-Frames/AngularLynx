@@ -267,7 +267,23 @@ class NoScroll(RuntimeError):
 # row measures. BENCH_SETTLE, the runner's wait before the swipes, isn't
 # one: a TEST_RUNNER_BENCH_SETTLE exported in the shell still reaches it, as
 # the only way to lengthen an ios_session.py run's wait.
-RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK"]
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_COOL", "BENCH_REST"]
+
+
+class TooHot(RuntimeError):
+    """The phone was too hot to start a run, or got hot during one
+    (ScrollBench.swift, BENCH_COOL)."""
+
+
+def failure_reason(output):
+    """Why a UI test failed, from xcodebuild's output: the test's own failures
+    ("ScrollBench.swift:119: error: -[ScrollBench.ScrollBench testScroll] :
+    failed - … can't take the swipe: a notification banner is showing"), or
+    without any, such as a runner that never started, the end of the output.
+    The end alone doesn't say: xcodebuild follows a failed test with the
+    diagnostics it collected, which push the failure out of it."""
+    failures = [line.strip() for line in output.splitlines() if re.search(r"error: -\[", line)]
+    return "\n".join(dict.fromkeys(failures)) or output.strip()[-800:]
 
 
 def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False):
@@ -304,7 +320,10 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
     )
     try:
         if result.returncode != 0:
-            raise RuntimeError(f"the UI test failed: {(result.stdout + result.stderr).strip()[-800:]}")
+            hot = re.search(r"BENCH_TOO_HOT (.*)", result.stdout + result.stderr)
+            if hot:
+                raise TooHot(hot.group(1))
+            raise RuntimeError(f"the UI test failed: {failure_reason(result.stdout + result.stderr)}")
         rows = read_metrics(result_bundle, check)
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)

@@ -603,6 +603,9 @@ export const BUSY_SESSIONS: readonly BusySession[] = busyFiles
     if (!match) return [];
     const [, variant, id, rival] = match;
     const runs = readBusyRuns(busyFiles(file) as string);
+    // The harness writes a CSV's header before its first run, so a session
+    // that measured nothing leaves one, which has no panel to draw.
+    if (runs.length === 0) return [];
     return [{ id, variant: variant as BusyVariant, rival, runs }];
   })
   .sort(

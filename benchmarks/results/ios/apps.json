@@ -1,7 +1,7 @@
 {
   "angular-lynx": {
     "label": "AngularLynx",
-    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November, at 67dae6dd for Flutter on 29 November; 22.3.9 at 5a9772dc for ReactLynx on 15 December; 22.3.10 at 5900e3ee for React Native 0.81 and React Native 0.88 on 16 December, and for Angular Native, NativeScript Angular, Ionic Angular and Flutter on 18 December; 22.3.10 at 05932ba4 for Angular Native's 1,000-row benchmark on 18 December), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
+    "versions": "AngularLynx master (22.2.26 + #438, #439 on 17 November; 22.3.1 at a5854d36 on 27 and 28 November, at 85eaa27e for Ionic Angular on 28 and 29 November, at 67dae6dd for Flutter on 29 November; 22.3.9 at 5a9772dc for ReactLynx on 15 December; 22.3.10 at 5900e3ee for React Native 0.81 and React Native 0.88 on 16 December, and for Angular Native, NativeScript Angular, Ionic Angular and Flutter on 18 December; 22.3.10 at 05932ba4 for Angular Native's 1,000-row benchmark on 18 December; 22.3.10 at 99a43b82 for Flutter's scrolling on 23 December), Angular 22.2.6 then 22.3.0, Lynx 4.1.0",
     "notes": "The port, built with ng build --platform ios"
   },
   "react-lynx": {
@@ -41,7 +41,7 @@
   },
   "flutter": {
     "label": "Flutter",
-    "versions": "Flutter 3.50.3 (Impeller), Dart 3.14.3, material_ui 1.14.0, cupertino_ui 1.1.8",
+    "versions": "Flutter 3.50.3 (Impeller), Dart 3.14.3 (3.50.4 and Dart 3.14.4 for scrolling), material_ui 1.14.0, cupertino_ui 1.1.8",
     "notes": "The port, made with flutter create; Flutter draws every widget itself, including its Material and Cupertino ones"
   }
 }

@@ -62,7 +62,9 @@ The first session, run while the Mac was building the other apps, is in `results
 
 The check of the tap benchmarks' probe against Instruments' own frames (step 8) is in `results/ios/probe-check`, its run's taps and what `ios_probe_check.py` found, and isn't charted either.
 
-The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. It isn't charted either.
+The check of the scroll metric's frame rate against the frames each app drew (step 9) is in `results/ios/frame-check`. It found why React Native 0.88 scrolls at about 110 frames a second where every other app scrolls at 85: its screen repeats frames at 120 Hz through some or all of each swipe, while its list draws as often as every other app's. Flutter's 119 are frames it paints, at 120 Hz to the end of a swipe, though the check can't say that each differs from the last. It isn't charted either.
+
+The check of an app's own scroll signpost against UIKit's (step 5, `--check`) is in `results/ios/scroll-check`. The two gave every swipe the same hitches, and frame rates within 1%, so Flutter's scrolling is charted beside the others'. The check isn't charted.
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
@@ -140,8 +142,9 @@ How it differs from the sessions per rival:
   test measures with the same metric ([`SPEC.md`](SPEC.md), "Scrolling",
   #1624). iOS counts an animation interval's frames and hitches the same way
   whoever emits it. `ios_scroll.py --check` measures a `UIScrollView` app
-  both ways, to see that the two agree before Flutter's numbers are charted
-  beside the others' (step 5).
+  both ways (step 5), and on the iPhone the two agreed
+  (`results/ios/scroll-check`), so Flutter's numbers are charted beside the
+  others'.
 - **Angular Native's own benchmark, too.** Angular Native's repository
   times its renderer with a screen of 1,000 rows and
   js-framework-benchmark's steps (replace, update every 10th row, select,
@@ -321,7 +324,8 @@ python3 harness/ios_scroll.py --device <UDID> --runs 10 \
 #    With --check, each app's probe also signposts its UIScrollView's
 #    scrolling as Flutter's app signposts its own, and the CSV holds the
 #    two measures of each swipe side by side (app_fps beside fps, and so on):
-#    check that they agree on a UIScrollView app before charting Flutter's.
+#    they agreed on 23 December (results/ios/scroll-check). Run it again
+#    after changing either signpost, on an app that hitches too.
 #    Its CSV goes in a folder of its own, as frame-check's does, so neither
 #    summarize.py's scroll-*.csv nor the Benchmarks page counts its runs
 python3 harness/ios_scroll.py --device <UDID> --runs 3 --check \

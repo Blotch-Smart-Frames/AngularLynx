@@ -38,7 +38,7 @@ export type Launch = {
   readonly peakMemoryMb?: number;
   readonly thermalState: string;
   readonly batteryPercent?: number;
-  /** Whether the phone was plugged in. Undefined in a CSV without the column. */
+  /** Whether the phone was charging. Undefined in a CSV without the column. */
   readonly charging?: boolean;
   /**
    * The app launched before it, from the CSV's `previous_app` column, which

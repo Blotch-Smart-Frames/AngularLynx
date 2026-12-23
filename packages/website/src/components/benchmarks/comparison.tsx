@@ -90,7 +90,7 @@ const format = (value: number, unit: string) =>
   `${Math.round(value).toLocaleString('en-US')} ${unit}`;
 
 /**
- * "16 Dec 2026 · battery 100%, not plugged in". Heat is said per app (see
+ * "16 Dec 2026 · battery 100%, not charging". Heat is said per app (see
  * {@link Sessions}): in a session of every app, each app's turn can differ.
  */
 const conditionsText = (conditions: Conditions): string =>
@@ -99,9 +99,11 @@ const conditionsText = (conditions: Conditions): string =>
     [
       conditions.battery && `battery ${conditions.battery}`,
       {
-        yes: 'plugged in',
-        no: 'not plugged in',
-        partly: 'plugged in for part of it',
+        // Not "plugged in": the CSVs record whether the phone was charging,
+        // and one on its cable stops at a full battery or a charge limit.
+        yes: 'charging',
+        no: 'not charging',
+        partly: 'charging for part of it',
         unknown: '',
       }[conditions.charging],
     ]
@@ -474,7 +476,7 @@ export const SessionTable = () => {
           <th>Other app</th>
           <th>When</th>
           <th>Battery</th>
-          <th>Plugged in</th>
+          <th>Charging</th>
           <th>Phone warm</th>
         </tr>
       </thead>

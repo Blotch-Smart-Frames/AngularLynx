@@ -457,18 +457,27 @@ iPhone 14 Pro from nominal to serious. So each of these runs:
   20 minutes at most)
 - measures five swipes, not ten, and one on a launch that's busy from the start
 - closes its app when it ends
-- leaves the phone to rest for five minutes after a busy run, whatever it reads
+- leaves the phone to rest for five minutes after a busy run, whatever it reads,
+  also when the session is stopped and started again
+
+A session of these runs makes no others, which would start on a warm phone.
+And it ends if a busy app can't be closed.
 
 If the phone gets hot all the same, or doesn't cool, the run closes its app
 and the session ends there. Let the phone cool, then run the same command
-again: it carries on from the runs in the session's folder. Each app's runs
-end once the median time blank a swipe (or a busy launch's first row) settles,
-within `--blank-runs` (4 to 6 of each screen). The results of 23 December are
+again: it carries on from the runs in the session's folder. Each app makes
+`--blank-runs` of each screen (4 to 6), and stops once a median settles: the
+time blank a swipe on the busy screen, the first row on a busy launch, and
+the CPU time a swipe on the idle screen, and in Flutter, whose rows the probe
+can't see. The results of 23 December are
 three runs of each screen in three apps (`--apps
 angular-lynx,react-lynx,react-native --blank-runs=3:3 --blank-turn=1`), which
 took 104 minutes, most of it rest.
 
-The same by hand, two apps at a time:
+By hand, two apps at a time. **These commands protect the phone from nothing:**
+they don't wait for it to cool, stop when it gets hot, close the app or rest
+the phone, so close the busy app yourself, and leave the phone five minutes
+after each busy run. `--runs 1 --swipes 5` a time makes that easier.
 
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)

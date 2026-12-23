@@ -548,6 +548,8 @@ export type BusyRun = {
   readonly blankMs?: number;
   /** The most of the list's height blank at once in any swipe, in percent. */
   readonly blankMaxPct?: number;
+  /** Milliseconds of hitches per second of scrolling, Apple's ratio. */
+  readonly hitchRatio?: number;
   /** From the process starting to the first frame with a row in it. */
   readonly firstRowMs?: number;
 };
@@ -567,6 +569,8 @@ const readBusyRuns = (text: string): BusyRun[] => {
     | 'device'
     | 'os_build'
     | 'run'
+    | 'scroll_ms'
+    | 'hitch_ms'
     | 'blank_ms'
     | 'blank_max_pct'
     | 'first_row_ms'
@@ -582,6 +586,9 @@ const readBusyRuns = (text: string): BusyRun[] => {
     // Empty where the probe can't see an app's rows (Flutter's), which isn't
     // a list that was never blank.
     const blank = swipes.flatMap((swipe) => number(swipe.blank_ms) ?? []);
+    // The launch's hitches over its scrolling, as in readScrollRuns.
+    const timed = swipes.filter((swipe) => swipe.scroll_ms && swipe.hitch_ms);
+    const seconds = sum(timed.map((s) => Number(s.scroll_ms))) / 1000;
     const most = swipes.flatMap((swipe) => number(swipe.blank_max_pct) ?? []);
     return {
       app: first.app,
@@ -592,6 +599,10 @@ const readBusyRuns = (text: string): BusyRun[] => {
       swipes: swipes.length,
       blankMs: blank.length > 0 ? sum(blank) / blank.length : undefined,
       blankMaxPct: most.length > 0 ? Math.max(...most) : undefined,
+      hitchRatio:
+        timed.length > 0
+          ? sum(timed.map((s) => Number(s.hitch_ms))) / seconds
+          : undefined,
       firstRowMs: number(first.first_row_ms),
     };
   });

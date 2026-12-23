@@ -885,6 +885,9 @@ class BlankTest(unittest.TestCase):
 
     def session(self, device):
         session = ios_session.Session.__new__(ios_session.Session)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        session.folder = folder.name
         session.device = device
         session.args = mock.Mock(swipes=2, rest=0, tolerance=0.02)
         session.failures = 0
@@ -949,11 +952,26 @@ class BlankTest(unittest.TestCase):
         device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
         device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
         session = self.session(device)
-        with mock.patch.object(ios_session.time, "monotonic", side_effect=[1000, 1060]):
+        with mock.patch.object(ios_session.time, "time", side_effect=[1000, 1060]):
             for variant in ("idle", "busy", "idle"):
                 session.run_scrolls(self.measure(variant))
         rests = [call.args[3]["BENCH_REST"] for call in device.scroll.call_args_list]
         self.assertEqual(rests, ["0", "0", str(ios_session.BLANK_REST - 60)])
+
+    def test_a_session_started_again_still_rests_the_phone(self):
+        device = mock.Mock()
+        device.scroll.side_effect = KeyboardInterrupt
+        stopped = self.session(device)
+        with mock.patch.object(ios_session.time, "time", return_value=1000):
+            with self.assertRaises(KeyboardInterrupt):
+                stopped.run_scrolls(self.measure("busy"))
+        device.close_benchmark.assert_called_once_with()
+        again = self.session(device)
+        again.folder = stopped.folder
+        with mock.patch.object(ios_session.time, "time", return_value=1100):
+            self.assertEqual(again.rest_left(), ios_session.BLANK_REST - 100)
+        with mock.patch.object(ios_session.time, "time", return_value=5000):
+            self.assertEqual(again.rest_left(), 0)
 
     def test_a_failed_busy_run_closes_its_app_and_rests_the_phone_too(self):
         device = mock.Mock()

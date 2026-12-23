@@ -999,15 +999,17 @@ class Session:
             )
         measure.finish_turn(before, self.args.tolerance)
 
-    # When the last busy run's app was closed (time.monotonic()), for the rest
-    # after it; None before the first.
-    busy_ended = None
-
     def rest_left(self):
-        """Seconds of BLANK_REST still to go before the next run."""
-        if self.busy_ended is None:
+        """Seconds of BLANK_REST still to go before the next run. Counted from
+        the time in the session's folder, not one kept in memory, so a session
+        that's stopped and started again can't cut the phone's rest short."""
+        try:
+            with open(os.path.join(self.folder, BUSY_ENDED)) as file:
+                ended = float(file.read())
+        except (OSError, ValueError):
             return 0
-        return max(0, math.ceil(self.busy_ended + BLANK_REST - time.monotonic()))
+        # At most the whole rest, should the Mac's clock have been set back.
+        return min(BLANK_REST, max(0, math.ceil(ended + BLANK_REST - time.time())))
 
     def end_busy(self, measure):
         """Closes a busy Pokédex's app, and starts the phone's rest. After a
@@ -1018,7 +1020,8 @@ class Session:
             # The next run's launch ends it anyway, only later.
             print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
         if measure.variant != "idle":
-            self.busy_ended = time.monotonic()
+            with open(os.path.join(self.folder, BUSY_ENDED), "w") as file:
+                file.write(f"{time.time():.0f}\n")
 
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
@@ -1076,6 +1079,12 @@ class Session:
                 if self.failures >= FAILURES_IN_A_ROW:
                     raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
                 continue
+            except KeyboardInterrupt:
+                # Stopped by hand, often to start again: that run heated the
+                # phone too, so it's rested before the next.
+                if blank:
+                    self.end_busy(measure)
+                raise
             finally:
                 self.previous = (measure.app, measure.screen)
             cells = [{} for _ in swipes]
@@ -1233,6 +1242,8 @@ class Session:
 
 EXPORTED = "exported.txt"
 DEVICE = "device.txt"
+# When the last busy run's app was closed, in seconds since 1970.
+BUSY_ENDED = "busy-ended.txt"
 
 
 def split_for_website(folder, out_dir, date):

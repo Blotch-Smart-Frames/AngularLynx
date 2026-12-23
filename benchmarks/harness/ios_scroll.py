@@ -312,10 +312,15 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
     measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
     if not rows or not any(row.get(column) for row in rows for column in measured):
         raise NoScroll("no scroll measured: is the app on its list?")
-    conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+)(?: swiped=(\w+))?", result.stdout)
-    thermal, swiped = conditions.groups(default="") if conditions else ("", "")
     # From the runner itself, not assumed: it's what decides whether the
-    # CPU time counts XCTest's own reads of the app (FIELDS).
+    # CPU time counts XCTest's own reads of the app (FIELDS). A run that
+    # doesn't say can't be compared with any other, so it's no result:
+    # summarize.py and the Benchmarks page can rely on every row of a CSV with
+    # the column having it.
+    conditions = re.search(r"BENCH_CONDITIONS thermal=(\w+) swiped=(\w+)", result.stdout)
+    if not conditions:
+        raise RuntimeError("the UI test runner didn't say what it swiped: was it built before #1644?")
+    thermal, swiped = conditions.groups()
     return [{**row, "swiped": swiped} for row in rows], thermal
 
 

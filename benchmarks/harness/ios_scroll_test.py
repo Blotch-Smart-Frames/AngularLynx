@@ -235,10 +235,11 @@ class RunOnceTest(unittest.TestCase):
     def test_a_run_says_what_its_runner_swiped(self):
         rows, _ = self.run_once()[0]
         self.assertEqual([row["swiped"] for row in rows], ["screen"])
-        # A runner from before #1644 swiped the app and doesn't say, so its
-        # rows mustn't claim the new method.
-        with mock.patch.object(self, "CONDITIONS", "BENCH_CONDITIONS thermal=Fair"):
-            self.assertEqual(self.run_once()[0], ([{"scroll_ms": "2500.0", "swiped": ""}], "Fair"))
+        # A runner from before #1644 swiped the app and doesn't say: beside
+        # the others in one CSV, its rows would pass for theirs.
+        for said in ("BENCH_CONDITIONS thermal=Fair", ""):
+            with mock.patch.object(self, "CONDITIONS", said), self.assertRaisesRegex(RuntimeError, "what it swiped"):
+                self.run_once()
 
     def test_a_run_with_neither_duration_measured_nothing(self):
         with self.assertRaises(ios_scroll.NoScroll):

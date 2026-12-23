@@ -192,6 +192,12 @@ BLANK_SETTLE = {"busy-launch": 6}
 # Flutter paints its rows into one Metal layer, so the probe sees none of
 # them: its blank columns stay empty (benchmarks/SPEC.md, "Busy Pokédex").
 NO_BLANK_APPS = ["flutter"]
+# Seconds a phone cools after a busy run, by the heat it ended at: minutes of a
+# busy thread warm it, and iOS slows a hot phone's CPU, so without a rest each
+# app would start on the heat of the one before.
+BLANK_REST = {"Fair": 60, "Serious": 180, "Critical": 300}
+# A busy run at this heat isn't kept: it measured the phone slowing down.
+TOO_HOT = ("Serious", "Critical")
 # The measures made with the scroll test, whose launch allows the local
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
@@ -311,6 +317,16 @@ class Measure:
         there were before the turn."""
         self.pending = 0
         self.done = stable(self.samples, before, self.runs, self.minimum, self.maximum, tolerance)
+
+
+def benchmark_processes(processes):
+    """The benchmark apps' processes in devicectl's list: every build is a
+    pokedex.app."""
+    return [
+        process["processIdentifier"]
+        for process in processes["result"]["runningProcesses"]
+        if "/pokedex.app/" in process.get("executable", "")
+    ]
 
 
 def stable(samples, before, runs, minimum, maximum, tolerance):
@@ -658,6 +674,18 @@ class Phone:
     def blank_report(self, bundle_id):
         return ios_scroll.read_blank_report(self.udid, bundle_id, self.work)
 
+    def close_benchmark(self):
+        """Ends the benchmark app the UI test left open: a busy one would go
+        on heating the phone until the next run. Found by its path, since
+        XCTest launched it and only it knows the process. True if one was."""
+        output = os.path.join(self.work, "processes.json")
+        self.devicectl("info", "processes", "--json-output", output)
+        with open(output) as file:
+            running = benchmark_processes(json.load(file))
+        for pid in running:
+            self.terminate(None, pid)
+        return bool(running)
+
 
 class Simulator:
     """A booted iOS Simulator, through simctl."""
@@ -965,6 +993,17 @@ class Session:
             )
         measure.finish_turn(before, self.args.tolerance)
 
+    def cool(self, measure, thermal):
+        """Closes the app of a busy Pokédex's run and rests a warm phone. An
+        idle run doesn't warm it, so it rests only when it's too hot."""
+        try:
+            self.device.close_benchmark()
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+            # The next run's launch ends it anyway, only later.
+            print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
+        if measure.variant != "idle" or thermal in TOO_HOT:
+            time.sleep(BLANK_REST.get(thermal, 0))
+
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
         the plain Pokédex's, or a busy one's, whose rows also have what the
@@ -1013,10 +1052,19 @@ class Session:
             finally:
                 self.previous = (measure.app, measure.screen)
             cells = [{} for _ in swipes]
+            report = None
+            if blank:
+                if measure.app not in NO_BLANK_APPS:
+                    report = self.device.blank_report(bundle_id)
+                self.cool(measure, thermal)
+                if thermal in TOO_HOT:
+                    self.failures += 1
+                    print(f"{measure.app} {measure.name}: the phone was {thermal}, so it's made again", flush=True)
+                    if self.failures >= FAILURES_IN_A_ROW:
+                        raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
+                    continue
             if blank and measure.app not in NO_BLANK_APPS:
-                cells, run_cells, problem = ios_scroll.blank_values(
-                    self.device.blank_report(bundle_id), token, len(swipes)
-                )
+                cells, run_cells, problem = ios_scroll.blank_values(report, token, len(swipes))
                 row.update(run_cells)
                 if problem:
                     # Made again, unlike ios_scroll.py's, which keeps it: a

@@ -60,10 +60,10 @@
 //   view's background);
 // - a view's accessibility label changing from one of the Pokédex's heart's
 //   two labels to the other ("Add to favorites" becomes "Remove from
-//   favorites", and back). Only those: other labels change on their own,
-//   with no tap, such as a React Native row's type dots ("grass") when its
-//   details come in or a recycled view is reused, and on the first tap
-//   that would count as the tap's answer.
+//   favorites", and back). Only those: counting any label that changed put
+//   React Native's first tap about 20 ms before its Pokédex was fully
+//   drawn, and with the heart's alone its first change came about 125 ms
+//   later, so some other label changes there as the app starts.
 //
 // Watching UIKit means the time includes everything each framework does
 // between a touch and the native view: its threads, its handlers, its diff

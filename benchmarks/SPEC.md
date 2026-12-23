@@ -357,9 +357,9 @@ launch and mount benchmarks run without it. When it's on, it emits
   in which a layer's background was set to a sentinel color (`#FE0102`,
   `#0201FE`; nothing else in the apps uses them) or a view's accessibility
   label changed from one of the heart's two labels to the other ("Add to
-  favorites", "Remove from favorites"). Only the heart's: other labels
-  change with no tap, such as a React Native row's type dots as its details
-  come in, which the first tap would count as its answer.
+  favorites", "Remove from favorites"). Only the heart's: some
+  other label changes as React Native's Pokédex starts, which the first tap
+  would count as its answer.
 - **Frame**: the display link tick after that commit, whose target time is
   the first frame the commit can be shown in.
 - **Stall**: the busy screen's box stood still on screen (its presentation

@@ -564,8 +564,8 @@ export const TapTable = ({
 };
 
 /**
- * The first session whose first taps were the app's own, its probe's from its
- * first window on (#1641). The sessions before it were tapped by XCTest,
+ * The day the first tap became the app's own, its probe's from its first
+ * window on (#1641). The sessions before it were tapped by XCTest,
  * which can't tap before about 1 s after launch on the iPhone, so they time
  * how fast a late first tap is answered, not how soon an app starts
  * answering, and the table says which each row is.

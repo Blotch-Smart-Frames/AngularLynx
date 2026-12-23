@@ -255,7 +255,7 @@ React Native's screens are in its Pokédex app, built with its own `Pressable` a
 - **Taps from outside the app can't come sooner.** On the Simulator, none reached either Lynx app until 350 to 450 ms after it was drawn, however early they were sent.
 - **So the app taps itself for the first tap.** The probe makes the touches inside the app, from its first window on, and hands them to UIKit as it hands it a finger's. On the Simulator, both Lynx apps answered their first about 290 ms after they were drawn, as soon as the heart was on screen.
 - **The first tap starts with no favorites.** The Pokédex draws its rows before it reads the favorites it saved, then redraws a saved heart, a change no tap made. So the probe removes the saved favorites before the app starts.
-- **Only the heart's label counts as a tap's change.** Other labels change without a tap: in React Native, a row's type dots change as the row's details come in. Counted, those put React Native's first change before it was even fully drawn.
+- **Only the heart's label counts as a tap's change.** Another label changes as React Native's Pokédex starts. When the probe counted every label, that put React Native's first change before the Pokédex was even fully drawn.
 - **The other screens are tapped by XCTest,** from 3 to 5 s after launch, once everything on the screen has settled. XCTest also waits for the home screen to settle. When an app's first screen is lighter or darker than its launch screen, the home indicator at the bottom of the screen changes color over half a second, and XCTest waits for that too. iOS keeps each app's launch screen even after it's reinstalled, so on the dark-mode iPhone the wait once fell on AngularLynx and not on ReactLynx. Both Lynx apps now launch on a white screen in dark mode too, since their Pokédex is always light.
 - **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
 - **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen.
@@ -287,7 +287,7 @@ The same, and how many frames the sliding box stood still in the half second aft
 
 **First tap**
 
-From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn. The phone was charging, from 60% to 72%, through the 16 December session, which slows launches, so these times don't compare with the launches above. It affected both apps alike, since they took turns. React Native's session, on 22 December, ran at 84% to 87%, not charging, and with the apps tapping themselves, so compare its times only with AngularLynx's from the same session.
+From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn. The phone was charging, from 60% to 72%, through the 16 December session, which slows launches, so these times don't compare with the launches above. It affected both apps alike, since they took turns. React Native's session, on 23 December, ran at 84% to 87%, not charging, and with the apps tapping themselves, so compare its times only with AngularLynx's from the same session.
 
 <FirstTapTable />
 

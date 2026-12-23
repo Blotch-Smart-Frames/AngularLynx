@@ -1720,8 +1720,10 @@ const DRIVER_STARTUP_TIMEOUT_MS = Number(
 /**
  * The longest one flow may take. The slowest to pass in ten iOS and Android
  * CI jobs' logs took 97s. One that fails stops at the wait it failed on, the
- * longest of which is webview.yaml's 120s for WebKit's processes to start
- * (issue #633), after about 15s of opening the app and its pages.
+ * longest of which are webview.yaml's 120s for WebKit's processes to start
+ * (issue #633), after about 15s of opening the app and its pages, and
+ * photo.yaml's 120s for Maestro's driver to give up on the closed picker's
+ * process, after about 50s.
  * open-app.yaml's for Explorer is 60s, tried twice, which with starting
  * Explorer each time comes to about as long.
  */

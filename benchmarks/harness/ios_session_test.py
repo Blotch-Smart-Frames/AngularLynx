@@ -1,8 +1,8 @@
 """Tests for ios_session.py's stop rule, its turns and how it reads the apps'
 reports (python3 -m unittest discover -s benchmarks/harness -p '*_test.py')."""
 
-import json
 import csv
+import json
 import os
 import plistlib
 import signal

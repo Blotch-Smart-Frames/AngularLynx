@@ -546,6 +546,8 @@ export type BusyRun = {
   readonly swipes: number;
   /** Milliseconds any of the list was blank, per swipe. */
   readonly blankMs?: number;
+  /** The most of the list's height blank at once in any swipe, in percent. */
+  readonly blankMaxPct?: number;
   /** From the process starting to the first frame with a row in it. */
   readonly firstRowMs?: number;
 };
@@ -566,6 +568,7 @@ const readBusyRuns = (text: string): BusyRun[] => {
     | 'os_build'
     | 'run'
     | 'blank_ms'
+    | 'blank_max_pct'
     | 'first_row_ms'
   >(text);
   const runs = new Map<string, typeof rows>();
@@ -579,6 +582,7 @@ const readBusyRuns = (text: string): BusyRun[] => {
     // Empty where the probe can't see an app's rows (Flutter's), which isn't
     // a list that was never blank.
     const blank = swipes.flatMap((swipe) => number(swipe.blank_ms) ?? []);
+    const most = swipes.flatMap((swipe) => number(swipe.blank_max_pct) ?? []);
     return {
       app: first.app,
       timestamp: first.timestamp,
@@ -587,6 +591,7 @@ const readBusyRuns = (text: string): BusyRun[] => {
       run: Number(first.run),
       swipes: swipes.length,
       blankMs: blank.length > 0 ? sum(blank) / blank.length : undefined,
+      blankMaxPct: most.length > 0 ? Math.max(...most) : undefined,
       firstRowMs: number(first.first_row_ms),
     };
   });

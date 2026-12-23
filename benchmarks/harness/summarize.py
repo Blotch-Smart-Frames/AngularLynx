@@ -56,10 +56,12 @@ def percentile(values, p):
 
 # fast_fps is android_scroll.py's (the first 400 ms of each swipe), and
 # cpu_ms ios_scroll.py's: a table leaves out a column no run has.
-# blank_ms_per_swipe and first_row_ms are the busy Pokédex's (ios_scroll.py
-# --blank, ios_session.py's blank).
+# blank_ms_per_swipe, blank_max_pct (the most of the list blank at once in
+# any of a launch's swipes) and first_row_ms are the busy Pokédex's
+# (ios_scroll.py --blank, ios_session.py's blank).
 SCROLL_METRICS = [
     "blank_ms_per_swipe",
+    "blank_max_pct",
     "first_row_ms",
     "hitch_ratio",
     "fps",
@@ -68,6 +70,9 @@ SCROLL_METRICS = [
     "memory_mb",
 ]
 
+
+# The busy Pokédex's alone, so another scroll table leaves them out.
+BLANK_METRICS = ["blank_ms_per_swipe", "blank_max_pct", "first_row_ms"]
 
 # The scroll tables' titles. The second is for iOS runs whose CPU time and
 # memory don't compare with the others' (ios_scroll.FIELDS, "swiped"). It says
@@ -114,6 +119,7 @@ def scroll_runs(rows):
         last = max(swipes, key=lambda s: int(s["swipe"]))
         yield launch, scroll_title(swipes), {
             "blank_ms_per_swipe": sum(float(s["blank_ms"]) for s in blank) / len(blank) if blank else None,
+            "blank_max_pct": max((float(s["blank_max_pct"]) for s in having("blank_max_pct")), default=None),
             "first_row_ms": float(last["first_row_ms"]) if last.get("first_row_ms") else None,
             "hitch_ratio": per_second("hitch_ms", lambda s: float(s["hitch_ms"])),
             "fps": per_second("fps", lambda s: float(s["fps"]) * float(s["scroll_ms"]) / 1000),
@@ -245,7 +251,7 @@ def main(paths):
         metrics = [
             m
             for m in metrics
-            if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe", "blank_ms_per_swipe", "first_row_ms")
+            if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe", *BLANK_METRICS)
             or any(samples[app][m] for app in order)
         ]
         # The app-swiped table and a busy screen's say what they are even

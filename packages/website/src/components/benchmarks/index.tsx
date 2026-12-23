@@ -397,11 +397,13 @@ const ScrollCaption = () => {
 const BusySessionCharts = ({
   variant,
   metric,
+  unit,
   axisLabel,
   step,
 }: {
   readonly variant: BusyVariant;
-  readonly metric: 'blankMs' | 'firstRowMs';
+  readonly metric: 'blankMs' | 'blankMaxPct' | 'firstRowMs';
+  readonly unit: string;
   readonly axisLabel: string;
   /** The axis is rounded up to a whole one of these. */
   readonly step: number;
@@ -433,7 +435,7 @@ const BusySessionCharts = ({
             labels={['angular-lynx', ...panel.rivals].map(
               (app) => APPS[app]?.label ?? app,
             )}
-            unit="ms"
+            unit={unit}
             axisLabel={axisLabel}
             xMax={xMax}
           />
@@ -465,8 +467,25 @@ export const BusyCharts = () => {
         <BusySessionCharts
           variant="busy"
           metric="blankMs"
+          unit="ms"
           axisLabel="Blank milliseconds per swipe"
           step={50}
+        />
+      </figure>
+      <figure className={styles['figure']}>
+        <figcaption className={styles['title']}>
+          Most of the list blank at once
+        </figcaption>
+        <p className={styles['summary']}>
+          The biggest share of the list's height without a row, in any of a
+          launch's swipes. Lower is better.
+        </p>
+        <BusySessionCharts
+          variant="busy"
+          metric="blankMaxPct"
+          unit="%"
+          axisLabel="Percent of the list's height"
+          step={5}
         />
       </figure>
       <figure className={styles['figure']}>
@@ -480,6 +499,7 @@ export const BusyCharts = () => {
         <BusySessionCharts
           variant="busy-launch"
           metric="firstRowMs"
+          unit="ms"
           axisLabel="Milliseconds from launch"
           step={200}
         />

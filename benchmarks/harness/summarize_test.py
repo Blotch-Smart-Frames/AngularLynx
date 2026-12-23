@@ -61,9 +61,8 @@ class ScrollTablesTest(unittest.TestCase):
 
     def test_each_busy_screen_gets_a_table_with_its_blank_time(self):
         def busy(screen, blank_ms, number):
-            return swipe("300.0", swiped="screen", screen=screen, blank_ms=blank_ms, first_row_ms="250.0") | {
-                "swipe": number
-            }
+            blank = {"blank_ms": blank_ms, "blank_max_pct": f"{float(blank_ms) / 10}", "first_row_ms": "250.0"}
+            return swipe("300.0", swiped="screen", screen=screen, **blank) | {"swipe": number}
 
         out = self.summarize(
             [busy("pokedex", "0.0", "1")],
@@ -71,9 +70,10 @@ class ScrollTablesTest(unittest.TestCase):
         )
         idle, loaded = out.split("Scrolling, pokedex?busy=100")
         self.assertIn("Scrolling, pokedex", idle)
-        self.assertIn("| angular-lynx | 1 | 0.0 / 0.0 | 250.0 / 250.0 |", idle)
-        # The mean of the launch's swipes, as the website charts it.
-        self.assertIn("| angular-lynx | 1 | 150.0 / 150.0 | 250.0 / 250.0 |", loaded)
+        self.assertIn("| angular-lynx | 1 | 0.0 / 0.0 | 0.0 / 0.0 | 250.0 / 250.0 |", idle)
+        # The mean time and the most at once of the launch's swipes, as the
+        # website charts them.
+        self.assertIn("| angular-lynx | 1 | 150.0 / 150.0 | 20.0 / 20.0 | 250.0 / 250.0 |", loaded)
 
     def test_a_csv_of_two_screens_makes_two_tables(self):
         out = self.summarize([

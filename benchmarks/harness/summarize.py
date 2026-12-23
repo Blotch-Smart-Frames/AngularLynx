@@ -19,9 +19,9 @@ A scroll CSV (ios_scroll.py, a row per swipe) is summed per launch first,
 as the website charts it: hitch milliseconds per second scrolled, frames
 per second scrolled, CPU milliseconds per swipe, and the memory after the
 last swipe. An iOS scroll CSV without a `swiped` column is from before the
-UI test swiped the screen rather than the app (#1644), so its CPU and memory
-count XCTest's own reads of the app: it gets a table of its own, which says
-so, rather than being pooled with later ones. An Android scroll CSV
+UI test swiped the screen rather than the app in every run (#1644), so its
+CPU and memory can count XCTest's own reads of the app: it gets a table of its
+own, which says so, rather than being pooled with later ones. An Android scroll CSV
 (android_scroll.py) has no CPU column and adds fast_fps, each launch's median
 over its swipes. Its launches aren't split by what ran before: each run starts
 a new process and measures only after the list has loaded.
@@ -60,15 +60,18 @@ SCROLL_METRICS = ["hitch_ratio", "fps", "fast_fps", "cpu_ms_per_swipe", "memory_
 
 
 # The scroll tables' titles. The second is for iOS runs whose CPU time and
-# memory don't compare with the others' (ios_scroll.FIELDS, "swiped").
+# memory don't compare with the others' (ios_scroll.FIELDS, "swiped"). It says
+# "can": a plain screen's runs swiped the app then, but a busy screen's already
+# swiped the screen (#1639), and those CSVs don't say which they are.
 SCROLLING = "Scrolling"
-APP_SWIPED = "Scrolling, the app swiped (its CPU and memory count XCTest's reads of the app: don't compare them)"
+UNTAGGED = "Scrolling, without a swiped column (its CPU and memory can count XCTest's reads of the app: don't compare them)"
+
 
 
 def scroll_title(rows):
     """The table a scroll CSV's runs go in. Android's has no cpu_ms column,
     and its adb swipes read nothing from the app."""
-    return APP_SWIPED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
+    return UNTAGGED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
 
 
 def scroll_runs(rows):
@@ -158,7 +161,7 @@ def main(paths):
     # scroll launch can lack a metric, so its metrics' samples don't count its
     # launches.
     scrolls = {
-        title: (defaultdict(lambda: defaultdict(list)), [], defaultdict(int)) for title in (SCROLLING, APP_SWIPED)
+        title: (defaultdict(lambda: defaultdict(list)), [], defaultdict(int)) for title in (SCROLLING, UNTAGGED)
     }
     for path in paths:
         with open(path, newline="") as file:
@@ -217,7 +220,7 @@ def main(paths):
         ]
         # The app-swiped table says what it is even alone, since its numbers
         # may be read beside a later run's.
-        if several or title == APP_SWIPED:
+        if several or title == UNTAGGED:
             print(f"\n{title}\n")
         table(order, samples, metrics, failed, runs)
 

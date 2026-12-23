@@ -37,10 +37,10 @@ class ScrollTablesTest(unittest.TestCase):
                 summarize.main(paths)
             return out.getvalue()
 
-    def test_runs_that_swiped_the_app_get_a_table_of_their_own(self):
+    def test_runs_without_what_they_swiped_get_a_table_of_their_own(self):
         # Pooled, the two would give a CPU median of neither method (#1644).
         out = self.summarize([swipe("400.0")], [swipe("300.0", swiped="screen")])
-        screen, app = out.split(summarize.APP_SWIPED)
+        screen, app = out.split(summarize.UNTAGGED)
         self.assertIn(summarize.SCROLLING, screen)
         self.assertIn("300.0 / 300.0", screen)
         self.assertNotIn("400.0", screen)
@@ -48,9 +48,10 @@ class ScrollTablesTest(unittest.TestCase):
         self.assertNotIn("300.0", app)
 
     def test_a_table_of_old_runs_says_so_alone(self):
-        self.assertIn(summarize.APP_SWIPED, self.summarize([swipe("400.0")]))
-        # An empty value is a runner that didn't say what it swiped.
-        self.assertIn(summarize.APP_SWIPED, self.summarize([swipe("400.0", swiped="")]))
+        self.assertIn(summarize.UNTAGGED, self.summarize([swipe("400.0")]))
+        # A busy screen's runs swiped the screen before the column said so
+        # (#1639), so the title can't say the app was swiped.
+        self.assertNotIn("the app swiped", summarize.UNTAGGED)
 
     def test_new_runs_and_androids_need_no_title(self):
         self.assertNotIn("Scrolling", self.summarize([swipe("300.0", swiped="screen")]))

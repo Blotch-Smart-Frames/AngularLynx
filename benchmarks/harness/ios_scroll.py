@@ -131,9 +131,10 @@ FIELDS = [
     "charging",
     "host_load",
     # What the UI test swiped, as it says itself: screen (SpringBoard) since
-    # #1644. A CSV without the column swiped the app, and its cpu_ms and
-    # memory_mb count what XCTest's reads of the app's accessibility tree
-    # took, so the two don't compare: summarize.py tables them apart, check_header() refuses to
+    # #1644. A CSV without the column swiped the app (or, on a busy screen
+    # since #1639, the screen), and its cpu_ms and memory_mb count what
+    # XCTest's reads of the app's accessibility tree took, so the two don't
+    # compare: summarize.py tables them apart, check_header() refuses to
     # append one to the other, and the Benchmarks page refuses to chart both.
     "swiped",
 ]

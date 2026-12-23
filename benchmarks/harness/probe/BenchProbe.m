@@ -1131,25 +1131,25 @@ static BOOL BenchTapAvailable(void) {
 // reads as never set, even for a value over AsyncStorage's 1 KB inline
 // limit, which it keeps in a file of its own that only the manifest's key
 // points to. An app with no manifest (a Lynx app, or a fresh install) has
-// nothing to remove.
-static void BenchTapRemoveAsyncStorageFavorites(void) {
+// nothing to remove, and one that isn't a JSON object AsyncStorage starts
+// afresh itself. Returns NO if favorites may still be saved.
+static BOOL BenchTapRemoveAsyncStorageFavorites(void) {
   NSString *support =
       NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
   NSString *bundle = [[NSBundle mainBundle] bundleIdentifier];
-  if (support == nil || bundle == nil) return;
+  if (support == nil || bundle == nil) return NO;
   NSString *path = [[[support stringByAppendingPathComponent:bundle]
       stringByAppendingPathComponent:@"RCTAsyncLocalStorage_V1"] stringByAppendingPathComponent:@"manifest.json"];
+  if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return YES;
   NSData *data = [NSData dataWithContentsOfFile:path];
-  if (data == nil) return;
+  if (data == nil) return NO;
   id manifest = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:nil];
-  if (![manifest isKindOfClass:[NSMutableDictionary class]] || manifest[@"favorites"] == nil) return;
+  if (![manifest isKindOfClass:[NSMutableDictionary class]] || manifest[@"favorites"] == nil) return YES;
   [manifest removeObjectForKey:@"favorites"];
   NSData *written = [NSJSONSerialization dataWithJSONObject:manifest options:0 error:nil];
   // Atomically, so a launch that ends here can't leave AsyncStorage half a
   // manifest, which it would throw away whole.
-  if (written == nil || ![written writeToFile:path atomically:YES]) {
-    os_log_error(BenchTapLog, "couldn't remove the saved favorites from %{public}s", path.UTF8String);
-  }
+  return written != nil && [written writeToFile:path atomically:YES];
 }
 
 @interface BenchTap : NSObject
@@ -1172,7 +1172,13 @@ static void BenchTapRemoveAsyncStorageFavorites(void) {
   BenchTapPoint = CGPointMake(x, y);
   // Before the app's code reads them (see above).
   [[[NSUserDefaults alloc] initWithSuiteName:@"dev.angularlynx.storage"] removeObjectForKey:@"favorites"];
-  BenchTapRemoveAsyncStorageFavorites();
+  if (!BenchTapRemoveAsyncStorageFavorites()) {
+    // No taps rather than doubtful ones: a saved heart's redraw would pass
+    // for the first tap's answer, while the harness records a launch no
+    // touch reached as an error, which no summary counts.
+    os_log_error(BenchTapLog, "no taps: couldn't remove AsyncStorage's saved favorites");
+    return;
+  }
   const char *count = getenv("BENCH_TAP_COUNT");
   const char *interval = getenv("BENCH_TAP_INTERVAL");
   BenchTapLeft = count ? (NSUInteger)MAX(1, atoi(count)) : 60;

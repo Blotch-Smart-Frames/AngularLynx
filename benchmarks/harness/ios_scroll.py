@@ -267,7 +267,12 @@ class NoScroll(RuntimeError):
 # row measures. BENCH_SETTLE, the runner's wait before the swipes, isn't
 # one: a TEST_RUNNER_BENCH_SETTLE exported in the shell still reaches it, as
 # the only way to lengthen an ios_session.py run's wait.
-RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK"]
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_COOL"]
+
+
+class TooHot(RuntimeError):
+    """The phone was too hot to start a run, or got hot during one
+    (ScrollBench.swift, BENCH_COOL)."""
 
 
 def failure_reason(output):
@@ -315,6 +320,9 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
     )
     try:
         if result.returncode != 0:
+            hot = re.search(r"BENCH_TOO_HOT (.*)", result.stdout + result.stderr)
+            if hot:
+                raise TooHot(hot.group(1))
             raise RuntimeError(f"the UI test failed: {failure_reason(result.stdout + result.stderr)}")
         rows = read_metrics(result_bundle, check)
     finally:

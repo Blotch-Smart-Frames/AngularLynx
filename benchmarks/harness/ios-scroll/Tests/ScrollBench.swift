@@ -21,6 +21,9 @@ import XCTest
 ///   busy screen, XCTest doesn't wait for the app to idle (skipIdleWaits)
 /// - `BENCH_BLANK`: the probe's token for measuring how much of the list is
 ///   blank, handed to the app's environment too (BenchProbe.m, "Blank")
+/// - `BENCH_COOL`: seconds to wait, before the app opens, for the phone to
+///   cool to its nominal thermal state (default 0, no check). The run then
+///   also ends, with its app, as soon as the phone gets hot (tooHot)
 /// - `BENCH_SCROLL_CHECK`: 1 to launch the app with it, so the probe
 ///   signposts a UIScrollView's scrolling as Flutter's app signposts its own,
 ///   and each swipe is measured both ways (`ios_scroll.py --check`)
@@ -31,17 +34,14 @@ final class ScrollBench: XCTestCase {
     let swipes = Int(environment["BENCH_SWIPES"] ?? "") ?? 10
     let settle = Double(environment["BENCH_SETTLE"] ?? "") ?? 3
 
+    // Before the app opens: a busy app is what heats the phone.
+    let cool = Double(environment["BENCH_COOL"] ?? "") ?? 0
+    if cool > 0 { try Self.waitToCool(for: cool) }
+
     // The run's conditions, read on the phone, for the CSV. ios_scroll.py
     // picks this line out of xcodebuild's output.
     UIDevice.current.isBatteryMonitoringEnabled = true
-    let thermal: String
-    switch ProcessInfo.processInfo.thermalState {
-    case .nominal: thermal = "Nominal"
-    case .fair: thermal = "Fair"
-    case .serious: thermal = "Serious"
-    case .critical: thermal = "Critical"
-    @unknown default: thermal = "Unknown"
-    }
+    let thermal = Self.thermalState()
     // swiped=screen says what the swipes below go to (swipeTarget), for the
     // CSV's column: a run from before that swiped the app, and its CPU time
     // and memory count XCTest's own reads of the app (issue #1644).
@@ -90,6 +90,7 @@ final class ScrollBench: XCTestCase {
     // Each iteration's window is the swipe and the scroll it throws, until
     // the list comes to rest, and nothing else.
     options.invocationOptions = [.manuallyStop]
+    var stopped = false
     measure(
       metrics: [
         // UIKit's own signposts for a scroll view's drag and deceleration:
@@ -111,6 +112,10 @@ final class ScrollBench: XCTestCase {
       ],
       options: options
     ) {
+      if stopped {
+        stopMeasuring()
+        return
+      }
       // Always up, never back: each swipe brings rows the app hasn't shown
       // yet, so the framework builds them (and fetches their details) while
       // the list moves, which is the work a scroll benchmark is for. The
@@ -138,8 +143,52 @@ final class ScrollBench: XCTestCase {
       // the next swipe's inTheWay sees the app's state as it is.
       RunLoop.current.run(until: Date().addingTimeInterval(busy ? 8 : 4))
       stopMeasuring()
+      // Closed at once, not after the last swipe: every busy second heats
+      // the phone more.
+      if cool > 0, Self.tooHot() {
+        app.terminate()
+        stopped = true
+        XCTFail(Self.hotLine("during the run"))
+      }
     }
     attachScreenshot(named: "after")
+  }
+
+  /// The phone's thermal state, as the CSVs name it.
+  static func thermalState() -> String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal: return "Nominal"
+    case .fair: return "Fair"
+    case .serious: return "Serious"
+    case .critical: return "Critical"
+    @unknown default: return "Unknown"
+    }
+  }
+
+  /// Whether iOS is slowing the phone down to cool it.
+  static func tooHot() -> Bool {
+    let state = ProcessInfo.processInfo.thermalState
+    return state == .serious || state == .critical
+  }
+
+  /// What `ios_scroll.py` looks for in a failed run, to end the session
+  /// rather than try the run again.
+  static func hotLine(_ when: String) -> String {
+    "BENCH_TOO_HOT the phone was \(thermalState()) \(when)"
+  }
+
+  /// Waits, with no app open, until the phone is at its nominal thermal
+  /// state. Fails if it's hot, or still warm after `seconds`.
+  static func waitToCool(for seconds: Double) throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while ProcessInfo.processInfo.thermalState != .nominal {
+      if tooHot() || Date() > deadline {
+        throw NSError(
+          domain: "ScrollBench", code: 1,
+          userInfo: [NSLocalizedDescriptionKey: hotLine("before the run")])
+      }
+      Thread.sleep(forTimeInterval: 5)
+    }
   }
 
   /// Launches a newly installed app once, unmeasured, and allows the local

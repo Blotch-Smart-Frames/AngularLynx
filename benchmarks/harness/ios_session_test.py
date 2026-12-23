@@ -936,28 +936,22 @@ class BlankTest(unittest.TestCase):
         self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
         session.write.assert_not_called()
 
-    def test_a_run_on_a_hot_phone_is_made_again_once_it_has_cooled(self):
+    def test_a_run_waits_for_a_cool_phone_and_closes_its_app(self):
         device = mock.Mock()
-        swipes = [{"scroll_ms": "2500.0", "cpu_ms": "9.0"}]
-        device.scroll.side_effect = [(swipes, "Serious"), (swipes, "Fair")]
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
         device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
-        session = self.session(device)
-        with mock.patch.object(ios_session.time, "sleep") as sleep:
-            session.run_scrolls(self.measure("busy"))
-        rests = [ios_session.BLANK_REST["Serious"], ios_session.BLANK_REST["Fair"], session.args.rest]
-        self.assertEqual([call.args[0] for call in sleep.call_args_list], rests)
-        self.assertEqual(device.close_benchmark.call_count, 2)
-        _, _, rows = session.write.call_args.args
-        self.assertEqual((session.write.call_count, rows[0]["thermal_state"]), (1, "Fair"))
+        self.session(device).run_scrolls(self.measure("busy"))
+        self.assertEqual(device.scroll.call_args.args[3]["BENCH_COOL"], str(ios_session.BLANK_COOL))
+        device.close_benchmark.assert_called_once_with()
 
-    def test_an_idle_run_on_a_warm_phone_needs_no_rest(self):
+    def test_a_hot_phone_ends_the_session_at_once(self):
         device = mock.Mock()
-        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Fair")
-        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        device.scroll.side_effect = ios_session.ios_scroll.TooHot("the phone was Serious during the run")
         session = self.session(device)
-        with mock.patch.object(ios_session.time, "sleep") as sleep:
-            session.run_scrolls(self.measure("idle"))
-        sleep.assert_called_once_with(session.args.rest)
+        with self.assertRaisesRegex(SystemExit, "Serious during the run"):
+            session.run_scrolls(self.measure("busy"))
+        self.assertEqual(device.scroll.call_count, 1)
+        session.write.assert_not_called()
 
     def test_only_the_benchmark_app_is_closed(self):
         processes = [

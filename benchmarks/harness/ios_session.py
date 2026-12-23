@@ -182,22 +182,21 @@ BLANK_SCREENS = {
     # Busy before the app renders anything, for the launch's first row.
     "busy-launch": "pokedex?busy=100&from=launch",
 }
-# How many swipes a run of each variant measures, if not --swipes: a launch
-# has one first row however far it's swiped, so a busy launch's run measures
-# one swipe (and the test's unmeasured first), rather than 80 s more of them.
-BLANK_SWIPES = {"busy-launch": 1}
+# How many swipes a run of each variant measures, whatever --swipes says:
+# five, as a busy run heats the phone for as long as it lasts, and one for a
+# busy launch, which has one first row however far it's swiped.
+BLANK_SWIPES = {"idle": 5, "busy": 5, "busy-launch": 1}
 # Seconds the runner waits after each variant's launch before it swipes, if
 # not its own 3: a start with the thread busy takes longer to draw the list.
 BLANK_SETTLE = {"busy-launch": 6}
 # Flutter paints its rows into one Metal layer, so the probe sees none of
 # them: its blank columns stay empty (benchmarks/SPEC.md, "Busy Pokédex").
 NO_BLANK_APPS = ["flutter"]
-# Seconds a phone cools after a busy run, by the heat it ended at: minutes of a
-# busy thread warm it, and iOS slows a hot phone's CPU, so without a rest each
-# app would start on the heat of the one before.
-BLANK_REST = {"Fair": 60, "Serious": 180, "Critical": 300}
-# A busy run at this heat isn't kept: it measured the phone slowing down.
-TOO_HOT = ("Serious", "Critical")
+# Seconds a run waits at most for the phone to cool to its nominal state
+# before its app opens. Minutes of a busy thread warm a phone, and iOS slows a
+# hot one's CPU: without the wait, each app would start on the heat of the one
+# before. A session ends when the phone gets hot all the same.
+BLANK_COOL = 1200
 # The measures made with the scroll test, whose launch allows the local
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
@@ -993,24 +992,13 @@ class Session:
             )
         measure.finish_turn(before, self.args.tolerance)
 
-    def cool(self, measure, thermal):
-        """Closes the app of a busy Pokédex's run and rests a warm phone. An
-        idle run doesn't warm it, so it rests only when it's too hot."""
-        try:
-            self.device.close_benchmark()
-        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-            # The next run's launch ends it anyway, only later.
-            print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
-        if measure.variant != "idle" or thermal in TOO_HOT:
-            time.sleep(BLANK_REST.get(thermal, 0))
-
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
         the plain Pokédex's, or a busy one's, whose rows also have what the
         probe saw of the list's blank space."""
         bundle_id = bundle_id_for(measure.app)
         blank = measure.kind == "blank"
-        swiped = BLANK_SWIPES.get(measure.variant, self.args.swipes)
+        swiped = BLANK_SWIPES[measure.variant] if blank else self.args.swipes
         before = measure.turn_start()
         turn, made = measure.turn_runs(), 0
         while made < turn:
@@ -1019,7 +1007,7 @@ class Session:
             app_env, token = {}, None
             if blank:
                 token = uuid.uuid4().hex
-                app_env = {"BENCH_SCREEN": measure.screen, "BENCH_BLANK": token}
+                app_env = {"BENCH_SCREEN": measure.screen, "BENCH_BLANK": token, "BENCH_COOL": str(BLANK_COOL)}
                 if measure.variant in BLANK_SETTLE:
                     app_env["BENCH_SETTLE"] = str(BLANK_SETTLE[measure.variant])
                 row["screen"] = measure.screen
@@ -1043,6 +1031,10 @@ class Session:
                     measure.done = True
                     return
                 continue
+            except ios_scroll.TooHot as error:
+                # Not tried again: the phone comes first, and what it would
+                # measure while iOS slows it down isn't the app's.
+                raise SystemExit(f"{measure.app} {measure.name}: {error}: ending the session")
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                 self.failures += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
@@ -1056,13 +1048,11 @@ class Session:
             if blank:
                 if measure.app not in NO_BLANK_APPS:
                     report = self.device.blank_report(bundle_id)
-                self.cool(measure, thermal)
-                if thermal in TOO_HOT:
-                    self.failures += 1
-                    print(f"{measure.app} {measure.name}: the phone was {thermal}, so it's made again", flush=True)
-                    if self.failures >= FAILURES_IN_A_ROW:
-                        raise SystemExit(f"{self.failures} runs in a row failed: ending the session")
-                    continue
+                try:
+                    self.device.close_benchmark()
+                except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+                    # The next run's launch ends it anyway, only later.
+                    print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
             if blank and measure.app not in NO_BLANK_APPS:
                 cells, run_cells, problem = ios_scroll.blank_values(report, token, len(swipes))
                 row.update(run_cells)

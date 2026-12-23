@@ -192,6 +192,15 @@ esac`,
         path.join(dir, 'bin/swift'),
         `echo "$@" >> "${calls}"
 [ -n "$SWIFT_FAILS" ] && exit 1
+if [ -n "$SWIFT_WAITS" ]; then
+  touch "$4/started"
+  tries=0
+  until [ -e "$4/../Kit/started" ] && [ -e "$4/../Net/started" ]; do
+    tries=$((tries + 1))
+    [ "$tries" = 60 ] && exit 1
+    sleep 0.05
+  done
+fi
 case "$4" in
   */Net) echo '{"products":[{"name":"Net","type":{"library":["automatic"]}},{"name":"NetDynamic","type":{"library":["dynamic"]}}],"targets":[{"name":"Net","type":"regular"}]}' ;;
   *) echo '{"products":[{"name":"Kit","type":{"library":["automatic"]}}],"targets":[{"name":"Kit","type":"regular"}]}' ;;
@@ -209,6 +218,7 @@ esac`,
     };
     afterEach(() => {
       delete process.env['SWIFT_FAILS'];
+      delete process.env['SWIFT_WAITS'];
     });
 
     it('embeds them in the app, once resolved', async () => {
@@ -219,7 +229,9 @@ esac`,
       expect(project).not.toContain('Kit in Embed Frameworks');
       const swift = readFileSync(calls, 'utf8')
         .split('\n')
-        .filter((line) => line.startsWith('package dump-package'));
+        .filter((line) => line.startsWith('package dump-package'))
+        // They run at once, so either can log its call first.
+        .sort();
       expect(swift).toEqual([
         `package dump-package --package-path ${path.join(options.buildDir, 'SourcePackages/checkouts/Kit')}`,
         `package dump-package --package-path ${path.join(options.buildDir, 'SourcePackages/checkouts/Net')}`,
@@ -227,6 +239,17 @@ esac`,
       // A second build leaves the project as it is.
       await buildIos(options);
       expect(readFileSync(projectFile, 'utf8')).toBe(project);
+    });
+
+    it("reads the packages' manifests at once", async () => {
+      const { options, projectFile } = withPackages();
+      // Each read ends only once the other has started, so one after another
+      // the first would give up and fail the build.
+      process.env['SWIFT_WAITS'] = '1';
+      await buildIos(options);
+      expect(readFileSync(projectFile, 'utf8')).toContain(
+        '/* NetDynamic in Embed Frameworks */,',
+      );
     });
 
     it('leaves an ejected project to its owner', async () => {

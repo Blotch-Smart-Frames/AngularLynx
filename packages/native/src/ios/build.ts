@@ -425,6 +425,11 @@ export const signingTeams = async ({
  * folder's name, from `swift package dump-package`, which reads a
  * `Package.swift` without building anything.
  *
+ * All at once: each call is a process of its own that mostly waits its turn
+ * on a busy Mac. On CI's 3-core runners, with a simulator booting beside it,
+ * reading the seven packages Google's sign-in SDK brings took 27 to 278
+ * seconds one after another, and 32 to 34 at once (issue #1654).
+ *
  * @throws NativeBuildError when a manifest can't be read: without it, the
  *   build can't tell which products to embed.
  */
@@ -433,15 +438,25 @@ const packageManifests = async (
 ): Promise<Map<string, SwiftPackageManifest>> => {
   const manifests = new Map<string, SwiftPackageManifest>();
   if (!existsSync(checkouts)) return manifests;
-  for (const name of readdirSync(checkouts).sort()) {
-    const packagePath = path.join(checkouts, name);
-    if (!existsSync(path.join(packagePath, 'Package.swift'))) continue;
-    const output = await capture('swift', [
-      'package',
-      'dump-package',
-      '--package-path',
-      packagePath,
-    ]);
+  const packages = readdirSync(checkouts)
+    .sort()
+    .map((name) => ({ name, packagePath: path.join(checkouts, name) }))
+    .filter(({ packagePath }) =>
+      existsSync(path.join(packagePath, 'Package.swift')),
+    );
+  const outputs = await Promise.all(
+    packages.map(({ packagePath }) =>
+      capture('swift', [
+        'package',
+        'dump-package',
+        '--package-path',
+        packagePath,
+      ]),
+    ),
+  );
+  // Read in the packages' order, so several failures always name the same one.
+  for (const [index, { name, packagePath }] of packages.entries()) {
+    const output = outputs[index];
     if (output === undefined) {
       throw new NativeBuildError(
         `Couldn't read the Swift package ${name}'s Package.swift with \`swift package dump-package\`, in ${packagePath}.`,

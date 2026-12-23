@@ -72,6 +72,21 @@ describe('bundledFonts', () => {
     ).toEqual([['Roboto', 'new']]);
   });
 
+  it('leaves a family to Lynx when its last declaration embeds no file', () => {
+    expect(
+      read({
+        0: [
+          fontFace('Remote', embedded('old')),
+          fontFace('Kept', embedded('one')),
+        ],
+        1: [
+          fontFace('Remote', 'url(https://example.com/a.ttf)'),
+          fontFace('Kept', undefined),
+        ],
+      }),
+    ).toEqual([['Kept', 'one']]);
+  });
+
   it('leaves out a font with no embedded file or no family', () => {
     expect(
       read({

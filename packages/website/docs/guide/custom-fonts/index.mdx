@@ -47,7 +47,7 @@ export class Heading {}
 - **Set `font-family` on the `<text>` itself.** Fonts don't inherit from a `<view>` on Lynx. A nested `<text>` does take its parent's family. See [Inheritance](/guide/styling/inheritance).
 - **With Tailwind**, use an arbitrary value: `class="font-[Roboto]"`.
 - **The build embeds the font in the bundle** as Base64. That's why it loads on any device and in the web preview, with no fetch. Each font adds about 1.3 times its file size to the bundle, so keep font files small.
-- **`ng build --platform` also adds the font files to the app,** which registers them before it draws the first screen. This covers fonts declared in the main bundle, such as those in `src/styles.css`. A lazy route's fonts load when text first uses them, and that text can show a fallback font first. So does text in the app `ng serve --platform` runs, and in a native app of your own.
+- **`ng build --platform` also adds the font files to the app,** which registers them before it draws the first screen. This covers fonts declared in the main bundle, such as those in `src/styles.css`. A lazy route's fonts load when text first uses them, and that text can show a fallback font first. So does text in the app `ng serve --platform` runs, and in a native app of your own. A project [ejected](/guide/glossary#eject) before AngularLynx did this doesn't register them either, until you copy `BundledFonts` and the line that calls it from a newly generated one.
 
 ### One family name per weight
 

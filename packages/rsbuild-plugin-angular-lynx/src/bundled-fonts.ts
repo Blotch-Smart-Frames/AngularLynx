@@ -43,7 +43,9 @@ const DATA_URL = /url\(\s*["']?data:[^,)]*;base64,([\d+/=A-Za-z]+)["']?\s*\)/;
 /**
  * The fonts that rules declare with `@font-face`, by the first embedded file
  * of each `src`. A family declared twice has the last one's, as in CSS. A font
- * that isn't embedded (an `https:` URL, `local()`) is left to Lynx.
+ * that isn't embedded (an `https:` URL, `local()`) is left to Lynx, even when
+ * an earlier declaration of its family is: the shell would register that one
+ * in its place.
  *
  * @param cssMap - A bundle's rules, by stylesheet.
  */
@@ -61,9 +63,14 @@ export const bundledFonts = (
       /^["'\s]+|["'\s]+$/g,
       '',
     );
-    const base64 = DATA_URL.exec(descriptor('src') ?? '')?.[1];
-    if (family && base64) {
+    const src = descriptor('src');
+    // Without both, a rule declares no font, so it replaces none either.
+    if (!family || !src) continue;
+    const base64 = DATA_URL.exec(src)?.[1];
+    if (base64) {
       fonts.set(family, { family, data: Buffer.from(base64, 'base64') });
+    } else {
+      fonts.delete(family);
     }
   }
   return [...fonts.values()];

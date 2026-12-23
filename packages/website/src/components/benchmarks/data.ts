@@ -521,6 +521,104 @@ export const SCROLL_SESSIONS: readonly ScrollSession[] = scrollFiles
       b.id.localeCompare(a.id),
   );
 
+/**
+ * Every CSV of scrolling with the app's thread busy
+ * (`harness/ios_session.py`'s `blank` measure).
+ */
+const busyFiles = import.meta.webpackContext(
+  '../../../../../benchmarks/results/ios',
+  { recursive: false, regExp: /^\.\/blank-.*\.csv$/ },
+);
+
+/**
+ * The Pokédex a run scrolled: `idle`, `busy` from fully drawn on, or busy from
+ * the `busy-launch` itself (benchmarks/SPEC.md, "Busy Pokédex").
+ */
+export type BusyVariant = 'idle' | 'busy' | 'busy-launch';
+
+/** One launch and its swipes, with what the probe saw of the list. */
+export type BusyRun = {
+  readonly app: string;
+  readonly timestamp: string;
+  readonly device: string;
+  readonly osBuild: string;
+  readonly run: number;
+  readonly swipes: number;
+  /** Milliseconds any of the list was blank, per swipe. */
+  readonly blankMs?: number;
+  /** The most of the list's height blank at once in any swipe, in percent. */
+  readonly blankMaxPct?: number;
+  /** From the process starting to the first frame with a row in it. */
+  readonly firstRowMs?: number;
+};
+
+/** One session's runs of a variant: AngularLynx and one other app. */
+export type BusySession = {
+  readonly id: string;
+  readonly variant: BusyVariant;
+  readonly rival: string;
+  readonly runs: readonly BusyRun[];
+};
+
+const readBusyRuns = (text: string): BusyRun[] => {
+  const rows = parseCsv<
+    | 'app'
+    | 'timestamp'
+    | 'device'
+    | 'os_build'
+    | 'run'
+    | 'blank_ms'
+    | 'blank_max_pct'
+    | 'first_row_ms'
+  >(text);
+  const runs = new Map<string, typeof rows>();
+  for (const row of rows) {
+    // As in readScrollRuns: a launch's swipes share its timestamp.
+    const key = `${row.app} ${row.run} ${row.timestamp}`;
+    runs.set(key, [...(runs.get(key) ?? []), row]);
+  }
+  return [...runs.values()].map((swipes) => {
+    const [first] = swipes;
+    // Empty where the probe can't see an app's rows (Flutter's), which isn't
+    // a list that was never blank.
+    const blank = swipes.flatMap((swipe) => number(swipe.blank_ms) ?? []);
+    const most = swipes.flatMap((swipe) => number(swipe.blank_max_pct) ?? []);
+    return {
+      app: first.app,
+      timestamp: first.timestamp,
+      device: first.device,
+      osBuild: first.os_build,
+      run: Number(first.run),
+      swipes: swipes.length,
+      blankMs: blank.length > 0 ? sum(blank) / blank.length : undefined,
+      blankMaxPct: most.length > 0 ? Math.max(...most) : undefined,
+      firstRowMs: number(first.first_row_ms),
+    };
+  });
+};
+
+export const BUSY_SESSIONS: readonly BusySession[] = busyFiles
+  .keys()
+  .flatMap((file) => {
+    // blank-<variant>-<date>-<rival>.csv; the rival's name can hold dashes.
+    const match =
+      /^\.\/blank-(idle|busy-launch|busy)-(\d{4}-\d{2}-\d{2}-(.+))\.csv$/.exec(
+        file,
+      );
+    if (!match) return [];
+    const [, variant, id, rival] = match;
+    const runs = readBusyRuns(busyFiles(file) as string);
+    // The harness writes a CSV's header before its first run, so a session
+    // that measured nothing leaves one, which has no panel to draw.
+    if (runs.length === 0) return [];
+    return [{ id, variant: variant as BusyVariant, rival, runs }];
+  })
+  .sort(
+    (a, b) =>
+      Object.keys(APPS).indexOf(a.rival) - Object.keys(APPS).indexOf(b.rival) ||
+      b.id.localeCompare(a.id),
+  );
+
 const tapFiles = import.meta.webpackContext(
   '../../../../../benchmarks/results/ios',
   { recursive: false, regExp: /^\.\/(tap|update|busy|first-tap)-.*\.csv$/ },

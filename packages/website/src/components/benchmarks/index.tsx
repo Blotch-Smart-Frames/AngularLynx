@@ -565,15 +565,6 @@ export const TapTable = ({
 };
 
 /**
- * The day the first tap became the app's own, its probe's from its first
- * window on (#1641). The sessions before it were tapped by XCTest,
- * which can't tap before about 1 s after launch on the iPhone, so they time
- * how fast a late first tap is answered, not how soon an app starts
- * answering, and the table says which each row is.
- */
-const PROBE_TAPS_SINCE = '2026-12-22';
-
-/**
  * The first tap after launch: from the process starting to the first change a
  * tap made, and how many taps the app didn't answer before it.
  */
@@ -585,7 +576,6 @@ export const FirstTapTable = () => {
       <thead>
         <tr>
           <th>App</th>
-          <th>Tapped by</th>
           <th>First tap answered</th>
           <th>Fully drawn</th>
           <th>Taps before it</th>
@@ -600,9 +590,6 @@ export const FirstTapTable = () => {
                 {app === 'angular-lynx'
                   ? ` (with ${APPS[session.rival]?.label ?? session.rival})`
                   : ''}
-              </td>
-              <td>
-                {session.date >= PROBE_TAPS_SINCE ? 'The app itself' : 'XCTest'}
               </td>
               <td>
                 {medianAndP90(

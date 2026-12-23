@@ -185,8 +185,10 @@ class RunOnceTest(unittest.TestCase):
         "TEST_RUNNER_BENCH_SCROLL_CHECK": "1",
     }
 
+    CONDITIONS = "BENCH_CONDITIONS thermal=Nominal swiped=screen"
+
     def run_once(self, rows=({"scroll_ms": "2500.0"},), check=False, app_env=None):
-        done = mock.Mock(returncode=0, stdout="BENCH_CONDITIONS thermal=Nominal", stderr="")
+        done = mock.Mock(returncode=0, stdout=self.CONDITIONS, stderr="")
         with (
             mock.patch.object(ios_scroll.subprocess, "run", return_value=done) as run,
             mock.patch.object(ios_scroll, "read_metrics", return_value=list(rows)),
@@ -224,9 +226,20 @@ class RunOnceTest(unittest.TestCase):
 
     def test_a_check_keeps_a_run_only_the_app_measured(self):
         rows = [{"app_scroll_ms": "2510.0"}, {"app_scroll_ms": "2400.0"}]
-        self.assertEqual(self.run_once(rows, check=True)[0], (rows, "Nominal"))
+        self.assertEqual(
+            self.run_once(rows, check=True)[0], ([{**row, "swiped": "screen"} for row in rows], "Nominal")
+        )
         with self.assertRaises(ios_scroll.NoScroll):
             self.run_once(rows, check=False)
+
+    def test_a_run_says_what_its_runner_swiped(self):
+        rows, _ = self.run_once()[0]
+        self.assertEqual([row["swiped"] for row in rows], ["screen"])
+        # A runner from before #1644 swiped the app and doesn't say: beside
+        # the others in one CSV, its rows would pass for theirs.
+        for said in ("BENCH_CONDITIONS thermal=Fair", ""):
+            with mock.patch.object(self, "CONDITIONS", said), self.assertRaisesRegex(RuntimeError, "what it swiped"):
+                self.run_once()
 
     def test_a_run_with_neither_duration_measured_nothing(self):
         with self.assertRaises(ios_scroll.NoScroll):
@@ -247,6 +260,17 @@ class HeaderTest(unittest.TestCase):
                 ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.CHECK_FIELDS)
             with self.assertRaises(SystemExit):
                 ios_scroll.check_header(path, ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS)
+
+
+    def test_a_csv_from_before_the_screen_was_swiped_is_refused(self):
+        # Its CPU and memory count XCTest's reads of the app, and the new
+        # rows' don't (#1644).
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "scroll.csv")
+            with open(path, "w") as file:
+                file.write(",".join(field for field in ios_scroll.FIELDS if field != "swiped") + "\n")
+            with self.assertRaises(SystemExit):
+                ios_scroll.check_header(path, ios_scroll.FIELDS)
 
 
 class MiddleTest(unittest.TestCase):

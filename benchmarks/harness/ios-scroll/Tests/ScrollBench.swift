@@ -42,7 +42,10 @@ final class ScrollBench: XCTestCase {
     case .critical: thermal = "Critical"
     @unknown default: thermal = "Unknown"
     }
-    print("BENCH_CONDITIONS thermal=\(thermal)")
+    // swiped=screen says what the swipes below go to (swipeTarget), for the
+    // CSV's column: a run from before that swiped the app, and its CPU time
+    // and memory count XCTest's own reads of the app (issue #1644).
+    print("BENCH_CONDITIONS thermal=\(thermal) swiped=screen")
 
     let app = XCUIApplication(bundleIdentifier: bundleID)
     let busy = try Self.isBusy(screen: environment["BENCH_SCREEN"])
@@ -75,9 +78,9 @@ final class ScrollBench: XCTestCase {
     // measure scrolling, not the launch.
     Thread.sleep(forTimeInterval: settle)
     attachScreenshot(named: "before")
-    // What the swipes go to: the app, or on a busy screen the screen itself
-    // (swipeTarget).
-    let swiped = try busy ? Self.swipeTarget(springboard) : app
+    // What the swipes go to: the screen, never the app's element, whose
+    // lookup the app would answer inside the measured window (swipeTarget).
+    let swiped = try Self.swipeTarget(springboard)
 
     let options = XCTMeasureOptions()
     // XCTest runs the block once more than this, first, and leaves that run
@@ -112,14 +115,14 @@ final class ScrollBench: XCTestCase {
       // yet, so the framework builds them (and fetches their details) while
       // the list moves, which is the work a scroll benchmark is for. The
       // list holds 300 Pokémon, more than ten swipes reach.
-      // A busy run swipes the screen, not the app, so XCTest no longer
-      // checks that nothing covers the app: the run fails instead of
-      // measuring a swipe that went elsewhere (inTheWay).
+      // The swipe goes to the screen, not the app, so XCTest doesn't check
+      // that nothing covers the app: the run fails instead of measuring a
+      // swipe that went elsewhere (inTheWay).
       // The run loop first: XCTest learns of the app's state there, so after
       // a Thread.sleep `app.state` could still say it's in front (Tapper's
       // wait).
-      if busy { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
-      if busy, let reason = Self.inTheWay(of: app, springboard: springboard) {
+      RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+      if let reason = Self.inTheWay(of: app, springboard: springboard) {
         XCTFail("\(bundleID) can't take the swipe: \(reason)")
       } else {
         swiped.swipeUp(velocity: .fast)
@@ -131,13 +134,9 @@ final class ScrollBench: XCTestCase {
       // swipe's touches between two slices, so its drag went on for about
       // 2 s after the finger lifted, and the list came to rest 4.5-5.5 s
       // after the swipe on the Simulator, past a 4 s window, which XCTest
-      // then measured none of (issue #1639). A busy run waits on the run
-      // loop, so the next swipe's inTheWay sees the app's state as it is.
-      if busy {
-        RunLoop.current.run(until: Date().addingTimeInterval(8))
-      } else {
-        Thread.sleep(forTimeInterval: 4)
-      }
+      // then measured none of (issue #1639). It waits on the run loop, so
+      // the next swipe's inTheWay sees the app's state as it is.
+      RunLoop.current.run(until: Date().addingTimeInterval(busy ? 8 : 4))
       stopMeasuring()
     }
     attachScreenshot(named: "after")
@@ -194,9 +193,16 @@ final class ScrollBench: XCTestCase {
       RunLoop.current.run(until: Date().addingTimeInterval(0.01))
     }
     RunLoop.current.run(until: Date().addingTimeInterval(settle))
+    // As testScroll swipes: the screen, so the trace has none of the app's
+    // answers to XCTest's reads in it (swipeTarget), up, fast, and 4 s for
+    // the list to come to rest.
+    let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+    let swiped = try Self.swipeTarget(springboard)
     for _ in 0..<swipes {
-      // As testScroll swipes: up, fast, and 4 s for the list to come to rest.
-      app.swipeUp(velocity: .fast)
+      if let reason = Self.inTheWay(of: app, springboard: springboard) {
+        return XCTFail("\(bundleID) can't take the swipe: \(reason)")
+      }
+      swiped.swipeUp(velocity: .fast)
       RunLoop.current.run(until: Date().addingTimeInterval(4))
     }
   }
@@ -233,7 +239,8 @@ final class ScrollBench: XCTestCase {
   /// only at XCTest's timeout, 60 s, and a run of 11 swipes took many
   /// minutes (issue #1639). Every other app's busy thread is another one, so
   /// its waits ended as they began, and every app's busy runs are now made
-  /// the same way. A plain screen's runs keep the waits, as before.
+  /// the same way. A plain screen's run keeps the wait after its launch; its
+  /// swipes go to SpringBoard (swipeTarget), so they don't wait for the app.
   ///
   /// The swipes are XCTest's own as before: their events reach the app
   /// through the system as a finger's do, stamped as they're made, so a busy
@@ -273,16 +280,21 @@ final class ScrollBench: XCTestCase {
 
   private static var skippingIdleWaits = false
 
-  /// SpringBoard, set up to take a busy screen's swipes in the app's place,
-  /// so XCTest never reads the app's accessibility tree on the way.
+  /// SpringBoard, set up to take the swipes in the app's place, so XCTest
+  /// never reads the app's accessibility tree on the way.
   ///
   /// Before each swipe of an element, XCTest finds it (a snapshot of the
   /// app's accessibility tree) and checks that no alert is in the way (the
-  /// tree again), and the app answers both on its main thread. On Flutter's
-  /// busy screen the two took 5-10 s a swipe on the Simulator, inside the
-  /// swipe's measured window, and NativeScript's up to 3 s: their busy
-  /// thread is the main thread. SpringBoard answers at once, its frame is
-  /// the screen, as the app's is, so swipeUp makes the same swipe there, and
+  /// tree again), and the app answers both on its main thread, inside the
+  /// swipe's measured window. So its CPU time counted the harness's work,
+  /// more of it the bigger the app's tree: on the Simulator, NativeScript's
+  /// went from about 2.8 s a swipe to 0.2 s without them (and with a window
+  /// about 2 s shorter, as XCTest no longer waits for the app to idle after
+  /// the swipe), and its memory fell by more than half (issue #1644). On Flutter's busy screen the
+  /// two took 5-10 s a swipe on the Simulator, and NativeScript's up to 3 s:
+  /// their busy thread is the main thread. SpringBoard answers from its own
+  /// process, which isn't measured, its frame is the screen, as the app's
+  /// is, so swipeUp makes the same swipe there, and
   /// its events reach the app on top, as the tapper's taps do
   /// (harness/tapper). The check for an alert is skipped too
   /// (`setDoesNotHandleUIInterruptions:`, XCUIApplication's own and

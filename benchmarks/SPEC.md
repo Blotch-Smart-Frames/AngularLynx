@@ -124,6 +124,22 @@ as it counts UIKit's, so the test measures it with the same metric
 (`XCTOSSignpostMetric(subsystem:category:name:)`), and `ios_scroll.py` puts it
 in the same columns for a swipe UIKit didn't measure.
 
+The test swipes the screen rather than the app: SpringBoard, whose frame is
+the same, so the swipe is too, with XCTest's check for an alert in the way
+turned off (#1644). Swiping the app's element has XCTest read the app's
+accessibility tree first, which the app answers on its main thread, inside
+the swipe's measured window, so its `cpu_ms` and `memory_mb` counted the
+harness's work. On the Simulator, the NativeScript app's CPU went from about
+2.8 s a swipe to 0.2 s with the change, and its memory fell by more than
+half. That compares the two tests, not the reads alone: the new one's window
+is also about 2 s shorter a swipe, as XCTest no longer waits for the app to
+idle after the finger lifts.
+Before each swipe the test checks instead that the app is still in front and
+SpringBoard shows no alert or banner, and fails the run if not, so a swipe
+that went elsewhere is never measured. A CSV says so in its `swiped` column
+(`screen`). One without the column is from before, and its `cpu_ms` and
+`memory_mb` don't compare with a later one's.
+
 - Flutter: its `ListView` draws itself inside one `FlutterView`. The list's
   `ScrollStartNotification` and `ScrollEndNotification` call
   `launch_perf_scroll` in `ios/Runner/AppDelegate.swift` through `dart:ffi`,
@@ -233,15 +249,7 @@ screen, before anything renders, so a link can't ask for them.
   thread the list scrolls on, and a busy app hitches. Their main run loop,
   with a slice always due, never goes to sleep, which XCTest waits for
   before and after each swipe and after the launch, so on a busy screen
-  the scroll test skips those waits, in every app (#1639). It also swipes
-  the screen rather than the app (SpringBoard, whose frame is the same,
-  so the swipe is too), with XCTest's check for an alert in the way
-  turned off, so XCTest never reads the app's accessibility tree, which
-  the app answers on its main thread: on Flutter's busy screen that took
-  5 to 10 s a swipe, inside its measured window. Before each busy swipe
-  it checks instead that the app is still in front and SpringBoard shows
-  no alert or banner, and fails the run if not, so a swipe that went
-  elsewhere is never measured. And it waits 8 s after
+  the scroll test skips those waits, in every app (#1639). And it waits 8 s after
   each busy swipe rather than 4: Flutter's busy thread takes in one of
   the swipe's touches between two slices, so its drag went on for about
   2 s after the finger lifted. On a busy screen, `cpu_ms` and `memory_mb`

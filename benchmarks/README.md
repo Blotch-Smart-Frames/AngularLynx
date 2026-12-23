@@ -310,7 +310,11 @@ python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 # 5. Scrolling: a UI test swipes up each app's list once, then ten times
 #    measured, each launch
 #    (harness/ios-scroll). With a third field, each app's .app, it keeps one
-#    of the two installed at a time, beside the test's own runner app
+#    of the two installed at a time, beside the test's own runner app. Turn on
+#    Do Not Disturb first: a run whose app a banner covers fails. A CSV
+#    without a swiped column is from before #1644, and its CPU and memory
+#    don't compare with a later one's (SPEC.md, "Scrolling"): summarize.py tables
+#    them apart, and the website doesn't build with both
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
 rival=$(sh harness/build_ios_app.sh react-native com.angularlynx.bench.rival)
 python3 harness/ios_scroll.py --device <UDID> --runs 10 \
@@ -369,7 +373,10 @@ python3 harness/ios_probe_check.py <folder>/*.trace
 #    testScroll does, with no metrics, while Instruments records. It closes
 #    the app if it's open, so xctrace launches the app only once testSwipe
 #    prints BENCH_SWIPE_READY. With Time Profiler, xctrace (Xcode 27.2) says
-#    the recording failed, but saves it
+#    the recording failed, but saves it. testSwipe fails if something covers
+#    the app, and its trace then holds only the swipes before that, so it's
+#    renamed, out of the check's way: record that app again (swipe.log says
+#    what was in the way)
 xcodebuild build-for-testing -project harness/ios-scroll/ScrollBench.xcodeproj \
   -scheme ScrollBench -destination id=<UDID> -derivedDataPath <folder>/runner \
   DEVELOPMENT_TEAM=<team> -allowProvisioningUpdates
@@ -379,10 +386,12 @@ TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
 TEST_RUNNER_BENCH_BUNDLE_ID=<bundle id> xcodebuild test-without-building \
   -xctestrun <folder>/runner/Build/Products/<name>.xctestrun -destination id=<UDID> \
   -only-testing:ScrollBench/ScrollBench/testSwipe > <folder>/swipe.log &
+swiping=$!
 until grep -q BENCH_SWIPE_READY <folder>/swipe.log; do sleep 0.2; done
 xcrun xctrace record --device <UDID> --instrument Display --instrument Hitches \
   --instrument 'Time Profiler' --no-prompt --time-limit 22s \
   --output <folder>/<app>.trace --launch -- <bundle id>
+wait $swiping || mv <folder>/<app>.trace <folder>/<app>.trace-failed
 python3 harness/ios_frame_check.py <folder>/*.trace
 ```
 
@@ -468,10 +477,9 @@ app has the `pokedex` screens, but not every app can be measured on them
 yet ([`SPEC.md`](SPEC.md), "Busy Pokédex"): Flutter's blank columns stay
 empty, since the probe can't see its rows. NativeScript and Flutter run
 their app's code on the main thread, which a busy screen never lets go to
-sleep, so on a busy screen the UI test doesn't wait for the app to idle,
-swipes the screen rather than the app, and waits 8 s after each swipe
-rather than 4, in every app: a busy run's `cpu_ms` and `memory_mb` don't
-compare with a plain run's.
+sleep, so on a busy screen the UI test doesn't wait for the app to idle, and
+waits 8 s after each swipe rather than 4, in every app: a busy run's `cpu_ms`
+and `memory_mb` don't compare with a plain run's.
 
 `ios_scroll.py` builds the runner with `xcodebuild`, from the project
 committed in `harness/ios-scroll`. After changing `project.yml`, run

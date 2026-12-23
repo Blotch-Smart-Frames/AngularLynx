@@ -12,6 +12,7 @@ import unittest
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ios_launch  # noqa: E402
 import ios_scroll  # noqa: E402
 import ios_session  # noqa: E402
 
@@ -618,11 +619,60 @@ class ReadReportTest(unittest.TestCase):
         self.assertEqual(timeouts, [1.0])
 
 
+def write_rows(path, fields, *rows):
+    """A session's CSV, with the columns fields and the rows' cells."""
+    with open(path, "w", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+class ResumeHeaderTest(unittest.TestCase):
+    """resume() on a scroll.csv from before the UI test swiped the screen
+    (#1644), which has no `swiped` column."""
+
+    OLD = [field for field in ios_scroll.FIELDS if field != "swiped"]
+
+    def resume(self, folder, fields, runs):
+        write_rows(
+            os.path.join(folder, "scroll.csv"),
+            fields,
+            *(
+                {"app": "flutter", "device": "iPhone15,4", "os_build": "27.2", "run": run, "swipe": 1, "cpu_ms": "400.0"}
+                for run in range(1, runs + 1)
+            ),
+        )
+        session = ios_session.Session.__new__(ios_session.Session)
+        session.folder, session.machine, session.os_build = folder, "iPhone15,4", "27.2"
+        session.device = mock.Mock(udid="00008120-000A")
+        session.args = mock.Mock(tolerance=0.02)
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 4, 10, 2)
+        session.resume({"flutter": [measure]})
+        return measure
+
+    def test_an_old_csv_with_runs_still_to_make_is_refused_before_any(self):
+        # Found only at the first write, it would cost the run just made.
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(SystemExit, "other columns"):
+                self.resume(folder, self.OLD, 2)
+            # Nor does the refused session claim the folder for its phone.
+            self.assertFalse(os.path.exists(os.path.join(folder, ios_session.DEVICE)))
+
+    def test_an_old_csv_with_every_run_there_can_be_exported_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertTrue(self.resume(folder, self.OLD, 10).done)
+
+    def test_a_csv_with_this_sessions_columns_carries_on(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(self.resume(folder, ios_scroll.FIELDS, 2).runs, 2)
+
+
 class ResumeDeviceTest(unittest.TestCase):
+    LAUNCH = {"app": "flutter", "device": "iPhone15,4", "os_build": "26.2 (23C55)", "run": 1, "fully_drawn_ms": "200"}
+
     def test_another_phones_runs_are_not_carried_on(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open(os.path.join(folder, "launch.csv"), "w") as file:
-                file.write("app,device,os_build,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),200\n")
+            write_rows(os.path.join(folder, "launch.csv"), ios_launch.FIELDS, self.LAUNCH)
             session = ios_session.Session.__new__(ios_session.Session)
             session.folder, session.machine, session.os_build = folder, "iPhone17,1", "26.2 (23C55)"
             session.device = mock.Mock(udid="00008120-000A")
@@ -637,8 +687,7 @@ class ResumeDeviceTest(unittest.TestCase):
 
     def test_another_phone_of_the_same_model_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
-            with open(os.path.join(folder, "launch.csv"), "w") as file:
-                file.write("app,device,os_build,run,fully_drawn_ms\nflutter,\"iPhone15,4\",26.2 (23C55),1,200\n")
+            write_rows(os.path.join(folder, "launch.csv"), ios_launch.FIELDS, self.LAUNCH)
             session = ios_session.Session.__new__(ios_session.Session)
             session.folder, session.machine, session.os_build = folder, "iPhone15,4", "26.2 (23C55)"
             session.device = mock.Mock(udid="00008120-000A")

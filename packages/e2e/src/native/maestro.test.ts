@@ -551,8 +551,8 @@ describe('driverMissedApp', () => {
     expect(driverMissedApp(outputDir, app, explorer)).toBeUndefined();
   });
 
-  // The deep link's prompt is SpringBoard's own, so reading SpringBoard's
-  // screen before the failed command says nothing.
+  // SpringBoard is in front until the app has started, so reading its screen
+  // before the failed command says nothing.
   it('reads only the failed command, not open-app.yaml before it', () => {
     ran([
       running('05:41:54.171750'),

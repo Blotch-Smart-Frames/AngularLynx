@@ -59,6 +59,30 @@ class ScrollTablesTest(unittest.TestCase):
         del android["cpu_ms"]
         self.assertNotIn("Scrolling", self.summarize([android]))
 
+    def test_each_busy_screen_gets_a_table_with_its_blank_time(self):
+        def busy(screen, blank_ms, number):
+            return swipe("300.0", swiped="screen", screen=screen, blank_ms=blank_ms, first_row_ms="250.0") | {
+                "swipe": number
+            }
+
+        out = self.summarize(
+            [busy("pokedex", "0.0", "1")],
+            [busy("pokedex?busy=100", "100.0", "1"), busy("pokedex?busy=100", "200.0", "2")],
+        )
+        idle, loaded = out.split("Scrolling, pokedex?busy=100")
+        self.assertIn("Scrolling, pokedex", idle)
+        self.assertIn("| angular-lynx | 1 | 0.0 / 0.0 | 250.0 / 250.0 |", idle)
+        # The mean of the launch's swipes, as the website charts it.
+        self.assertIn("| angular-lynx | 1 | 150.0 / 150.0 | 250.0 / 250.0 |", loaded)
+
+    def test_a_launch_in_two_rivals_csvs_counts_once(self):
+        ours = swipe("300.0", swiped="screen")
+        out = self.summarize([ours, {**ours, "app": "react-lynx"}], [ours, {**ours, "app": "flutter"}])
+        self.assertIn("| angular-lynx | 1 |", out)
+
+    def test_a_plain_scroll_table_has_no_blank_columns(self):
+        self.assertNotIn("blank_ms", self.summarize([swipe("300.0", swiped="screen")]))
+
 
 if __name__ == "__main__":
     unittest.main()

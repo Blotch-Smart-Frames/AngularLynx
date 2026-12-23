@@ -437,8 +437,8 @@ Pokédex"), named at launch with `--screen`, as the other harnesses name
 theirs. `--blank` has the probe measure how much of the list is blank in
 each swipe ([`SPEC.md`](SPEC.md), "Blank"), as columns after the usual ones
 (`ios_scroll.BLANK_FIELDS`), so these runs go to CSVs of their own,
-`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page doesn't
-chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
+`blank-<variant>-<date>-<rival>.csv`, which the Benchmarks page charts under
+"Scrolling while the app is busy" and `summarize.py` tables per screen. The apps are the Pokédex builds, as in step 5, since the screen is
 named at launch, but with the rival these runs compare (ReactLynx below, or
 any other app, built as step 5 builds it).
 
@@ -463,7 +463,10 @@ If the phone gets hot all the same, or doesn't cool, the run closes its app
 and the session ends there. Let the phone cool, then run the same command
 again: it carries on from the runs in the session's folder. Each app's runs
 end once the median time blank a swipe (or a busy launch's first row) settles,
-within `--blank-runs` (4 to 6 of each screen).
+within `--blank-runs` (4 to 6 of each screen). The results of 23 December are
+three runs of each screen in three apps (`--apps
+angular-lynx,react-lynx,react-native --blank-runs=3:3 --blank-turn=1`), which
+took 104 minutes, most of it rest.
 
 The same by hand, two apps at a time:
 

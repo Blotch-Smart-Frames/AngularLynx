@@ -56,7 +56,17 @@ def percentile(values, p):
 
 # fast_fps is android_scroll.py's (the first 400 ms of each swipe), and
 # cpu_ms ios_scroll.py's: a table leaves out a column no run has.
-SCROLL_METRICS = ["hitch_ratio", "fps", "fast_fps", "cpu_ms_per_swipe", "memory_mb"]
+# blank_ms_per_swipe and first_row_ms are the busy Pokédex's (ios_scroll.py
+# --blank, ios_session.py's blank).
+SCROLL_METRICS = [
+    "blank_ms_per_swipe",
+    "first_row_ms",
+    "hitch_ratio",
+    "fps",
+    "fast_fps",
+    "cpu_ms_per_swipe",
+    "memory_mb",
+]
 
 
 # The scroll tables' titles. The second is for iOS runs whose CPU time and
@@ -70,19 +80,24 @@ UNTAGGED = "Scrolling, without a swiped column (its CPU and memory can count XCT
 
 def scroll_title(rows):
     """The table a scroll CSV's runs go in. Android's has no cpu_ms column,
-    and its adb swipes read nothing from the app."""
+    and its adb swipes read nothing from the app. A busy Pokédex's runs name
+    their screen, and each screen measures something else, so each gets a
+    table of its own."""
+    if rows[0].get("screen"):
+        return f"Scrolling, {rows[0]['screen']}"
     return UNTAGGED if "cpu_ms" in rows[0] and not rows[0].get("swiped") else SCROLLING
 
 
 def scroll_runs(rows):
-    """Each launch's swipes, added up as the website does."""
+    """Each launch's swipes, added up as the website does, with the launch's
+    run and timestamp."""
     runs = defaultdict(list)
     for row in rows:
         if row.get("scroll_ms"):
             # Run numbers start again at 1 each time ios_scroll.py appends to
             # a CSV; a launch's swipes all share its timestamp.
             runs[(row["app"], row["run"], row["timestamp"])].append(row)
-    for (app, _, _), swipes in runs.items():
+    for launch, swipes in runs.items():
         # Each metric over the swipes that have it: a swipe the result bundle
         # gave no value for is left out of that metric, not counted as 0.
         def having(column):
@@ -94,9 +109,12 @@ def scroll_runs(rows):
             return sum(weight(s) for s in measured) / seconds if measured else None
 
         cpu = having("cpu_ms")
+        blank = having("blank_ms")
         fast = sorted(float(s["fast_fps"]) for s in having("fast_fps"))
         last = max(swipes, key=lambda s: int(s["swipe"]))
-        yield app, {
+        yield launch, {
+            "blank_ms_per_swipe": sum(float(s["blank_ms"]) for s in blank) / len(blank) if blank else None,
+            "first_row_ms": float(last["first_row_ms"]) if last.get("first_row_ms") else None,
             "hitch_ratio": per_second("hitch_ms", lambda s: float(s["hitch_ms"])),
             "fps": per_second("fps", lambda s: float(s["fps"]) * float(s["scroll_ms"]) / 1000),
             "fast_fps": percentile(fast, 0.5) if fast else None,
@@ -163,6 +181,9 @@ def main(paths):
     scrolls = {
         title: (defaultdict(lambda: defaultdict(list)), [], defaultdict(int)) for title in (SCROLLING, UNTAGGED)
     }
+    # A session of every app writes AngularLynx's launches in each other app's
+    # CSV, so each is counted once.
+    counted = set()
     for path in paths:
         with open(path, newline="") as file:
             rows = list(csv.DictReader(file))
@@ -170,8 +191,15 @@ def main(paths):
             rows_table(rows)
             continue
         if rows and "swipe" in rows[0]:
-            samples, order, scroll_launches = scrolls[scroll_title(rows)]
-            for app, values in scroll_runs(rows):
+            title = scroll_title(rows)
+            samples, order, scroll_launches = scrolls.setdefault(
+                title, (defaultdict(lambda: defaultdict(list)), [], defaultdict(int))
+            )
+            for launched, values in scroll_runs(rows):
+                if (title, launched) in counted:
+                    continue
+                counted.add((title, launched))
+                app = launched[0]
                 if app not in order:
                     order.append(app)
                 scroll_launches[app] += 1
@@ -216,11 +244,12 @@ def main(paths):
         metrics = [
             m
             for m in metrics
-            if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe") or any(samples[app][m] for app in order)
+            if m not in ("mount_ms", "fast_fps", "cpu_ms_per_swipe", "blank_ms_per_swipe", "first_row_ms")
+            or any(samples[app][m] for app in order)
         ]
-        # The app-swiped table says what it is even alone, since its numbers
-        # may be read beside a later run's.
-        if several or title == UNTAGGED:
+        # The app-swiped table and a busy screen's say what they are even
+        # alone, since their numbers may be read beside another run's.
+        if several or title not in ("Launches", SCROLLING):
             print(f"\n{title}\n")
         table(order, samples, metrics, failed, runs)
 

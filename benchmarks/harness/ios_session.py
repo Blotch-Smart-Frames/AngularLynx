@@ -85,7 +85,10 @@ CSVs:
   the Benchmarks page reads them: launch-<date>-<rival>.csv,
   mount-<date>-<kind>-<count>-<rival>.csv, rows-<date>-<rival>.csv and
   scroll-<date>-<rival>.csv. The columns are the old harnesses'
-  (ios_launch.FIELDS, ios_scroll.FIELDS), and ROWS_FIELDS for the rows.
+  (ios_launch.FIELDS, ios_scroll.FIELDS), and ROWS_FIELDS for the rows. The
+  busy Pokédex's scroll runs (--measures blank, left out by default as they
+  heat the phone) go the same way: blank-<variant>.csv, exported as
+  blank-<variant>-<date>-<rival>.csv.
 
 With --simulator, --device is a booted Simulator: the builds are the
 Simulator's (build --simulator), each launch is `simctl launch` (which hands

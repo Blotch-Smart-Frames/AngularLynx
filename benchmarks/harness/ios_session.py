@@ -328,6 +328,18 @@ class Measure:
         self.done = stable(self.samples, before, self.runs, self.minimum, self.maximum, tolerance)
 
 
+def measures_problem(measures):
+    """Why a session can't make these measures together, or None."""
+    unknown = set(measures) - {"launch", "mount", "rows", "scroll", "blank"}
+    if unknown:
+        return f"unknown measures: {', '.join(sorted(unknown))}"
+    if "blank" in measures and set(measures) != {"blank"}:
+        # Only the UI test can rest the phone (a phone left alone locks
+        # itself), so a launch after a busy run would start on its heat.
+        return "blank heats the phone, so it needs a session of its own: run it by itself"
+    return None
+
+
 def benchmark_processes(processes):
     """The benchmark apps' processes in devicectl's list: every build is a
     pokedex.app."""
@@ -1847,9 +1859,9 @@ def main():
         return
 
     measures = (args.measures or ("launch,mount,rows" if args.simulator else "launch,mount,rows,scroll")).split(",")
-    unknown = set(measures) - {"launch", "mount", "rows", "scroll", "blank"}
-    if unknown:
-        parser.error(f"unknown measures: {', '.join(sorted(unknown))}")
+    problem = measures_problem(measures)
+    if problem:
+        parser.error(problem)
     if not args.out_dir:
         args.out_dir = os.path.join(HERE, "..", "results", "ios-simulator" if args.simulator else "ios")
     screens = parse_screens(args.screens, args.simulator)
@@ -1878,6 +1890,8 @@ def main():
     # Before anything changes the phone or the exports: a session that
     # isn't this phone's to carry on stops here, with both as they were.
     session.resume(plans)
+    if "blank" not in measures and session.rest_left():
+        raise SystemExit(f"the phone rests for {session.rest_left()} s more after its last busy run: start again then")
     started = time.monotonic()
     try:
         if set(SCROLL_KINDS) & set(measures) or not args.simulator:

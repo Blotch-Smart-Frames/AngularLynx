@@ -901,6 +901,12 @@ class BlankTest(unittest.TestCase):
         swipe = {"duration_ms": 2500, "blank_ms": 40, "blank_max_pct": 12, "blank_mean_pct": 1}
         return {"token": token, "start_ns": 1, "first_row_ns": 300_000_001, "swipes": [swipe] * swipes}
 
+    def test_busy_runs_need_a_session_of_their_own(self):
+        self.assertIsNone(ios_session.measures_problem(["blank"]))
+        self.assertIsNone(ios_session.measures_problem(["launch", "mount", "rows", "scroll"]))
+        self.assertIn("by itself", ios_session.measures_problem(["blank", "mount"]))
+        self.assertIn("unknown measures: tap", ios_session.measures_problem(["tap"]))
+
     def test_every_app_makes_the_three(self):
         plans = ios_session.plan(["flutter"], [], ("blank",), {"blank": (4, 6)}, {"blank": 2})
         self.assertEqual(

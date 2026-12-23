@@ -224,17 +224,21 @@ On the iOS Simulator, that change cut the instructions AngularLynx runs per swip
 
 ### Responding to a tap
 
-<Accordion heading="responding-to-a-tap" title="Every tap, AngularLynx against ReactLynx">
+<Accordion heading="responding-to-a-tap" title="Every tap, AngularLynx against ReactLynx and React Native">
 
-The times below run from the finger lifting to the first frame that can show the change. iOS puts that frame on the screen one frame (17 ms) later.
+The times below run from the finger lifting to the first frame that can show the change. In November's check of AngularLynx and ReactLynx, iOS put that frame on the screen one frame (17 ms) later. React Native and the December runs weren't checked.
 
 - **AngularLynx has a tap's change ready for the next frame,** about 17 ms after the finger lifts.
 - **ReactLynx takes a frame more (34 ms) with its default handlers.** They run on the [background thread](/guide/glossary#background-thread).
 - **With [main-thread](/guide/glossary#main-thread) handlers, ReactLynx takes the same 17 ms.**
-- **Updating rows takes the same time in both.** One row of 1,000 takes about 50 ms, and every 10th row 75 ms. Every row takes 185 to 200 ms.
+- **React Native takes a frame more (34 ms), like ReactLynx's default handlers.** Its handlers run on its JavaScript thread, off the UI thread.
+- **Updating rows takes the same time in AngularLynx and ReactLynx.** One row of 1,000 takes about 50 ms, and every 10th row 75 ms. Every row takes 185 to 200 ms.
+- **React Native takes longer to update rows:** about 75 ms for one row, 100 ms for every 10th row and 290 ms for every row, against AngularLynx's 50, 75 and 190 ms in the same session.
 - **A busy handler holds up AngularLynx's animations.** A handler that spends 50 ms busy kept a sliding box still for 6 frames. AngularLynx runs every handler on the main thread, beside Lynx's animations (see [Threads](/guide/concepts/threads#event-handlers)).
 - **ReactLynx's default handler doesn't hold them up:** its box kept moving. With main-thread handlers, ReactLynx's box stood still for 5 frames.
-- **[XCTest](/guide/glossary#xctest)'s first tap changes both apps' Pokédex at the same time,** a median of about 1.07 s after launch in AngularLynx and 1.06 s in ReactLynx. Both have its change ready within two frames of the tap. That's long after either app could answer: the first tap benchmark now has the app tap itself from launch instead (see "How a tap is timed" below), and hasn't run on the iPhone that way yet.
+- **Nor does React Native's:** its box kept moving too, since its handler is busy on the JavaScript thread.
+- **[XCTest](/guide/glossary#xctest)'s first tap changes both apps' Pokédex at the same time,** a median of about 1.07 s after launch in AngularLynx and 1.06 s in ReactLynx. Both have its change ready within two frames of the tap. That's long after either app could answer, so the first tap benchmark now has the app tap itself from launch (see "How a tap is timed" below). AngularLynx and ReactLynx haven't run it that way against each other on the iPhone yet ([#1642](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1642)).
+- **Tapping itself, React Native answered its first tap sooner than AngularLynx,** a median of about 305 ms after launch against 468 ms. AngularLynx was fully drawn sooner (160 ms against 199 ms), but its heart first changed about 300 ms after that, as both Lynx apps' did on the Simulator, with up to 6 taps unanswered first (the probe can't tell which tap a change answers). React Native's changed about 100 ms after it was drawn, with up to 3 in all but one launch.
 - **On 15 December, XCTest tapped AngularLynx about 450 ms later.** The app wasn't slower: XCTest waited for the iPhone's home indicator, which spent half a second changing color after AngularLynx's dark launch screen (see "How a tap is timed" below).
 
 How soon each app shows what a tap changed. Each benchmark is a screen built into both apps, launched in turn, and tapped by an [XCTest](https://developer.apple.com/documentation/xctest) UI test bundle (the **tapper**).
@@ -244,7 +248,7 @@ How soon each app shows what a tap changed. Each benchmark is a screen built int
 - **Busy:** the tap screen, plus a small box that slides back and forth forever. Its button spends 50 ms busy on its handler's thread before it counts the tap. It shows what a busy handler costs a running animation: how many frames the box stood still.
 - **First tap:** the Pokédex's first row's heart, tapped every 50 ms from launch. It times the process starting to the first change a tap made.
 
-ReactLynx builds the tap, update and busy screens twice, and the Pokédex for the first tap. One build uses its default tap handler, which runs on the background thread. The other uses a main-thread handler that sets the elements itself.
+React Native's screens are in its Pokédex app, built with its own `Pressable` and `ScrollView`. ReactLynx builds the tap, update and busy screens twice, and the Pokédex for the first tap. One build uses its default tap handler, which runs on the background thread. The other uses a main-thread handler that sets the elements itself.
 
 :::details How a tap is timed
 
@@ -256,14 +260,15 @@ ReactLynx builds the tap, update and busy screens twice, and the Pokédex for th
 - **Taps from outside the app can't come sooner.** On the Simulator, none reached either Lynx app until 350 to 450 ms after it was drawn, however early they were sent.
 - **So the app taps itself for the first tap.** The probe makes the touches inside the app, from its first window on, and hands them to UIKit as it hands it a finger's. On the Simulator, both Lynx apps answered their first about 290 ms after they were drawn, as soon as the heart was on screen.
 - **The first tap starts with no favorites.** The Pokédex draws its rows before it reads the favorites it saved, then redraws a saved heart, a change no tap made. So the probe removes the saved favorites before the app starts.
+- **For the first tap, only the heart's label counts as a change.** The other screens' taps are timed by their boxes' colors. Another label changes as React Native's Pokédex starts. When the probe counted every label, that put React Native's first change before the Pokédex was even fully drawn.
 - **The other screens are tapped by XCTest,** from 3 to 5 s after launch, once everything on the screen has settled. XCTest also waits for the home screen to settle. When an app's first screen is lighter or darker than its launch screen, the home indicator at the bottom of the screen changes color over half a second, and XCTest waits for that too. iOS keeps each app's launch screen even after it's reinstalled, so on the dark-mode iPhone the wait once fell on AngularLynx and not on ReactLynx. Both Lynx apps now launch on a white screen in dark mode too, since their Pokédex is always light.
 - **Each number is a median, with its p90,** of the taps an app answered. Each cell says how many taps that was, and how many the app never answered.
 - **The apps alternate launch by launch** (A B, B A…), 10 launches each per screen.
 - **The tap, update and busy screens get 12 taps a launch,** and every tap is in the CSVs.
-- **The first tap taps 60 times a launch,** 50 ms apart. Its CSV has one row per launch. The December runs' first taps were XCTest's: 10 a launch, about 0.6 s apart.
+- **The first tap taps 60 times a launch,** 50 ms apart. Its CSV has one row per launch. The 16 December session's first taps were XCTest's: 10 a launch, about 0.6 s apart. The table says which each row's were.
 - **XCTest skips a tap** when the app isn't in front or a notification is showing, so it never taps the home screen.
 
-The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are. That check wasn't repeated for the December runs.
+The probe was checked against the frames iOS showed, in AngularLynx and ReactLynx on the iPhone 14 Pro on 2026-11-29. In both, a tap's change reached the screen exactly one frame (16.7 ms) after the probe's frame. So the times compare the apps as they are. That check wasn't repeated for the December runs, and hasn't been made for React Native.
 
 :::
 
@@ -287,7 +292,7 @@ The same, and how many frames the sliding box stood still in the half second aft
 
 **First tap**
 
-From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn. The phone was charging, from 60% to 72%, through the 16 December session, which slows launches, so these times don't compare with the launches above. It affected both apps alike, since they took turns.
+From the process starting to the first change a tap made, beside the time the Pokédex was fully drawn. The phone was charging, from 60% to 72%, through the 16 December session, which slows launches, so these times don't compare with the launches above. It affected both apps alike, since they took turns. React Native's session, on 23 December, ran at 84% to 87%, not charging, and with the apps tapping themselves, so compare its times only with AngularLynx's from the same session.
 
 <FirstTapTable />
 

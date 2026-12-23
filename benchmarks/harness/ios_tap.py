@@ -114,8 +114,12 @@ PLANS = {
     "tap": (3, 12, 1, 20),
     # Longer to start: the first launch after an install can still be
     # building the 1,000 rows three seconds in, and a lost first tap would
-    # leave the run without its buttons' order.
-    "update": (5, 12, 1, 22),
+    # leave the run without its buttons' order. Recorded long enough for
+    # React Native's taps: before each one XCTest reads the app's
+    # accessibility tree, and React Native's 1,000 rows take it about 1.85 s
+    # a tap (AngularLynx's 1.35 s), so in 22 s Instruments ended the app
+    # before its last two or three.
+    "update": (5, 12, 1, 32),
     # 1.37 s apart, out of step with the box's 1 s legs: taps a whole second
     # apart would land at the same point of its path every time, so anything
     # the animation does there of its own (a turn) would fall after every tap

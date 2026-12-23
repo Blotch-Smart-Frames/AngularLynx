@@ -341,10 +341,13 @@ python3 harness/summarize.py results/ios/scroll-*.csv
 #    step 5. The scroll test's runner comes off first, to leave room for the
 #    tapper's under the free team's three apps; step 5 left a benchmark app
 #    on, which keeps the team trusted meanwhile. Turn on Do Not Disturb
-#    first: a notification banner that drops in can take a tap (SPEC.md)
+#    first: a notification banner that drops in can take a tap (SPEC.md).
+#    React Native needs `expo prebuild` with com.angularlynx.bench.rival
+#    first, as in step 5
 xcrun devicectl device uninstall app --device <UDID> com.angularlynx.bench.scroll.xctrunner
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --runs 10
 python3 harness/ios_tap_session.py --device <UDID> --rival react-lynx --handler main-thread --runs 10
+python3 harness/ios_tap_session.py --device <UDID> --rival react-native --runs 10
 python3 harness/summarize_taps.py results/ios/tap-*.csv results/ios/update-*.csv results/ios/busy-*.csv results/ios/first-tap-*.csv
 
 # 8. The probe's frames against the frames iOS showed (SPEC.md, "Probe"): one

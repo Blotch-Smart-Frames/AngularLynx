@@ -58,8 +58,12 @@
 // - a layer's background color set to one of the sentinel colors below
 //   (CALayer is where UIKit, Lynx and React Native all end up setting a
 //   view's background);
-// - a view's accessibility label changing from one text to another (the
-//   Pokédex's heart: "Add to favorites" becomes "Remove from favorites").
+// - a view's accessibility label changing from one of the Pokédex's heart's
+//   two labels to the other ("Add to favorites" becomes "Remove from
+//   favorites", and back). Only those: counting any label that changed put
+//   React Native's first tap about 20 ms before its Pokédex was fully
+//   drawn, and with the heart's alone its first change came about 125 ms
+//   later, so some other label changes there as the app starts.
 //
 // Watching UIKit means the time includes everything each framework does
 // between a touch and the native view: its threads, its handlers, its diff
@@ -259,11 +263,16 @@ static void BenchProbeWatchBackgrounds(void) {
       [CALayer class], @selector(setBackgroundColor:), (IMP)BenchProbeSetBackgroundColor);
 }
 
+// The heart's two labels (see "watched properties" above).
+static BOOL BenchProbeIsHeartLabel(NSString *label) {
+  return [label isEqualToString:@"Add to favorites"] || [label isEqualToString:@"Remove from favorites"];
+}
+
 static void (*BenchProbeOriginalSetAccessibilityLabel)(id, SEL, NSString *);
 static void BenchProbeSetAccessibilityLabel(id self, SEL _cmd, NSString *label) {
   NSString *before = [self accessibilityLabel];
   BenchProbeOriginalSetAccessibilityLabel(self, _cmd, label);
-  if (before.length > 0 && label.length > 0 && ![before isEqualToString:label]) {
+  if (BenchProbeIsHeartLabel(before) && BenchProbeIsHeartLabel(label) && ![before isEqualToString:label]) {
     BenchProbeNoteChange();
   }
 }
@@ -994,9 +1003,11 @@ static void BenchScreenUpdateGlobalProps(id self, SEL _cmd, id data) {
 // each launch the same, as no favorite: the Pokédex draws its rows before it
 // has read the favorites it saved, then redraws a saved heart, and that
 // change, made by no tap, would count as the first tap's answer (the taps
-// from outside came after it). So the probe removes the Lynx apps' saved
-// favorites first: the `favorites` key of the shell's LocalStorageModule's
-// suite, which both keep them in (benchmarks/SPEC.md, "first tap").
+// from outside came after it). So the probe removes the saved favorites
+// first: the Lynx apps' `favorites` key of the shell's LocalStorageModule's
+// suite, which both keep them in, and the React Native apps' `favorites`
+// key of AsyncStorage, which Zustand's persist reads back after the first
+// render (benchmarks/SPEC.md, "first tap").
 
 typedef struct __IOHIDEvent *BenchTapHIDEvent;
 
@@ -1170,6 +1181,34 @@ static BOOL BenchTapAvailable(void) {
   return [UIApplication instancesRespondToSelector:@selector(_touchesEvent)];
 }
 
+// The React Native apps' saved favorites: the `favorites` key of
+// AsyncStorage's manifest (@react-native-async-storage 2.x's
+// RNCAsyncStorage.mm), in Application Support/<bundle ID>/
+// RCTAsyncLocalStorage_V1/manifest.json. Taken out of the manifest, the key
+// reads as never set, even for a value over AsyncStorage's 1 KB inline
+// limit, which it keeps in a file of its own that only the manifest's key
+// points to. An app with no manifest (a Lynx app, or a fresh install) has
+// nothing to remove, and one that isn't a JSON object AsyncStorage starts
+// afresh itself. Returns NO if favorites may still be saved.
+static BOOL BenchTapRemoveAsyncStorageFavorites(void) {
+  NSString *support =
+      NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES).firstObject;
+  NSString *bundle = [[NSBundle mainBundle] bundleIdentifier];
+  if (support == nil || bundle == nil) return NO;
+  NSString *path = [[[support stringByAppendingPathComponent:bundle]
+      stringByAppendingPathComponent:@"RCTAsyncLocalStorage_V1"] stringByAppendingPathComponent:@"manifest.json"];
+  if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return YES;
+  NSData *data = [NSData dataWithContentsOfFile:path];
+  if (data == nil) return NO;
+  id manifest = [NSJSONSerialization JSONObjectWithData:data options:NSJSONReadingMutableContainers error:nil];
+  if (![manifest isKindOfClass:[NSMutableDictionary class]] || manifest[@"favorites"] == nil) return YES;
+  [manifest removeObjectForKey:@"favorites"];
+  NSData *written = [NSJSONSerialization dataWithJSONObject:manifest options:0 error:nil];
+  // Atomically, so a launch that ends here can't leave AsyncStorage half a
+  // manifest, which it would throw away whole.
+  return written != nil && [written writeToFile:path atomically:YES];
+}
+
 @interface BenchTap : NSObject
 @end
 
@@ -1190,6 +1229,13 @@ static BOOL BenchTapAvailable(void) {
   BenchTapPoint = CGPointMake(x, y);
   // Before the app's code reads them (see above).
   [[[NSUserDefaults alloc] initWithSuiteName:@"dev.angularlynx.storage"] removeObjectForKey:@"favorites"];
+  if (!BenchTapRemoveAsyncStorageFavorites()) {
+    // No taps rather than doubtful ones: a saved heart's redraw would pass
+    // for the first tap's answer, while the harness records a launch no
+    // touch reached as an error, which no summary counts.
+    os_log_error(BenchTapLog, "no taps: couldn't remove AsyncStorage's saved favorites");
+    return;
+  }
   const char *count = getenv("BENCH_TAP_COUNT");
   const char *interval = getenv("BENCH_TAP_INTERVAL");
   BenchTapLeft = count ? (NSUInteger)MAX(1, atoi(count)) : 60;

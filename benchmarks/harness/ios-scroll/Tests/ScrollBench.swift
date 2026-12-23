@@ -24,6 +24,9 @@ import XCTest
 /// - `BENCH_COOL`: seconds to wait, before the app opens, for the phone to
 ///   cool to its nominal thermal state (default 0, no check). The run then
 ///   also ends, with its app, as soon as the phone gets hot (tooHot)
+/// - `BENCH_REST`: seconds to wait first however cool the phone is (default
+///   0; needs `BENCH_COOL`): a rest after a busy run. It's the runner that
+///   waits, not the Mac, since a phone left alone locks itself
 /// - `BENCH_SCROLL_CHECK`: 1 to launch the app with it, so the probe
 ///   signposts a UIScrollView's scrolling as Flutter's app signposts its own,
 ///   and each swipe is measured both ways (`ios_scroll.py --check`)
@@ -36,7 +39,8 @@ final class ScrollBench: XCTestCase {
 
     // Before the app opens: a busy app is what heats the phone.
     let cool = Double(environment["BENCH_COOL"] ?? "") ?? 0
-    if cool > 0 { try Self.waitToCool(for: cool) }
+    let rest = Double(environment["BENCH_REST"] ?? "") ?? 0
+    if cool > 0 { try Self.waitToCool(for: cool, after: rest) }
 
     // The run's conditions, read on the phone, for the CSV. ios_scroll.py
     // picks this line out of xcodebuild's output.
@@ -177,11 +181,13 @@ final class ScrollBench: XCTestCase {
     "BENCH_TOO_HOT the phone was \(thermalState()) \(when)"
   }
 
-  /// Waits, with no app open, until the phone is at its nominal thermal
-  /// state. Fails if it's hot, or still warm after `seconds`.
-  static func waitToCool(for seconds: Double) throws {
-    let deadline = Date().addingTimeInterval(seconds)
-    while ProcessInfo.processInfo.thermalState != .nominal {
+  /// Waits `rest` seconds with no app open, then until the phone is at its
+  /// nominal thermal state. Fails if it's hot, or still warm `seconds` after
+  /// the rest.
+  static func waitToCool(for seconds: Double, after rest: Double) throws {
+    let rested = Date().addingTimeInterval(rest)
+    let deadline = rested.addingTimeInterval(seconds)
+    while Date() < rested || ProcessInfo.processInfo.thermalState != .nominal {
       if tooHot() || Date() > deadline {
         throw NSError(
           domain: "ScrollBench", code: 1,

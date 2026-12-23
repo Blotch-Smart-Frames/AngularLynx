@@ -944,6 +944,26 @@ class BlankTest(unittest.TestCase):
         self.assertEqual(device.scroll.call_args.args[3]["BENCH_COOL"], str(ios_session.BLANK_COOL))
         device.close_benchmark.assert_called_once_with()
 
+    def test_the_phone_rests_after_a_busy_run_but_not_an_idle_one(self):
+        device = mock.Mock()
+        device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "9.0"}], "Nominal")
+        device.blank_report.side_effect = lambda _: self.report(device.scroll.call_args.args[3]["BENCH_BLANK"], 2)
+        session = self.session(device)
+        with mock.patch.object(ios_session.time, "monotonic", side_effect=[1000, 1060]):
+            for variant in ("idle", "busy", "idle"):
+                session.run_scrolls(self.measure(variant))
+        rests = [call.args[3]["BENCH_REST"] for call in device.scroll.call_args_list]
+        self.assertEqual(rests, ["0", "0", str(ios_session.BLANK_REST - 60)])
+
+    def test_a_failed_busy_run_closes_its_app_and_rests_the_phone_too(self):
+        device = mock.Mock()
+        device.scroll.side_effect = RuntimeError("the UI test failed")
+        session = self.session(device)
+        with self.assertRaises(SystemExit):
+            session.run_scrolls(self.measure("busy"))
+        self.assertEqual(device.close_benchmark.call_count, ios_session.FAILURES_IN_A_ROW)
+        self.assertGreater(int(device.scroll.call_args.args[3]["BENCH_REST"]), 0)
+
     def test_a_hot_phone_ends_the_session_at_once(self):
         device = mock.Mock()
         device.scroll.side_effect = ios_session.ios_scroll.TooHot("the phone was Serious during the run")

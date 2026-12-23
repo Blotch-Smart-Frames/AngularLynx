@@ -100,6 +100,7 @@ import csv
 import datetime
 import glob
 import json
+import math
 import os
 import plistlib
 import shutil
@@ -197,6 +198,9 @@ NO_BLANK_APPS = ["flutter"]
 # hot one's CPU: without the wait, each app would start on the heat of the one
 # before. A session ends when the phone gets hot all the same.
 BLANK_COOL = 1200
+# Seconds the phone rests after a busy run, its app closed, before any other
+# run: a phone that reads nominal again can still be warm inside.
+BLANK_REST = 300
 # The measures made with the scroll test, whose launch allows the local
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
@@ -992,6 +996,27 @@ class Session:
             )
         measure.finish_turn(before, self.args.tolerance)
 
+    # When the last busy run's app was closed (time.monotonic()), for the rest
+    # after it; None before the first.
+    busy_ended = None
+
+    def rest_left(self):
+        """Seconds of BLANK_REST still to go before the next run."""
+        if self.busy_ended is None:
+            return 0
+        return max(0, math.ceil(self.busy_ended + BLANK_REST - time.monotonic()))
+
+    def end_busy(self, measure):
+        """Closes a busy Pokédex's app, and starts the phone's rest. After a
+        run that failed too, whose app would stay busy through the rest."""
+        try:
+            self.device.close_benchmark()
+        except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+            # The next run's launch ends it anyway, only later.
+            print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
+        if measure.variant != "idle":
+            self.busy_ended = time.monotonic()
+
     def run_scrolls(self, measure):
         """A turn of scroll runs, each a launch and its swipes (ios_scroll):
         the plain Pokédex's, or a busy one's, whose rows also have what the
@@ -1008,6 +1033,7 @@ class Session:
             if blank:
                 token = uuid.uuid4().hex
                 app_env = {"BENCH_SCREEN": measure.screen, "BENCH_BLANK": token, "BENCH_COOL": str(BLANK_COOL)}
+                app_env["BENCH_REST"] = str(self.rest_left())
                 if measure.variant in BLANK_SETTLE:
                     app_env["BENCH_SETTLE"] = str(BLANK_SETTLE[measure.variant])
                 row["screen"] = measure.screen
@@ -1018,6 +1044,8 @@ class Session:
                 # swipe (Flutter's from before it signposted its scrolling,
                 # #1624) would otherwise end the session at its first turn,
                 # with the other apps' and its own launches still to make.
+                if blank:
+                    self.end_busy(measure)
                 measure.no_scroll += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
                 if measure.no_scroll >= FAILURES_IN_A_ROW:
@@ -1033,9 +1061,13 @@ class Session:
                 continue
             except ios_scroll.TooHot as error:
                 # Not tried again: the phone comes first, and what it would
-                # measure while iOS slows it down isn't the app's.
+                # measure while iOS slows it down isn't the app's. (The UI
+                # test closes the app itself.)
+                self.end_busy(measure)
                 raise SystemExit(f"{measure.app} {measure.name}: {error}: ending the session")
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
+                if blank:
+                    self.end_busy(measure)
                 self.failures += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
                 if self.failures >= FAILURES_IN_A_ROW:
@@ -1048,11 +1080,7 @@ class Session:
             if blank:
                 if measure.app not in NO_BLANK_APPS:
                     report = self.device.blank_report(bundle_id)
-                try:
-                    self.device.close_benchmark()
-                except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-                    # The next run's launch ends it anyway, only later.
-                    print(f"{measure.app}: couldn't close the app: {error}", file=sys.stderr, flush=True)
+                self.end_busy(measure)
             if blank and measure.app not in NO_BLANK_APPS:
                 cells, run_cells, problem = ios_scroll.blank_values(report, token, len(swipes))
                 row.update(run_cells)

@@ -267,7 +267,7 @@ class NoScroll(RuntimeError):
 # row measures. BENCH_SETTLE, the runner's wait before the swipes, isn't
 # one: a TEST_RUNNER_BENCH_SETTLE exported in the shell still reaches it, as
 # the only way to lengthen an ios_session.py run's wait.
-RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_COOL"]
+RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_COOL", "BENCH_REST"]
 
 
 class TooHot(RuntimeError):

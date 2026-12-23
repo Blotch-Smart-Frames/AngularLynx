@@ -442,6 +442,31 @@ chart yet. The apps are the Pokédex builds, as in step 5, since the screen is
 named at launch, but with the rival these runs compare (ReactLynx below, or
 any other app, built as step 5 builds it).
 
+On the iPhone, `ios_session.py` makes these runs for every app in one
+session, taking turns as its other measures do:
+
+```sh
+python3 harness/ios_session.py run --device <UDID> --builds <folder> --measures blank
+```
+
+It's left out of the default measures, since a busy thread heats the phone,
+and iOS slows a hot phone's CPU. On 23 December, two apps' turns took an
+iPhone 14 Pro from nominal to serious. So each of these runs:
+
+- waits for the phone to read nominal before it opens the app (`BENCH_COOL`,
+  20 minutes at most)
+- measures five swipes, not ten, and one on a launch that's busy from the start
+- closes its app when it ends
+- leaves the phone to rest for five minutes after a busy run, whatever it reads
+
+If the phone gets hot all the same, or doesn't cool, the run closes its app
+and the session ends there. Let the phone cool, then run the same command
+again: it carries on from the runs in the session's folder. Each app's runs
+end once the median time blank a swipe (or a busy launch's first row) settles,
+within `--blank-runs` (4 to 6 of each screen).
+
+The same by hand, two apps at a time:
+
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
 rival=$(sh harness/build_ios_app.sh react-lynx com.angularlynx.bench.rival)

@@ -1,12 +1,13 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { reportFullyDrawn } from '@blotch/angular-lynx';
+import { timeout } from 'rxjs';
 
 import { type ListEmptyState, PokemonList } from '../components/pokemon-list';
 import { TabScreenFrame } from '../components/tab-screen-frame';
 import { startBusy } from '../data/bench';
 import { pokedexBench } from '../data/bench-screen';
-import { API, PAGE_SIZE } from '../data/config';
+import { API, PAGE_SIZE, TIMEOUT_MS } from '../data/config';
 import {
   type Pokemon,
   type PokemonListResponse,
@@ -103,7 +104,7 @@ export class Pokedex {
       .get<PokemonListResponse>(`${API}/pokemon`, {
         params: { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
       })
-      .pipe(retryTwice())
+      .pipe(timeout(TIMEOUT_MS), retryTwice())
       .subscribe({
         next: (response) => {
           const rows = response.results.map(mapPokemonSummary);

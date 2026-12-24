@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, type Signal, inject, signal } from '@angular/core';
+import { timeout } from 'rxjs';
 
-import { API } from './config';
+import { API, TIMEOUT_MS } from './config';
 import {
   type PokemonDetail,
   type PokemonDetailDto,
@@ -67,7 +68,7 @@ export class PokemonDetails {
     entry.fetching = true;
     this.#http
       .get<PokemonDetailDto>(`${API}/pokemon/${id}`)
-      .pipe(retryTwice())
+      .pipe(timeout(TIMEOUT_MS), retryTwice())
       .subscribe({
         next: (dto) => {
           entry.fetchedAt = Date.now();

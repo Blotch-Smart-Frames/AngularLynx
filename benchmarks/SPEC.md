@@ -340,7 +340,13 @@ after it was fully drawn, the moment `tap()`'s did, so it's iOS that holds
 them back. The probe's taps start with the app's first window, about when
 it's fully drawn, and both Lynx apps' first change on the Simulator came
 about 290 ms after fully drawn, at the first tap whose hit test found the
-heart's view (in AngularLynx; a median of 440 ms after with `tap()`). Before the taps start,
+heart's view (in AngularLynx; a median of 440 ms after with `tap()`). The
+earlier taps found the shell's copy of the launch screen
+(`SplashScreen.swift`), which both apps have over the list as it's drawn:
+UIKit gave it every tap until its 250 ms fade ended (#1660). It now lets
+them through from the start of its fade, so a Lynx app answers once its
+heart is on screen and it has asked for the splash screen to go
+(`hideSplashScreen`). Before the taps start,
 the probe removes the saved favorites, so the heart starts out as no
 favorite: the Pokédex draws its rows before it has read its favorites, then
 redraws a saved heart, a change no tap made that would count as the first

@@ -61,6 +61,12 @@ final class SplashScreen {
   func hide() {
     guard let overlay else { return }
     self.overlay = nil
+    // The app's screen is drawn, and shows through from the fade's first
+    // frame, so touches go to it from here on. UIKit gives a fading view every
+    // touch over it until the fade ends, though its alpha is 0 from the start:
+    // without this, the app didn't answer a tap for a quarter of a second
+    // after its first screen was there to tap.
+    overlay.isUserInteractionEnabled = false
     // Reduce Motion keeps the fade, as UIKit's cross-dissolves do: it moves
     // nothing.
     UIView.animate(

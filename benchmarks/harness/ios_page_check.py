@@ -63,10 +63,9 @@ class FixtureServer:
         self.path = os.path.join(folder, "server.log")
 
     def __enter__(self):
-        self.log = open(self.path, "w")
-        self.process = subprocess.Popen(
-            ["node", SERVER, "--log-pages"], stdout=self.log, stderr=subprocess.STDOUT
-        )
+        # The server has its own copy of the file from here on.
+        with open(self.path, "w") as log:
+            self.process = subprocess.Popen(["node", SERVER, "--log-pages"], stdout=log, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + 10
         while "Fixture server on" not in self.read():
             if self.process.poll() is not None or time.monotonic() > deadline:
@@ -78,7 +77,6 @@ class FixtureServer:
     def __exit__(self, *_):
         self.process.terminate()
         self.process.wait()
-        self.log.close()
 
     def read(self):
         with open(self.path) as file:

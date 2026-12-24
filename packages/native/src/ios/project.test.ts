@@ -2954,6 +2954,26 @@ describe('the Share Extension', () => {
   });
 });
 
+describe("the shell's splash screen", () => {
+  it('lets the app take touches before it starts to fade', () => {
+    // The template itself: the generator copies the file as it is.
+    const splash = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/SplashScreen.swift'),
+      'utf8',
+    );
+    const hide = splash.slice(splash.indexOf('func hide()'));
+    const letsThrough = hide.indexOf(
+      'overlay.isUserInteractionEnabled = false',
+    );
+    // UIKit gives a fading view every touch over it until the fade ends, so
+    // without this the app answered no tap for a quarter of a second.
+    expect(letsThrough).toBeGreaterThan(-1);
+    expect(letsThrough).toBeLessThan(hide.indexOf('UIView.animate('));
+    // Not while the cover is fully up: nobody can see what they'd tap.
+    expect(splash.match(/isUserInteractionEnabled/g)).toHaveLength(1);
+  });
+});
+
 describe('iosGenerator and the photo library', () => {
   let dir: string;
   beforeEach(() => {

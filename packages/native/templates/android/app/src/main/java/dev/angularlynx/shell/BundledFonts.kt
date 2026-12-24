@@ -49,8 +49,8 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     private val replaced = HashSet<String>()
 
     // Counts the LynxViews, so a font that loads after its view has gone
-    // isn't given to the next one, whose app hasn't added it.
-    @Volatile
+    // isn't given to the next one, whose app hasn't added it. Used on the UI
+    // thread.
     private var view = 0
 
     // TypefaceCache calls this under its own lock, and keeps what it returns.
@@ -73,8 +73,12 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
      * Loads the font here, rather than have getTypeface() leave the family to
      * Lynx: until the font arrived, Lynx would draw text in a fallback, which
      * it doesn't always draw again.
+     *
+     * [forView] is what reset() returned for the caller's LynxView. The count
+     * itself could already be the next view's: an activity that's finishing
+     * can still run its app after a new one has started.
      */
-    fun replace(context: LynxContext, family: String, done: (error: String?) -> Unit) {
+    fun replace(context: LynxContext, forView: Int, family: String, done: (error: String?) -> Unit) {
         if (family !in files || SystemFontFamilies.getTypeface(family, Typeface.NORMAL) != null) {
             done(null)
             return
@@ -85,7 +89,7 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
         val sources = context.getFontFace(family)?.src.orEmpty()
             .filter { it.first == FontFace.TYPE.URL }
             .map { it.second }
-        load(context, family, sources.iterator(), view, done)
+        load(context, family, sources.iterator(), forView, done)
     }
 
     // The first source that loads, as for a `src` in CSS. Lynx reports the
@@ -132,13 +136,15 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     /**
      * Puts the packaged fonts back, for a new LynxView: Lynx's cache is the
      * process's, and the app starting in the view hasn't added any font yet.
+     * Returns the view's number, for replace().
      */
-    fun reset() {
+    fun reset(): Int {
         view++
-        if (replaced.isEmpty()) return
+        if (replaced.isEmpty()) return view
         for (family in replaced) TypefaceCache.removePreRegisteredFontCache(family)
         replaced.clear()
         TextRendererCache.cache().clearCache()
+        return view
     }
 
     private fun readList(): Map<String, String> {

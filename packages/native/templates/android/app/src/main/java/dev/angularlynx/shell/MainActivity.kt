@@ -57,6 +57,9 @@ import com.lynx.xelement.XElementBehaviors
 class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private lateinit var lynxView: LynxView
 
+    // This activity's LynxView, as BundledFonts counts them.
+    private var fontsView = 0
+
     // Android's hint that Lynx's engine thread has work coming, given at
     // every touch (EngineThreadHint.kt). Android 12 and later.
     private var engineThreadHint: EngineThreadHint? = null
@@ -549,7 +552,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         }
         // Before the view, whose first text could otherwise be drawn in a font
         // the last one's app added (BundledFonts.kt).
-        (application as ShellApplication).bundledFonts.reset()
+        fontsView = (application as ShellApplication).bundledFonts.reset()
         lynxView = LynxViewBuilder().apply {
             // Lynx's engine thread, which runs the main thread's JavaScript
             // (the whole Angular app), layout and Lynx's animator, gets a
@@ -964,7 +967,8 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
 
     override fun replaceBundledFont(family: String, done: (error: String?) -> Unit) {
-        (application as ShellApplication).bundledFonts.replace(lynxView.lynxContext, family, done)
+        (application as ShellApplication).bundledFonts
+            .replace(lynxView.lynxContext, fontsView, family, done)
     }
 
     override fun startWebAuthSession(url: Uri, callbackScheme: String, done: (WebAuthModule.Result) -> Unit) {

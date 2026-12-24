@@ -17,6 +17,10 @@ import com.lynx.tasm.service.LynxServiceCenter
  * one place guaranteed to run first.
  */
 class ShellApplication : Application() {
+    // MainActivity has it replace a font the app adds under the same name.
+    lateinit var bundledFonts: BundledFonts
+        private set
+
     override fun onCreate() {
         super.onCreate()
 
@@ -49,7 +53,8 @@ class ShellApplication : Application() {
 
         // The app's own fonts, so its first screen is drawn in them
         // (BundledFonts.kt). After the system's, which win a name both have.
-        TypefaceCache.addLazyProvider(BundledFonts(this))
+        bundledFonts = BundledFonts(this)
+        TypefaceCache.addLazyProvider(bundledFonts)
 
         // Lynx's libraries are built for release, where Lynx logs at INFO: a
         // line for every touch, flush, layout, event listener and main-thread

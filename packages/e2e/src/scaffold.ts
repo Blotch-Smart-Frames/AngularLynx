@@ -1,4 +1,5 @@
 import {
+  appendFileSync,
   copyFileSync,
   cpSync,
   existsSync,
@@ -1137,12 +1138,14 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'recycled-list.ts',
     'stick-to-end.ts',
     'display-none.ts',
+    'fonts.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
       path.join(appDir, 'src/app', file),
     );
   }
+  addPackagedFont(appDir);
   provideHttpClientInApp(appDir);
   addEnvironments(appDir);
   // The generated test checks the generated template, which the fixture
@@ -1234,7 +1237,32 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./display-none').then((m) => m.DisplayNoneRoute),
   },
+  {
+    path: 'fonts',
+    loadComponent: () => import('./fonts').then((m) => m.FontsRoute),
+  },
 ];
+`,
+  );
+};
+
+/**
+ * Declares the font fonts.ts replaces, with `@font-face` in src/styles.css:
+ * the build packages only the main bundle's fonts, not a lazy route's.
+ * packaged.ttf has one letter, M, twice as wide as the text's size.
+ */
+const addPackagedFont = (appDir: string) => {
+  copyFileSync(
+    path.join(FIXTURES_DIR, 'packaged.ttf'),
+    path.join(appDir, 'src/packaged.ttf'),
+  );
+  appendFileSync(
+    path.join(appDir, 'src/styles.css'),
+    `
+@font-face {
+  font-family: 'E2E Font';
+  src: url('./packaged.ttf') format('truetype');
+}
 `,
   );
 };

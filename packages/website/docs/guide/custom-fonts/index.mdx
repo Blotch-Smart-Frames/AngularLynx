@@ -109,7 +109,7 @@ export class Greeting {
 - **Text switches when the font arrives.** Until then, text that names the family shows the system font.
 - **Write `src` as a CSS `url()`**, the same value you'd put in `@font-face`.
 - **Repeat calls are safe.** A second call for the same family returns the same promise.
-- **Give it a family name of its own**, not one your `@font-face` rules use or one of Android's, such as `serif` or `monospace`. On Android, the `@font-face` or system font is the one shown.
+- **Give it a family name of its own**, not one your `@font-face` rules use or one of Android's, such as `serif` or `monospace`. With an `@font-face` name, text can stay in the `@font-face` font, even once `addFont()` resolves. Only an Android app from `ng build --platform android` switches, and only for text you show after that. With one of Android's, Android shows its own.
 
 ### Limitations of runtime fonts
 

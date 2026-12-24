@@ -436,12 +436,25 @@ const handlers = {
       lynxApi('accessibilityAnnounce')({ content }, () => resolve()),
     ),
 
-  addFont: (fontFamily: string, src: string): Promise<void> =>
-    new Promise((resolve, reject) =>
+  addFont: async (fontFamily: string, src: string): Promise<void> => {
+    await new Promise<void>((resolve, reject) =>
       lynxApi('addFont')({ 'font-family': fontFamily, src }, (err?: unknown) =>
         err ? reject(err) : resolve(),
       ),
-    ),
+    );
+    // On Android, a font the app also declares with `@font-face` is packaged
+    // in the app, and Lynx asks for the packaged one first. The shell puts the
+    // added one in its place. Only the Android shell has the method: Lynx for
+    // iOS looks at the added font first. A font that doesn't load leaves the
+    // packaged one in place, so it rejects, and a later call can try again.
+    const shell = findModule('native', 'AngularLynxShell');
+    if (typeof shell?.replaceBundledFont !== 'function') return;
+    await new Promise<void>((resolve, reject) =>
+      shell.replaceBundledFont(fontFamily, (error?: string) =>
+        error ? reject(new Error(error)) : resolve(),
+      ),
+    );
+  },
 
   setObserverFrameRate: (options?: ObserverFrameRateOptions): void =>
     lynxApi('setObserverFrameRate')(options),

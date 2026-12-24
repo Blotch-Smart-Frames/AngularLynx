@@ -2,8 +2,15 @@ package dev.angularlynx.shell
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import com.lynx.tasm.LynxSubErrorCode
 import com.lynx.tasm.base.LLog
+import com.lynx.tasm.behavior.LynxContext
+import com.lynx.tasm.behavior.shadow.text.TextRendererCache
 import com.lynx.tasm.behavior.shadow.text.TypefaceCache
+import com.lynx.tasm.fontface.FontFace
+import com.lynx.tasm.fontface.FontFaceManager
 import org.json.JSONArray
 
 /**
@@ -22,6 +29,10 @@ import org.json.JSONArray
  * the bundle. So do all of them in the app `ng serve --platform android` runs,
  * whose bundle comes from the dev server: an ejected project still has the
  * last `ng build`'s files, which can be older.
+ *
+ * Lynx asks its providers before the fonts `lynx.addFont()` adds, and keeps
+ * the first answer, so a font added under one of these names would never
+ * show. replace() puts it in this one's place.
  */
 class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     private val assets = context.applicationContext.assets
@@ -32,6 +43,16 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     // With null for a file Android couldn't read, so it's tried only once.
     private val typefaces = HashMap<String, Typeface?>()
 
+    private val main = Handler(Looper.getMainLooper())
+
+    // The families whose font addFont() has replaced. Used on the UI thread.
+    private val replaced = HashSet<String>()
+
+    // Counts the LynxViews, so a font that loads after its view has gone
+    // isn't given to the next one, whose app hasn't added it. Used on the UI
+    // thread.
+    private var view = 0
+
     // TypefaceCache calls this under its own lock, and keeps what it returns.
     override fun getTypeface(fontFamily: String, style: Int): Typeface? {
         val file = files[fontFamily] ?: return null
@@ -40,6 +61,93 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
         val typeface = typefaces[fontFamily] ?: return null
         // Bold and italic drawn from the one file, as Lynx does for @font-face.
         return Typeface.create(typeface, style)
+    }
+
+    /**
+     * Has text laid out from now on use the font `lynx.addFont()` has just
+     * added for [family], once it's loaded, and then calls [done] with null. If
+     * it doesn't load, the packaged font stays, and [done] gets the reason, so
+     * addFont() can reject. A family with no packaged font is Lynx's alone, and one Android has too stays Android's, which
+     * SystemFontFamilies gives before this class.
+     *
+     * Loads the font here, rather than have getTypeface() leave the family to
+     * Lynx: until the font arrived, Lynx would draw text in a fallback, which
+     * it doesn't always draw again.
+     *
+     * [forView] is what reset() returned for the caller's LynxView. The count
+     * itself could already be the next view's: an activity that's finishing
+     * can still run its app after a new one has started.
+     */
+    fun replace(context: LynxContext, forView: Int, family: String, done: (error: String?) -> Unit) {
+        if (family !in files || SystemFontFamilies.getTypeface(family, Typeface.NORMAL) != null) {
+            done(null)
+            return
+        }
+        // Lynx reads a family's rule once per LynxView. Reading it here, while
+        // addFont()'s is the last one set, keeps the stylesheet's from taking
+        // its place when the first text with a font-family sets them all.
+        val sources = context.getFontFace(family)?.src.orEmpty()
+            .filter { it.first == FontFace.TYPE.URL }
+            .map { it.second }
+        load(context, family, sources.iterator(), forView, done)
+    }
+
+    // The first source that loads, as for a `src` in CSS. Lynx reports the
+    // result on whichever thread loaded it.
+    private fun load(
+        context: LynxContext,
+        family: String,
+        sources: Iterator<String>,
+        forView: Int,
+        done: (error: String?) -> Unit,
+    ) {
+        if (!sources.hasNext()) {
+            done("Couldn't load the font added as $family")
+            return
+        }
+        FontFaceManager.getInstance().prefetchFont(context, sources.next(), null) { code, _ ->
+            if (code == LynxSubErrorCode.E_SUCCESS) {
+                // Typeface.create isn't thread-safe before Android 9, where
+                // Lynx keeps it to the UI thread too.
+                main.post {
+                    if (forView == view) use(context, family)
+                    done(null)
+                }
+            } else {
+                load(context, family, sources, forView, done)
+            }
+        }
+    }
+
+    private fun use(context: LynxContext, family: String) {
+        // Lynx has it from prefetchFont, so this returns it at once.
+        val typeface = FontFaceManager.getInstance()
+            .getTypeface(context, family, Typeface.NORMAL, null) ?: return
+        // Every style, or bold text would still get the packaged font's.
+        for (style in Typeface.NORMAL..Typeface.BOLD_ITALIC) {
+            TypefaceCache.cacheTypeface(family, style, Typeface.create(typeface, style))
+        }
+        // Lynx gives a text the layout of an equal one it has drawn, which
+        // would still be in the packaged font. Cleared on the engine thread,
+        // which lays text out in this shell (MostOnTASM): from here, a text
+        // being laid out in the packaged font could be cached after the clear.
+        // addFont() resolves on that thread too, in a later task.
+        context.runOnTasmThread { TextRendererCache.cache().clearCache() }
+        replaced += family
+    }
+
+    /**
+     * Puts the packaged fonts back, for a new LynxView: Lynx's cache is the
+     * process's, and the app starting in the view hasn't added any font yet.
+     * Returns the view's number, for replace().
+     */
+    fun reset(): Int {
+        view++
+        if (replaced.isEmpty()) return view
+        for (family in replaced) TypefaceCache.removePreRegisteredFontCache(family)
+        replaced.clear()
+        TextRendererCache.cache().clearCache()
+        return view
     }
 
     private fun readList(): Map<String, String> {

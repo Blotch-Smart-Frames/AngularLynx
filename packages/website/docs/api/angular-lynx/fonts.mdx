@@ -54,6 +54,7 @@ Registers a font family with Lynx and resolves when it has loaded.
 
 - **Already loaded:** resolves at once.
 - **Already loading:** returns the same promise, so Lynx loads it only once.
+- **Same name as an `@font-face` font:** use another name if you can. An Android app from `ng build --platform android` replaces the `@font-face` font, for text you show after the promise resolves. On iOS, with `ng serve --platform android`, in Lynx Explorer and in an [ejected](/guide/glossary#eject) Android project from before this, text can stay in the `@font-face` font though the promise resolves.
 - **Failed:** rejects and sets the family's status to `'error'`. Calling again retries.
 - **Outside Lynx:** rejects, such as in unit tests.
 

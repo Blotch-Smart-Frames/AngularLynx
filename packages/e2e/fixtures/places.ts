@@ -1,4 +1,5 @@
 import { Component, inject, Injector, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
   LYNX_ELEMENTS,
   LynxGeolocation,
@@ -33,10 +34,11 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
  *
  * A page of its own, opened from the audio page's "Open places": the pages
  * under the counter page fill CI's 320x640 Android emulator screen.
+ * "Open fonts", beside "Stop places", opens fonts.ts.
  */
 @Component({
   selector: 'app-places',
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS, RouterLink],
   template: `
     <text flatten="false" style="margin-top: 16px;" (bindtap)="startRun()"
       >Run: {{ run() }}</text
@@ -44,9 +46,12 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
     <text flatten="false" style="margin-top: 8px;" (bindtap)="watchArea()"
       >Area: {{ area() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="stop()"
-      >Stop places</text
-    >
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="stop()">Stop places</text>
+      <text flatten="false" style="margin-left: 16px;" routerLink="/fonts"
+        >Open fonts</text
+      >
+    </view>
   `,
 })
 export class PlacesRoute {

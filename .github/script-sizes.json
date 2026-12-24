@@ -3,7 +3,7 @@
     "benchmark app": {
       "dir": "benchmarks/apps/angular-lynx",
       "limits": {
-        "main-thread": { "maximumWarning": "640kB", "maximumError": "650kB" },
+        "main-thread": { "maximumWarning": "635kB", "maximumError": "645kB" },
         "background": { "maximumWarning": "55kB", "maximumError": "60kB" },
         "bundle": { "maximumWarning": "850kB", "maximumError": "860kB" }
       }

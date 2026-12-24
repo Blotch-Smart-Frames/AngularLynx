@@ -396,7 +396,7 @@ describe('templateAttributeValue', () => {
     expect(templateAttributeValue(tag, name, undefined)).toBeUndefined();
   });
 
-  it("reads the list's item counts as LynxList declares them", () => {
+  it("reads the list's numbers as LynxList declares them", () => {
     const inputs = getDirectiveDef(LynxList)!.inputs as Record<
       string,
       [string, number, ((value: unknown) => unknown) | null]
@@ -405,6 +405,11 @@ describe('templateAttributeValue', () => {
       'lower-threshold-item-count',
       'upper-threshold-item-count',
       'preload-buffer-count',
+      'span-count',
+      'initial-scroll-index',
+      'sticky-offset',
+      'layout-id',
+      'experimental-search-ref-anchor-strategy',
     ]) {
       const transform = inputs[name]![2]!;
       for (const value of samples) {

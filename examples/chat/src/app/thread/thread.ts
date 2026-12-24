@@ -510,7 +510,7 @@ export class Thread {
     // A new letter at the bottom (sent, or a reply) scrolls to it. The
     // first scroll, to open on the newest letter, waits for the list's
     // first layout (see laidOut): before it, a native list has no items to
-    // scroll to, and `initial-scroll-index` is read before the rows exist.
+    // scroll to. `initial-scroll-index` opens it there on iOS by itself.
     let count = 0;
     effect(() => {
       const total = this.#letters().length;

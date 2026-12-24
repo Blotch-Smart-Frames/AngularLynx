@@ -20,6 +20,8 @@ import { UiList } from './list';
       [scrollBar]="scrollBar()"
       [nestedScroll]="nestedScroll()"
       [sticky]="sticky()"
+      [spanCount]="spanCount()"
+      [stickyOffset]="stickyOffset()"
       class="bg-card"
       (scrolledToStart)="reached.push('start')"
       (scrolledToEnd)="reached.push('end')"
@@ -36,6 +38,8 @@ class ListHost {
   readonly scrollBar = signal(true);
   readonly nestedScroll = signal(false);
   readonly sticky = signal(false);
+  readonly spanCount = signal(1);
+  readonly stickyOffset = signal(0);
   readonly reached: string[] = [];
 }
 
@@ -51,7 +55,7 @@ const renderList = async () => {
 };
 
 /**
- * The values each boolean reached Lynx with, through `__SetAttribute`.
+ * The values each attribute reached Lynx with, through `__SetAttribute`.
  */
 const watchAttributes = () => {
   const setAttribute = vi.spyOn(lynxMainThread(), '__SetAttribute');
@@ -131,6 +135,21 @@ describe('UiList', () => {
     expect(attributes.last('scroll-bar-enable')).toBe(false);
     expect(attributes.last('enable-nested-scroll')).toBe(true);
     expect(attributes.last('sticky')).toBe(true);
+    attributes.restore();
+  });
+
+  // Lynx's list ignores both as strings, so a grid drew one column (#1682).
+  it('hands Lynx its columns and sticky offset as numbers', async () => {
+    const attributes = watchAttributes();
+    const { host } = await renderList();
+    expect(attributes.last('span-count')).toBe(1);
+    expect(attributes.last('sticky-offset')).toBe(0);
+
+    host.spanCount.set(2);
+    host.stickyOffset.set(40);
+    await waitForUpdate();
+    expect(attributes.last('span-count')).toBe(2);
+    expect(attributes.last('sticky-offset')).toBe(40);
     attributes.restore();
   });
 

@@ -75,10 +75,12 @@ export function itemCountInput(
 
 /**
  * Lets a number attribute also be written as a static attribute,
- * `scroll-event-throttle="50"`, and hands Lynx a number either way. Angular
+ * `scroll-event-throttle="50"`, or an attribute binding,
+ * `[attr.span-count]="2"`, and hands Lynx a number either way. Angular
  * type-checks a static attribute's string against the input, so a `number`
- * input without this would reject it in a strict template. A string that
- * isn't a number is dropped, which leaves Lynx's default.
+ * input without this would reject it in a strict template. And Lynx's list
+ * silently ignores a string: a grid with `span-count="2"` drew one column.
+ * A string that isn't a number is dropped, which leaves Lynx's default.
  */
 // oxlint-disable-next-line func-style, @blotch/no-function-declaration -- Angular's compiler takes a named input transform only as a function declaration (NG1010)
 export function numberInput(
@@ -161,6 +163,11 @@ const OWN_TRANSFORMS: ReadonlyMap<string, OwnTransform> = new Map<
   ['upper-threshold-item-count', own(itemCountInput, 'list')],
   ['lower-threshold-item-count', own(itemCountInput, 'list')],
   ['preload-buffer-count', own(itemCountInput, 'list')],
+  ['span-count', own(numberInput, 'list')],
+  ['initial-scroll-index', own(numberInput, 'list')],
+  ['sticky-offset', own(numberInput, 'list')],
+  ['layout-id', own(numberInput, 'list')],
+  ['experimental-search-ref-anchor-strategy', own(numberInput, 'list')],
   ['item-key', own(itemKeyInput, 'list-item')],
   ['scroll-event-throttle', own(numberInput, 'scroll-view', 'list')],
   ['android-incognito', own(booleanInput, 'input')],

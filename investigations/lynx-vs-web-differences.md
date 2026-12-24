@@ -2537,7 +2537,7 @@ The AngularLynx renderer handles this transparently: `LynxListElement` intercept
 
 ---
 
-## `<list>` ignores an item count given as a string
+## `<list>` ignores a number given as a string
 
 ### What you'd expect
 
@@ -2548,6 +2548,16 @@ The AngularLynx renderer handles this transparently: `LynxListElement` intercept
 Both give Lynx the string `"5"` (Angular stringifies every attribute binding), and Android's list ignores a threshold that isn't a number: `bindscrolltolower` fires only once the very end of the list is on screen. An infinite list that loads its next page from that event runs out of rows on every fling that reaches a page's end, and stops there. On the Pixel 9 Pro Fold the benchmark's Pokédex, whose list bound its threshold as an attribute, stopped short on every third half-screen fling (200 to 500 ms where the others ran 1.46 s), and a list binding a property, `[lower-threshold-item-count]`, never did. The renderer now hands both threshold item counts (`lower-` and `upper-threshold-item-count`) to Lynx as numbers whatever the template gives (`itemCountInput` in `lynx-elements/base.ts`), as it reads `flatten="false"` and `pan-intercept-scope="5"`. Found in November 2026.
 
 `preload-buffer-count` is the same on iOS and Android: Lynx's C++ list takes only a number, and rendered nothing ahead for a string. The renderer hands it over as a number too, since December 2026 (#1672).
+
+So are the list's other numbers. On the iOS Simulator (iPhone 18 Pro, iOS 27.0), each tried as a static attribute, as an `[attr.…]` binding and as a number:
+
+- **`span-count`:** a string `"2"` drew a `flow` list in one column.
+- **`initial-scroll-index`:** a string `"20"` left the list at its first item.
+- **`experimental-search-ref-anchor-strategy`:** with a string `"2"`, a list whose on-screen items were removed jumped to its top, where the number kept its place.
+- **`layout-id`:** a string `"7"` was never reported by `bindlayoutcomplete`. The number is, once: Lynx sets the id back to `-1` after each event.
+- **`sticky-offset`:** iOS pins an item at the right place for a string, as its list view reads the number out of it. But the C++ list, which picks the items that stay pinned, takes only a number, and so counts from 0.
+
+The renderer hands all five over as numbers since December 2026 (`numberInput`, #1682).
 
 ---
 
@@ -8092,7 +8102,7 @@ A scroll container whose content grows above what's on screen keeps what's on sc
 
 - **Nothing holds the place in the web preview.** Items inserted above the visible ones push them down: the scroll offset stays the same, so the new items slide into view (measured in Chromium). The example applies the same correction on iOS and Android; there, the place held wasn't measured with or without it. The app has to put the list back. The chat example notes where its first letter is on screen before the page lands (the rows above it have fixed heights, so its top is their sum less the scroll from `bindscroll`), then calls `scrollToPosition` with that letter's `position` and an `offset` once the list has laid the page out.
 - **`scrollToPosition` takes `position`, not `index`.** It's Lynx's own name (lynxjs.org's `<list>` reference); `index` is ignored, so the call does nothing. AngularLynx's `<list>` page said `index` until this was found.
-- **`initial-scroll-index` and an early `scrollToPosition` don't open a list at its end on iOS.** Both run before the native list has its items while a `<lynx-stack-outlet>` screen slides in. The chat example scrolls to its last row each frame for about 40 frames on opening, and stops as soon as the person drags (`bindscrollstatechange` state 2).
+- **An early `scrollToPosition` doesn't open a list at its end on iOS.** It runs before the native list has its items while a `<lynx-stack-outlet>` screen slides in. This entry said the same of `initial-scroll-index`, but the example bound it as `[attr.initial-scroll-index]`, a string, which Lynx's list ignored (#1682). Handed over as a number, it opens the thread at its newest letter by itself, with the example's own scrolling taken out (iOS Simulator, December 2026). The chat example scrolls to its last row each frame for about 40 frames on opening, and stops as soon as the person drags (`bindscrollstatechange` state 2).
 
 ### Lynx for Web
 

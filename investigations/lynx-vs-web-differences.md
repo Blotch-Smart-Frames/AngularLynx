@@ -2561,6 +2561,22 @@ The renderer hands all five over as numbers since December 2026 (`numberInput`, 
 
 ---
 
+## Clearing a `<list>` attribute leaves its old value in place
+
+### What you'd expect (web)
+
+`[span-count]="wide() ? 2 : undefined"` to go back to one column once `wide()` is false: a removed attribute is back to its default.
+
+### What Lynx does
+
+`Element::ResetAttribute` (`core/renderer/dom/element.cc`) hands a removal to the platform's view as a null, and `ListElement::ResetAttribute` resets only the layout's orientation. The C++ list, which reads its attributes in `ListContainerImpl::ResolveAttribute`, never hears of it, so it keeps the old value. And Android's list view reads a null `sticky` as `true` (`defaultBoolean = true` in `UIListContainer.java`), where a new list's is `false`.
+
+### The fix
+
+The renderer sends the attribute's default instead of the null, for each attribute the C++ list reads (`clearedAttributeValue` in `lynx-document/element-defaults.ts`, #1681). The defaults are the initial values of the list's fields, the same in Lynx 4.1.0 and 4.3.0. Reading a cleared attribute back with `getAttribute()` gives that default, not `null`. The attributes only the platform's view reads, such as `bounces`, still get the null, and the web preview's list is a DOM element that resets itself.
+
+---
+
 ## Exposure areas and margins are strings with units
 
 ### What you'd expect

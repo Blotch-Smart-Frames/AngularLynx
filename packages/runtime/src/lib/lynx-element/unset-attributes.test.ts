@@ -155,6 +155,64 @@ describe('taking away an attribute', () => {
     expect(writes).toEqual([[id(el), 'confirm-type', null]]);
   });
 
+  // Lynx's C++ list never hears of a removal, and kept the old value (#1681).
+  it.each([
+    ['list-type', 'flow', 'single'],
+    ['scroll-orientation', 'horizontal', 'vertical'],
+    ['span-count', 2, 1],
+    ['preload-buffer-count', 4, 0],
+    ['initial-scroll-index', 20, -1],
+    ['upper-threshold-item-count', 5, 0],
+    ['lower-threshold-item-count', 5, 0],
+    ['scroll-event-throttle', 16, 200],
+    ['layout-id', 7, -1],
+    ['need-visible-item-info', true, false],
+    ['need-layout-complete-info', true, false],
+    ['sticky', true, false],
+    ['sticky-offset', 40, 0],
+    ['update-animation', 'default', 'none'],
+    ['enable-insert-platform-view-operation', true, false],
+    ['experimental-search-ref-anchor-strategy', 2, 0],
+  ])('gives a <list> back its default %s', (name, value, initial) => {
+    const el = made('list');
+
+    el.setAttribute(name, value);
+    el.setAttribute(name, undefined);
+    flush();
+    el.setAttribute(name, null);
+    flush();
+
+    expect(writes.map(([, , sent]) => sent)).toEqual([value, initial]);
+  });
+
+  it("sends a null for a <list>'s other attributes, and other elements'", () => {
+    const list = made('list');
+    const scroll = made('scroll-view');
+    for (const [el, name] of [
+      [list, 'bounces'],
+      [scroll, 'scroll-event-throttle'],
+    ] as const) {
+      el.setAttribute(name, 1);
+      el.setAttribute(name, null);
+    }
+    flush();
+
+    expect(writes.slice(2)).toEqual([
+      [id(list), 'bounces', null],
+      [id(scroll), 'scroll-event-throttle', null],
+    ]);
+  });
+
+  it("takes a <list>'s attribute away in the web preview", () => {
+    vi.stubGlobal('__WEB__', true);
+    const el = made('list');
+    el.setAttribute('span-count', 2);
+    el.setAttribute('span-count', null);
+    flush();
+
+    expect(writes.map(([, , sent]) => sent)).toEqual([2, null]);
+  });
+
   it('drops a removal waiting for the flush when the element is rebuilt', () => {
     const parent = made('view');
     const el = made('view');

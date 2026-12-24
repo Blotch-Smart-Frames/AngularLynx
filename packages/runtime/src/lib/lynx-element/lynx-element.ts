@@ -14,7 +14,10 @@ import { keyboardFieldRemoved } from '../keyboard/keyboard';
 // here would form an import cycle. These two files import only element-creators
 // and types, so this path is cycle-free.
 import { createNativeRefByTag } from '../lynx-document/create-native-ref';
-import { elementDefault } from '../lynx-document/element-defaults';
+import {
+  clearedAttributeValue,
+  elementDefault,
+} from '../lynx-document/element-defaults';
 import { appleSignInButton } from '../lynx-document/optional-elements';
 import { isAndroid } from '../lynx-document/android-blur-capture';
 import {
@@ -7271,7 +7274,13 @@ export class LynxElement implements BaseLynxElement {
       for (const name of removed) {
         // A raw-text's own, which may be its parent's (see #folded).
         if (name === 'text' && el.tagName === 'raw-text') el.#writeText(null);
-        else __SetAttribute(el.element, name, null);
+        else {
+          __SetAttribute(
+            el.element,
+            name,
+            clearedAttributeValue(el.tagName, name),
+          );
+        }
       }
       removed.clear();
     }

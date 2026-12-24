@@ -79,38 +79,76 @@ def number(text):
         return None
 
 
+def stopped_runs(rows):
+    """The scroll runs whose list hardly moved, as (app, run): it stood at its
+    end, so its swipes only bounced and cost next to nothing (#1673). A run's
+    scroll time is the phone's own deceleration, about 2.5 s in both apps, so
+    half of the usual is far from any real one."""
+    times = {}
+    for row in rows:
+        value = number(row.get("scroll_ms"))
+        if value is not None:
+            times.setdefault((row["app"], row["run"]), []).append(value)
+    medians = {run: statistics.median(values) for run, values in times.items()}
+    usual = statistics.median(medians.values()) if medians else 0
+    return {run for run, value in medians.items() if value < usual / 2}
+
+
 def runs_of(path, column):
-    """Each app's values in one of a session's CSVs, one per run. A scroll
-    run's is the median of its swipes: they share a launch, so they're one
-    sample of how the app scrolls, not ten."""
-    runs = {APP: {}, CONTROL: {}}
+    """Each app's values in one of a session's CSVs, one per run, in groups of
+    runs that are alike.
+
+    Launches are one group. A scroll run's value is the median of its swipes:
+    they share a launch, so they're one sample of how the app scrolls, not
+    ten. And scroll runs are two groups, since the first run after an install
+    costs about 20% more CPU than the second, in both apps: a median over both
+    jumps from one to the other with the number of runs. An app's turn is an
+    install and two runs (ios_session.py's --scroll-turn), so the odd runs are
+    the first ones."""
     with open(path, newline="") as file:
-        for row in csv.DictReader(file):
-            value = number(row.get(column))
-            if row["app"] in runs and value is not None:
-                runs[row["app"]].setdefault(row["run"], []).append(value)
-    return {app: [statistics.median(values) for values in by_run.values()] for app, by_run in runs.items()}
+        rows = [row for row in csv.DictReader(file) if row["app"] in (APP, CONTROL)]
+    scrolls = bool(rows) and "swipe" in rows[0]
+    stopped = stopped_runs(rows) if scrolls else set()
+    runs = {APP: {}, CONTROL: {}}
+    for row in rows:
+        value = number(row.get(column))
+        if value is not None and (row["app"], row["run"]) not in stopped:
+            runs[row["app"]].setdefault(row["run"], []).append(value)
+    groups = {}
+    for app, by_run in runs.items():
+        values = [(int(run), statistics.median(swipes)) for run, swipes in by_run.items()]
+        split = (1, 0) if scrolls else (None,)
+        groups[app] = [[value for run, value in values if odd is None or run % 2 == odd] for odd in split]
+    return groups
+
+
+def center(groups):
+    """An app's value: its median, or the mean of its groups' medians. None if
+    a group is empty, as the others alone would be another measurement."""
+    if not all(groups):
+        return None
+    return statistics.mean(statistics.median(group) for group in groups)
 
 
 def change_of(last, now, draws=DRAWS):
     """How AngularLynx's ratio to ReactLynx moved between two sessions' runs
     (runs_of), as a fraction, with the ends of its 95% interval. None if a
-    value isn't above zero, which has no ratio."""
+    value is missing or isn't above zero, which has no ratio."""
     samples = [session[app] for session in (now, last) for app in (APP, CONTROL)]
-    if any(not values or min(values) <= 0 for values in samples):
+    if any(not group or min(group) <= 0 for groups in samples for group in groups):
         return None
 
-    def change(medians):
-        return (medians[0] / medians[1]) / (medians[2] / medians[3]) - 1
+    def change(values):
+        return (values[0] / values[1]) / (values[2] / values[3]) - 1
 
     # Seeded, so the same CSVs always give the same answer.
     generator = random.Random(1670)
     drawn = sorted(
-        change([statistics.median(generator.choices(values, k=len(values))) for values in samples])
+        change([center([generator.choices(group, k=len(group)) for group in groups]) for groups in samples])
         for _ in range(draws)
     )
     return (
-        change([statistics.median(values) for values in samples]),
+        change([center(groups) for groups in samples]),
         drawn[int(draws * 0.025)],
         drawn[int(draws * 0.975)],
     )
@@ -142,12 +180,26 @@ def previous(folder, out_dir):
 
 
 def cells(values, column):
-    """A session's three cells: each app's median, and their ratio."""
-    if not values[APP] or not values[CONTROL]:
-        return ["-", "-", "-"]
-    ours, control = statistics.median(values[APP]), statistics.median(values[CONTROL])
+    """A session's three cells: each app's value, and their ratio."""
+    ours, control = center(values[APP]), center(values[CONTROL])
+    if ours is None or control is None:
+        return ["-" if value is None else f"{value:.1f}" for value in (ours, control)] + ["-"]
     ratio = "-" if column in AS_THEY_ARE or control <= 0 else f"{ours / control:.2f}"
     return [f"{ours:.1f}", f"{control:.1f}", ratio]
+
+
+def left_out(folder):
+    """A line for each scroll run the comparison leaves out."""
+    path = os.path.join(folder, "scroll.csv")
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="") as file:
+        stopped = stopped_runs([row for row in csv.DictReader(file) if row["app"] in (APP, CONTROL)])
+    name = os.path.basename(os.path.normpath(folder))
+    return [
+        f"Left out of {name}: {app}'s scroll run {run}, whose list stopped at its end (#1673)."
+        for app, run in sorted(stopped)
+    ]
 
 
 def report(folder, last):
@@ -173,7 +225,7 @@ def report(folder, last):
         row = [f"{csv_name}: {label} ({unit})", *cells(now, column)]
         if last is not None:
             path = os.path.join(last, f"{csv_name}.csv")
-            before = runs_of(path, column) if os.path.exists(path) else {APP: [], CONTROL: []}
+            before = runs_of(path, column) if os.path.exists(path) else {APP: [[]], CONTROL: [[]]}
             row.append(cells(before, column)[2])
             moved = None if column in AS_THEY_ARE else change_of(before, now)
             if moved is None:
@@ -184,7 +236,8 @@ def report(folder, last):
                 verdict = ("yes, slower" if change > 0 else "yes, faster") if unit == "ms" else "yes"
                 row += [f"{change:+.1%}", f"{low:+.1%} to {high:+.1%}", verdict if sure else "no"]
         lines.append("| " + " | ".join(row) + " |")
-    return "\n".join(lines)
+    notes = left_out(folder) + (left_out(last) if last is not None else [])
+    return "\n".join(lines + ([""] + notes if notes else []))
 
 
 def folder_of(out_dir, date):

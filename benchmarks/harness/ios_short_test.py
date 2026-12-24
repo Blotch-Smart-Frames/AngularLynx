@@ -37,7 +37,9 @@ class ShortSessionTest(unittest.TestCase):
         folder = os.path.join(self.out, f"session-{date}")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, f"{name}.csv"), "w", newline="") as file:
-            writer = csv.DictWriter(file, fieldnames=["app", "run", column])
+            # As ios_scroll.py's CSVs, which have a row per swipe.
+            swipes = ["swipe"] if name == "scroll" else []
+            writer = csv.DictWriter(file, fieldnames=["app", "run", *swipes, column])
             writer.writeheader()
             for app, runs in (("angular-lynx", ours), ("react-lynx", control)):
                 for run, values in enumerate(runs, 1):
@@ -92,9 +94,32 @@ class ShortSessionTest(unittest.TestCase):
         self.assertEqual(self.compare(), self.compare())
 
     def test_a_scroll_run_counts_once_however_many_swipes_it_has(self):
-        folder = self.write("2026-12-23", "scroll", "cpu_ms", [[1, 2, 90], [4, 5, 6]], [[7, 8, 9]])
+        folder = self.write("2026-12-23", "scroll", "cpu_ms", [[1, 2, 90], [4, 5, 6]], [[7, 8, 9], [1, 1, 1]])
         runs = ios_short.runs_of(os.path.join(folder, "scroll.csv"), "cpu_ms")
-        self.assertEqual(runs, {"angular-lynx": [2, 5], "react-lynx": [8]})
+        self.assertEqual(runs, {"angular-lynx": [[2], [5]], "react-lynx": [[8], [1]]})
+
+    def test_the_dearer_first_run_after_an_install_cannot_tip_the_median(self):
+        # The same app both times. A plain median would go from 390 to 420
+        # with the fifth run, and call it slower.
+        self.write("2026-12-23", "scroll", "cpu_ms", [420, 360, 421, 361], [380, 320, 381, 321])
+        self.write("2027-01-05", "scroll", "cpu_ms", [420, 360, 421, 361, 422], [380, 320, 381, 321])
+        row = self.row(self.compare(), "scroll: CPU")
+        self.assertEqual(row[5], "+0.1%")
+        self.assertEqual(row[7], "no")
+
+    def test_a_run_whose_list_stopped_is_left_out_and_named(self):
+        folder = os.path.join(self.out, "session-2026-12-23")
+        os.makedirs(folder)
+        with open(os.path.join(folder, "scroll.csv"), "w", newline="") as file:
+            writer = csv.writer(file)
+            writer.writerow(["app", "run", "swipe", "scroll_ms", "cpu_ms"])
+            for run, scroll, cpu in ((1, 2500, 420), (2, 2510, 360), (3, 2490, 421), (4, 820, 104)):
+                writer.writerow(["angular-lynx", run, 1, scroll, cpu])
+            for run, cpu in ((1, 380), (2, 320), (3, 381), (4, 321)):
+                writer.writerow(["react-lynx", run, 1, 2500, cpu])
+        text = self.compare()
+        self.assertEqual(self.row(text, "scroll: CPU")[1], "390.2")
+        self.assertIn("Left out of session-2026-12-23: angular-lynx's scroll run 4", text)
 
     def test_frame_rates_and_hitches_are_shown_without_a_ratio(self):
         self.write("2026-12-23", "scroll", "hitch_ratio", [0, 0], [0, 0])

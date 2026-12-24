@@ -66,6 +66,8 @@ The check of the scroll metric's frame rate against the frames each app drew (st
 
 The check of an app's own scroll signpost against UIKit's (step 5, `--check`) is in `results/ios/scroll-check`. The two gave every swipe the same hitches, and frame rates within 1%, so Flutter's scrolling is charted beside the others'. The check isn't charted.
 
+The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](results/ios-short), and aren't charted.
+
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
 [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
@@ -276,6 +278,62 @@ its launch in the recording by time, so the warm-up after each install and
 a launch that didn't report aren't counted, and it won't write over a
 memory CSV that's already there (an earlier session's that day) unless
 given `--replace`.
+
+### A short session: did AngularLynx get slower?
+
+[`harness/ios_short.py`](harness/ios_short.py) answers that without the
+whole session (#1670): AngularLynx and ReactLynx only, their launches, the
+six mount screens and scrolling, then a comparison with the last short
+session.
+
+**Run it by hand only.** It needs somebody's own phone, plugged in, unlocked
+and left alone, so a person decides when. It isn't part of CI, a schedule or a
+release, and no release waits for it.
+
+```sh
+# The fixture server, on the Mac
+node fixtures/server.mjs
+
+# AngularLynx's packages from this commit, and both apps built with them. Build
+# before asking for the phone, and on the day: the builds hold the Mac's
+# LAN address
+(cd apps/angular-lynx && node scripts/use-local-packages.mjs --build)
+python3 harness/ios_session.py build --builds <folder> --apps angular-lynx,react-lynx --no-rows --force
+
+# The session, then the comparison. Run it again if it stops: it carries on
+python3 harness/ios_short.py run --device <UDID> --builds <folder>
+
+# The comparison again, with no phone
+python3 harness/ios_short.py compare
+```
+
+- **Phone time: about 30 minutes.** The first one, on 23 December 2026, took
+  31 from taking the phone to giving it back, and 28 of them were the
+  session's: 14 for the launches and mount screens, 14 for scrolling. A
+  median that takes longer to settle makes it longer.
+- **Stay near the phone for the first two minutes.** iOS may ask for the
+  passcode, to let the UI test control the phone. The prompt goes away after
+  about a minute, and the session ends if nobody answers it twice.
+- **ReactLynx is the control.** The phone varies from one sitting to the
+  next, so the comparison is of AngularLynx's median divided by
+  ReactLynx's, not of AngularLynx's time alone. The control has to stay the
+  same app: after ReactLynx's app or its framework is updated, a ratio can
+  move with AngularLynx unchanged. So look at both apps' medians in the
+  table before blaming one.
+- **"More than the spread"** means that the ratio's change stays on one side
+  of zero in 95% of random redraws of the two sessions' runs (`ios_short.py`'s
+  docstring). About one row in twenty does that by chance, so measure
+  again before acting on a single small one.
+- **Scroll runs are compared in pairs.** The first run after an install costs
+  about 20% more CPU than the second, in both apps. So the table's value is
+  the mean of the first runs' median and the second runs'. A run whose list
+  stopped at its end (#1673) is left out, and named under the table.
+- **Its results stay apart,** in `results/ios-short/session-<date>`. The
+  website doesn't read that folder, so a short session never replaces a
+  full one's numbers. Commit the folder, since the next session is compared
+  with it.
+- **Left out:** the busy scroll runs, which heat the phone, and the rows
+  screen, which ReactLynx's app doesn't have.
 
 ### A session per rival (November's method)
 

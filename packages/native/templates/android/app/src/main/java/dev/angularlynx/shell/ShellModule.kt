@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.core.os.HandlerCompat
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
+import com.lynx.react.bridge.Callback
 import com.lynx.tasm.LynxEnv
 
 /**
@@ -46,6 +47,12 @@ import com.lynx.tasm.LynxEnv
  * `hideSplashScreen` lets the splash screen go, which MainActivity keeps up
  * until the app's first screen is ready. The runtime's LynxSplashScreen
  * calls it.
+ *
+ * `replaceBundledFont(family, callback)` has text use the font the app has
+ * just added with `lynx.addFont()` in place of the packaged `@font-face` font
+ * of the same name, and calls back once it does, or can't (BundledFonts.kt).
+ * The runtime's LynxFont calls it. iOS needs none: Lynx looks at the added
+ * font first there.
  *
  * `reportFullyDrawn` calls `Activity.reportFullyDrawn()` when the app's first
  * screen is complete (the runtime's `reportFullyDrawn()`), which logcat prints
@@ -92,6 +99,7 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
         fun setColorScheme(scheme: String)
         fun hideSplashScreen()
         fun markFullyDrawn()
+        fun replaceBundledFont(family: String, done: () -> Unit)
     }
 
     @LynxMethod
@@ -108,6 +116,13 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
     @LynxMethod
     fun hideSplashScreen() {
         beforeNextFrame.post { host.hideSplashScreen() }
+    }
+
+    // On the calling thread: posted, it would leave longer for the app's
+    // stylesheet to replace the rule addFont() has just set.
+    @LynxMethod
+    fun replaceBundledFont(family: String, callback: Callback) {
+        host.replaceBundledFont(family) { callback.invoke() }
     }
 
     @LynxMethod

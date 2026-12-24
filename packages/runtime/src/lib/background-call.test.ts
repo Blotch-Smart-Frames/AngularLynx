@@ -104,6 +104,53 @@ describe('callOnBackground()', () => {
       );
     });
 
+    it("resolves addFont once the shell has replaced the app's packaged font", async () => {
+      const calls: string[] = [];
+      let replaced = (): void => {};
+      const replaceBundledFont = vi.fn((_family: string, done: () => void) => {
+        calls.push('replaceBundledFont');
+        replaced = done;
+      });
+      vi.stubGlobal('NativeModules', {
+        AngularLynxShell: { replaceBundledFont },
+      });
+      const { callOnBackground } = await load({
+        mainThread: false,
+        lynx: {
+          addFont: (_font: unknown, done: () => void) => {
+            calls.push('addFont');
+            done();
+          },
+        },
+      });
+
+      const added = callOnBackground('addFont', 'Inter', 'inter.ttf').then(() =>
+        calls.push('resolved'),
+      );
+      await vi.waitFor(() => expect(replaceBundledFont).toHaveBeenCalled());
+
+      expect(replaceBundledFont).toHaveBeenCalledWith(
+        'Inter',
+        expect.any(Function),
+      );
+      expect(calls).toEqual(['addFont', 'replaceBundledFont']);
+      replaced();
+      await added;
+      expect(calls).toEqual(['addFont', 'replaceBundledFont', 'resolved']);
+    });
+
+    it('resolves addFont in a shell that has no fonts to replace, as on iOS', async () => {
+      vi.stubGlobal('NativeModules', { AngularLynxShell: {} });
+      const { callOnBackground } = await load({
+        mainThread: false,
+        lynx: { addFont: (_font: unknown, done: () => void) => done() },
+      });
+
+      await expect(
+        callOnBackground('addFont', 'Inter', 'inter.ttf'),
+      ).resolves.toBeUndefined();
+    });
+
     it('rejects addFont with the error Lynx reports', async () => {
       const failure = new Error('bad font');
       const { callOnBackground } = await load({

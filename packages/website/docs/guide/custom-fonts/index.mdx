@@ -109,7 +109,8 @@ export class Greeting {
 - **Text switches when the font arrives.** Until then, text that names the family shows the system font.
 - **Write `src` as a CSS `url()`**, the same value you'd put in `@font-face`.
 - **Repeat calls are safe.** A second call for the same family returns the same promise.
-- **Give it a family name of its own**, not one your `@font-face` rules use or one of Android's, such as `serif` or `monospace`. On Android, the `@font-face` or system font is the one shown.
+- **It can replace an `@font-face` font.** Give it the same family name, wait for `addFont()`, and text you show from then on uses the new font. On Android, text already on screen keeps the old one, so load the font before you show text in it.
+- **Don't name it after one of Android's fonts**, such as `serif` or `monospace`. Android shows its own.
 
 ### Limitations of runtime fonts
 

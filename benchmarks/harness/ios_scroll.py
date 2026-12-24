@@ -299,10 +299,12 @@ def list_ended(rows):
 
 def keep_screenshots(result_bundle, folder, name):
     """Copies the run's screenshots (ScrollBench.swift's before and after)
-    out of its result bundle, which is deleted, into folder. Returns what to
-    say of them, never raising: the run's own problem matters more."""
+    out of its result bundle, which is deleted, into folder. If it can't, it
+    moves the whole bundle there instead: an Xcode that names them another
+    way would otherwise lose what the run looked like. Returns what to say of
+    them, never raising: the run's own problem matters more."""
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
-    kept = []
+    kept, problem = [], "it has none"
     try:
         with tempfile.TemporaryDirectory() as exported:
             subprocess.run(
@@ -328,8 +330,15 @@ def keep_screenshots(result_bundle, folder, name):
                 shutil.copyfile(os.path.join(exported, attachment["exportedFileName"]), path)
                 kept.append(path)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
-        return f"couldn't keep its screenshots: {error}"
-    return f"its screenshots: {', '.join(kept)}" if kept else "it has no screenshots"
+        problem = str(error)
+    if len(kept) == 2:
+        return f"its screenshots: {', '.join(kept)}"
+    path = os.path.join(folder, f"refused-{name}-{stamp}.xcresult")
+    try:
+        shutil.move(result_bundle, path)
+    except OSError as error:
+        return f"couldn't keep its screenshots ({problem}) or its result bundle ({error})"
+    return f"couldn't read its screenshots ({problem}), so its result bundle is kept: {path}"
 
 
 # The launch settings run_once() owns: the app's screen and the probe's

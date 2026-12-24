@@ -325,23 +325,32 @@ class ListEndedTest(unittest.TestCase):
                 with open(os.path.join(keep, kept[1])) as file:
                     self.assertEqual(file.read(), "before_0_6F2A.png")
 
-    def test_a_refused_run_without_screenshots_still_says_why(self):
+    def test_a_refused_run_whose_screenshots_cant_be_read_keeps_its_bundle(self):
         def fail(_):
             raise subprocess.CalledProcessError(1, "xcresulttool")
 
         def hang(_):
             raise subprocess.TimeoutExpired("xcresulttool", 60)
 
-        with tempfile.TemporaryDirectory() as keep:
-            for export in (fail, hang):
-                with self.assertRaisesRegex(ios_scroll.ListEnded, "stopped at its end.*couldn't keep"):
-                    self.run_once(self.rows(self.STOPPED), keep, export)
-            with self.assertRaisesRegex(ios_scroll.ListEnded, "no screenshots"):
-                self.run_once(self.rows(self.STOPPED), keep, lambda folder: self.write_manifest(folder))
+        def renamed(folder):
+            with open(os.path.join(folder, "manifest.json"), "w") as file:
+                file.write("[]")
 
-    def write_manifest(self, folder):
-        with open(os.path.join(folder, "manifest.json"), "w") as file:
-            file.write("[]")
+        def one(folder):
+            # The second one's file is missing.
+            self.export(folder)
+            os.remove(os.path.join(folder, "1.bin"))
+
+        for export in (fail, hang, renamed, one):
+            with self.subTest(export.__name__), tempfile.TemporaryDirectory() as keep:
+                with self.assertRaisesRegex(ios_scroll.ListEnded, "stopped at its end.*bundle is kept") as refused:
+                    self.run_once(self.rows(self.STOPPED), keep, export)
+                (bundle,) = [name for name in os.listdir(keep) if name.endswith(".xcresult")]
+                self.assertTrue(str(refused.exception).endswith(os.path.join(keep, bundle)))
+
+    def test_a_refused_run_nothing_can_be_kept_of_still_says_why(self):
+        with self.assertRaisesRegex(ios_scroll.ListEnded, "stopped at its end.*or its result bundle"):
+            self.run_once(self.rows(self.STOPPED), "/no/such/folder", self.export)
 
 
 class MainTest(unittest.TestCase):

@@ -125,7 +125,7 @@ The platforms have different conventions. iOS's launch screen looks like the app
 
 ### When it goes
 
-The splash screen stays up until the app is drawn, and then fades out. The app takes taps as soon as the fade starts:
+The splash screen stays up until the app is drawn, and then fades out. On iOS, the app takes taps as soon as the fade starts:
 
 - **By default** it goes at the first frame Angular draws.
 - **With [`provideSplashScreen()`](/api/angular-lynx/host/splash-screen)**, it waits for the router's first navigation, with its guards, resolvers and lazy routes, or for the app to say it's ready. That covers a first screen that has work to do first, such as restoring a signed-in session.

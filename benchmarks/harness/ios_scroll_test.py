@@ -293,6 +293,23 @@ class TooHotTest(unittest.TestCase):
                 ios_scroll.run_once("UDID", "x.xctestrun", "app", 5, "/tmp", "app")
 
 
+class NotStartedTest(unittest.TestCase):
+    def fail_with(self, output):
+        failed = mock.Mock(returncode=65, stdout=output, stderr="")
+        with mock.patch.object(ios_scroll.subprocess, "run", return_value=failed):
+            ios_scroll.run_once("UDID", "x.xctestrun", "app", 5, "/tmp", "app")
+
+    def test_a_runner_that_never_started_is_told_from_a_test_that_failed(self):
+        with self.assertRaises(ios_scroll.NotStarted):
+            self.fail_with(
+                "ScrollBench-Runner (26059) encountered an error (The test runner failed to initialize for UI testing. "
+                "(Underlying Error: Timed out while enabling automation mode.))\n"
+            )
+        with self.assertRaises(RuntimeError) as later:
+            self.fail_with("ScrollBench.swift:119: error: -[ScrollBench.ScrollBench testScroll] : failed - can't take the swipe\n")
+        self.assertNotIsInstance(later.exception, ios_scroll.NotStarted)
+
+
 class FailureReasonTest(unittest.TestCase):
     def test_names_the_tests_own_failure_not_the_diagnostics_after_it(self):
         failure = (

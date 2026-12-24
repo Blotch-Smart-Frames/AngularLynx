@@ -18,6 +18,10 @@ const SHARE_URL = 'https://example.com/e2e-share';
 /** The error the page's RxJS subscriber throws, which nothing catches. */
 const UNCAUGHT_MESSAGE = 'E2E error thrown in a subscriber';
 
+/** What an `async` function rejects with, as text and as an Error. */
+const REJECTED_TEXT = 'E2E text an async function rejects with';
+const REJECTED_MESSAGE = 'E2E error an async function rejects with';
+
 /**
  * The web platform's globals to look for on the main thread: the ones
  * `@blotch/angular-lynx/main-thread-globals.d.ts` declares, the stand-ins
@@ -139,6 +143,15 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * their errors to the window. The page takes that one error from
  * ErrorHandler before LynxErrorHandler would report it to Lynx, so a run that
  * passes logs no error.
+ *
+ * It also lists the rejections of `async` functions that reached ErrorHandler
+ * with nothing handling them (issue #1326), which the runtime hears of only
+ * from what PrimJS and Lynx core do on the way to Lynx's own report
+ * (unhandled-rejections.ts in the runtime), so an upgrade of Lynx can break
+ * it. The text rejects as the page opens. Lynx doesn't report that one: text
+ * has no stack. It does report an Error, and in Lynx Explorer its error
+ * screen then covers the page, so the Error rejects when the line is tapped,
+ * which the flow does in the app's own build alone.
  */
 @Component({
   selector: 'app-globals',
@@ -195,8 +208,8 @@ const CHECKS: Readonly<Record<string, () => string>> = {
         </view>
       </scroll-view>
     </view>
-    <text flatten="false" style="margin-top: 8px;"
-      >Uncaught: {{ uncaught() }}</text
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="rejectError()"
+      >Uncaught: {{ uncaught().join(', ') || 'not reported' }}</text
     >
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
@@ -205,8 +218,8 @@ export class GlobalsRoute {
   readonly #share = inject(LynxShare);
   /** One row after each sticky element, made as an app's list is. */
   protected readonly stickyRows = [1];
-  /** Who heard of the subscriber's error. */
-  protected readonly uncaught = signal('not reported');
+  /** What reached ErrorHandler. */
+  protected readonly uncaught = signal<readonly string[]>([]);
   readonly present = Object.entries(CHECKS)
     .filter(([, check]) => check() !== 'undefined')
     .map(([name]) => name)
@@ -214,25 +227,43 @@ export class GlobalsRoute {
     .join(' ');
 
   constructor() {
-    // Takes the subscriber's error from the app's ErrorHandler, and hands
-    // every other error on as before.
+    // Takes the page's own errors from the app's ErrorHandler, and hands every
+    // other error on as before.
     const handler = inject(ErrorHandler);
     const handleError = handler.handleError;
-    const restore = () => {
+    inject(DestroyRef).onDestroy(() => {
       handler.handleError = handleError;
-    };
-    inject(DestroyRef).onDestroy(restore);
+    });
+    const expected = new Map<unknown, string>([
+      [UNCAUGHT_MESSAGE, 'subscriber'],
+      [REJECTED_TEXT, 'rejected text'],
+      [REJECTED_MESSAGE, 'rejected error'],
+    ]);
     handler.handleError = (error: unknown) => {
-      if (error instanceof Error && error.message === UNCAUGHT_MESSAGE) {
-        restore();
-        this.uncaught.set('ErrorHandler');
+      const name = expected.get(error instanceof Error ? error.message : error);
+      if (name === undefined) {
+        handleError.call(handler, error);
         return;
       }
-      handleError.call(handler, error);
+      // Sorted, as a timer and a rejection come in either order.
+      this.uncaught.update((names) => [...names, name].sort());
     };
     of(1).subscribe(() => {
       throw new Error(UNCAUGHT_MESSAGE);
     });
+    void (async () => {
+      await Promise.resolve();
+      // oxlint-disable-next-line no-throw-literal -- text is what's tested
+      throw REJECTED_TEXT;
+    })();
+  }
+
+  /**
+   * Has an `async` function fail with nothing handling its promise.
+   */
+  protected async rejectError() {
+    await Promise.resolve();
+    throw new Error(REJECTED_MESSAGE);
   }
 
   /**

@@ -1,4 +1,8 @@
-import { LynxErrorEvent } from './global-events/event';
+import {
+  type LynxEvent,
+  LynxErrorEvent,
+  LynxPromiseRejectionEvent,
+} from './global-events/event';
 
 /**
  * Errors nothing caught, and what happens to them.
@@ -19,7 +23,9 @@ import { LynxErrorEvent } from './global-events/event';
  * catches what the main thread's timers' callbacks throw itself
  * (installBrowserTimers) and reports it as a browser does
  * (reportUncaughtError), on the window that `DOCUMENT`'s `defaultView` is
- * (global-events/window.ts).
+ * (global-events/window.ts). A promise rejected with nothing handling it is
+ * heard of another way (unhandled-rejections.ts), and reported here too
+ * (reportUnhandledRejection).
  */
 
 /**
@@ -29,6 +35,18 @@ import { LynxErrorEvent } from './global-events/event';
 export const recordLastError = (err: Error): void => {
   (globalThis as any).__lynxLastError =
     `${err.name}: ${err.message}\n${err.stack ?? ''}`;
+};
+
+/**
+ * `value` as text, whatever it is: a promise can be rejected with anything.
+ */
+const textOf = (value: unknown): string => {
+  try {
+    return String(value);
+  } catch {
+    // An object with no toString(), as Object.create(null) makes.
+    return Object.prototype.toString.call(value);
+  }
 };
 
 /**
@@ -43,24 +61,66 @@ export const reportToNative = (err: Error): void => {
 };
 
 /**
- * What happens to an error that nothing handled, which a browser logs to its
- * console: it's saved for on-screen diagnostics and reported to Lynx.
+ * The reason of the rejection whose event is being dispatched, if Lynx has
+ * reported it to the host itself. In an object, as `undefined` is a reason.
  */
-export const reportUnhandledError = (err: Error): void => {
+let reportedByLynx: { reason: unknown } | undefined;
+
+/**
+ * What happens to an error that nothing handled, which a browser logs to its
+ * console: it's saved for on-screen diagnostics and reported to Lynx, unless
+ * Lynx has done that already. `thrown` holds the value `err` stands for,
+ * when that isn't an Error.
+ */
+export const reportUnhandledError = (
+  err: Error,
+  thrown: { value: unknown } = { value: err },
+): void => {
   recordLastError(err);
-  reportToNative(err);
+  if (!reportedByLynx || !Object.is(reportedByLynx.reason, thrown.value)) {
+    reportToNative(err);
+  }
 };
 
-/** Whether reportUncaughtError is dispatching its `error` event. */
+/**
+ * The error an `unhandledrejection` event's reason stands for.
+ */
+export const rejectionError = (reason: unknown): Error =>
+  reason instanceof Error
+    ? reason
+    : new Error(`Unhandled rejection: ${textOf(reason)}`);
+
+/** Whether dispatchUnhandled is dispatching its event. */
 let dispatching = false;
 
 /**
- * Whether the window's `error` event for an uncaught error is being
- * dispatched. A listener that throws during it has its error reported
- * without another event (see event-target.ts): a browser does the same, or an
- * `ErrorHandler` that throws would report errors forever.
+ * Whether the window's `error` event for an uncaught error, or its
+ * `unhandledrejection` event, is being dispatched. A listener that throws
+ * during it has its error reported without another event (see
+ * event-target.ts): a browser does the same, or an `ErrorHandler` that throws
+ * would report errors forever.
  */
 export const isReportingUncaughtError = (): boolean => dispatching;
+
+/**
+ * Dispatches `event` at the window, and returns whether a listener took the
+ * error, by canceling it. None can while another such event is dispatched
+ * (isReportingUncaughtError), or before the runtime has made the global a
+ * window.
+ */
+const dispatchUnhandled = (event: LynxEvent): boolean => {
+  const target = globalThis as unknown as {
+    dispatchEvent?: (event: LynxEvent) => unknown;
+  };
+  if (dispatching || typeof target.dispatchEvent !== 'function') return false;
+  dispatching = true;
+  try {
+    target.dispatchEvent(event);
+  } finally {
+    dispatching = false;
+  }
+  return event.defaultPrevented;
+};
 
 /**
  * Reports an error that nothing caught, as a browser does: the window hears a
@@ -72,25 +132,50 @@ export const isReportingUncaughtError = (): boolean => dispatching;
 export const reportUncaughtError = (error: unknown): void => {
   const err =
     error instanceof Error ? error : new Error(String(error), { cause: error });
-  const target = globalThis as unknown as {
-    dispatchEvent?: (event: LynxErrorEvent) => unknown;
-  };
-  if (dispatching || typeof target.dispatchEvent !== 'function') {
-    reportUnhandledError(err);
-    return;
-  }
   const event = new LynxErrorEvent('error', {
     cancelable: true,
     message: err.message,
     error,
   });
-  dispatching = true;
-  try {
-    target.dispatchEvent(event);
-  } finally {
-    dispatching = false;
+  if (!dispatchUnhandled(event)) reportUnhandledError(err);
+};
+
+/**
+ * Reports a promise rejected with nothing handling it, as a browser does: the
+ * window hears a cancelable `unhandledrejection` event and, unless a listener
+ * cancels it, the reason is saved. Angular's listener hands it to the app's
+ * `ErrorHandler`.
+ *
+ * @param reason - What the promise was rejected with.
+ * @param promise - The promise, where it's known. The event has one rejected
+ * with the same reason otherwise.
+ * @param reported - Whether Lynx has reported the rejection to the host
+ * itself. It's reported once either way.
+ */
+export const reportUnhandledRejection = (
+  reason: unknown,
+  promise: Promise<unknown> | undefined,
+  reported: boolean,
+): void => {
+  let rejected = promise;
+  if (!rejected) {
+    rejected = Promise.reject(reason);
+    // Handled, so it isn't an unhandled rejection of its own.
+    rejected.catch(() => {});
   }
-  if (!event.defaultPrevented) reportUnhandledError(err);
+  const event = new LynxPromiseRejectionEvent('unhandledrejection', {
+    cancelable: true,
+    promise: rejected,
+    reason,
+  });
+  reportedByLynx = reported ? { reason } : undefined;
+  try {
+    if (!dispatchUnhandled(event)) {
+      reportUnhandledError(rejectionError(reason), { value: reason });
+    }
+  } finally {
+    reportedByLynx = undefined;
+  }
 };
 
 /** Marks a global whose timers report their errors, so it's done once. */

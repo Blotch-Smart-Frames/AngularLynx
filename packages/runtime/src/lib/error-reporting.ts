@@ -12,28 +12,21 @@
  * `ErrorHandler`.
  *
  * Lynx's main thread fires neither event, and calls neither handler below:
- * the runtime reports what its timers' callbacks throw itself (see
- * uncaught-errors.ts).
+ * the runtime reports what its timers' callbacks throw, and the promises
+ * nothing handles, itself (see uncaught-errors.ts and
+ * unhandled-rejections.ts).
  *
  * Split out of runtime.ts so the handlers can be unit-tested on their own,
  * and so the diagnostic seed runs before any other runtime side effect.
  */
 
-import { reportUnhandledError } from './uncaught-errors';
+import { rejectionError, reportUnhandledError } from './uncaught-errors';
 
 export { reportToNative } from './uncaught-errors';
 
 // Seed the diagnostic slot so a read before the first crash returns '' rather
 // than undefined (components render it directly into <text>).
 (globalThis as any).__lynxLastError = '';
-
-/**
- * The error an `unhandledrejection` event's reason stands for.
- */
-const rejectionError = (reason: unknown): Error =>
-  reason instanceof Error
-    ? reason
-    : new Error(`Unhandled rejection: ${String(reason)}`);
 
 /**
  * Whether this host fires `error` and `unhandledrejection` events at the

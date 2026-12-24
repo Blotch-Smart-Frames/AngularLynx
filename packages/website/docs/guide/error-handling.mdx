@@ -45,7 +45,7 @@ export const appConfig: ApplicationConfig = {
 
 `ng update @blotch/angular-lynx` adds it to the config of an app made before `ng add` kept it. Without it, AngularLynx still saves each of these errors in `__lynxLastError` and reports it to Lynx.
 
-A promise rejection that nothing handles reaches `ErrorHandler` only in the web preview. On iOS and Android, Lynx reports it to its error screen itself and tells no JavaScript, so `await` a promise or give it a `catch()`.
+A promise rejection that nothing handles, such as a request that fails in an `async` tap handler, reaches your `ErrorHandler` the same way. Lynx reports it itself as well, so Lynx Explorer opens its error screen even when your `ErrorHandler` takes the error.
 
 ## Add your own handling
 

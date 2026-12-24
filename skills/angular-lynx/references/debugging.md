@@ -72,7 +72,7 @@ export class AppComponent {
 
 `LynxErrorHandler`, which `provideRenderer()` makes the `ErrorHandler`, saves each error it gets in `globalThis.__lynxLastError` (`name: message\nstack`) and reports it to Lynx. With `provideBrowserGlobalErrorListeners()` in the app config (as `ng add` writes it), that includes what a `setTimeout`, `setInterval` or `requestAnimationFrame` callback or an RxJS subscriber throws: the runtime dispatches an `ErrorEvent` at the window for it, as a browser does, since Lynx's main thread fires none. An error no listener takes is still saved and reported.
 
-An unhandled promise rejection on iOS and Android goes only to Lynx's own error reporting (its error screen in Lynx Explorer), not to `ErrorHandler` or `__lynxLastError`: Lynx's engine tells no JavaScript about it. `await` or `catch()` promises.
+An unhandled promise rejection reaches `ErrorHandler` the same way, through the window's `unhandledrejection` event. Unlike in a browser, `preventDefault()` doesn't stop Lynx's own report (its error screen in Lynx Explorer) of a rejection with an `Error`, and that event's `promise` is a stand-in rejected with the same `reason`.
 
 Read `globalThis.__lynxLastError` at any point to see the last uncaught error.
 

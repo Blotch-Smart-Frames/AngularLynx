@@ -8586,7 +8586,16 @@ Lynx's main thread (its Lepus engine, PrimJS) reports both itself and tells no J
 
 The runtime wraps the main thread's `setTimeout`, `setInterval` and `requestAnimationFrame` (`installBrowserTimers`, `uncaught-errors.ts`, from `polyfills.ts`) so that what a callback throws is reported as a browser reports it (`reportUncaughtError`): a cancelable `ErrorEvent` (`LynxErrorEvent`, installed as `ErrorEvent`) is dispatched at the window, the hub that `DOCUMENT`'s `defaultView` is. Angular's listener hands it to `ErrorHandler` and cancels it, and `LynxErrorHandler` reports it to Lynx. An event nobody cancels is saved in `__lynxLastError` and reported to Lynx (`_ReportError`, code 1101), as the engine would have. An error a listener of that event throws is reported without another event, as a browser does, so an `ErrorHandler` that throws doesn't loop. The plugin's `queueMicrotask` throws a callback's error again from a `setTimeout`, so it's covered too. The web preview's window is a browser's and fires the events itself, so its timers aren't wrapped.
 
-A rejection can't be caught this way: nothing in JavaScript learns that a promise was rejected with no handler (an `async` function's promise is the engine's own), so on iOS and Android it still goes only to Lynx's error reporting. `await` a promise or give it a `catch()`.
+A rejection can't be caught by wrapping anything: an `async` function's promise is the engine's own, and Lynx 4.3.0 has no hook for one nothing handles, nor does its `develop` branch or PrimJS (December 2026; asked for in [lynx-family/lynx#11735](https://github.com/lynx-family/lynx/issues/11735)). But the engine runs JavaScript of the page's on the way to its own report, for those rejections and no others, and the runtime listens there (`installUnhandledRejections`, `unhandled-rejections.ts`, issue #1326):
+
+- Lynx makes text of the reason (`LepusErrorHelper::GetErrorMessage` calls `LEPUS_ToCString`), which for an `Error` calls `error[Symbol.toPrimitive]('string')` with no JavaScript under the call. It does the same for an exception that escapes a call, but then reads the error's `__error_code__`, which it doesn't for a rejection.
+- PrimJS wraps a reason that isn't an `Error` in one as the promise is rejected, with the promise as `new.target` (`fulfill_or_reject_promise` in `quickjs.cc`), so it reads `promise.prototype`. It then drops the rejection if the wrapper has no stack, as when an `async` function throws a string after an `await`, so Lynx reports nothing at all. The runtime reports those too: whether the promise was handled since shows in a read of its `constructor`, which `then()` and `await` make.
+
+So the window hears an `unhandledrejection` event (`reportUnhandledRejection`), with the same `reason` as in a browser, and Angular's listener hands it to `ErrorHandler`. It costs a promise nothing until one is rejected. What's left of the difference:
+
+- Canceling the event doesn't stop Lynx's own report, which comes first. The runtime doesn't report the rejection a second time.
+- For an `Error`, the event's `promise` is another promise rejected with the same reason, as the engine names only the reason. There's no `rejectionhandled` event.
+- An `Error` whose `stack` was emptied isn't heard of: Lynx drops it.
 
 `ng add` used to take `provideBrowserGlobalErrorListeners()` out of `app.config.ts`; it now keeps it, and the `global-error-listeners` migration puts it back in apps made before.
 

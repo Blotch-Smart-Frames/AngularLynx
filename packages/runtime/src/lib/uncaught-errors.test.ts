@@ -19,7 +19,11 @@ import {
   vi,
 } from 'vitest';
 import { of } from 'rxjs';
-import { LynxErrorEvent } from './global-events/event';
+import { LynxErrorHandler } from './error-handler/lynx-error-handler';
+import {
+  LynxErrorEvent,
+  LynxPromiseRejectionEvent,
+} from './global-events/event';
 import { GlobalEvents } from './global-events/global-events';
 import { installGlobalWindow } from './global-events/window';
 import {
@@ -32,6 +36,7 @@ import {
   reportToNative,
   reportUncaughtError,
   reportUnhandledError,
+  reportUnhandledRejection,
 } from './uncaught-errors';
 
 /**
@@ -189,6 +194,64 @@ describe('reportUncaughtError', () => {
       'broken window',
     );
     expect(isReportingUncaughtError()).toBe(false);
+  });
+});
+
+describe('reportUnhandledRejection', () => {
+  it("tells the window's listeners, then reports what none took", () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('dispatchEvent', dispatchEvent);
+    const err = new Error('rejected');
+    const promise = Promise.resolve();
+
+    reportUnhandledRejection(err, promise, false);
+
+    expect(dispatchEvent).toHaveBeenCalledTimes(1);
+    const [event] = dispatchEvent.mock.calls[0];
+    expect(event).toBeInstanceOf(LynxPromiseRejectionEvent);
+    expect(event).toMatchObject({ type: 'unhandledrejection', reason: err });
+    expect(event.promise).toBe(promise);
+    expect(report).toHaveBeenCalledWith(err, { errorCode: 1101 });
+  });
+
+  it.each([
+    ['an Error', new Error('rejected')],
+    ['a string', 'rejected'],
+    ['undefined', undefined],
+  ])(
+    'reaches ErrorHandler without a second report to Lynx, for %s',
+    (_name, reason) => {
+      vi.stubGlobal('dispatchEvent', (event: LynxPromiseRejectionEvent) => {
+        // As Angular's provideBrowserGlobalErrorListeners() does.
+        new LynxErrorHandler().handleError(event.reason);
+        event.preventDefault();
+      });
+      reportUnhandledRejection(reason, undefined, true);
+      expect((globalThis as any).__lynxLastError).toContain(
+        reason instanceof Error ? 'rejected' : String(reason),
+      );
+      expect(report).not.toHaveBeenCalled();
+
+      reportUnhandledRejection(reason, undefined, false);
+      expect(report).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('still reports another error met while telling the window', () => {
+    const inner = new Error('inner');
+    vi.stubGlobal('dispatchEvent', (event: LynxPromiseRejectionEvent) => {
+      reportUncaughtError(inner);
+      event.preventDefault();
+    });
+    reportUnhandledRejection(new Error('outer'), undefined, true);
+    expect(report.mock.calls.map(([err]) => err)).toEqual([inner]);
+  });
+
+  it('reports a reason that has no text', () => {
+    reportUnhandledRejection(Object.create(null), undefined, false);
+    expect(report.mock.calls[0][0].message).toBe(
+      'Unhandled rejection: [object Object]',
+    );
   });
 });
 

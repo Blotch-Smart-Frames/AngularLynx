@@ -25,9 +25,24 @@ appId: ${APP_ID}
 # An error an RxJS subscriber throws reaches the app's ErrorHandler through
 # Angular's provideBrowserGlobalErrorListeners() (issue #1319): Lynx's main
 # thread reported it natively and told no listener.
-- assertVisible:
-    text: 'Uncaught: ErrorHandler'
-    label: "An RxJS subscriber's error reached ErrorHandler"
+# So does what an async function rejects with when nothing handles it (issue
+# #1326), which the runtime hears of from what PrimJS and Lynx core do on the
+# way to Lynx's own report: no API, so a Lynx upgrade can break it.
+- extendedWaitUntil:
+    visible: 'Uncaught: rejected text, subscriber'
+    timeout: 5000
+    label: "An RxJS subscriber's error and an async function's text reached ErrorHandler"
+# Lynx reports a rejection with an Error itself too, and in Lynx Explorer its
+# error screen covers the page.
+- runFlow:
+    when:
+      true: ${OPEN_WITH == 'shell'}
+    commands:
+      - tapOn: 'Uncaught: rejected text, subscriber'
+      - extendedWaitUntil:
+          visible: 'Uncaught: rejected error, rejected text, subscriber'
+          timeout: 5000
+          label: "An async function's Error reached ErrorHandler"
 # The rows after the sticky elements (issue #1291): Android dropped them.
 - assertVisible: Sticky A
 - assertVisible: Sticky B

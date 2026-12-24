@@ -384,7 +384,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     if args.command == "run":
-        ios_session.main([
+        given_up = ios_session.main([
             "run",
             "--device", args.device,
             "--builds", args.builds,
@@ -396,9 +396,13 @@ def main(argv=None):
         ])
         folder = folder_of(args.out_dir, args.date)
         # Only reached at the session's end: ios_session.py raises when it
-        # stops before that.
-        with open(os.path.join(folder, FINISHED), "w") as file:
-            file.write("Every measurement had its runs. ios_short.py compares only with sessions that have this file.\n")
+        # stops before that. A session can also end without an app's scrolling,
+        # when its build measures none.
+        if not given_up:
+            with open(os.path.join(folder, FINISHED), "w") as file:
+                file.write(
+                    "Every measurement had its runs. ios_short.py compares only with sessions that have this file.\n"
+                )
     elif args.date:
         folder = folder_of(args.out_dir, args.date)
     else:

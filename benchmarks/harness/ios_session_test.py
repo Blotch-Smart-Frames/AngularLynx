@@ -876,6 +876,8 @@ class TurnTest(unittest.TestCase):
         session.run_scrolls(measure)
         self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
         self.assertTrue(measure.done)
+        # So main() can say that the session lacks it.
+        self.assertTrue(measure.given_up)
         self.assertEqual((measure.runs, session.failures), (0, 0))
         session.write.assert_not_called()
 

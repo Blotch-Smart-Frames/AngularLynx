@@ -228,9 +228,15 @@ class ShortSessionTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ios_short.main(args)
         self.assertFalse(ios_short.finished(folder))
-        with mock.patch.object(ios_short.ios_session, "main"), contextlib.redirect_stdout(io.StringIO()):
-            ios_short.main(args)
-        self.assertTrue(ios_short.finished(folder))
+        # Nor is one that ended without an app's scrolling, which measured none.
+        given_up = ios_short.ios_session.Measure("react-lynx", "scroll", "pokedex", 4, 10, 2)
+        for left_out, finished in (([given_up], False), ([], True)):
+            with (
+                mock.patch.object(ios_short.ios_session, "main", return_value=left_out),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                ios_short.main(args)
+            self.assertEqual(ios_short.finished(folder), finished)
 
     def test_a_scroll_test_that_swiped_the_list_gets_no_verdict_against_one_that_swiped_the_screen(self):
         for date, columns in (("2026-12-23", {}), ("2027-01-05", {"swiped": "screen"})):

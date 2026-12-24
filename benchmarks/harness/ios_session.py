@@ -277,6 +277,7 @@ class Measure:
         self.samples = []
         self.runs = 0
         self.done = False
+        self.given_up = False  # done without its runs (run_scrolls)
         # A turn a stopped session cut short (resume_measure): the runs it
         # still has to make, and how many samples there were before it.
         self.pending = 0
@@ -1150,7 +1151,7 @@ class Session:
                         flush=True,
                     )
                     measure.pending = 0
-                    measure.done = True
+                    measure.done = measure.given_up = True
                     return
                 continue
             except ios_scroll.TooHot as error:
@@ -1972,6 +1973,7 @@ def main(argv=None):
     finally:
         session.finish()
         print(f"the session took {(time.monotonic() - started) / 60:.0f} minutes", flush=True)
+    return [m for items in plans.values() for m in items if m.given_up]
 
 
 if __name__ == "__main__":

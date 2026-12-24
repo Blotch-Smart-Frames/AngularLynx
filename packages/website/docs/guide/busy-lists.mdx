@@ -12,6 +12,8 @@ In [`<ui-list>`](/dolan/list), it's `[preloadBufferCount]="2"`.
 
 A list keeps scrolling while your code runs. But a new item is built on the [main thread](/guide/glossary#main-thread), where your code runs too. If that thread is busy, the item waits, and its place stays blank until your code is done.
 
+**Check it in a build of your own app.** [Lynx Explorer](/guide/glossary#lynx-explorer) is different: there, a busy app [freezes scrolling too](/guide/concepts/threads#the-phones-ui-thread).
+
 ## Choose a number
 
 **Start with 2.** Use 4 for short rows, fast flings or a very busy app.

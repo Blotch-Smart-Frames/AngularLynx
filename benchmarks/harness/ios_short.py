@@ -218,12 +218,15 @@ def left_out(path, session):
     ]
 
 
-def has_control(path):
-    """Whether a CSV has ReactLynx's rows."""
+def both_apps_runs(path):
+    """The runs in a CSV that has both apps, as (app, run, timestamp), or an
+    empty set: ios_session.py exports a session without AngularLynx too."""
     if not os.path.exists(path):
-        return False
+        return set()
     with open(path, newline="") as file:
-        return any(row["app"] == CONTROL for row in csv.DictReader(file))
+        runs = {(row["app"], row["run"], row.get("timestamp")) for row in csv.DictReader(file)}
+    runs = {run for run in runs if run[0] in (APP, CONTROL)}
+    return runs if {app for app, _, _ in runs} == {APP, CONTROL} else set()
 
 
 def method_of(path, csv_name, timed_by):
@@ -265,13 +268,16 @@ def last_full(full_dir):
         # mount-<date>-<screen>-react-lynx.csv, launch-<date>-react-lynx.csv
         ending = f"-{screen}-{CONTROL}.csv" if screen else f"-{CONTROL}.csv"
         pattern = os.path.join(full_dir, f"{kind}-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]{ending}")
-        found = sorted(glob.glob(pattern))
+        found = sorted(path for path in glob.glob(pattern) if both_apps_runs(path))
         if not found:
             return None
         date = os.path.basename(found[-1])[len(kind) + 1 :][:10]
-        # A CSV that ios_session.py made has its rows in that day's session
-        # folder too.
-        by_session = has_control(os.path.join(full_dir, f"session-{date}", f"{csv_name}.csv"))
+        # A CSV that ios_session.py made has its runs in that day's session
+        # folder too. The runs, not only a CSV of that name: split_for_website
+        # leaves an older script's CSV from the same day alone.
+        by_session = both_apps_runs(found[-1]) <= both_apps_runs(
+            os.path.join(full_dir, f"session-{date}", f"{csv_name}.csv")
+        )
         return found[-1], f"full session {date}", ITSELF if by_session else INSTRUMENTS
 
     return find

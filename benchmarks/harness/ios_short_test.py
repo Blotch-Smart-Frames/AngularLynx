@@ -191,6 +191,25 @@ class ShortSessionTest(unittest.TestCase):
         self.assertEqual(self.row(text, "launch: fully drawn")[9:], ["yes, up", "full session 2026-12-18"])
         self.assertNotIn("different methods", text)
 
+    def test_a_newer_full_session_without_angularlynx_is_passed_over(self):
+        self.write("2026-12-23", "launch", "fully_drawn_ms", around(180), around(100))
+        with tempfile.TemporaryDirectory() as full:
+            self.full(full, "launch-2026-12-15-react-lynx.csv", "fully_drawn_ms", around(150), around(100))
+            self.full(full, "launch-2026-12-20-react-lynx.csv", "fully_drawn_ms", [], around(100))
+            text = self.compare("--full", "--full-dir", full)
+        self.assertEqual(self.row(text, "launch: fully drawn")[10], "full session 2026-12-15")
+
+    def test_an_older_scripts_csv_from_the_day_of_a_session_is_not_taken_for_its_own(self):
+        # ios_session.py leaves a CSV it didn't write alone, so the page's can
+        # be Instruments' beside a session's own of the same day.
+        self.write("2026-12-23", "launch", "fully_drawn_ms", around(180), around(100))
+        with tempfile.TemporaryDirectory() as full:
+            name = "launch-2026-12-15-react-lynx.csv"
+            self.full(full, name, "fully_drawn_ms", around(150), around(100), timestamp="10:00")
+            self.full(full, "session-2026-12-15/launch.csv", "fully_drawn_ms", around(150), around(100), timestamp="15:00")
+            text = self.compare("--full", "--full-dir", full)
+        self.assertIn("not judged: measured with Instruments then", self.row(text, "launch: fully drawn")[9])
+
     def test_a_scroll_test_that_swiped_the_list_gets_no_verdict_against_one_that_swiped_the_screen(self):
         for date, columns in (("2026-12-23", {}), ("2027-01-05", {"swiped": "screen"})):
             self.full(self.out, f"session-{date}/scroll.csv", "cpu_ms", around(400), around(300), swipe=1, **columns)

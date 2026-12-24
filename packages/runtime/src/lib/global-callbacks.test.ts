@@ -562,6 +562,17 @@ describe('global-callbacks', () => {
         /Main-thread worklet not found: nope/,
       );
     });
+
+    it("runs worklets, and names a missing one, without the background thread's bookkeeping in an app's bundle", async () => {
+      // The build drops it from the main-thread script (issue #707).
+      vi.stubGlobal('__LYNX_TESTING_ENV__', false);
+      await load({ mainThread: true });
+      globalThis.registerWorklet('main-thread', 'direct', () => 'ran');
+      expect(globalThis.__lynxRunMainThreadWorklet('direct', [])).toBe('ran');
+      expect(() => globalThis.__lynxRunMainThreadWorklet('nope', [])).toThrow(
+        '[angular-lynx] Main-thread worklet not found: nope.',
+      );
+    });
   });
 
   describe('main-thread cross-thread RPC', () => {

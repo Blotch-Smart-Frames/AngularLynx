@@ -40,9 +40,12 @@ import { MAY_BE_TESTING, testingEnvironment } from './testing-environment';
 const findWorklet = (id: string, kind: string): Function => {
   const fn = __workletMap[id];
   if (!fn) {
-    throw new Error(
-      `[angular-lynx] ${kind} not found: ${id}.${describeBackgroundModuleOf(id)}`,
-    );
+    // Only the background thread's entry loads modules to describe, so the
+    // main thread's script leaves the description out (issue #707). Tests
+    // run both threads in one realm.
+    const where =
+      !__MAIN_THREAD__ || MAY_BE_TESTING ? describeBackgroundModuleOf(id) : '';
+    throw new Error(`[angular-lynx] ${kind} not found: ${id}.${where}`);
   }
   return fn;
 };
@@ -346,8 +349,9 @@ globalThis.registerWorklet = (
   fn: Function,
 ): void => {
   __workletMap[id] = fn;
-  // A call may be waiting for it: see afterAppEntryDefines.
-  noteBackgroundValueDefined(id);
+  // A call may be waiting for it: see afterAppEntryDefines. Only on the
+  // background thread, or in a test, which runs both (issue #707).
+  if (!__MAIN_THREAD__ || MAY_BE_TESTING) noteBackgroundValueDefined(id);
 };
 
 globalThis.__workletRefMap = __mainThreadRefMap;

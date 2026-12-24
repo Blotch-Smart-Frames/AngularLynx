@@ -4,6 +4,8 @@ import {
   pointerEventFor,
 } from '../lynx-element/pointer-events';
 import type * as PointerEvents from '../lynx-element/pointer-events';
+import { ɵenablePointerEvents } from '../lynx-element/enable-pointer-events';
+import { setPointerEventParts } from '../lynx-element/optional-pointer-events';
 import { GlobalEvents } from './global-events';
 import { NativeScreenSource } from './native-source';
 
@@ -89,6 +91,27 @@ describe('NativeScreenSource', () => {
 
     events.document.removeEventListener('pointermove', move);
     expect([...listeners.keys()]).toEqual(['bindresize']);
+  });
+
+  it('still delivers the touch event in an app whose build left pointer events out', () => {
+    setPointerEventParts(null);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const { events, fire } = setup();
+      const down = vi.fn();
+      const start = vi.fn();
+      events.document.addEventListener('pointerdown', down);
+      events.document.addEventListener('touchstart', start);
+      fire('touchstart', { target: { uid: 7 }, changedTouches: [touch(1)] });
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(down).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('listens for pointerdown'),
+      );
+    } finally {
+      warn.mockRestore();
+      ɵenablePointerEvents();
+    }
   });
 
   it('begins a touchmove dispatch only for a move listener, and follows the fingers all the same', () => {

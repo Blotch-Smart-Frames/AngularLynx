@@ -44,7 +44,9 @@ The build adds each where a file of your app or its libraries names it, or names
 
 **A name built at runtime isn't seen.** Code that reaches one as `globalThis['fe' + 'tch']` finds it missing, unless another file names it. Write the name out, or call its enable function from `@blotch/angular-lynx` first: `ɵenableFetch()`, `ɵenableXMLHttpRequest()`, `ɵenableEventSource()`, `ɵenableWebSocket()`, `ɵenableIntersectionObserver()`, `ɵenableResizeObserver()`, `ɵenableReadableStream()`, `ɵenableTextEncoder()`, `ɵenableTextDecoder()`, `ɵenableBlob()`, `ɵenableStructuredClone()`, `ɵenableEventTarget()` or `ɵenableGetRandomValues()`.
 
-The drawing APIs come the same way. See [`<canvas>`](/api/elements/canvas).
+Pointer events come the same way, with `ɵenablePointerEvents()`. See [Pointer events](/api/angular-lynx/element-events#pointer-events).
+
+The drawing APIs do too. See [`<canvas>`](/api/elements/canvas).
 
 - `document.createElement('canvas')`, `OffscreenCanvas`, `ImageData`, `Image`, `ImageBitmap` and `createImageBitmap()` come with the canvas. That's where a file names `'canvas'` (as a template's `<canvas>` does) or one of them.
 - `Path2D` comes with the 2D context.

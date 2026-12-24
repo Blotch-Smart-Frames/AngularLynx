@@ -237,8 +237,10 @@ doesn't. Where AngularLynx can't do the same thing, it does the nearest:
   `*lynxListFor` builds a row only as it nears the screen, so the rows would
   otherwise fetch their types as the list scrolls (until #856 they did, and
   the scroll runs before then measured that). The Pokédex keeps its pages
-  while its tab lives, which `<lynx-tab-outlet>` makes the app's life. No 10 s timeout, which axios
-  had and HttpClient lacks; the fixture server answers at once.
+  while its tab lives, which `<lynx-tab-outlet>` makes the app's life. Each
+  request has axios's 10 s timeout, through `HttpClient`'s own `timeout`
+  option: RxJS's `timeout()` in its place cost about 4% of a scrolled row's
+  JavaScript (#856).
 - **Favorites** are read from `LynxLocalStorage` (`UserDefaults` in the iOS
   shell) when first needed and merged over the state, as zustand's persist
   middleware rehydrates from AsyncStorage. Same key (`favorites`), same

@@ -89,6 +89,42 @@ The example switches between these two and `<list recycle>` (below), and counts 
 
 Measured on the iOS Simulator (Lynx Explorer 4.1, iPhone 18 Pro, iOS 27.0), `examples/element-list`'s 1,000 rows: `<list recycle>` built 12 rows at launch and 14 after two swipes, as `*lynxListFor` did, and `@for` in a plain `<list>` 1,000.
 
+## What a scrolled row does, counted, and the app's timeout that cost 4% of it (2026-12-24, #856)
+
+Another look at #856 on master `29dd4c0f`, by counting rather than timing, since counts don't move with the Mac's load. Nothing in the runtime runs twice for a row. The one cut worth its code was in the benchmark app: `HttpClient`'s own `timeout` option in place of RxJS's `timeout()`.
+
+**The setup.** `node-scroll.mjs`'s scroll (280 rows, 256 requests, a touch every 16 rows), with V8's precise coverage counting each function's calls and a wrapper around every `__*` function counting the native calls, and noting a write of the value the element already had. Instructions are QuickJS's, from `/usr/bin/time -l`, a 280-row scroll less a 20-row one (`benchmarks/README.md` has the command). Two copies of one build differed by 0.2% on the fastest run and 0.5% on the median, where the harness's wall time spreads by 1.5%.
+
+| Per row scrolled                                  | Count | Why                                                                                              |
+| ------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------ |
+| Checks of the row (`detectChanges()`)             | 1.0   | Ahead of native's ask. `componentAtIndex` finds the row checked, and only appends and flushes it |
+| Angular's ticks                                   | 1.17  | 328 in all: 280 after binds, 36 for 18 touches, 12 for the 256 responses                         |
+| Flushes of the whole tree                         | 1.17  | The check ahead's, the touches' and the pages'. The tick after a bind flushes nothing            |
+| Flushes of an item                                | 1.0   | `componentAtIndex`'s, which native waits for                                                     |
+| Native writes that repeat the value already there | 0     | Of about 7 writes: two texts, the image's `src`, and the new dots' class, label and color        |
+| Function calls                                    | 2,260 | `@angular/core` 1,457, RxJS 355, the runtime 347, the app 51, `@angular/common` 28               |
+
+- **Answers that arrive together share a tick already.** 256 responses took 12 ticks and 11 flushes, since Angular's scheduler makes one tick of everything that notifies it before its timer runs. On the Pixel a response also found no row on screen to redraw (below).
+- **The runtime does no more for a row than on 11 December:** 332 calls a row against 338 with no touches, on two builds two weeks apart. The app did more: its `timeout()` added 82 calls a row, and the blank-row marker's `@if` about 40, which didn't show in the instructions.
+
+**What was measured**, each taken out of the built script and alternated with it (the timeout and the wrapper against master, the tick against master with the timeout changed):
+
+| Change                                                                                 | Instructions per row         |
+| -------------------------------------------------------------------------------------- | ---------------------------- |
+| `HttpClient`'s `timeout` option rather than RxJS's `timeout()`                         | −3% to −6% in four batches\* |
+| No `splice()` wrapper at all (`vacated-slots.js`), the most a cheaper one could save   | −0.9%                        |
+| No tick after a bind (the scheduler held off during the check), the most that could go | −5% to −6%                   |
+
+\* A fifth, run while the Mac's load was 100, gave −10%, with runs of one build spread over 7%. By function calls, which don't move with the load, it's 84 of a row's 2,260 (−3.7%).
+
+- **The timeout went in.** #1689 gave the app the 10 s timeout the other apps have, through RxJS's `timeout()`, which makes a scheduled action, an interval and subscriptions of its own for each request. `HttpClient` takes a `timeout` of its own, which the relay makes one `setTimeout()` of. A response that never comes is still aborted on the background thread, and asked for again after 11 s (the 10 s, then `retryTwice()`'s first second), checked in the harness by dropping the first answer to a detail and to the second page.
+- **The `splice()` wrapper stays as it is.** A wrapped `splice(i, 1)` is about 5,400 instructions in QuickJS against 1,800 for the engine's own. Rest parameters in place of `arguments` take 300 to 500 off that, about 0.1% of a row.
+- **The tick stays too.** 5% to 6% of the JavaScript is the 2.5% of the engine thread's instructions the Pixel measured (below). It runs the app's `afterEveryRender()` hooks after a view is checked, as in a browser, so dropping it would make them miss a row.
+
+So the gap that's left is where it was: Angular checks each row on the engine thread, and ReactLynx renders it on the background thread.
+
+**Not checked:** a phone. The numbers are the JavaScript's alone, without the flushes, layout and drawing.
+
 ## A scrolled row's JavaScript, without a device: no runtime cut left that shows (2026-12-11, #856)
 
 With the class fields assigned (next section), #856's gap was still there, and the Simulator can't measure what's left to try: it records no CPU counters, and its instructions per swipe spread by over 15% from swipe to swipe. So `benchmarks/harness/node-scroll.mjs` scrolls the Pokédex's main-thread script with no device, in QuickJS (PrimJS's base) to time it and in Node under `--jitless` to profile it, as `node-mount.mjs` does for a mount (see `benchmarks/README.md`). Its fake native list asks for the row coming on screen, then lets go of the one that left it, so binding ahead finds a pooled view, as for 35 of 38 rows on the Simulator (#901). Its fake background thread answers each request from the fixture data in a task of its own, and a finger lands on a row every 16 rows. It times 280 rows and 256 requests, the JavaScript alone: the flushes, layout and drawing are native work it leaves out. Two runs of one build agree within about 1.5% in QuickJS (8 runs each: −0.7% on the median, +1.5% on the fastest).

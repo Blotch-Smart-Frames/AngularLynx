@@ -201,7 +201,9 @@ If your app makes its list from a tag it builds at runtime (`renderer.createElem
 
 Write the number attributes either way: `span-count="2"` and `[span-count]="2"` both give Lynx a number.
 
-A binding that turns `undefined` or `null` puts the attribute back to its default: `[preload-buffer-count]="busy() ? 4 : undefined"` renders nothing ahead once `busy()` is false.
+A binding that turns `undefined` or `null` puts a number attribute back to its default: `[preload-buffer-count]="busy() ? 4 : undefined"` renders nothing ahead once `busy()` is false. It does the same for `list-type`, `scroll-orientation`, `sticky`, `update-animation`, `need-visible-item-info` and `need-layout-complete-info`. For any other attribute, bind the value you want instead.
+
+On the web, [Angular removes the attribute](https://angular.dev/guide/templates/binding#attributes). On iOS and Android, Lynx's list ignores a removal, so AngularLynx sends it the default, and `getAttribute()` then gives that default rather than `null`.
 
 | Attribute                                 | Type                                                        | Default                     | Description                                                                                                                                                      |
 | ----------------------------------------- | ----------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |

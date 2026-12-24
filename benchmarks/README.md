@@ -470,11 +470,15 @@ again: it carries on from the runs in the session's folder. Each app makes
 time blank a swipe on the busy screen, the first row on a busy launch, and
 the CPU time a swipe on the idle screen, and in Flutter, whose rows the probe
 can't see. The results of 23 December are
-three runs of each screen in three apps (`--apps
-angular-lynx,react-lynx,react-native --blank-runs=3:3 --blank-turn=1`), which
-took 104 minutes, most of it rest. NativeScript Angular's three, and a fourth
-of AngularLynx's to compare them with, were added to the same session later
-that day, in 47 minutes.
+three runs of each screen in all eight apps, and five of AngularLynx's, made in
+three sittings of one session: AngularLynx, ReactLynx and React Native 0.81
+first (`--apps angular-lynx,react-lynx,react-native --blank-runs=3:3
+--blank-turn=1`, 104 minutes, most of it rest), then NativeScript Angular (47
+minutes), then Flutter, React Native 0.88, Ionic Angular and Angular Native (2
+hours 30 minutes). The two later sittings each made one more run of
+AngularLynx's screens, to compare the new apps with. Flutter has no busy
+launches: they're made for the first row, which the probe can't see there, so
+the session leaves them out.
 
 By hand, two apps at a time. **These commands protect the phone from nothing:**
 they don't wait for it to cool, stop when it gets hot, close the app or rest

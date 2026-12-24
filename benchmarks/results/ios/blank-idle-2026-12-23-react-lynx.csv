@@ -34,3 +34,8 @@ timestamp,device,os_build,app,bundle_id,run,swipe,scroll_ms,fps,hitches,hitch_ms
 2026-12-23T16:06:49+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,3,3,2500.9,117.6,0.0,0.0,0.0,420.6,513.9,56.0,Nominal,100,false,69.5,screen,pokedex,287.6,2543.6,0.0,0.0,0.0
 2026-12-23T16:06:49+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,3,4,2500.8,102.0,0.0,0.0,0.0,446.1,564.0,56.5,Nominal,100,false,69.5,screen,pokedex,287.6,2552.0,0.0,0.0,0.0
 2026-12-23T16:06:49+00:00,"iPhone15,2",27.2.1 (24B156),react-lynx,com.angularlynx.bench.rival,3,5,2492.5,101.9,0.0,0.0,0.0,595.2,1201.2,58.5,Nominal,100,false,69.5,screen,pokedex,287.6,2535.3,0.0,0.0,0.0
+2026-12-23T21:05:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,1,2525.8,118.0,0.0,0.0,0.0,472.3,605.3,63.1,Nominal,99,true,58.7,screen,pokedex,336.5,2560.4,8.3,3.4,0.0
+2026-12-23T21:05:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,2,2509.2,102.0,0.0,0.0,0.0,479.4,601.5,64.4,Nominal,99,true,58.7,screen,pokedex,336.5,2552.0,0.0,0.0,0.0
+2026-12-23T21:05:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,3,2509.2,117.6,0.0,0.0,0.0,467.7,593.0,65.5,Nominal,99,true,58.7,screen,pokedex,336.5,2543.6,0.0,0.0,0.0
+2026-12-23T21:05:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,4,2509.5,100.8,0.0,0.0,0.0,454.8,591.4,66.5,Nominal,99,true,58.7,screen,pokedex,336.5,2552.0,0.0,0.0,0.0
+2026-12-23T21:05:34+00:00,"iPhone15,2",27.2.1 (24B156),angular-lynx,com.angularlynx.bench.angularlynx,5,5,2492.5,102.3,0.0,0.0,0.0,613.7,909.4,70.2,Nominal,99,true,58.7,screen,pokedex,336.5,2535.3,0.0,0.0,0.0

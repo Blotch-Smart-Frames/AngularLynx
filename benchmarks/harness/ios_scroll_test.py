@@ -410,6 +410,11 @@ class MainTest(unittest.TestCase):
         for screen in ("", "pokedex", "pokedex?busy=0", "pokedex?busy=", "pokedex?busy=x", "pokedex?preload=4"):
             self.assertFalse(ios_scroll.is_busy(screen), screen)
 
+    def test_another_failure_between_them_leaves_the_count_as_it_is(self):
+        ended, banner = ios_scroll.ListEnded("the list stopped at its end"), RuntimeError("a banner")
+        order, _ = self.main({"a": [ended, ended, banner, ended, self.GOOD], "b": [self.GOOD] * 3}, runs=3)
+        self.assertEqual(order, ["a", "a", "a", "b", "b", "a", "b"])
+
     def test_any_other_failure_goes_on_to_the_next_run(self):
         order, rows = self.main({"a": [RuntimeError("a banner"), self.GOOD], "b": [self.GOOD] * 2}, runs=2)
         self.assertEqual(order, ["a", "b", "b", "a"])

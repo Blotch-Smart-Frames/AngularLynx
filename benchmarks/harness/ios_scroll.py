@@ -276,8 +276,8 @@ class ListEnded(NoScroll):
     """A run whose list stood at its end, so its swipes only bounced (#1673)."""
 
 
-# How many runs in a row an app may have refused (NoScroll) before it's left
-# out: a list that never scrolls, however often it's launched, won't start to.
+# How many runs an app may have refused (NoScroll), with none measured between
+# them, before it's left out: a list that never scrolls, however often it's launched, won't start to.
 TRIES = 3
 
 # A swipe that scrolled for less than this bounced off the list's end. The
@@ -633,7 +633,9 @@ def main():
     xctestrun = build_runner(args.device, args.team, os.path.join(work, "build"))
 
     installed = None
-    # Runs in a row that each app had refused (NoScroll).
+    # Each app's refused runs (NoScroll) since its last measured one. A run
+    # that failed another way, such as under a banner, doesn't start the count
+    # over: it says nothing of the list. ios_session.py counts them so too.
     refused = {app[0]: 0 for app in apps}
     with open(args.out, "a", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=fields)
@@ -683,7 +685,7 @@ def main():
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
                     refused[name] += 1
                     if refused[name] >= TRIES:
-                        print(f"{name}: {TRIES} runs in a row refused: leaving it out", file=sys.stderr, flush=True)
+                        print(f"{name}: {TRIES} runs refused and none measured since: leaving it out", file=sys.stderr, flush=True)
                     elif is_busy(screens.get(name, "")):
                         # A busy run heats the phone, and this script can't
                         # rest it: whoever runs it does (README.md, "By hand").

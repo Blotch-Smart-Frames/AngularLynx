@@ -19,25 +19,35 @@ const PAGE = Array.from({ length: 50 }, (_, i): Pokemon => ({
 
 /** jsdom lays nothing out, so the tests say how tall the viewport is, and when that changes. */
 let height = 0;
-let resized: (() => void)[] = [];
+/** What's observed, and its callback: a resize reaches only an element that is, as in a browser. */
+const observed = new Map<Element, () => void>();
 
 function layOut(to: number): void {
   height = to;
-  for (const callback of resized) callback();
+  for (const [element, resized] of observed) {
+    if (element.matches('cdk-virtual-scroll-viewport')) resized();
+  }
 }
 
 describe('PokemonList', () => {
   beforeEach(() => {
     height = 0;
-    resized = [];
+    observed.clear();
     vi.stubGlobal(
       'ResizeObserver',
       class {
+        readonly #callback: () => void;
+        readonly #elements: Element[] = [];
         constructor(callback: () => void) {
-          resized.push(callback);
+          this.#callback = callback;
         }
-        observe(): void {}
-        disconnect(): void {}
+        observe(element: Element): void {
+          this.#elements.push(element);
+          observed.set(element, this.#callback);
+        }
+        disconnect(): void {
+          for (const element of this.#elements) observed.delete(element);
+        }
       },
     );
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(
@@ -110,5 +120,13 @@ describe('PokemonList', () => {
     expect(viewport().getViewportSize()).toBe(SCREEN);
     layOut(400);
     expect(viewport().getViewportSize()).toBe(400);
+  });
+
+  it('stops watching the viewport when the list is destroyed', async () => {
+    const { fixture } = await render();
+    expect(observed.size).toBe(1);
+
+    fixture.destroy();
+    expect(observed.size).toBe(0);
   });
 });

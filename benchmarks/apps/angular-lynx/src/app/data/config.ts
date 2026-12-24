@@ -8,3 +8,11 @@ export const SPRITE_BASE = `${FIXTURE_ORIGIN}/sprites/pokemon`;
 
 /** How many Pokémon a page of the list holds, as in the original. */
 export const PAGE_SIZE = 50;
+
+/**
+ * How long a request may take before it's given up and made again
+ * (retryTwice), as the original's axios client has it. HttpClient has no
+ * timeout of its own, so one lost response would leave the list on its
+ * spinner, or at the end of its loaded rows, for good (#1673).
+ */
+export const TIMEOUT_MS = 10_000;

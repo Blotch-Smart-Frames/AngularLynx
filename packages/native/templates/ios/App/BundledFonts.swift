@@ -25,6 +25,17 @@ enum BundledFonts {
     let file: String
   }
 
+  // The packaged fonts by family, for reset() to put back. Like `added` and
+  // `view`, used on the main thread.
+  private static var packaged: [String: UIFont] = [:]
+
+  // The families load() has registered a font for.
+  private static var added: Set<String> = []
+
+  // Counts the LynxViews, so a font that loads after its view has gone isn't
+  // given to the next one, whose app hasn't added it.
+  private static var view = 0
+
   static func register(from folder: URL) {
     let path = "angular-lynx-fonts"
     guard DevServer.shared.remoteURL(for: path) == nil else { return }
@@ -40,51 +51,97 @@ enum BundledFonts {
       guard
         let data = try? Data(
           contentsOf: dir.appendingPathComponent(font.file), options: .mappedIfSafe),
-        register(data, as: font.family)
+        let loaded = uiFont(from: data)
       else {
         NSLog("AngularLynx: couldn't read the bundled font \(font.family)")
         continue
       }
+      packaged[font.family] = loaded
+      LynxFontFaceManager.shared().register(loaded, forName: font.family)
     }
+  }
+
+  /// Puts the packaged fonts back, for a new LynxView: Lynx keeps registered
+  /// fonts for the process, iOS can disconnect the scene and build a new
+  /// controller in it, and the app starting there hasn't added any font yet.
+  /// Returns the view's number, for load().
+  static func reset() -> Int {
+    view += 1
+    for family in added {
+      if let font = packaged[family] {
+        LynxFontFaceManager.shared().register(font, forName: family)
+      } else {
+        // Lynx takes a font away when it's given nil for the name, which its
+        // header doesn't let Swift pass.
+        LynxFontFaceManager.shared().perform(
+          NSSelectorFromString("registerFont:forName:"), with: nil, with: family)
+      }
+    }
+    added.removeAll()
+    return view
   }
 
   /// Loads the font `lynx.addFont()` has just added for `family`, registers it
   /// under that name, and then calls `done` with nil, or with why it couldn't.
+  /// `forView` is what reset() returned for the caller's LynxView.
   ///
-  /// Lynx starts loading the font at the first text that names it, and draws
-  /// that text in the font registered under the name meanwhile: the packaged
-  /// `@font-face` font of the same name, if there is one. The text stayed in it
-  /// (issue #1699). With the added font registered, it's right from the start.
-  ///
-  /// It registers whatever the family, as text in a font only `addFont()` has
-  /// is drawn in the system font until Lynx has loaded it.
-  static func load(_ family: String, src: String, done: @escaping (String?) -> Void) {
-    // Each url() of the CSS `src`, read as Lynx reads it: up to the first `)`,
-    // without quotes. A local() font is on the phone already.
+  /// Lynx starts loading the font at the first text that names it. Meanwhile
+  /// it draws that text in the font registered under the name, which is the
+  /// packaged `@font-face` font of the same name, or in the system font if
+  /// there's none. The text stayed in it (issue #1699). With the added font
+  /// registered, it's right from the start.
+  static func load(
+    _ family: String, src: String, forView: Int, done: @escaping (String?) -> Void
+  ) {
+    load(family, sources: sources(in: src)[...], forView: forView, done: done)
+  }
+
+  private enum Source {
+    case url(String)
+    case local(String)
+  }
+
+  // The entries of a CSS `src`, read as Lynx reads them: up to the first `)`,
+  // without quotes.
+  private static func sources(in src: String) -> [Source] {
     let quotes = CharacterSet(charactersIn: "\"'").union(.whitespaces)
-    let urls = src.components(separatedBy: "url(").dropFirst().compactMap {
-      $0.components(separatedBy: ")").first?.trimmingCharacters(in: quotes)
+    let entry = try! NSRegularExpression(pattern: "(url|local)\\(([^)]*)\\)")
+    let text = src as NSString
+    return entry.matches(in: src, range: NSRange(location: 0, length: text.length)).map {
+      let value = text.substring(with: $0.range(at: 2)).trimmingCharacters(in: quotes)
+      return text.substring(with: $0.range(at: 1)) == "url" ? .url(value) : .local(value)
     }
-    guard !urls.isEmpty else {
-      done(nil)
-      return
-    }
-    load(family, urls: urls[...], done: done)
   }
 
   // The first that loads, as for a `src` in CSS.
   private static func load(
-    _ family: String, urls: ArraySlice<String>, done: @escaping (String?) -> Void
+    _ family: String, sources: ArraySlice<Source>, forView: Int,
+    done: @escaping (String?) -> Void
   ) {
-    guard let url = urls.first else {
-      done("Couldn't load the font added as \(family)")
-      return
-    }
-    data(from: url) { data in
-      if let data, register(data, as: family) {
+    switch sources.first {
+    case .none:
+      done("No url() or local() in the src of the font added as \(family) could be loaded")
+    case .local(let name):
+      // Lynx draws text in an installed font without loading anything, so it
+      // needs none registered.
+      if UIFont(name: name, size: 16) != nil || !UIFont.fontNames(forFamilyName: name).isEmpty {
         done(nil)
       } else {
-        load(family, urls: urls.dropFirst(), done: done)
+        load(family, sources: sources.dropFirst(), forView: forView, done: done)
+      }
+    case .url(let url):
+      data(from: url) { data in
+        guard let font = data.flatMap(uiFont(from:)) else {
+          load(family, sources: sources.dropFirst(), forView: forView, done: done)
+          return
+        }
+        DispatchQueue.main.async {
+          if forView == view {
+            LynxFontFaceManager.shared().register(font, forName: family)
+            added.insert(family)
+          }
+          done(nil)
+        }
       }
     }
   }
@@ -97,14 +154,11 @@ enum BundledFonts {
     }
   }
 
-  // False for data that isn't a font iOS can read.
-  private static func register(_ data: Data, as family: String) -> Bool {
-    guard let descriptor = CTFontManagerCreateFontDescriptorFromData(data as CFData) else {
-      return false
+  // Nil for data that isn't a font iOS can read.
+  private static func uiFont(from data: Data) -> UIFont? {
+    CTFontManagerCreateFontDescriptorFromData(data as CFData).map {
+      // Lynx asks for the size each text needs.
+      CTFontCreateWithFontDescriptor($0, 16, nil) as UIFont
     }
-    // Lynx asks for the size each text needs.
-    let uiFont = CTFontCreateWithFontDescriptor(descriptor, 16, nil) as UIFont
-    LynxFontFaceManager.shared().register(uiFont, forName: family)
-    return true
   }
 }

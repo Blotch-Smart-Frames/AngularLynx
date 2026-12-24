@@ -97,7 +97,11 @@ final class ShellModule: NSObject, LynxModule {
   }
 
   @objc func loadFont(_ family: String, src: String, callback: @escaping LynxCallbackBlock) {
-    BundledFonts.load(family, src: src) { error in callback(error ?? "") }
+    // No view has the number 0, so a font for a controller that has gone is
+    // left out.
+    BundledFonts.load(family, src: src, forView: host?.fontsView ?? 0) { error in
+      callback(error ?? "")
+    }
   }
 
   private static let pointsOfInterest = OSLog(

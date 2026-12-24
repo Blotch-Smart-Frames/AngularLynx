@@ -5,6 +5,8 @@ import UIKit
 /// it, so the shell never pushes another view controller.
 final class LynxViewController: UIViewController, LynxViewLifecycle {
   private var lynxView: LynxView?
+  /// This controller's LynxView, as BundledFonts counts them, for ShellModule.
+  private(set) var fontsView = 0
   /// The font scale the LynxView was built with, which Lynx gives each engine
   /// it sets up (see lynxView(_:didLoadFinishedWithUrl:)).
   private var builtFontScale: CGFloat = 1
@@ -271,6 +273,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     builtFontScale = textScale()
     builtColorScheme = colorScheme()
     appliedColorScheme = builtColorScheme
+    // Before the view, whose first text could otherwise be drawn in a font the
+    // last one's app added.
+    fontsView = BundledFonts.reset()
     let lynxView = LynxView { builder in
       builder.config = config
       // Lynx's engine thread, which runs the main thread's JavaScript (the

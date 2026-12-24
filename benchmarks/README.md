@@ -337,8 +337,8 @@ python3 harness/ios_short.py compare --full
 - **A run whose list stopped at its end** (#1673) is left out, and named under
   the table.
 - **Only a finished session is compared with.** `run` writes `finished.txt` into
-  the session's folder at its end, so one that stopped halfway doesn't become
-  the next one's baseline.
+  the session's folder once every measurement has its runs, so one that stopped
+  halfway doesn't become the next one's baseline.
 - **Its results stay apart,** in `results/ios-short/session-<date>`. The
   website doesn't read that folder, so a short session never replaces a
   full one's numbers. Commit the folder, since the next session is compared

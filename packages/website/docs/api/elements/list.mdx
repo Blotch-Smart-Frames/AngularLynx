@@ -242,7 +242,7 @@ Leave `update-animation` out of a list whose items can be removed. With `update-
 
 - **One removal is enough.** The items that move up are drawn over the ones left behind, so opaque rows can hide them until the list changes again.
 - **Turning it off later doesn't clear them.** A list that has items left behind keeps them after `update-animation` is `'none'`.
-- **It's a bug in Lynx,** which React Lynx has too. It happens on Lynx 4.1.0 and 4.3.0 in the iOS Simulator. Android isn't tested.
+- **It's a bug in Lynx.** It happens on Lynx 4.1.0 and 4.3.0 in the iOS Simulator. Android isn't tested.
 - **Without the attribute, the list is right.** Items come and go with no animation.
 
 Lynx 4.3.0 also has a rewritten animation that removes the items properly, behind two experimental attributes: `experimental-use-new-update-animation` and `experimental-new-update-animation`. AngularLynx's `<list>` doesn't take them yet. [Issue #1684](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1684) follows this.

@@ -249,7 +249,7 @@ It depends on which [thread](/guide/concepts/threads) is busy:
 - **Flutter and NativeScript run your code on the phone's [UI thread](/guide/glossary#ui-thread),** which also moves the list. So the list stands still until your code is done.
 - **The other five run your code apart** from what scrolls the list and draws its rows. That's another thread, or in Ionic Angular the web page's own process.
 
-To keep a list filled in AngularLynx, move long work to the [background thread](/guide/glossary#background-thread) or split it into short pieces. For short work, [have a few rows ready ahead](/api/elements/list#keep-the-list-filled-while-your-app-is-busy). The app measured here doesn't.
+To keep a list filled in AngularLynx, move long work to the [background thread](/guide/glossary#background-thread) or split it into short pieces. For short work, [have a few rows ready ahead](/guide/busy-lists). The app measured here doesn't.
 
 All eight apps ran on 23 December 2026, on iOS 27.2.1:
 

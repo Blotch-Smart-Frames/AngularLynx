@@ -215,6 +215,7 @@ export default defineConfig({
         },
         { text: 'Content Projection', link: '/guide/content-projection' },
         { text: 'Dialogs and Overlays', link: '/guide/overlays' },
+        { text: 'Lists in a Busy App', link: '/guide/busy-lists' },
         { text: 'Forms', link: '/guide/forms' },
         { text: 'Accessibility', link: '/guide/accessibility' },
         { dividerType: 'solid' },

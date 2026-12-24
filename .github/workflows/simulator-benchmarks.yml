@@ -11,10 +11,6 @@ jobs:
   measure:
     runs-on: xcode-27
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [1, 2]
     env:
       NG_BUILD_MAX_WORKERS: 2
     steps:
@@ -63,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: al-1660-${{ matrix.machine }}
+          name: al-1660-1
           path: |
             ${{ runner.temp }}/rows.json
             ${{ runner.temp }}/out.txt

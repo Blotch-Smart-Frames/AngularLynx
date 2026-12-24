@@ -31,12 +31,14 @@ class ShortSessionTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.out = folder.name
 
-    def write(self, date, name, column, ours, control, installs=(1, 2, 1, 2, 1, 2)):
+    def write(self, date, name, column, ours, control, installs=(1, 2, 1, 2, 1, 2), finished=True):
         """One of a session's CSVs: a row per launch of each app, or a row per
         swipe when a run is a list of them. installs is where each scroll run
         comes after its install, or None for a CSV that doesn't say."""
         folder = os.path.join(self.out, f"session-{date}")
         os.makedirs(folder, exist_ok=True)
+        if finished:
+            open(os.path.join(folder, ios_short.FINISHED), "w").close()
         with open(os.path.join(folder, f"{name}.csv"), "w", newline="") as file:
             # As ios_scroll.py's CSVs, which have a row per swipe.
             swipes = ["swipe"] if name == "scroll" else []
@@ -210,9 +212,30 @@ class ShortSessionTest(unittest.TestCase):
             text = self.compare("--full", "--full-dir", full)
         self.assertIn("not judged: measured with Instruments then", self.row(text, "launch: fully drawn")[9])
 
+    def test_a_session_that_stopped_halfway_is_never_the_one_compared_with(self):
+        self.write("2026-12-23", "launch", "fully_drawn_ms", around(150), around(100))
+        self.write("2027-01-04", "launch", "fully_drawn_ms", around(90), around(100), finished=False)
+        self.write("2027-01-05", "launch", "fully_drawn_ms", around(180), around(100))
+        text = self.compare()
+        self.assertEqual(self.row(text, "launch: fully")[10], "session-2026-12-23")
+        self.assertNotIn("isn't finished", text)
+        self.assertIn("session-2027-01-04 isn't finished", self.compare("--date", "2027-01-04"))
+
+    def test_only_a_session_that_ran_to_its_end_is_marked_finished(self):
+        folder = self.write("2027-01-05", "launch", "fully_drawn_ms", around(150), around(100), finished=False)
+        args = ["run", "--device", "phone", "--builds", "builds", "--out-dir", self.out, "--date", "2027-01-05"]
+        with mock.patch.object(ios_short.ios_session, "main", side_effect=SystemExit("too hot")):
+            with self.assertRaises(SystemExit):
+                ios_short.main(args)
+        self.assertFalse(ios_short.finished(folder))
+        with mock.patch.object(ios_short.ios_session, "main"), contextlib.redirect_stdout(io.StringIO()):
+            ios_short.main(args)
+        self.assertTrue(ios_short.finished(folder))
+
     def test_a_scroll_test_that_swiped_the_list_gets_no_verdict_against_one_that_swiped_the_screen(self):
         for date, columns in (("2026-12-23", {}), ("2027-01-05", {"swiped": "screen"})):
             self.full(self.out, f"session-{date}/scroll.csv", "cpu_ms", around(400), around(300), swipe=1, **columns)
+            open(os.path.join(self.out, f"session-{date}", ios_short.FINISHED), "w").close()
         verdict = self.row(self.compare(), "scroll: CPU")[9]
         self.assertEqual(verdict, "not judged: measured swiping the list then, measured swiping the screen now")
 

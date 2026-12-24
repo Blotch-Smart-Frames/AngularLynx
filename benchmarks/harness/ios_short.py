@@ -35,6 +35,10 @@ it records, so a launch it timed doesn't compare with one the app timed
 itself, and a scroll test that swiped the app's list counted some of XCTest's
 own work. Such a row says so in place of a verdict.
 
+**Only a finished session is compared with.** `run` marks one (FINISHED) once
+every measurement has had its runs, so one that stopped halfway and was never
+carried on doesn't become the next session's baseline.
+
 The results go to results/ios-short, not results/ios: the Benchmarks page and
 summarize.py's examples read that one, and a short session must never replace
 a full one's numbers there.
@@ -63,6 +67,8 @@ APP, CONTROL = "angular-lynx", "react-lynx"
 # Not blank (the busy scroll runs), which heats the phone, nor rows, which
 # ReactLynx's app doesn't have.
 MEASURES = "launch,mount,scroll"
+# The file in a session's folder that says it ran to its end.
+FINISHED = "finished.txt"
 # Enough for the interval's ends to stay put to about a tenth of a percent.
 DRAWS = 4000
 
@@ -190,10 +196,14 @@ def sessions(out_dir):
     )
 
 
+def finished(folder):
+    return os.path.exists(os.path.join(folder, FINISHED))
+
+
 def previous(folder, out_dir):
-    """The last short session before this one, or None."""
+    """The last finished short session before this one, or None."""
     here = os.path.basename(os.path.normpath(folder))
-    earlier = [path for path in sessions(out_dir) if os.path.basename(path) < here]
+    earlier = [path for path in sessions(out_dir) if os.path.basename(path) < here and finished(path)]
     return earlier[-1] if earlier else None
 
 
@@ -306,6 +316,8 @@ def report(folder, find=None):
             "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |",
         ]
     notes = left_out(os.path.join(folder, "scroll.csv"), name)
+    if not finished(folder):
+        notes.insert(0, f"{name} isn't finished: run it again with its --date to carry it on.")
     differ = False
     for csv_name, label, column, unit in measurements(folder):
         path = os.path.join(folder, f"{csv_name}.csv")
@@ -383,6 +395,10 @@ def main(argv=None):
             "--no-export",
         ])
         folder = folder_of(args.out_dir, args.date)
+        # Only reached at the session's end: ios_session.py raises when it
+        # stops before that.
+        with open(os.path.join(folder, FINISHED), "w") as file:
+            file.write("Every measurement had its runs. ios_short.py compares only with sessions that have this file.\n")
     elif args.date:
         folder = folder_of(args.out_dir, args.date)
     else:

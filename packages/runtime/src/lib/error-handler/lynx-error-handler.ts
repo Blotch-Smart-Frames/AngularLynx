@@ -17,9 +17,11 @@ export class LynxErrorHandler implements ErrorHandler {
     // Saved for on-screen diagnostics and reported to Lynx, with errorCode
     // 1101 (ErrCode::LYNX_ERROR_CODE_LEPUS, React Lynx's convention). An
     // uncaught error that Angular's provideBrowserGlobalErrorListeners()
-    // hands here isn't reported again (see uncaught-errors.ts).
+    // hands here isn't reported again (see uncaught-errors.ts), nor is a
+    // rejection Lynx has reported itself.
     reportUnhandledError(
       error instanceof Error ? error : new Error(String(error)),
+      { value: error },
     );
   }
 

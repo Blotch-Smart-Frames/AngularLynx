@@ -35,6 +35,7 @@ import {
   type BrowserTimersTarget,
   installBrowserTimers,
 } from './uncaught-errors';
+import { installUnhandledRejections } from './unhandled-rejections';
 import { installUrl } from './url';
 
 // Web-only: fail loud and clear when the page is not a secure context.
@@ -196,7 +197,8 @@ for (const name of ['clearTimeout', 'clearInterval'] as const) {
 // setTimeout(handler, undefined) is, and what a callback throws reaches the
 // window as an `error` event, and so the app's ErrorHandler through Angular's
 // provideBrowserGlobalErrorListeners(): Lynx's engine reports it natively and
-// tells no JavaScript. After the wrappers above, so it wraps what the app
+// tells no JavaScript. A promise nothing handles reaches it the same way, as an
+// `unhandledrejection` event. After the wrappers above, so it wraps what the app
 // calls; not where `document` is a DOM one (the web preview, jsdom), whose
 // timers are a browser's already.
 if (
@@ -207,6 +209,7 @@ if (
   // Cast twice: the global's declared timers are a browser's, whose
   // parameters are narrower than the `unknown` the wrapper puts in their place.
   installBrowserTimers(globalThis as unknown as BrowserTimersTarget);
+  installUnhandledRejections();
 }
 
 // Angular's `@defer (on idle)` trigger schedules work through its internal

@@ -12,28 +12,21 @@
  * `ErrorHandler`.
  *
  * Lynx's main thread fires neither event, and calls neither handler below:
- * the runtime reports what its timers' callbacks throw itself (see
- * uncaught-errors.ts).
+ * the runtime reports what its timers' callbacks throw, and the promises
+ * nothing handles, itself (see uncaught-errors.ts and
+ * unhandled-rejections.ts).
  *
  * Split out of runtime.ts so the handlers can be unit-tested on their own,
  * and so the diagnostic seed runs before any other runtime side effect.
  */
 
-import { reportUnhandledError } from './uncaught-errors';
+import { rejectionError, reportUnhandledError } from './uncaught-errors';
 
 export { reportToNative } from './uncaught-errors';
 
 // Seed the diagnostic slot so a read before the first crash returns '' rather
 // than undefined (components render it directly into <text>).
 (globalThis as any).__lynxLastError = '';
-
-/**
- * The error an `unhandledrejection` event's reason stands for.
- */
-const rejectionError = (reason: unknown): Error =>
-  reason instanceof Error
-    ? reason
-    : new Error(`Unhandled rejection: ${String(reason)}`);
 
 /**
  * Whether this host fires `error` and `unhandledrejection` events at the
@@ -54,14 +47,17 @@ if (firesErrorEvents(host)) {
    * the event: the event says whether a listener added after this one took
    * the error. Angular's does, and hands it to the app's ErrorHandler, which
    * reports it to Lynx itself (LynxErrorHandler), so it's reported here only
-   * when nothing took it. The listeners have all run by the next microtask.
+   * when nothing took it. That's known in the next task: a browser runs the
+   * microtasks after each listener of an `unhandledrejection` event, so in
+   * one the later listeners hadn't run, and each rejection Angular's took was
+   * reported as unhandled too.
    */
   const reportUnlessTaken =
     (error: (event: any) => Error) =>
     (event: any): void => {
-      queueMicrotask(() => {
+      setTimeout(() => {
         if (!event.defaultPrevented) reportUnhandledError(error(event));
-      });
+      }, 0);
     };
   host['addEventListener'](
     'error',

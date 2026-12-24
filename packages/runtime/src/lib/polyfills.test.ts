@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * The polyfills only install when the guarded browser/timer global is absent, so
@@ -281,6 +281,43 @@ describe('polyfills', () => {
 
       expect(globalThis.clearTimeout).toBeUndefined();
       expect(globalThis.clearInterval).toBeUndefined();
+    });
+  });
+
+  describe('unhandled rejections', () => {
+    const REJECTIONS_HEARD = Symbol.for(
+      '@blotch/angular-lynx/unhandled-rejections',
+    );
+
+    const forget = () => {
+      delete (Error.prototype as any)[REJECTIONS_HEARD];
+      delete (Error.prototype as any)[Symbol.toPrimitive];
+      delete (Error.prototype as any).__error_code__;
+      delete (Promise.prototype as any).prototype;
+    };
+
+    beforeEach(forget);
+    afterEach(forget);
+
+    // Lynx's main thread fires no `unhandledrejection` event, so the runtime
+    // hears of the rejections another way (see unhandled-rejections.ts).
+    it("listens for the main thread's", async () => {
+      vi.stubGlobal('__MAIN_THREAD__', true);
+      vi.stubGlobal('lynx', undefined);
+      vi.stubGlobal('document', undefined);
+      await importFresh();
+      expect(REJECTIONS_HEARD in Error.prototype).toBe(true);
+    });
+
+    it.each([
+      ['the background thread', false, undefined],
+      ['a browser, which fires the event', true, { nodeType: 9 }],
+    ])('leaves %s alone', async (_name, isMainThread, document) => {
+      vi.stubGlobal('__MAIN_THREAD__', isMainThread);
+      vi.stubGlobal('lynx', undefined);
+      vi.stubGlobal('document', document);
+      await importFresh();
+      expect(REJECTIONS_HEARD in Error.prototype).toBe(false);
     });
   });
 

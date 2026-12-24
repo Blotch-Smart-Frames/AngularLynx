@@ -101,6 +101,25 @@ export class LynxErrorEvent extends LynxEvent {
 }
 
 /**
+ * The event the window hears for a promise rejected with nothing handling it
+ * (see unhandled-rejections.ts), as a browser's `unhandledrejection` event
+ * is: Angular's provideBrowserGlobalErrorListeners() reads its `reason`.
+ */
+export class LynxPromiseRejectionEvent extends LynxEvent {
+  readonly promise: Promise<unknown>;
+  readonly reason: unknown;
+
+  constructor(
+    type: string,
+    init: EventInitLike & { promise: Promise<unknown>; reason?: unknown },
+  ) {
+    super(type, init);
+    this.promise = init.promise;
+    this.reason = init.reason;
+  }
+}
+
+/**
  * Installs `Event`, `CustomEvent` and `ErrorEvent` on `target` where it has
  * none.
  */

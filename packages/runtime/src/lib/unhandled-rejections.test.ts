@@ -60,6 +60,21 @@ const rejected = (reason: unknown): Promise<unknown> => {
   return promise;
 };
 
+/**
+ * An error as Lynx's own functions throw, for a bad argument say, with a code
+ * of its own (QuickContext::ReportFatalError in quick_context.cc).
+ */
+const errorFromLynx = (): Error & { __error_code__?: number } =>
+  Object.defineProperty(
+    new Error('param 1 should be Number'),
+    '__error_code__',
+    {
+      configurable: true,
+      enumerable: true,
+      value: 1101,
+    },
+  );
+
 const microtasks = async (): Promise<void> => {
   for (let i = 0; i < 5; i++) await Promise.resolve();
 };
@@ -142,6 +157,24 @@ describe('a promise rejected with an Error', () => {
     expect(lynxReportsEscape(new Error('escaped'))).toBeUndefined();
     vi.runAllTimers();
     expect(events).toHaveLength(0);
+  });
+
+  it("isn't made of an exception Lynx's own functions threw", () => {
+    const error = errorFromLynx();
+    expect(lynxReportsEscape(error)).toBe(1101);
+    // The same error can escape again.
+    expect(lynxReportsEscape(error)).toBe(1101);
+    vi.runAllTimers();
+    expect(events).toHaveLength(0);
+    expect(Object.keys(error)).toEqual(['__error_code__']);
+  });
+
+  it("reaches the window when one of Lynx's own functions threw it", () => {
+    const error = errorFromLynx();
+    lynxReportsRejection(error);
+    vi.runAllTimers();
+    expect(events.map(({ reason }) => reason)).toEqual([error]);
+    expect(error.__error_code__).toBe(1101);
   });
 });
 

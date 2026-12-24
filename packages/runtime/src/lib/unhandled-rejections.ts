@@ -109,6 +109,32 @@ export const installUnhandledRejections = (): void => {
   /** Whether the engine is wrapping a reason that isn't an `Error`. */
   let wrapping = false;
 
+  /**
+   * An `__error_code__` property that tells of Lynx reading it, which says
+   * the error it last made text of escaped a call (LepusErrorHelper::
+   * GetErrorCode in Lynx core).
+   */
+  const codeProperty = (
+    code: unknown,
+    enumerable = false,
+  ): PropertyDescriptor => ({
+    configurable: true,
+    enumerable,
+    get(this: Error) {
+      if (lastError?.reason === this) lastError.dropped = true;
+      return code;
+    },
+    // Setting it gives the error a property, as without this accessor.
+    set(this: Error, value: unknown) {
+      Reflect.defineProperty(this, '__error_code__', {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value,
+      });
+    },
+  });
+
   const reportWaiting = (): void => {
     const rejections = waiting;
     waiting = [];
@@ -136,6 +162,18 @@ export const installUnhandledRejections = (): void => {
       ) {
         lastError = { reason: this, reportedByLynx: true, dropped: false };
         report(lastError);
+        // An error Lynx's own functions throw, such as an element function
+        // given a bad argument, has a code of its own (QuickContext::
+        // ReportFatalError), which Lynx would read without the prototype's
+        // accessor hearing of it.
+        const own = Reflect.getOwnPropertyDescriptor(this, '__error_code__');
+        if (own && 'value' in own) {
+          Reflect.defineProperty(
+            this,
+            '__error_code__',
+            codeProperty(own.value, own.enumerable),
+          );
+        }
       }
       return ordinaryToPrimitive(this, hint);
     },
@@ -146,26 +184,12 @@ export const installUnhandledRejections = (): void => {
     value: hook,
   });
 
-  // Lynx makes text of an exception that escapes a call the same way, which
-  // is an `error` event in a browser, not a rejection. Right after it, and
-  // only then, it reads the error's `__error_code__` (LepusErrorHelper::
-  // GetErrorCode in Lynx core).
-  Object.defineProperty(errorPrototype, '__error_code__', {
-    configurable: true,
-    get(this: Error) {
-      if (lastError?.reason === this) lastError.dropped = true;
-      return undefined;
-    },
-    // Setting it gives the error a property, as without this accessor.
-    set(this: Error, value: unknown) {
-      Reflect.defineProperty(this, '__error_code__', {
-        configurable: true,
-        enumerable: true,
-        writable: true,
-        value,
-      });
-    },
-  });
+  // For the errors without a code, which an app's are.
+  Object.defineProperty(
+    errorPrototype,
+    '__error_code__',
+    codeProperty(undefined),
+  );
 
   /**
    * Waits to see whether `promise`, which the engine is rejecting with a

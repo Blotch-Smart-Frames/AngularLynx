@@ -17,7 +17,7 @@
     "@angular/core": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@blotch/angular-lynx": "*",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@angular/cli": "^22.3.0",

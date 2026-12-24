@@ -54,7 +54,7 @@
   "dependencies": {
     "@blotch/angular-lynx-native": "22.3.11",
     "@blotch/rsbuild-plugin-angular-lynx": "22.3.11",
-    "@lynx-js/qrcode-rsbuild-plugin": "^0.7.5",
+    "@lynx-js/qrcode-rsbuild-plugin": "^0.7.6",
     "@lynx-js/rspeedy": "^0.19.5"
   },
   "devDependencies": {

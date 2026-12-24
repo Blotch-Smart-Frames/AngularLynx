@@ -24,7 +24,7 @@
     "@types/d3-shape": "^3.2.0",
     "class-variance-authority": "^0.7.1",
     "d3-shape": "^3.2.1",
-    "three": "^0.187.0"
+    "three": "^0.188.0"
   },
   "devDependencies": {
     "@angular/cli": "^22.3.0",

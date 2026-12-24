@@ -921,9 +921,10 @@ the Mac is busiest. Take a short scroll's from a long one's, so that loading
 the script drops out, and alternate the builds:
 
 ```sh
-cd harness
-/usr/bin/time -l .quickjs/qjs --no-unhandled-rejection --module \
-  quickjs-scroll.mjs <main-thread.js> ../fixtures/data/pokemon.json 280 10 16
+# In apps/angular-lynx, as above
+/usr/bin/time -l ../../harness/.quickjs/qjs --no-unhandled-rejection --module \
+  ../../harness/quickjs-scroll.mjs dist/.lynx/main/main-thread.js \
+  ../../fixtures/data/pokemon.json 280 10 16
 ```
 
 The three numbers are the rows, the window and the rows between touches; run

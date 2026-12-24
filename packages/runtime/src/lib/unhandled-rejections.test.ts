@@ -407,6 +407,59 @@ describe('what it adds to the built-in classes', () => {
   });
 });
 
+describe("Lynx's functions that run JavaScript", () => {
+  /**
+   * Installs it again, over a function of Lynx's that the test plays.
+   */
+  const installOver = (
+    name: string,
+    lynxFunction: (...args: unknown[]) => unknown,
+  ): void => {
+    delete (Error.prototype as any)[REJECTIONS_HEARD];
+    vi.stubGlobal(name, lynxFunction);
+    installUnhandledRejections();
+  };
+
+  it('are given the same arguments, and as many', () => {
+    const flush = vi.fn(() => 'flushed');
+    installOver('__FlushElementTree', flush);
+    const element = {} as any;
+    const options = { triggerLayout: true };
+
+    expect(__FlushElementTree()).toBe('flushed');
+    __FlushElementTree(element);
+    __FlushElementTree(undefined, options);
+
+    // Lynx reads the options only when it's given two arguments.
+    expect(flush.mock.calls).toEqual([[], [element], [undefined, options]]);
+  });
+
+  it.each(['__FlushElementTree', '__QueryComponent', '__LoadLepusChunk'])(
+    "%s has what Lynx reports told from the app's own text",
+    (name) => {
+      const row = new Error('a row threw');
+      const logged = new Error('only logged');
+      installOver(name, () => {
+        const limit = Error.stackTraceLimit;
+        // The hook's line and its caller's. Lynx's function has no line of its
+        // own, which the test's does, so its caller's name goes in its place.
+        Error.stackTraceLimit = 2;
+        const asLynx = {
+          angularLynxCallsLynx: () => `${row}`,
+        }.angularLynxCallsLynx;
+        asLynx();
+        Error.stackTraceLimit = limit;
+        return `${logged}`;
+      });
+
+      (globalThis as any)[name]();
+      vi.runAllTimers();
+
+      expect(events.map((event) => event.reason)).toEqual([row]);
+    },
+  );
+});
+
 describe('isCalledByLynx', () => {
   // Stacks as PrimJS 4.3.0 writes them.
   const hook = '    at angularLynxRejectionReason (main-thread.js:1:52)\n';
@@ -414,9 +467,14 @@ describe('isCalledByLynx', () => {
   it.each([
     ['nothing under the hook', hook, true],
     [
-      "an element function's callback",
-      `${hook}    at __FlushElementTree (native)\n    at render (main-thread.js:1:9)\n`,
+      'a flush, during which Lynx asks for a row',
+      `${hook}    at angularLynxCallsLynx (main-thread.js:1:70)\n    at end (main-thread.js:1:9)\n`,
       true,
+    ],
+    [
+      'a row that makes a string of an error during a flush',
+      `${hook}    at row (main-thread.js:1:9)\n    at angularLynxCallsLynx (main-thread.js:1:70)\n`,
+      false,
     ],
     [
       'String(error)',

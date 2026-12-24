@@ -66,22 +66,61 @@ export const REJECTIONS_HEARD = Symbol.for(
  */
 const HOOK_NAME = 'angularLynxRejectionReason';
 
-/** A line of the stack for one of Lynx's element functions. */
-const ELEMENT_FUNCTION = /^\s*at __\w+ \(native\)/;
+/**
+ * Lynx's functions that run JavaScript before they return, and so report what
+ * goes wrong in it: a flush has a list ask for its rows, and the other two
+ * evaluate a lazy bundle's code and run the waiting microtasks.
+ */
+const RUNS_JAVASCRIPT = [
+  '__FlushElementTree',
+  '__QueryComponent',
+  '__LoadLepusChunk',
+];
+
+/**
+ * The name the stack shows for the function that calls one of them
+ * (nameCallsIntoLynx). A string, which the minifier keeps.
+ */
+const LYNX_CALL_NAME = 'angularLynxCallsLynx';
+
+/** The line of the stack for that function. */
+const LYNX_CALL_LINE = new RegExp(`^\\s*at ${LYNX_CALL_NAME} \\(`);
 
 /**
  * Whether Lynx called the hook whose stack this is, rather than JavaScript
  * that makes a string of an error (`String(error)`, `console.error(error)`),
- * which has a line of its own under the hook's. Lynx has none, unless the
- * call it reports for was made during an element function, such as a list's
- * callback during `__FlushElementTree()`.
+ * which has a line of its own under the hook's. Lynx has none, unless it's
+ * reporting for a call it made during one of its own functions, such as a list
+ * asking for a row during `__FlushElementTree()`. The line is then that of the
+ * function that calls it (nameCallsIntoLynx).
  */
 export const isCalledByLynx = (stack: string): boolean => {
   const lines = stack.split('\n');
   const hook = lines.findIndex((line) => line.includes(HOOK_NAME));
   if (hook === -1) return false;
   const caller = lines[hook + 1];
-  return !caller?.trim() || ELEMENT_FUNCTION.test(caller);
+  return !caller?.trim() || LYNX_CALL_LINE.test(caller);
+};
+
+/**
+ * Has each of Lynx's functions that run JavaScript called from a function whose
+ * name the stack shows. Lynx's own have no line in PrimJS's stacks
+ * (`LEPUS_NewCFunctionData`), so what Lynx reports during one would look like
+ * its caller making a string of the error. The named function does nothing but
+ * call Lynx's, so only Lynx can be between it and the hook.
+ */
+const nameCallsIntoLynx = (): void => {
+  const target = globalThis as any;
+  for (const name of RUNS_JAVASCRIPT) {
+    const lynxFunction = target[name];
+    if (typeof lynxFunction !== 'function') continue;
+    target[name] = {
+      [LYNX_CALL_NAME](...args: unknown[]): unknown {
+        // As many arguments as it's given: Lynx counts them.
+        return lynxFunction(...args);
+      },
+    }[LYNX_CALL_NAME];
+  }
 };
 
 /**
@@ -130,6 +169,7 @@ export const installUnhandledRejections = (): void => {
     configurable: true,
     value: true,
   });
+  nameCallsIntoLynx();
 
   let waiting: Report[] = [];
   /** The error Lynx last made text of, until it's known why it did. */

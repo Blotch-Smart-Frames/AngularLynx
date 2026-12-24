@@ -31,9 +31,9 @@ const fontOf = (width: number): string =>
  * font under the same name, and once addFont() resolves, shows a second text
  * and the font that drew it: `Fonts: packaged, then added`. On Android the
  * packaged font used to win. On iOS the second text stays in it (issue #1699),
- * so fonts.yaml runs on Android only. The two texts are the same on purpose:
- * Lynx for Android keeps the layouts of texts it has drawn and hands them to
- * a text with the same content and style, old font included.
+ * so fonts.yaml is marked as a known failure there. The two texts are the same
+ * on purpose: Lynx for Android keeps the layouts of texts it has drawn and
+ * hands them to a text with the same content and style, old font included.
  *
  * It covers the screen, like websocket.ts, and is opened from the places
  * page's "Open fonts": the pages under the counter page have no room left.

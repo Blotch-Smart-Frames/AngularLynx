@@ -1,4 +1,4 @@
-# Layer 6, the Android app's own build only: a font LynxFont.addFont() loads replaces
+# Layer 6, the app's own builds only: a font LynxFont.addFont() loads replaces
 # one the app declares with @font-face under the same family name (issue
 # #1668). The build packages the @font-face font and the shells register it
 # before the first screen, and on Android Lynx asks for it before the fonts

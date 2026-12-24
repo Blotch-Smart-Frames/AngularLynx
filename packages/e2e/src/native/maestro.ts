@@ -1275,12 +1275,16 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'fonts.yaml',
+    // The time it takes to fail on iOS, until #1699 is fixed.
+    seconds: 44,
     description:
       "draws text in a font added at runtime under an @font-face font's name",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
-    // On iOS the text stays in the packaged font (issue #1699).
-    only: { platform: 'android', host: 'shell' },
+    only: { host: 'shell' },
+    knownFailure: {
+      ios: '#1699 the text stays in the packaged @font-face font',
+    },
   },
   {
     file: 'region.yaml',

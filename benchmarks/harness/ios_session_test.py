@@ -808,6 +808,7 @@ class TurnTest(unittest.TestCase):
         session.previous = ""
         session.failures = 0
         session.machine, session.os_build = "iPhone", "26.2"
+        session.folder = "/session"
         session.write = mock.Mock()
         return session, device, launches
 
@@ -874,12 +875,24 @@ class TurnTest(unittest.TestCase):
         session.args.swipes = 3
         device.scroll.side_effect = ios_scroll.NoScroll("no scroll measured")
         session.run_scrolls(measure)
-        self.assertEqual(device.scroll.call_count, ios_session.FAILURES_IN_A_ROW)
+        self.assertEqual(device.scroll.call_count, ios_scroll.TRIES)
         self.assertTrue(measure.done)
         # So main() can say that the session lacks it.
         self.assertTrue(measure.given_up)
         self.assertEqual((measure.runs, session.failures), (0, 0))
         session.write.assert_not_called()
+
+    def test_a_run_whose_list_ended_is_made_again(self):
+        # Not written, and its number goes to the run that replaces it (#1673).
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 2, 2, 2)
+        session, device, _ = self.session()
+        good = ([{"scroll_ms": "2500.0", "cpu_ms": "400.0"}], "Nominal")
+        device.scroll.side_effect = [good, ios_scroll.ListEnded("the list stopped at its end"), good]
+        session.run_scrolls(measure)
+        written = [call.args[2][0] for call in session.write.call_args_list]
+        # The refused run opened the app, so it counts after the install.
+        self.assertEqual([(row["run"], row["install_run"]) for row in written], [(1, 1), (2, 3)])
+        self.assertFalse(measure.given_up)
 
     def test_flutters_turn_scrolls_first(self):
         # As every app's turn does: the first scroll run is the install's
@@ -897,7 +910,7 @@ class TurnTest(unittest.TestCase):
         device.scroll.return_value = ([{"scroll_ms": "2500.0", "cpu_ms": "900.0"}], "Nominal")
         with mock.patch.object(ios_session.time, "sleep"):
             session.turn("flutter", plans["flutter"])
-        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter", {})
+        device.scroll.assert_called_once_with(ios_session.bundle_id_for("flutter"), 10, "flutter", {}, keep="/session")
         device.warm_up.assert_not_called()
         session.run_launches.assert_called_once()
 

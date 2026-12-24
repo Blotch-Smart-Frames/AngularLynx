@@ -156,7 +156,45 @@ describe('callOnBackground()', () => {
       ).rejects.toThrow("Couldn't load the font added as Inter");
     });
 
-    it('resolves addFont in a shell that has no fonts to replace, as on iOS', async () => {
+    it('resolves addFont once the iOS shell has loaded the font', async () => {
+      const loadFont = vi.fn(
+        (_family: string, _src: string, done: (e: string) => void) => done(''),
+      );
+      vi.stubGlobal('NativeModules', { AngularLynxShell: { loadFont } });
+      const addFont = vi.fn((_font: unknown, done: () => void) => done());
+      const { callOnBackground } = await load({
+        mainThread: false,
+        lynx: { addFont },
+      });
+
+      await callOnBackground('addFont', 'Inter', 'url("inter.ttf")');
+
+      expect(loadFont).toHaveBeenCalledWith(
+        'Inter',
+        'url("inter.ttf")',
+        expect.any(Function),
+      );
+      expect(addFont).toHaveBeenCalledBefore(loadFont);
+    });
+
+    it("rejects addFont when the iOS shell can't load the font", async () => {
+      vi.stubGlobal('NativeModules', {
+        AngularLynxShell: {
+          loadFont: (_f: string, _s: string, done: (e: string) => void) =>
+            done("Couldn't load the font added as Inter"),
+        },
+      });
+      const { callOnBackground } = await load({
+        mainThread: false,
+        lynx: { addFont: (_font: unknown, done: () => void) => done() },
+      });
+
+      await expect(
+        callOnBackground('addFont', 'Inter', 'url("inter.ttf")'),
+      ).rejects.toThrow("Couldn't load the font added as Inter");
+    });
+
+    it('resolves addFont in a shell without either method, as one ejected earlier', async () => {
       vi.stubGlobal('NativeModules', { AngularLynxShell: {} });
       const { callOnBackground } = await load({
         mainThread: false,

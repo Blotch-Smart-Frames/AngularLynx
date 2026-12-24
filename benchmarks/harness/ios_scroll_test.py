@@ -281,11 +281,13 @@ class ListEndedTest(unittest.TestCase):
         the latter does with its command."""
         bundles = []
 
-        def run(command, **_):
+        def run(command, **options):
             if command[0] == "xcodebuild":
                 bundles.append(command[command.index("-resultBundlePath") + 1])
                 os.makedirs(bundles[0])
             else:
+                # A busy app stays open until this ends.
+                self.assertIn("timeout", options)
                 # The bundle must still be there to read them from.
                 self.assertTrue(os.path.isdir(command[command.index("--path") + 1]))
                 export(command[command.index("--output-path") + 1])
@@ -327,9 +329,13 @@ class ListEndedTest(unittest.TestCase):
         def fail(_):
             raise subprocess.CalledProcessError(1, "xcresulttool")
 
+        def hang(_):
+            raise subprocess.TimeoutExpired("xcresulttool", 60)
+
         with tempfile.TemporaryDirectory() as keep:
-            with self.assertRaisesRegex(ios_scroll.ListEnded, "stopped at its end.*couldn't keep"):
-                self.run_once(self.rows(self.STOPPED), keep, fail)
+            for export in (fail, hang):
+                with self.assertRaisesRegex(ios_scroll.ListEnded, "stopped at its end.*couldn't keep"):
+                    self.run_once(self.rows(self.STOPPED), keep, export)
             with self.assertRaisesRegex(ios_scroll.ListEnded, "no screenshots"):
                 self.run_once(self.rows(self.STOPPED), keep, lambda folder: self.write_manifest(folder))
 

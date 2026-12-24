@@ -313,6 +313,9 @@ def keep_screenshots(result_bundle, folder, name):
                 check=True,
                 capture_output=True,
                 text=True,
+                # The app is still open meanwhile, and a busy one heats the
+                # phone until ios_session.py closes it (end_busy).
+                timeout=60,
             )
             with open(os.path.join(exported, "manifest.json")) as file:
                 tests = json.load(file)

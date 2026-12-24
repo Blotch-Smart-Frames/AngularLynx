@@ -665,7 +665,7 @@ class ResumeHeaderTest(unittest.TestCase):
 
     def test_a_csv_with_this_sessions_columns_carries_on(self):
         with tempfile.TemporaryDirectory() as folder:
-            self.assertEqual(self.resume(folder, ios_scroll.FIELDS, 2).runs, 2)
+            self.assertEqual(self.resume(folder, ios_scroll.FIELDS + [ios_session.INSTALL_RUN], 2).runs, 2)
 
 
 class ResumeDeviceTest(unittest.TestCase):
@@ -804,6 +804,7 @@ class TurnTest(unittest.TestCase):
         session.device = device
         session.builds = {"flutter": {"pokedex": "/b/flutter/pokedex.app", "rows": "/b/flutter/rows.app"}}
         session.installed = None
+        session.scrolls = 0
         session.previous = ""
         session.failures = 0
         session.machine, session.os_build = "iPhone", "26.2"
@@ -842,6 +843,26 @@ class TurnTest(unittest.TestCase):
         session.turn("flutter", measures)
         self.assertEqual([call.args[0] for call in device.install.call_args_list], ["/b/flutter/pokedex.app", "/b/flutter/rows.app"])
         self.assertEqual([call.args[1] for call in device.warm_up.call_args_list], ["pokedex", "rows"])
+
+    def test_each_scroll_run_says_where_it_comes_after_its_install(self):
+        # Its number doesn't: the second turn keeps the first one's install,
+        # and a new session, or another app's turn between, installs again.
+        session, device, _ = self.session()
+        session.args.swipes = 1
+        failed = RuntimeError("the UI test failed")
+        # Never steady, so the stop rule asks for every turn.
+        swipes = [([{"fps": "60", "cpu_ms": str(400 * run)}], "Nominal") for run in range(1, 7)]
+        # A UI test that failed never opened the app, so it isn't counted.
+        device.scroll.side_effect = [failed, *swipes[:4]]
+        measure = ios_session.Measure("flutter", "scroll", "pokedex", 3, 10, 2)
+        session.turn("flutter", [measure])
+        session.turn("flutter", [measure])
+        session.installed = None
+        device.scroll.side_effect = swipes[4:]
+        session.turn("flutter", [measure])
+        written = [call.args[2][0] for call in session.write.call_args_list]
+        self.assertEqual([(row["run"], row["install_run"]) for row in written], [(1, 1), (2, 2), (3, 3), (4, 4), (5, 1), (6, 2)])
+        self.assertIn("install_run", measure.fields)
 
     def test_a_build_that_measures_no_scroll_loses_only_its_scrolling(self):
         # A Flutter build from before it signposted its scrolling measures
@@ -892,6 +913,7 @@ class BlankTest(unittest.TestCase):
         session.device = device
         session.args = mock.Mock(swipes=2, rest=0, tolerance=0.02)
         session.failures = 0
+        session.scrolls = 0
         session.previous = ""
         session.base_row = lambda app, run: {"app": app, "run": run}
         session.write = mock.Mock()
@@ -900,6 +922,16 @@ class BlankTest(unittest.TestCase):
     def report(self, token, swipes):
         swipe = {"duration_ms": 2500, "blank_ms": 40, "blank_max_pct": 12, "blank_mean_pct": 1}
         return {"token": token, "start_ns": 1, "first_row_ns": 300_000_001, "swipes": [swipe] * swipes}
+
+    def test_a_session_exports_for_the_page_unless_told_not_to(self):
+        for no_export, calls in ((False, 1), (True, 0)):
+            session = self.session(mock.Mock())
+            session.installed = None
+            session.date = "2026-12-23"
+            session.args.no_export = no_export
+            with mock.patch.object(ios_session, "split_for_website") as export, mock.patch.object(session, "close"):
+                session.finish()
+            self.assertEqual(export.call_count, calls)
 
     def test_busy_runs_need_a_session_of_their_own(self):
         self.assertIsNone(ios_session.measures_problem(["blank"]))

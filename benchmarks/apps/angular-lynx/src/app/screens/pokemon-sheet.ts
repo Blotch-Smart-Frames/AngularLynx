@@ -174,7 +174,8 @@ export class PokemonSheet {
   protected readonly open = signal(true);
 
   /** The same cache entry the row read, so it's usually there already. */
-  protected readonly detail = computed(() => this.#details.get(this.id())());
+  readonly #entry = computed(() => this.#details.get(this.id()));
+  protected readonly detail = computed(() => this.#entry()());
   protected readonly data = computed(() => {
     const detail = this.detail();
     return detail.status === 'success' ? detail.data : null;

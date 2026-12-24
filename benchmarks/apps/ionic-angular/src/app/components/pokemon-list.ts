@@ -139,11 +139,19 @@ export class PokemonList {
   protected readonly keyOf = (_: number, item: Pokemon) => item.id;
 
   constructor() {
-    // The reference loads the next page when the end comes within half a screen
-    // (`onEndReachedThreshold` 0.5).
     const destroyRef = inject(DestroyRef);
     afterNextRender(() => {
       const viewport = this.viewport();
+      // The CDK measures the viewport as it's created, and after that only when the window's size
+      // changes. Ionic gives <ion-content> its height once it has hydrated, a few milliseconds
+      // later, so the CDK took the screen for 0px tall: the end was never within half of that, and
+      // the rows built ahead were counted from the top of the screen, not the bottom.
+      const resizes = new ResizeObserver(() => viewport.checkViewportSize());
+      resizes.observe(viewport.elementRef.nativeElement);
+      destroyRef.onDestroy(() => resizes.disconnect());
+
+      // The reference loads the next page when the end comes within half a screen
+      // (`onEndReachedThreshold` 0.5).
       const subscription = viewport.elementScrolled().subscribe(() => {
         if (
           this.data().length > 0 &&

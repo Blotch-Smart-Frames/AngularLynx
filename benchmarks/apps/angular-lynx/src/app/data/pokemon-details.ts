@@ -1,7 +1,8 @@
 import { HttpClient } from '@angular/common/http';
 import { Injectable, type Signal, inject, signal } from '@angular/core';
+import { timeout } from 'rxjs';
 
-import { API } from './config';
+import { API, TIMEOUT_MS } from './config';
 import {
   type PokemonDetail,
   type PokemonDetailDto,
@@ -45,7 +46,9 @@ export class PokemonDetails {
    *
    * Rows call this from a `computed()`, whose value is the signal it
    * returns: the fetch it may start sets that signal later, never during
-   * the computation.
+   * the computation. That computed mustn't read the signal too: it would run
+   * again once every try has failed, and start the fetch over, for as long as
+   * the row is on screen.
    */
   get(id: string): Signal<DetailState> {
     let entry = this.#entries.get(id);
@@ -67,7 +70,7 @@ export class PokemonDetails {
     entry.fetching = true;
     this.#http
       .get<PokemonDetailDto>(`${API}/pokemon/${id}`)
-      .pipe(retryTwice())
+      .pipe(timeout(TIMEOUT_MS), retryTwice())
       .subscribe({
         next: (dto) => {
           entry.fetchedAt = Date.now();

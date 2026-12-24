@@ -9,7 +9,10 @@
 // Every URL in a response points back at this server, at the host the app
 // asked for, so a phone on the LAN and a simulator on localhost both work.
 //
-//   node server.mjs [--port 8787]
+//   node server.mjs [--port 8787] [--log-pages]
+//
+// --log-pages prints a line for each page of the list it's asked for, which is
+// how ios_page_check.py sees that an app loads its second one.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { dirname, join, normalize } from 'node:path';
@@ -21,6 +24,7 @@ const portFlag = process.argv.indexOf('--port');
 const port = Number(
   portFlag > 0 ? process.argv[portFlag + 1] : (process.env.PORT ?? 8787),
 );
+const logPages = process.argv.includes('--log-pages');
 const { results, details } = JSON.parse(
   await readFile(join(here, 'data/pokemon.json'), 'utf8'),
 );
@@ -51,6 +55,7 @@ const server = createServer(async (request, response) => {
   if (path === '/api/v2/pokemon') {
     const limit = Number(url.searchParams.get('limit') ?? 20);
     const offset = Number(url.searchParams.get('offset') ?? 0);
+    if (logPages) console.log(`page offset=${offset}`);
     const page = results.slice(offset, offset + limit);
     const next =
       offset + limit < results.length

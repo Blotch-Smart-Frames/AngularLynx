@@ -282,7 +282,8 @@ class Measure:
         # still has to make, and how many samples there were before it.
         self.pending = 0
         self.pending_before = 0
-        # Scroll runs in a row that measured no swipe (ios_scroll.NoScroll).
+        # Scroll runs in a row that measured no swipe, or whose list stood at
+        # its end (ios_scroll.NoScroll and ListEnded).
         self.no_scroll = 0
 
     @property
@@ -701,8 +702,8 @@ class Phone:
         if result.returncode != 0:
             raise RuntimeError(f"the warm-up failed: {(result.stdout + result.stderr).strip()[-800:]}")
 
-    def scroll(self, bundle_id, swipes, name, app_env=None):
-        return ios_scroll.run_once(self.udid, self.xctestrun, bundle_id, swipes, self.work, name, app_env)
+    def scroll(self, bundle_id, swipes, name, app_env=None, keep=None):
+        return ios_scroll.run_once(self.udid, self.xctestrun, bundle_id, swipes, self.work, name, app_env, keep=keep)
 
     def blank_report(self, bundle_id):
         return ios_scroll.read_blank_report(self.udid, bundle_id, self.work)
@@ -784,7 +785,7 @@ class Simulator:
     def warm_up(self, bundle_id, build):
         return plain_warm_up(self, bundle_id)
 
-    def scroll(self, bundle_id, swipes, name, app_env=None):
+    def scroll(self, bundle_id, swipes, name, app_env=None, keep=None):
         raise SystemExit("scrolling runs on a phone: leave it out with --measures launch,mount,rows")
 
 
@@ -1129,7 +1130,7 @@ class Session:
                     # folder says that the phone still needs its rest.
                     self.note_busy(BUSY)
             try:
-                swipes, thermal = self.device.scroll(bundle_id, swiped, measure.app, app_env)
+                swipes, thermal = self.device.scroll(bundle_id, swiped, measure.app, app_env, keep=self.folder)
                 self.scrolls += 1
                 if not blank:
                     row[INSTALL_RUN] = self.scrolls
@@ -1137,16 +1138,17 @@ class Session:
                 self.scrolls += 1
                 # Kept to this app's scrolling: a build that measures no
                 # swipe (Flutter's from before it signposted its scrolling,
-                # #1624) would otherwise end the session at its first turn,
-                # with the other apps' and its own launches still to make.
+                # #1624), or whose list never gets past its first rows,
+                # would otherwise end the session at its first turn, with the
+                # other apps' and its own launches still to make.
                 if blank:
                     self.end_busy(measure)
                 measure.no_scroll += 1
                 print(f"{measure.app} scroll: {error}", file=sys.stderr, flush=True)
-                if measure.no_scroll >= FAILURES_IN_A_ROW:
+                if measure.no_scroll >= ios_scroll.TRIES:
                     print(
-                        f"{measure.app}: {measure.no_scroll} scroll runs in a row measured no swipe: "
-                        "leaving its scrolling out (rebuild it with `ios_session.py build --force`)",
+                        f"{measure.app}: {measure.no_scroll} scroll runs in a row refused: leaving its scrolling out "
+                        "(if they measured no swipe, rebuild it with `ios_session.py build --force`)",
                         file=sys.stderr,
                         flush=True,
                     )

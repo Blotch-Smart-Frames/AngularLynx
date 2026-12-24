@@ -335,7 +335,8 @@ python3 harness/ios_short.py compare --full
   `install_run` column says which is which. For 23 December's runs, made before
   the column, it was filled in from the sessions' logs.
 - **A run whose list stopped at its end** (#1673) is left out, and named under
-  the table.
+  the table. The harness makes such a run again since then, so only an older
+  session's CSV holds one.
 - **Only a finished session is compared with.** `run` writes `finished.txt` into
   the session's folder once every measurement has its runs, so one that stopped
   halfway doesn't become the next one's baseline.
@@ -380,7 +381,10 @@ python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 #    measured, each launch
 #    (harness/ios-scroll). With a third field, each app's .app, it keeps one
 #    of the two installed at a time, beside the test's own runner app. Turn on
-#    Do Not Disturb first: a run whose app a banner covers fails. A CSV
+#    Do Not Disturb first: a run whose app a banner covers fails. A run
+#    whose list stood at its end, or that measured no swipe, is made again, and
+#    its screenshots (refused-<app>-<time>-before.png and -after.png) are kept
+#    beside the CSV (SPEC.md, "Scrolling"). A CSV
 #    without a swiped column is from before #1644, and its CPU and memory
 #    don't compare with a later one's (SPEC.md, "Scrolling"): summarize.py tables
 #    them apart, and the website doesn't build with both
@@ -552,7 +556,8 @@ the session leaves them out.
 By hand, two apps at a time. **These commands protect the phone from nothing:**
 they don't wait for it to cool, stop when it gets hot, close the app or rest
 the phone, so close the busy app yourself, and leave the phone five minutes
-after each busy run. `--runs 1 --swipes 5` a time makes that easier.
+after each busy run. `--runs 1 --swipes 5` a time makes that easier. A busy run
+that's refused, its list at its end, isn't made again for you.
 
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)
@@ -631,6 +636,21 @@ memory, which
 `footprint` reads from its process on the Mac 6 s into the recording
 (`--memory-after`), a few seconds after it's drawn. There's no first frame,
 peak memory, battery or charging, and the thermal state is the Mac's.
+
+[`harness/ios_page_check.py`](harness/ios_page_check.py) checks that every
+app loads its list's second page. It scrolls each app as a scroll run does and
+reads from the fixture server, which it starts itself, the pages the app asked
+for. An app whose list stops at row 50 spends the rest of a scroll run bouncing
+at its end, as Ionic's did (#1687). Run it after changing an app's list or
+updating its framework, and before a session. It takes a minute or two an app,
+once they're built:
+
+```sh
+python3 harness/ios_session.py build --simulator --no-rows --builds <folder>
+python3 harness/ios_page_check.py --device <UDID> --builds <folder>
+```
+
+`--apps ionic-angular` checks one app, and it exits with 1 if any app fails.
 
 Flutter builds Release for phones only, so its Simulator build is Debug (the
 Dart compiled as it runs): a Simulator run checks that the Flutter app works

@@ -2561,6 +2561,22 @@ The renderer hands all five over as numbers since December 2026 (`numberInput`, 
 
 ---
 
+## Clearing a `<list>` attribute leaves its old value in place
+
+### What you'd expect (web)
+
+`[span-count]="wide() ? 2 : undefined"` to go back to one column once `wide()` is false: a removed attribute is back to its default.
+
+### What Lynx does
+
+`Element::ResetAttribute` (`core/renderer/dom/element.cc`) hands a removal to the platform's view as a null, and `ListElement::ResetAttribute` resets only the layout's orientation. The C++ list, which reads its attributes in `ListContainerImpl::ResolveAttribute`, never hears of it, so it keeps the old value. And Android's list view reads a null `sticky` as `true` (`defaultBoolean = true` in `UIListContainer.java`), where a new list's is `false`.
+
+### The fix
+
+The renderer sends the attribute's default instead of the null, for each attribute the C++ list reads (`clearedAttributeValue` in `lynx-document/element-defaults.ts`, #1681). The defaults are the initial values of the list's fields, the same in Lynx 4.1.0 and 4.3.0. Reading a cleared attribute back with `getAttribute()` gives that default, not `null`. The attributes only the platform's view reads, such as `bounces`, still get the null, and the web preview's list is a DOM element that resets itself.
+
+---
+
 ## Exposure areas and margins are strings with units
 
 ### What you'd expect
@@ -3037,7 +3053,7 @@ Additional features:
 
 - **`item-snap`** — page-snap scrolling: `{ factor: 0-1, offset: px }` where `factor=0` snaps item to list top and `factor=1` to list bottom. More precise than CSS `scroll-snap-type`.
 - **`preload-buffer-count`** — renders N items ahead on each side of the screen. The rows it keeps ready show even while the main thread is busy, when a list with none ahead goes blank in places. Two rows were enough for stretches of 100 ms on the Simulator (`list.md`, "Rows rendered ahead…").
-- **`update-animation`** — when `"default"`, list animates item insertions and deletions when `update-list-info` changes. `"none"` disables this. No web equivalent.
+- **`update-animation`** — when `"default"`, list animates item insertions and deletions when `update-list-info` changes. `"none"` disables this. No web equivalent. **Don't use `"default"` on a list whose items can be removed: Lynx keeps drawing them** (#1684). One removal is enough, whatever the time between changes; the items that move up are drawn over the ones left behind, so opaque rows can hide it, and `"none"` afterwards doesn't clear them. It's Lynx's bug: React Lynx does the same on Lynx 4.1.0 and 4.3.0 (Lynx Explorer, iOS Simulator; Android isn't tried). From Lynx's source, a change that only removes items gets the "update" animation, for which `ListAdapter::EnqueueElement()` returns without letting go of the element. Leave the attribute out instead. Lynx 4.3.0's rewritten animation does remove them, with both `experimental-use-new-update-animation` (`true`) and `experimental-new-update-animation` (`{ enable: true }`); the first alone animates nothing. 4.1.0, the iOS shell's Lynx, has neither. They're experimental, and `LYNX_ELEMENTS` doesn't declare them (NG8002). A property binding still hands Lynx the boolean and the object it needs; a plain attribute or `[attr.…]` hands it a string, which it ignores.
 - **`reuse-identifier`** on `<list-item>` — groups item templates so that only compatible layouts are reused during recycling (prevents wrong-size items from being recycled into wrong slots).
 
 ---

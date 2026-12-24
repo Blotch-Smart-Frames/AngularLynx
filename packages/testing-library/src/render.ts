@@ -53,6 +53,7 @@ import { type FakePlatform, reportPlatform } from './platform.js';
 import {
   provideRenderer,
   ɵenableBlob,
+  ɵenableAnimationTiming,
   ɵenableAppleSignInButton,
   ɵenableCanvas,
   ɵenableCanvas2D,
@@ -81,9 +82,9 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 // canvas and its 2D context, the classes WebGL libraries check against
 // (HTMLCanvasElement, WebGL2RenderingContext and the like), ResizeObserver,
 // crypto.getRandomValues, structuredClone,
-// EventTarget, <list>, the drawn <apple-sign-in-button>, <video>'s wrapper
-// and pointer events only where a module names them (the build plugin's
-// on-demand.ts). Tests
+// EventTarget, <list>, the drawn <apple-sign-in-button>, <video>'s wrapper,
+// pointer events and what resolves an animation timing's var() only where a
+// module names them (the build plugin's on-demand.ts). Tests
 // aren't built by the plugin, so they get them all, as the runtime gave every
 // app before: a component that observes its elements, or one with
 // `@defer (on viewport)`, renders as it does in the app. Each keeps the
@@ -105,6 +106,7 @@ import { type BoundLynxQueries, type LynxQueries, queries } from './queries.js';
 ɵenableAppleSignInButton();
 ɵenableVideo();
 ɵenablePointerEvents();
+ɵenableAnimationTiming();
 ɵenableGetRandomValues();
 ɵenableStructuredClone();
 ɵenableEventTarget();

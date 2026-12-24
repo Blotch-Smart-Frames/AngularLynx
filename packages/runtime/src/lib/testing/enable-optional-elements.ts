@@ -1,9 +1,10 @@
 import { beforeAll } from 'vitest';
 
 // An app's build brings in <list>, the drawn <apple-sign-in-button>,
-// <video>'s wrapper and pointer events only where a module names them (see
-// lynx-document/optional-elements.ts and
-// lynx-element/optional-pointer-events.ts), and the testing library gives
+// <video>'s wrapper, pointer events and what resolves an animation timing's
+// var() only where a module names them (see lynx-document/optional-elements.ts,
+// lynx-element/optional-pointer-events.ts and
+// lynx-element/optional-animation-timing.ts), and the testing library gives
 // every spec all of them. The runtime's own specs get them too, so a spec
 // that makes a list through LynxDocument makes a LynxListElement, as an app's
 // template does. The specs of what happens without them unset them.
@@ -26,4 +27,7 @@ beforeAll(async () => {
   const { ɵenablePointerEvents } =
     await import('../lynx-element/enable-pointer-events');
   ɵenablePointerEvents();
+  const { ɵenableAnimationTiming } =
+    await import('../lynx-element/enable-animation-timing');
+  ɵenableAnimationTiming();
 });

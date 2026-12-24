@@ -18,11 +18,8 @@
  * so they look as they always have, apart from the inherited `font-size`.
  */
 
-import {
-  type PageVariables,
-  type RawTiming,
-  resolveTiming,
-} from './animation-timing';
+import type { PageVariables, RawTiming } from './animation-timing';
+import { animationTimingResolver } from './optional-animation-timing';
 
 /**
  * The text properties an element takes from its parent, as on the web: the
@@ -1287,7 +1284,8 @@ export const matchesVisibilityRule = (
  * can't read, a `var()` the page's variables don't resolve, or stylesheets
  * that disagree), and otherwise the value. A `var()` reads the page's
  * variables as the page's classes (`pageHas`) pick them (see
- * animation-timing.ts).
+ * animation-timing.ts), in an app whose build brings in the code that does
+ * (optional-animation-timing.ts); null without it.
  */
 export const matchedAnimationTimingFor = (
   property: (typeof ANIMATION_TIMING_PROPERTIES)[number],
@@ -1306,9 +1304,14 @@ export const matchedAnimationTimingFor = (
   )) {
     const own =
       typeof winner.value === 'object' && winner.value !== null
-        ? resolveTiming(at, winner.value, index.pageVariables, pageHas)
+        ? animationTimingResolver()?.(
+            at,
+            winner.value,
+            index.pageVariables,
+            pageHas,
+          )
         : winner.value;
-    if (own === null) return null;
+    if (own == null) return null;
     if (value !== undefined && value !== own) return null;
     value = own;
   }

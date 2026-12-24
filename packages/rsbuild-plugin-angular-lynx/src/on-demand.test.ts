@@ -570,6 +570,34 @@ export const t = \`2d\${1}\`;`;
     }
   });
 
+  it("gives what resolves an animation timing's var() to a module that animates, or reads a computed style", () => {
+    for (const code of [
+      // What a template with animate.enter and animate.leave compiles to,
+      // by class and by function.
+      `export function T(rf) { if (rf & 1) { i0.ɵɵanimateEnter("fade-in"); } }`,
+      `export function T(rf) { if (rf & 1) { i0.ɵɵanimateLeave("fade-out"); } }`,
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵanimateEnterListener(() => ctx.enter()); } }`,
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵanimateLeaveListener(() => ctx.leave()); } }`,
+      `export const d = (el) => getComputedStyle(el).getPropertyValue('animation-duration');`,
+      `export const d = (el) => window.getComputedStyle(el);`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/a.ts'), code).toBe(
+        calls('ɵenableAnimationTiming') + code,
+      );
+    }
+    // element.animate() times itself, and Angular's own core, in every app,
+    // doesn't ask.
+    const own = `export const a = (el) => el.animate([], { duration: 200 });`;
+    expect(enableOnDemand(own, '/app/src/a.ts')).toBe(own);
+    const core = `const s = getComputedStyle(el);\nexport function ɵɵanimateEnter() {}`;
+    expect(
+      enableOnDemand(
+        core,
+        '/app/node_modules/@angular/core/fesm2022/_debug_node-chunk.mjs',
+      ),
+    ).toBe(core);
+  });
+
   it('gives pointer events to a module that names one', () => {
     for (const code of [
       // What a template's (pointerdown) and a document listener compile to.
@@ -858,13 +886,18 @@ describe('the globals Angular’s packages name', () => {
       const names = [...found.keys()].filter((name) => !unused.includes(name));
       if (names.length > 0) left[module] = names.sort();
     }
-    // The compiler compiles `@defer (on viewport)` at run time, where an app
-    // bundles it: such an app does need the observer. It hashes i18n message
+    // The compiler compiles `@defer (on viewport)` and `animate.enter` at run
+    // time, where an app bundles it: such an app does need the observer and
+    // the timings. It hashes i18n message
     // ids with a TextEncoder, and so does `$localize` (an app with it needs
     // one).
     expect(left).toEqual({
       '@angular/compiler/compiler.mjs': [
         'TextEncoder',
+        'ɵɵanimateEnter',
+        'ɵɵanimateEnterListener',
+        'ɵɵanimateLeave',
+        'ɵɵanimateLeaveListener',
         'ɵɵdeferHydrateOnViewport',
         'ɵɵdeferOnViewport',
         'ɵɵdeferPrefetchOnViewport',

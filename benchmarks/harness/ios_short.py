@@ -6,11 +6,13 @@ session.
 
     python3 ios_short.py run --device <UDID> --builds <folder>
     python3 ios_short.py compare
+    python3 ios_short.py compare --full
 
 `run` is ios_session.py's session with fewer apps and measures, so it takes
 turns, stops early and carries on after an interruption as that does (run it
 again with the same --date). `compare` prints the comparison again, from the
-CSVs, with no phone.
+CSVs, with no phone. With --full, each row is compared with the last full
+session that measured both apps, from the Benchmarks page's CSVs.
 
 Run it by hand only. It needs somebody's own phone, plugged in, unlocked and
 left alone, so a person decides when: don't put it in CI, a schedule or a
@@ -27,6 +29,11 @@ of what the ratio's change comes to is its spread. A change is called one only
 when that interval leaves out zero. With about 17 rows, one of them will do so
 by chance in most comparisons, so take a single small change as a reason to
 measure again, not as a finding.
+
+**Rows timed by different methods aren't judged.** Instruments slows the apps
+it records, so a launch it timed doesn't compare with one the app timed
+itself, and a scroll test that swiped the app's list counted some of XCTest's
+own work. Such a row says so in place of a verdict.
 
 The results go to results/ios-short, not results/ios: the Benchmarks page and
 summarize.py's examples read that one, and a short session must never replace
@@ -46,6 +53,12 @@ import ios_session
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT_DIR = os.path.join(HERE, "..", "results", "ios-short")
+FULL_DIR = os.path.join(HERE, "..", "results", "ios")
+# How a session timed its launches and mounts: ios_session.py has each app do
+# it, and the scripts before it (ios_launch.py, ios_mount.py) record with
+# Instruments. Their CSVs have the same columns, so it's told from where the
+# CSV is (last_full).
+ITSELF, INSTRUMENTS = "by the app itself", "with Instruments"
 APP, CONTROL = "angular-lynx", "react-lynx"
 # Not blank (the busy scroll runs), which heats the phone, nor rows, which
 # ReactLynx's app doesn't have.
@@ -188,55 +201,126 @@ def cells(values, column):
     return [f"{ours:.1f}", f"{control:.1f}", ratio]
 
 
-def left_out(folder):
-    """A line for each scroll run the comparison leaves out."""
-    path = os.path.join(folder, "scroll.csv")
+def left_out(path, session):
+    """A line for each run of a scroll CSV that the comparison leaves out."""
     if not os.path.exists(path):
         return []
     with open(path, newline="") as file:
         stopped = stopped_runs([row for row in csv.DictReader(file) if row["app"] in (APP, CONTROL)])
-    name = os.path.basename(os.path.normpath(folder))
     return [
-        f"Left out of {name}: {app}'s scroll run {run}, whose list stopped at its end (#1673)."
+        f"Left out of {session}: {app}'s scroll run {run}, whose list stopped at its end (#1673)."
         for app, run in sorted(stopped)
     ]
 
 
-def report(folder, last):
-    """The comparison as Markdown: a row per measurement."""
+def has_control(path):
+    """Whether a CSV has ReactLynx's rows."""
+    if not os.path.exists(path):
+        return False
+    with open(path, newline="") as file:
+        return any(row["app"] == CONTROL for row in csv.DictReader(file))
+
+
+def method_of(path, csv_name, timed_by):
+    """How a CSV's numbers were measured, in words that differ if the
+    methods do."""
+    if csv_name != "scroll":
+        return f"measured {timed_by}"
+    with open(path, newline="") as file:
+        first = next(csv.DictReader(file), {})
+    # The column came with #1644: every run before it swiped the list.
+    return f"measured swiping the {first.get('swiped') or 'list'}"
+
+
+def last_short(folder):
+    """Finds each measurement in the short session before: (path, its
+    session's name, how it was timed), or None."""
+
+    def find(csv_name):
+        path = os.path.join(folder, f"{csv_name}.csv")
+        return (path, os.path.basename(os.path.normpath(folder)), ITSELF) if os.path.exists(path) else None
+
+    return find
+
+
+def last_full(full_dir):
+    """Finds each measurement in the last full session that made it with both
+    apps, as last_short does. The page's CSVs are named after the rival, and
+    each measurement can come from another day."""
+
+    def find(csv_name):
+        kind, _, screen = csv_name.partition("-")
+        # mount-<date>-<screen>-react-lynx.csv, launch-<date>-react-lynx.csv
+        ending = f"-{screen}-{CONTROL}.csv" if screen else f"-{CONTROL}.csv"
+        pattern = os.path.join(full_dir, f"{kind}-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]{ending}")
+        found = sorted(glob.glob(pattern))
+        if not found:
+            return None
+        date = os.path.basename(found[-1])[len(kind) + 1 :][:10]
+        # A CSV that ios_session.py made has its rows in that day's session
+        # folder too.
+        by_session = has_control(os.path.join(full_dir, f"session-{date}", f"{csv_name}.csv"))
+        return found[-1], f"full session {date}", ITSELF if by_session else INSTRUMENTS
+
+    return find
+
+
+def report(folder, find=None):
+    """The comparison as Markdown: a row per measurement. find gives the last
+    session's CSV of each (last_short, last_full); without it there's nothing
+    to compare with."""
     name = os.path.basename(os.path.normpath(folder))
-    if last is None:
+    if find is None:
         lines = [
-            f"No short session before {name} to compare it with: the next one is compared with it.",
+            f"No short session before {name} to compare it with: the next one is compared with it. "
+            "`compare --full` compares it with the last full session.",
             "",
             "| Measurement | AngularLynx | ReactLynx | Ratio |",
             "| --- | ---: | ---: | ---: |",
         ]
     else:
         lines = [
-            f"{name}, compared with {os.path.basename(os.path.normpath(last))}. A ratio is AngularLynx's median "
-            "divided by ReactLynx's, so a larger one is slower, or more memory.",
+            f"{name}, compared with the last session that made each measurement. A ratio is AngularLynx's value "
+            "divided by ReactLynx's, so it also moves when only ReactLynx's does: look at both apps' values.",
             "",
-            "| Measurement | AngularLynx | ReactLynx | Ratio | Last ratio | Change | 95% interval | More than the spread |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | --- | --- |",
+            "| Measurement | AngularLynx | ReactLynx | Ratio | Last AngularLynx | Last ReactLynx | Last ratio "
+            "| Change | 95% interval | More than the spread | Last session |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- | --- |",
         ]
+    notes = left_out(os.path.join(folder, "scroll.csv"), name)
+    differ = False
     for csv_name, label, column, unit in measurements(folder):
-        now = runs_of(os.path.join(folder, f"{csv_name}.csv"), column)
+        path = os.path.join(folder, f"{csv_name}.csv")
+        now = runs_of(path, column)
         row = [f"{csv_name}: {label} ({unit})", *cells(now, column)]
-        if last is not None:
-            path = os.path.join(last, f"{csv_name}.csv")
-            before = runs_of(path, column) if os.path.exists(path) else {APP: [[]], CONTROL: [[]]}
-            row.append(cells(before, column)[2])
-            moved = None if column in AS_THEY_ARE else change_of(before, now)
-            if moved is None:
-                row += ["-", "-", "-"]
+        if find is not None:
+            last = find(csv_name)
+            if last is None:
+                row += ["-"] * 7
             else:
-                change, low, high = moved
-                sure = low > 0 or high < 0
-                verdict = ("yes, slower" if change > 0 else "yes, faster") if unit == "ms" else "yes"
-                row += [f"{change:+.1%}", f"{low:+.1%} to {high:+.1%}", verdict if sure else "no"]
+                last_path, session, timed_by = last
+                before = runs_of(last_path, column)
+                row += cells(before, column)
+                moved = None if column in AS_THEY_ARE else change_of(before, now)
+                methods = method_of(last_path, csv_name, timed_by), method_of(path, csv_name, ITSELF)
+                change, interval, verdict = "-", "-", "-"
+                if moved is not None:
+                    middle, low, high = moved
+                    change, interval = f"{middle:+.1%}", f"{low:+.1%} to {high:+.1%}"
+                    verdict = ("yes, up" if middle > 0 else "yes, down") if low > 0 or high < 0 else "no"
+                if methods[0] != methods[1]:
+                    differ = True
+                    verdict = f"not judged: {methods[0]} then, {methods[1]} now"
+                row += [change, interval, verdict, session]
+                if csv_name == "scroll":
+                    notes += [note for note in left_out(last_path, session) if note not in notes]
         lines.append("| " + " | ".join(row) + " |")
-    notes = left_out(folder) + (left_out(last) if last is not None else [])
+    if differ:
+        notes.insert(
+            0,
+            "Some rows' two sessions were measured by different methods, so their change can come from the method "
+            "alone. They aren't judged.",
+        )
     return "\n".join(lines + ([""] + notes if notes else []))
 
 
@@ -259,6 +343,12 @@ def main(argv=None):
         help="the session's folder, session-<date>, which it carries on from (default: today)",
     )
     comparing.add_argument("--date", help="the session to compare (default: the last one)")
+    comparing.add_argument(
+        "--full",
+        action="store_true",
+        help="compare each row with the last full session that measured both apps, not with the last short one",
+    )
+    comparing.add_argument("--full-dir", default=FULL_DIR, help="where the full sessions are (default ../results/ios)")
     args = parser.parse_args(argv)
 
     if args.command == "run":
@@ -282,7 +372,12 @@ def main(argv=None):
         folder = found[-1]
     if not measurements(folder):
         raise SystemExit(f"{folder} holds no measurements")
-    print(report(folder, previous(folder, args.out_dir)))
+    if args.command == "compare" and args.full:
+        find = last_full(args.full_dir)
+    else:
+        last = previous(folder, args.out_dir)
+        find = last_short(last) if last else None
+    print(report(folder, find))
 
 
 if __name__ == "__main__":

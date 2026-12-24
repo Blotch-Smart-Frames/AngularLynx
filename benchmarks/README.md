@@ -303,8 +303,9 @@ python3 harness/ios_session.py build --builds <folder> --apps angular-lynx,react
 # The session, then the comparison. Run it again if it stops: it carries on
 python3 harness/ios_short.py run --device <UDID> --builds <folder>
 
-# The comparison again, with no phone
+# The comparison again, with no phone, and one with the last full sessions
 python3 harness/ios_short.py compare
+python3 harness/ios_short.py compare --full
 ```
 
 - **Phone time: about 30 minutes.** The first one, on 23 December 2026, took
@@ -324,6 +325,10 @@ python3 harness/ios_short.py compare
   of zero in 95% of random redraws of the two sessions' runs (`ios_short.py`'s
   docstring). About one row in twenty does that by chance, so measure
   again before acting on a single small one.
+- **A row measured by different methods isn't judged.** The table says so in
+  place of a verdict. ReactLynx's last full launches and mounts, on 15 December,
+  were recorded with Instruments, which slows the apps, and a short session's
+  apps time themselves. So with `--full`, only the scroll rows get a verdict.
 - **Scroll runs are compared in pairs.** The first run after an install costs
   about 20% more CPU than the second, in both apps. So the table's value is
   the mean of the first runs' median and the second runs'. A run whose list

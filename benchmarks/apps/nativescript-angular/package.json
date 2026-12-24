@@ -18,7 +18,7 @@
     "@angular/platform-browser-dynamic": "22.3.4",
     "@angular/router": "22.3.4",
     "@nativescript/angular": "22.2.0",
-    "@nativescript/core": "9.2.1",
+    "@nativescript/core": "9.2.2",
     "@tanstack/angular-query-experimental": "5.107.2",
     "rxjs": "7.8.2",
     "zone.js": "0.16.4"

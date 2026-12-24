@@ -158,6 +158,8 @@ yet, and this app has no Android project.
   rows on screen and 900px either side (Ionic's docs' `minBufferPx`), where FlatList renders 10 at
   first and then windows 21 screens; rows are given their fixed height (106px: the 98px card and
   its 8px margin) instead of being measured.
+  The list has the viewport measured again when its size changes: the CDK does it as the viewport
+  is created, before Ionic has given it a height (#1687).
 - **The detail is Ionic's sheet modal**, drawn in the web view, at the reference's 75% with 16px
   corners, not UIKit's form sheet. It dims what's behind it as Ionic's sheet does, and it draws the
   reference's own handle (Ionic's is off).
@@ -179,5 +181,5 @@ yet, and this app has no Android project.
 ## Tests
 
 ```sh
-npm test   # ng test (Vitest), the data mappers
+npm test   # ng test (Vitest), the data mappers and the list's next page
 ```

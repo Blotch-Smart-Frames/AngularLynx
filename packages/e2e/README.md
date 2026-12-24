@@ -33,7 +33,7 @@ The iOS run creates and reuses its own simulator, "AngularLynx E2E", so your own
 node packages/e2e/src/native/run-native.ts --platform ios --dist <app>/dist
 ```
 
-Add `--app <app>` instead of `--dist` to test the app's own binary from `ng build --platform` rather than Lynx Explorer (the "shell" mode; `--app` builds it, `--prebuilt` uses the one already in `<app>/dist/<platform>`, and `--native <dir>` builds it from `<app>/dist` with an unpacked `@blotch/angular-lynx-native`, for an app without `node_modules`; with `--kept-shell <dir>`, that uses the iOS shell kept in `<dir>` instead, or keeps the one it builds there). Add `--explorer` too to test both, one after the other on the same device; a failure in one still lets the other run. iOS shells need Lynx's XCFrameworks: see [`packages/native/README.md`](../native/README.md#lynx-for-ios) for `ANGULAR_LYNX_IOS_FRAMEWORKS`.
+Add `--app <app>` instead of `--dist` to test the app's own binary from `ng build --platform` rather than Lynx Explorer (the "shell" mode; `--app` builds it, `--prebuilt` uses the one already in `<app>/dist/<platform>`, and `--native <dir>` builds it from `<app>/dist` with an unpacked `@blotch/angular-lynx-native`, for an app without `node_modules`; with `--kept-shell <dir>`, that uses the iOS shell kept in `<dir>` if nothing but the app's code has changed since it was built, and otherwise keeps the one it builds there). Add `--explorer` too to test both, one after the other on the same device; a failure in one still lets the other run. iOS shells need Lynx's XCFrameworks: see [`packages/native/README.md`](../native/README.md#lynx-for-ios) for `ANGULAR_LYNX_IOS_FRAMEWORKS`.
 
 ```sh
 node packages/e2e/src/native/run-native.ts --platform android --app <app>

@@ -75,6 +75,7 @@ describe('shellKey', () => {
     ["the app's options", 'app/angular.json'],
     ['a file an option names', 'app/src/Products.storekit'],
     ['a native plugin', 'app/plugins/haptics/ios/Haptics.swift'],
+    ["a native plugin's web page", 'app/plugins/player/ios/player.html'],
     ['the features the bundle uses', 'app/dist/.angular-lynx-native.json'],
   ])('changes with %s', (_, file) => {
     const before = key();
@@ -94,6 +95,7 @@ describe('shellKey', () => {
     ["the bundle's assets", 'app/dist/assets/logo.png'],
     ["the app's code", 'app/src/app.ts'],
     ['the lockfile', 'app/package-lock.json'],
+    ['the README', 'app/README.md'],
     ["the builder's dependencies", 'native/node_modules/pngjs/index.js'],
   ])('stays the same with %s', (_, file) => {
     const before = key();
@@ -122,15 +124,21 @@ describe('the kept shell', () => {
     write(path.join(app, 'LynxBundle/assets/logo.png'), 'logo');
     return app;
   };
-  const useKept = () =>
-    useKeptShell({ keptDir, nativeDir, bundleDir, outputDir });
+  const useKept = (key = 'key') =>
+    useKeptShell({ key, keptDir, nativeDir, bundleDir, outputDir });
 
   it('has nothing to use before a build', async () => {
     expect(await useKept()).toBeUndefined();
   });
 
   it("gets another run's bundle", async () => {
-    await keepShell({ app: build(), keptDir, nativeDir, bundleDir });
+    await keepShell({
+      app: build(),
+      key: 'key',
+      keptDir,
+      nativeDir,
+      bundleDir,
+    });
     // Without the first bundle, so none of its files can reach another app.
     expect(readdirSync(path.join(keptDir, 'myapp-simulator.app'))).toEqual([
       'myapp',
@@ -150,6 +158,17 @@ describe('the kept shell', () => {
     ]);
   });
 
+  it("isn't used once something its build reads has changed", async () => {
+    const app = build();
+    await keepShell({ app, key: 'key', keptDir, nativeDir, bundleDir });
+    expect(await useKept('another key')).toBeUndefined();
+    // Nor when nothing says what it was built from.
+    rmSync(path.join(keptDir, 'key'));
+    expect(await useKept()).toBeUndefined();
+    // The app of an earlier run stays: the build replaces it.
+    expect(existsSync(app)).toBe(true);
+  });
+
   it.each([
     ['changes a file', 'main.lynx.bundle'],
     ['adds a file', 'extra.json'],
@@ -157,7 +176,7 @@ describe('the kept shell', () => {
     const app = build();
     write(path.join(app, 'LynxBundle', file), 'processed');
     await expect(
-      keepShell({ app, keptDir, nativeDir, bundleDir }),
+      keepShell({ app, key: 'key', keptDir, nativeDir, bundleDir }),
     ).rejects.toThrow(/no longer copies the app's bundle/);
     expect(existsSync(keptDir)).toBe(false);
   });

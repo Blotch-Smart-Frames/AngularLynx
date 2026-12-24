@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   cpSync,
@@ -8,6 +9,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -36,8 +38,21 @@ const BUNDLE = 'LynxBundle';
 /** What the build plugin says the app uses, which decides the shell's code. */
 const FEATURES = '.angular-lynx-native.json';
 
-/** The app's own code, which reaches the shell only through the bundle. */
-const APP_CODE = /\.(ts|js|html|css|md)$/;
+/** The file beside a kept shell that holds the {@link shellKey} it was built for. */
+const KEY = 'key';
+
+/**
+ * The app's own code, which reaches the shell only through the bundle. Only
+ * in `src/`: anywhere else, such a file can be a native plugin's resource,
+ * which the builder copies into the shell.
+ */
+const APP_CODE = /^src[\\/].*\.(ts|js|html|css)$/;
+
+/**
+ * The parts of this harness that decide what the shell is: which options the
+ * builder gets, and what's kept of the `.app` it makes.
+ */
+const HARNESS = ['native-package.ts', 'kept-shell.ts'];
 
 const filesIn = (dir: string) =>
   existsSync(dir)
@@ -51,14 +66,15 @@ const filesIn = (dir: string) =>
 
 /**
  * A hash of everything the shell's build reads but the bundle: Xcode's
- * version, the native builder (its code, its templates and its version), and
- * the app's files.
+ * version, the native builder (its code, its templates and its version), the
+ * harness's code that calls it, and the app's files.
  *
  * Every file of the app counts unless it's known not to matter, rather than
  * the few angular.json names today: an option that names a new kind of file
  * must not leave the flows running on a shell built without it. What's left
  * out is the app's code, the lockfile (its hashes of our own packages change
- * on every commit), and all of package.json but the version, the app's.
+ * on every commit), and what only names the versions the app was made with:
+ * the README, and all of package.json but the app's own version.
  */
 export const shellKey = ({
   appDir,
@@ -74,6 +90,9 @@ export const shellKey = ({
   const add = (name: string, content: Buffer | string) =>
     // The length too, so no content can pass for the next file's name.
     hash.update(`\n${name} ${content.length}\n`).update(content);
+  for (const file of HARNESS) {
+    add(`harness/${file}`, readFileSync(path.join(import.meta.dirname, file)));
+  }
   add('builder', readFileSync(path.join(nativeDir, 'package.json')));
   for (const folder of ['dist', 'templates']) {
     for (const file of filesIn(path.join(nativeDir, folder))) {
@@ -91,6 +110,7 @@ export const shellKey = ({
     const ignored =
       file === 'package.json' ||
       file === 'package-lock.json' ||
+      file === 'README.md' ||
       APP_CODE.test(file) ||
       (file.startsWith(`dist${path.sep}`) &&
         file !== path.join('dist', FEATURES));
@@ -119,23 +139,50 @@ const bundleCopier = async (nativeDir: string) =>
   ).copyBundle;
 
 /**
+ * Xcode's build version, such as `27A9275`, for {@link shellKey}. From Xcode's
+ * own files, since `xcodebuild -version` takes far longer to start on a runner
+ * whose simulator is booting. Not with run(), which prints each command: CI
+ * reads the key from this script's output.
+ */
+export const xcodeVersion = (): string => {
+  const read = (command: string, args: string[]) =>
+    execFileSync(command, args, { encoding: 'utf8' }).trim();
+  return read('defaults', [
+    'read',
+    path.join(read('xcode-select', ['-p']), '../version'),
+    'ProductBuildVersion',
+  ]);
+};
+
+/**
  * Writes the shell kept in `keptDir` to `outputDir`, with the bundle in
  * `bundleDir`, as the native builder would. Returns the `.app`, or undefined
- * if there's no shell to use.
+ * if the folder holds no shell built for `key`. CI's cache has the same key,
+ * but a folder kept on a developer's Mac has only this to say it's stale.
  */
 export const useKeptShell = async ({
+  key,
   keptDir,
   nativeDir,
   bundleDir,
   outputDir,
 }: {
+  /** What {@link shellKey} gives for this app and builder. */
+  key: string;
   keptDir: string;
   nativeDir: string;
   bundleDir: string;
   outputDir: string;
 }): Promise<string | undefined> => {
   const name = appIn(keptDir);
-  if (name === undefined) return undefined;
+  const keyFile = path.join(keptDir, KEY);
+  if (
+    name === undefined ||
+    !existsSync(keyFile) ||
+    readFileSync(keyFile, 'utf8') !== key
+  ) {
+    return undefined;
+  }
   const app = path.join(outputDir, name);
   rmSync(outputDir, { recursive: true, force: true });
   mkdirSync(outputDir, { recursive: true });
@@ -171,15 +218,20 @@ export const signApp = (app: string, logFile: string) =>
  * First checks that putting the bundle in by hand gives what Xcode did. If a
  * change to the shell's project has Xcode process the bundle's files or move
  * them, this build fails rather than later runs testing an app that no
- * longer matches what users build.
+ * longer matches what users build. It sees only that folder: a builder that
+ * put something else from the bundle in the `.app`, as it does with what
+ * {@link FEATURES} says, needs that in {@link shellKey} too.
  */
 export const keepShell = async ({
   app,
+  key,
   keptDir,
   nativeDir,
   bundleDir,
 }: {
   app: string;
+  /** What {@link shellKey} gives for this app and builder. */
+  key: string;
   keptDir: string;
   nativeDir: string;
   bundleDir: string;
@@ -213,29 +265,26 @@ export const keepShell = async ({
   const kept = path.join(partial, path.basename(app));
   cpSync(app, kept, { recursive: true, verbatimSymlinks: true });
   rmSync(path.join(kept, BUNDLE), { recursive: true });
+  writeFileSync(path.join(partial, KEY), key);
   rmSync(keptDir, { recursive: true, force: true });
   renameSync(partial, keptDir);
 };
 
 // The key of an app's shell, for the ios job's cache:
-//   node kept-shell.ts --app <app> --native <builder> --xcode <build version>
+//   node kept-shell.ts --app <app> --native <builder>
 if (import.meta.main) {
   const { values } = parseArgs({
     options: {
       app: { type: 'string' },
       native: { type: 'string' },
-      xcode: { type: 'string' },
     },
   });
-  check(
-    values.app && values.native && values.xcode,
-    'Pass --app, --native and --xcode.',
-  );
+  check(values.app && values.native, 'Pass --app and --native.');
   console.log(
     shellKey({
       appDir: values.app,
       nativeDir: values.native,
-      xcode: values.xcode,
+      xcode: xcodeVersion(),
     }),
   );
 }

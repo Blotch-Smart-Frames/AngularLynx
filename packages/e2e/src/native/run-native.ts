@@ -14,7 +14,13 @@ import { CheckError, check, exitWhenDone, run, step } from '../process.ts';
 import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
 import { prepareIos, runOnIosSimulator } from './ios.ts';
-import { keepShell, signApp, useKeptShell } from './kept-shell.ts';
+import {
+  keepShell,
+  shellKey,
+  signApp,
+  useKeptShell,
+  xcodeVersion,
+} from './kept-shell.ts';
 import {
   flowsFor,
   type NativeHost,
@@ -59,8 +65,10 @@ const buildWithNativePackage = async (
     appendFileSync(logFile, `${message}\n`);
   };
   const outputDir = path.join(bundleDir, platform);
-  if (keptDir) {
+  const key = keptDir && shellKey({ appDir, nativeDir, xcode: xcodeVersion() });
+  if (keptDir && key) {
     const app = await useKeptShell({
+      key,
       keptDir,
       nativeDir,
       bundleDir,
@@ -87,8 +95,8 @@ const buildWithNativePackage = async (
     log(`  ✓ ${path.relative(appDir, artifact)}`);
   }
   const app = artifacts.find((artifact) => artifact.endsWith('-simulator.app'));
-  if (keptDir && app) {
-    await keepShell({ app, keptDir, nativeDir, bundleDir });
+  if (keptDir && key && app) {
+    await keepShell({ app, key, keptDir, nativeDir, bundleDir });
   }
 };
 
@@ -311,8 +319,8 @@ export const runNative = async ({
   nativeDir?: string;
   /**
    * With `nativeDir`, a folder that keeps the iOS shell between runs: used if
-   * it holds one, filled if not. The caller answers for the shell in it being
-   * this app's (see shellKey).
+   * the one in it was built from the same things (see shellKey), and filled
+   * if not.
    */
   keptDir?: string;
   artifactsDir: string;

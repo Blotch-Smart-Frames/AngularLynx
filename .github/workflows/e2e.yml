@@ -729,9 +729,8 @@ jobs:
       - name: The iOS shell's cache key
         id: shell
         run: |
-          xcode=$(defaults read "$(xcode-select -p)/../version" ProductBuildVersion)
           key=$(node packages/e2e/src/native/kept-shell.ts \
-            --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package" --xcode "$xcode")
+            --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package")
           echo "key=ios-shell-$key" >> "$GITHUB_OUTPUT"
       - name: Restore the iOS shell
         id: shell-cache

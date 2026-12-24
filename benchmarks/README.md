@@ -637,6 +637,21 @@ memory, which
 (`--memory-after`), a few seconds after it's drawn. There's no first frame,
 peak memory, battery or charging, and the thermal state is the Mac's.
 
+[`harness/ios_page_check.py`](harness/ios_page_check.py) checks that every
+app loads its list's second page. It scrolls each app as a scroll run does and
+reads from the fixture server, which it starts itself, the pages the app asked
+for. An app whose list stops at row 50 spends the rest of a scroll run bouncing
+at its end, as Ionic's did (#1687). Run it after changing an app's list or
+updating its framework, and before a session. It takes a minute or two an app,
+once they're built:
+
+```sh
+python3 harness/ios_session.py build --simulator --no-rows --builds <folder>
+python3 harness/ios_page_check.py --device <UDID> --builds <folder>
+```
+
+`--apps ionic-angular` checks one app, and it exits with 1 if any app fails.
+
 Flutter builds Release for phones only, so its Simulator build is Debug (the
 Dart compiled as it runs): a Simulator run checks that the Flutter app works
 and reports its marks, but its times aren't Flutter's, and don't compare with

@@ -11,8 +11,13 @@ export const PAGE_SIZE = 50;
 
 /**
  * How long a request may take before it's given up and made again
- * (retryTwice), as the original's axios client has it. HttpClient has no
- * timeout of its own, so one lost response would leave the list on its
- * spinner, or at the end of its loaded rows, for good (#1673).
+ * (retryTwice), as the original's axios client has it. HttpClient waits for
+ * good unless a request says otherwise, so one lost response would leave the
+ * list on its spinner, or at the end of its loaded rows (#1673).
+ *
+ * It's given as HttpClient's own `timeout` option rather than RxJS's
+ * timeout(), whose scheduled action and subscriptions, made for every
+ * request, came to about 4% of the JavaScript the engine thread runs for a
+ * scrolled row (#856).
  */
 export const TIMEOUT_MS = 10_000;

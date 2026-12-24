@@ -914,7 +914,21 @@ node --jitless ../../harness/node-scroll.mjs --runs 1 --profile
 ```
 
 In QuickJS, two runs of one build agree within about 1.5% (8 runs each:
-−0.7% on the median, +1.5% on the fastest). `investigations/list.md` has
+−0.7% on the median, +1.5% on the fastest). On a Mac that's busy with other
+work, count instructions rather than time: `/usr/bin/time -l` prints how many
+a process retired, and runs of one build spread by 0.2 to 2%, the most when
+the Mac is busiest. Take a short scroll's from a long one's, so that loading
+the script drops out, and alternate the builds:
+
+```sh
+cd harness
+/usr/bin/time -l .quickjs/qjs --no-unhandled-rejection --module \
+  quickjs-scroll.mjs <main-thread.js> ../fixtures/data/pokemon.json 280 10 16
+```
+
+The three numbers are the rows, the window and the rows between touches; run
+it again with 20 rows, and divide the difference by 260. A first
+`node-scroll.mjs --quickjs` run builds `qjs`. `investigations/list.md` has
 what a row costs on master.
 
 ## Tracking AngularLynx against ReactLynx

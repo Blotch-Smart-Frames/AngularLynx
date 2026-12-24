@@ -6,7 +6,12 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { LYNX_ELEMENTS, LynxShare } from '@blotch/angular-lynx';
+import {
+  LYNX_ELEMENTS,
+  LynxMainThreadEvent,
+  LynxShare,
+  mainThreadFn,
+} from '@blotch/angular-lynx';
 import { of } from 'rxjs';
 
 /**
@@ -21,6 +26,17 @@ const UNCAUGHT_MESSAGE = 'E2E error thrown in a subscriber';
 /** What an `async` function rejects with, as text and as an Error. */
 const REJECTED_TEXT = 'E2E text an async function rejects with';
 const REJECTED_MESSAGE = 'E2E error an async function rejects with';
+
+/** The error that escapes a main-thread script, which isn't a rejection. */
+const ESCAPED_MESSAGE = 'E2E error a main-thread script throws';
+
+/**
+ * Throws out of Lynx's call into the app: Angular's listener wrapper, which
+ * would catch it, isn't around a main-thread script.
+ */
+const throwError = mainThreadFn(() => {
+  throw new Error(ESCAPED_MESSAGE);
+});
 
 /**
  * The web platform's globals to look for on the main thread: the ones
@@ -152,10 +168,15 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * has no stack. It does report an Error, and in Lynx Explorer its error
  * screen then covers the page, so the Error rejects when the line is tapped,
  * which the flow does in the app's own build alone.
+ *
+ * The same tap runs a main-thread script that throws. Lynx makes text of that
+ * error as it does of a rejection's, and the runtime tells them apart by what
+ * Lynx reads next. An upgrade that changes it would list "escaped error" here
+ * too, before the rejection, which comes from a later microtask.
  */
 @Component({
   selector: 'app-globals',
-  imports: [LYNX_ELEMENTS, RouterLink],
+  imports: [LYNX_ELEMENTS, LynxMainThreadEvent, RouterLink],
   styles: `
     .pin {
       position: sticky;
@@ -208,7 +229,11 @@ const CHECKS: Readonly<Record<string, () => string>> = {
         </view>
       </scroll-view>
     </view>
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="rejectError()"
+    <text
+      flatten="false"
+      style="margin-top: 8px;"
+      [mainThreadBindtap]="throwError"
+      (bindtap)="rejectError()"
       >Uncaught: {{ uncaught().join(', ') || 'not reported' }}</text
     >
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
@@ -218,6 +243,7 @@ export class GlobalsRoute {
   readonly #share = inject(LynxShare);
   /** One row after each sticky element, made as an app's list is. */
   protected readonly stickyRows = [1];
+  protected readonly throwError = throwError;
   /** What reached ErrorHandler. */
   protected readonly uncaught = signal<readonly string[]>([]);
   readonly present = Object.entries(CHECKS)
@@ -238,6 +264,7 @@ export class GlobalsRoute {
       [UNCAUGHT_MESSAGE, 'subscriber'],
       [REJECTED_TEXT, 'rejected text'],
       [REJECTED_MESSAGE, 'rejected error'],
+      [ESCAPED_MESSAGE, 'escaped error'],
     ]);
     handler.handleError = (error: unknown) => {
       const name = expected.get(error instanceof Error ? error.message : error);

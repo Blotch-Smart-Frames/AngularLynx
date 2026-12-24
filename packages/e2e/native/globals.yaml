@@ -33,7 +33,9 @@ appId: ${APP_ID}
     timeout: 5000
     label: "An RxJS subscriber's error and an async function's text reached ErrorHandler"
 # Lynx reports a rejection with an Error itself too, and in Lynx Explorer its
-# error screen covers the page.
+# error screen covers the page. The tap also has a main-thread script throw,
+# which isn't a rejection: were it taken for one, the line would list "escaped
+# error" too.
 - runFlow:
     when:
       true: ${OPEN_WITH == 'shell'}
@@ -42,7 +44,7 @@ appId: ${APP_ID}
       - extendedWaitUntil:
           visible: 'Uncaught: rejected error, rejected text, subscriber'
           timeout: 5000
-          label: "An async function's Error reached ErrorHandler"
+          label: "An async function's Error reached ErrorHandler, and a script's exception wasn't taken for a rejection"
 # The rows after the sticky elements (issue #1291): Android dropped them.
 - assertVisible: Sticky A
 - assertVisible: Sticky B

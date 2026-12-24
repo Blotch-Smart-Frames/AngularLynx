@@ -22,9 +22,15 @@ import { reportUnhandledRejection } from './uncaught-errors';
  *   the promise as `new.target` (`fulfill_or_reject_promise`, quickjs.cc), so
  *   the engine reads `promise.prototype`.
  *
- * Neither is an API. Should a new Lynx stop doing either, those rejections go
- * to Lynx's report alone, as they all did before, and the E2E flow
- * `globals.yaml` fails.
+ * An exception that escapes a call, which isn't a rejection, is made text of
+ * the same way. What tells the two apart is that Lynx then reads the error's
+ * `__error_code__`, for an exception and not for a rejection.
+ *
+ * None of these is an API. Should a new Lynx stop doing one of the first two,
+ * those rejections go to Lynx's report alone, as they all did before. Should
+ * it stop reading the code, or make text of an error somewhere new, the window
+ * hears of rejections that never happened. The E2E flow `globals.yaml` fails
+ * for each.
  */
 
 /** A rejection the engine told of, waiting for the task to report it. */

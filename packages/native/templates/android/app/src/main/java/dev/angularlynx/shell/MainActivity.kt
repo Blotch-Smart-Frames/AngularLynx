@@ -963,7 +963,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         reportFullyDrawn()
     }
 
-    override fun replaceBundledFont(family: String, done: () -> Unit) {
+    override fun replaceBundledFont(family: String, done: (error: String?) -> Unit) {
         (application as ShellApplication).bundledFonts.replace(lynxView.lynxContext, family, done)
     }
 

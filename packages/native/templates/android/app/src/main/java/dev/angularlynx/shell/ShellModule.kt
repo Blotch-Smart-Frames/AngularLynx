@@ -50,9 +50,9 @@ import com.lynx.tasm.LynxEnv
  *
  * `replaceBundledFont(family, callback)` has text use the font the app has
  * just added with `lynx.addFont()` in place of the packaged `@font-face` font
- * of the same name, and calls back once it does, or can't (BundledFonts.kt).
- * The runtime's LynxFont calls it. The iOS shell has none: Lynx looks at the
- * added font first there.
+ * of the same name. It calls back once it does, or with the reason if the
+ * added font didn't load (BundledFonts.kt). The runtime's LynxFont calls it.
+ * The iOS shell has none: Lynx looks at the added font first there.
  *
  * `reportFullyDrawn` calls `Activity.reportFullyDrawn()` when the app's first
  * screen is complete (the runtime's `reportFullyDrawn()`), which logcat prints
@@ -99,7 +99,7 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
         fun setColorScheme(scheme: String)
         fun hideSplashScreen()
         fun markFullyDrawn()
-        fun replaceBundledFont(family: String, done: () -> Unit)
+        fun replaceBundledFont(family: String, done: (error: String?) -> Unit)
     }
 
     @LynxMethod
@@ -122,7 +122,9 @@ class ShellModule(context: Context, param: Any?) : LynxModule(context, param) {
     // stylesheet to replace the rule addFont() has just set.
     @LynxMethod
     fun replaceBundledFont(family: String, callback: Callback) {
-        host.replaceBundledFont(family) { callback.invoke() }
+        host.replaceBundledFont(family) { error ->
+            if (error == null) callback.invoke() else callback.invoke(error)
+        }
     }
 
     @LynxMethod

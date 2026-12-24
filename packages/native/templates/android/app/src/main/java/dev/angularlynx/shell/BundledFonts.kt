@@ -65,18 +65,18 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
 
     /**
      * Has text laid out from now on use the font `lynx.addFont()` has just
-     * added for [family], once it's loaded, and then calls [done]. If it
-     * doesn't load, the packaged font stays. A family with no packaged font is
-     * Lynx's alone, and one Android has too stays Android's, which
+     * added for [family], once it's loaded, and then calls [done] with null. If
+     * it doesn't load, the packaged font stays, and [done] gets the reason, so
+     * addFont() can reject. A family with no packaged font is Lynx's alone, and one Android has too stays Android's, which
      * SystemFontFamilies gives before this class.
      *
      * Loads the font here, rather than have getTypeface() leave the family to
      * Lynx: until the font arrived, Lynx would draw text in a fallback, which
      * it doesn't always draw again.
      */
-    fun replace(context: LynxContext, family: String, done: () -> Unit) {
+    fun replace(context: LynxContext, family: String, done: (error: String?) -> Unit) {
         if (family !in files || SystemFontFamilies.getTypeface(family, Typeface.NORMAL) != null) {
-            done()
+            done(null)
             return
         }
         // Lynx reads a family's rule once per LynxView. Reading it here, while
@@ -95,11 +95,10 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
         family: String,
         sources: Iterator<String>,
         forView: Int,
-        done: () -> Unit,
+        done: (error: String?) -> Unit,
     ) {
         if (!sources.hasNext()) {
-            LLog.w(TAG, "Couldn't load the font added as $family")
-            done()
+            done("Couldn't load the font added as $family")
             return
         }
         FontFaceManager.getInstance().prefetchFont(context, sources.next(), null) { code, _ ->
@@ -108,7 +107,7 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
                 // Lynx keeps it to the UI thread too.
                 main.post {
                     if (forView == view) use(context, family)
-                    done()
+                    done(null)
                 }
             } else {
                 load(context, family, sources, forView, done)

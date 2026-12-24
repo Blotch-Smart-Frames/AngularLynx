@@ -139,6 +139,23 @@ describe('callOnBackground()', () => {
       expect(calls).toEqual(['addFont', 'replaceBundledFont', 'resolved']);
     });
 
+    it("rejects addFont when the shell can't load the font to replace the packaged one", async () => {
+      vi.stubGlobal('NativeModules', {
+        AngularLynxShell: {
+          replaceBundledFont: (_family: string, done: (e: string) => void) =>
+            done("Couldn't load the font added as Inter"),
+        },
+      });
+      const { callOnBackground } = await load({
+        mainThread: false,
+        lynx: { addFont: (_font: unknown, done: () => void) => done() },
+      });
+
+      await expect(
+        callOnBackground('addFont', 'Inter', 'inter.ttf'),
+      ).rejects.toThrow("Couldn't load the font added as Inter");
+    });
+
     it('resolves addFont in a shell that has no fonts to replace, as on iOS', async () => {
       vi.stubGlobal('NativeModules', { AngularLynxShell: {} });
       const { callOnBackground } = await load({

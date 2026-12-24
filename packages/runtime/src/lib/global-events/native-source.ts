@@ -1,7 +1,6 @@
+import { pointerEventParts } from '../lynx-element/optional-pointer-events';
 import {
-  type LynxTouch,
   type LynxTouchEvent,
-  pointerEventFor,
   pointerIdOf,
 } from '../lynx-element/pointer-events';
 import type {
@@ -216,9 +215,23 @@ export class NativeScreenSource implements ScreenSource {
         // a LynxPointerEvent of some 35 fields, and #begin would drop the
         // others unheard.
         if (!this.#events.hasListeners(type)) continue;
+        // Null in an app that built the event's name at runtime.
+        const parts = pointerEventParts(type);
+        if (!parts) continue;
         deliveries.push({
           type,
-          event: this.#pointerEvent(type, touch, event, target),
+          event: parts.event(
+            type,
+            {
+              pointerId: id,
+              isPrimary: this.#primary === id,
+              offsetX: touch.x ?? 0,
+              offsetY: touch.y ?? 0,
+            },
+            touch,
+            event.timestamp,
+            target,
+          ),
           target,
         });
       }
@@ -228,25 +241,5 @@ export class NativeScreenSource implements ScreenSource {
       }
     }
     return deliveries;
-  }
-
-  #pointerEvent(
-    type: string,
-    touch: LynxTouch,
-    event: LynxTouchEvent,
-    target: object,
-  ): object {
-    return pointerEventFor(
-      type,
-      {
-        pointerId: pointerIdOf(touch),
-        isPrimary: this.#primary === pointerIdOf(touch),
-        offsetX: touch.x ?? 0,
-        offsetY: touch.y ?? 0,
-      },
-      touch,
-      event.timestamp,
-      target,
-    );
   }
 }

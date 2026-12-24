@@ -128,7 +128,8 @@ import {
   setMeasureFlush,
   toDOMRect,
 } from './layout';
-import { POINTER_EVENT_NAMES, PointerEventSource } from './pointer-events';
+import { pointerEventParts } from './optional-pointer-events';
+import { POINTER_EVENT_NAMES, type PointerEventSource } from './pointer-events';
 import { setPendingClassWriter } from './class-writes';
 import { setScriptStyleWriter } from './script-styles';
 import { setScriptAttributeWriter } from './script-attributes';
@@ -8757,7 +8758,9 @@ export class LynxElement implements BaseLynxElement {
   /**
    * A pointer listener (see pointer-events.ts): on Lynx for Web, a DOM
    * listener on the element, which gets the browser's own pointer events;
-   * natively, one of the pointer events the element makes from its touches.
+   * natively, one of the pointer events the element makes from its touches,
+   * with code the build brings in where a module names one of them
+   * (optional-pointer-events.ts).
    */
   #addPointerListener(name: string, cb: (event: any) => any): () => void {
     if (__WEB__) {
@@ -8778,15 +8781,20 @@ export class LynxElement implements BaseLynxElement {
       (this.element as unknown as EventTarget).addEventListener(name, cb);
       return () => this.#removeWebPointerListener(name, cb);
     }
-    this.#pointerEvents ??= new PointerEventSource({
-      uid: __GetElementUniqueID(this.element),
-      layoutOrigin: () => this.#layoutTracker().rect,
-      listen: (event, listener) => this.addEventListener(event, listener),
-      eventTarget: this,
-    });
+    let source = this.#pointerEvents;
+    if (!source) {
+      const parts = pointerEventParts(name);
+      if (!parts) return () => {};
+      source = this.#pointerEvents = parts.source({
+        uid: __GetElementUniqueID(this.element),
+        layoutOrigin: () => this.#layoutTracker().rect,
+        listen: (event, listener) => this.addEventListener(event, listener),
+        eventTarget: this,
+      });
+    }
     // Offsets for touches on a child come from the element's layout.
     this.#layoutTracker().start();
-    return this.#pointerEvents.add(name, cb);
+    return source.add(name, cb);
   }
 
   /**
@@ -8794,6 +8802,9 @@ export class LynxElement implements BaseLynxElement {
    * element's DOM element, for clicks (see #webPointer).
    */
   #recordWebPointer(): void {
+    // Drops the body natively: see #listenForWebLongPress.
+    /* v8 ignore next -- only the web preview calls it */
+    if (!__WEB__) return;
     const target = this.element as unknown as EventTarget;
     const record = (event: Event) => {
       const { offsetX, offsetY } = event as PointerEvent;
@@ -8809,6 +8820,9 @@ export class LynxElement implements BaseLynxElement {
    * #webPointerListeners).
    */
   #removeWebPointerListener(name: string, cb: (event: any) => any): void {
+    // Drops the body natively: see #listenForWebLongPress.
+    /* v8 ignore next -- only the web preview calls it */
+    if (!__WEB__) return;
     const listeners = this.#webPointerListeners;
     const i =
       listeners?.findIndex((entry) => entry.name === name && entry.cb === cb) ??
@@ -8916,6 +8930,12 @@ export class LynxElement implements BaseLynxElement {
    * is left.
    */
   #listenForWebLongPress(): void {
+    // Every call is behind `__WEB__`, but a minifier keeps a class's methods
+    // whether anything calls them or not. Without this, the native apps'
+    // main-thread script carried the web preview's recognizer too, which
+    // PrimJS reads as it loads the script (#707).
+    /* v8 ignore next -- only the web preview calls it */
+    if (!__WEB__) return;
     if (this.#webLongPress) return;
     const press = new WebLongPress((detail) => {
       // Its own listeners, added below, made the list.

@@ -28,6 +28,23 @@ const LINE_TERMINATOR = /\r\n|[\n\r\u2028\u2029]/;
 export const WEBGL2 = /\bwebgl2\b/;
 
 /**
+ * The names a module listens for pointer events by, and for the mouse events
+ * that say a pointer is over an element: the runtime's `POINTER_EVENT_NAMES`
+ * (lynx-element/pointer-events.ts), which a test keeps this the same as. As
+ * any word, like WEBGL2: a listener's name can be inside a longer string
+ * (`'document:pointerdown'`, `'pointerdown pointerup'.split(' ')`) or a
+ * table's key (angular-three's `{ pointerdown: true }`), and few modules
+ * mention one without listening for it. Lynx's own `bindmouseleave` is
+ * another word.
+ *
+ * `@defer (on hover)` listens for `mouseenter` and `mouseover` inside
+ * `@angular/core`, so the instructions a template compiles to for one count
+ * too (see namesPointerEvents()).
+ */
+export const POINTER_EVENTS =
+  /\b(?:pointer(?:down|move|up|cancel|over|out|enter|leave)|gotpointercapture|lostpointercapture|mouse(?:over|out|enter|leave))\b|ɵɵdefer(?:Prefetch|Hydrate)?OnHover(?![\w$])/;
+
+/**
  * WebGL2's object classes, which the runtime makes globals of with the other
  * classes `ɵenableCanvasGlobals()` installs: its `WEBGL_OBJECT_NAMES`
  * (canvas/webgl2-brand.ts), which a test keeps this the same as.
@@ -536,6 +553,17 @@ const createElementTag = (call: ts.CallExpression): string | undefined => {
 };
 
 /**
+ * Whether a main-thread module can listen for a pointer event (see
+ * POINTER_EVENTS). `@angular/core` names some in every app, for `@defer (on
+ * hover)`, whose instructions ask for them in the template that uses it, and
+ * for event replay, which needs a server-rendered page. A test checks that
+ * no other package every app bundles names one.
+ */
+const namesPointerEvents = (code: string, filename: string): boolean =>
+  POINTER_EVENTS.test(code) &&
+  !angularModule(filename)?.startsWith('@angular/core/');
+
+/**
  * The enable functions a main-thread module needs, in GLOBALS's order.
  *
  * @param code - The module's code.
@@ -558,17 +586,18 @@ const globalsAskedFor = (code: string, filename: string): string[] => {
 /**
  * Gives a main-thread module what it asks for of the runtime's code that not
  * every app needs, by calling the runtime's enable function for each at its
- * top: `ɵenableWebGL2()` when it names `'webgl2'`, and the enable function of
- * each global of GLOBALS it names.
+ * top: `ɵenableWebGL2()` when it names `'webgl2'`, `ɵenablePointerEvents()`
+ * when it names a pointer event, and the enable function of each global of
+ * GLOBALS it names.
  *
  * PrimJS reads a script's whole bytecode as it loads it, so every app paid in
  * memory for the code, whether it ran or not: the WebGL2 context (about
  * 37 kB of a minified main-thread script, #707), the canvas and its image
  * classes (about 25 kB, #707), the classes WebGL libraries check against and
  * `ResizeObserver` (#707), `<list>`, the drawn `<apple-sign-in-button>` and
- * `<video>`'s wrapper (#707), `@angular/platform-browser`'s DOM renderer
- * (#707), the 2D context (#729), the
- * relayed `fetch` and
+ * `<video>`'s wrapper (#707), pointer events (#707),
+ * `@angular/platform-browser`'s DOM renderer (#707), the 2D context (#729),
+ * the relayed `fetch` and
  * `XMLHttpRequest`, `IntersectionObserver` (#719), and `TextEncoder`,
  * `TextDecoder`, `ReadableStream` and `Blob` (#760). The runtime keeps each
  * out of reach until its enable function runs, so an app that never names it
@@ -594,6 +623,7 @@ export const enableOnDemand = (
   if (isAngularLynxPackageModule(filename)) return code;
   const enables = [
     ...(WEBGL2.test(code) ? ['ɵenableWebGL2'] : []),
+    ...(namesPointerEvents(code, filename) ? ['ɵenablePointerEvents'] : []),
     ...globalsAskedFor(code, filename),
   ];
   if (enables.length === 0) return code;

@@ -52,6 +52,8 @@ Lynx uses prefixes instead of `on*` attributes. Each prefix controls propagation
 
 `(mouseover)`, `(mouseenter)`, `(mouseout)` and `(mouseleave)` come from the first finger too, as a phone's browser makes them from a tap: `mouseover` and `mouseenter` when it touches the element (after `pointerenter`), `mouseout` and `mouseleave` when it lifts (after `pointerleave`). So code written for a mouse's hover, `@defer (on hover)` included, runs on a touch. Only the element hears them, not `document:`. In the web preview they're the browser's own. A spec fires them with a touch that names a finger, `fireEvent.touchstart(el, { changedTouches: [{ identifier: 0 }] })`: `fireEvent.mouseenter()` runs `(bindmouseenter)`, Lynx's web mouse event, instead.
 
+Write the event's name out: on iOS and Android the build includes the code that makes pointer events and these mouse events only where a module of the app or its libraries names one of them (a template's `(pointerdown)`, `'document:pointermove'`, `fromEvent(el, 'pointerup')`) or has an `@defer (on hover)` block. A listener for a name built at runtime (`'pointer' + phase`) hears nothing, with a console warning, unless a module naming one has already run; otherwise call `ɵenablePointerEvents()` from `@blotch/angular-lynx` before adding it. The testing library's `render()` always has them.
+
 ## `document:`, `window:` and `body:` listeners
 
 Host listeners on the document, the window and the body work as on the web, and so do `document.addEventListener()`, `window.addEventListener()`, `fromEvent(document, …)` and `inject(DOCUMENT)` (the same object as every element's `ownerDocument`, whose `defaultView` is `window`):

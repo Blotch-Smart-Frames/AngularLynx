@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementRef } from '../types/lynx';
+import { ɵenablePointerEvents } from './enable-pointer-events';
 import { LynxElement } from './lynx-element';
+import { setPointerEventParts } from './optional-pointer-events';
 
 // Pointer events, layout reads and capture on Lynx elements (see
 // pointer-events.ts and layout.ts).
@@ -35,6 +37,58 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('pointer events in an app whose build left them out', () => {
+  afterEach(() => {
+    ɵenablePointerEvents();
+    vi.restoreAllMocks();
+  });
+
+  it('are not made, and the console says once how to bring them in', () => {
+    setPointerEventParts(null);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ref = {} as ElementRef;
+    const element = new LynxElement(ref);
+    const down = vi.fn();
+    const remove = element.addEventListener('pointerdown', down);
+    element.addEventListener('mouseenter', down);
+
+    // No touch is listened for on its behalf.
+    expect(globalThis.__AddEvent).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(
+        /listens for pointerdown.*ɵenablePointerEvents\(\)/,
+      ),
+    );
+    // Taking the listener off, or asking about a capture, is harmless.
+    expect(() => {
+      remove();
+      element.removeEventListener('pointerdown', down);
+      element.setPointerCapture(1);
+    }).not.toThrow();
+    expect(element.hasPointerCapture(1)).toBe(false);
+  });
+
+  it('are made once ɵenablePointerEvents() has run', () => {
+    setPointerEventParts(null);
+    ɵenablePointerEvents();
+    const warn = vi.spyOn(console, 'warn');
+    new LynxElement({} as ElementRef).addEventListener('pointerdown', vi.fn());
+    expect(globalThis.__AddEvent).toHaveBeenCalled();
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("stay out of the web preview, whose elements have the browser's", () => {
+    setPointerEventParts(null);
+    vi.stubGlobal('__WEB__', true);
+    ɵenablePointerEvents();
+    vi.unstubAllGlobals();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    new LynxElement({} as ElementRef).addEventListener('pointerdown', vi.fn());
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('pointer events on Lynx', () => {
@@ -87,6 +141,20 @@ describe('pointer events on Lynx', () => {
     element.removeEventListener('mouseenter', enter);
     touchstart({ changedTouches: [{ identifier: 0 }] });
     expect(enter).toHaveBeenCalledTimes(1);
+  });
+
+  it('of one element all come from one set of touch listeners', () => {
+    const element = new LynxElement({} as ElementRef);
+    const down = vi.fn();
+    const up = vi.fn();
+    element.addEventListener('pointerdown', down);
+    const added = vi.mocked(globalThis.__AddEvent).mock.calls.length;
+    element.addEventListener('pointerup', up);
+    expect(globalThis.__AddEvent).toHaveBeenCalledTimes(added);
+    handler('touchstart')({ changedTouches: [{ identifier: 1 }] });
+    handler('touchend')({ changedTouches: [{ identifier: 1 }] });
+    expect(down).toHaveBeenCalledTimes(1);
+    expect(up).toHaveBeenCalledTimes(1);
   });
 
   it('are captured, as far as a Lynx touch can be', () => {

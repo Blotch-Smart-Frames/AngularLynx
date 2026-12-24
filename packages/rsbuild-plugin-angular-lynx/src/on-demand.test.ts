@@ -17,6 +17,7 @@ import {
   ANGULAR_UNUSED,
   enableOnDemand,
   namedGlobals,
+  POINTER_EVENTS,
   resolveRuntimeEntry,
   WEBGL_OBJECT_NAMES,
 } from './on-demand.js';
@@ -568,6 +569,57 @@ export const t = \`2d\${1}\`;`;
     }
   });
 
+  it('gives pointer events to a module that names one', () => {
+    for (const code of [
+      // What a template's (pointerdown) and a document listener compile to.
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵlistener("pointerdown", () => ctx.down()); } }`,
+      `export const off = (r, f) => r.listen('document', 'pointerup', f);`,
+      `export const on = (el, f) => el.addEventListener('mouseenter', f);`,
+      // Inside a longer string, and as a key: angular-three's table.
+      `export const names = 'pointerdown pointerup'.split(' ');`,
+      `export const host = { '(document:pointermove)': 'move()' };`,
+      `export const events = { click: false, pointercancel: true };`,
+      `export const capture = "lostpointercapture";`,
+      // What a template with a @defer on hover compiles to.
+      `export function T(rf) { if (rf & 1) { i0.ɵɵdeferOnHover(0, -1); } }`,
+      `export function T(rf) { if (rf & 1) { i0.ɵɵdeferPrefetchOnHover(0, -1); } }`,
+      `export function T(rf) { if (rf & 1) { i0.ɵɵdeferHydrateOnHover(); } }`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/p.ts'), code).toBe(
+        calls('ɵenablePointerEvents') + code,
+      );
+    }
+  });
+
+  it('leaves a module with only taps, touches or Lynx’s mouse events without pointer events', () => {
+    for (const code of [
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵlistener("bindtap", () => ctx.tap()); } }`,
+      `export function T(rf, ctx) { if (rf & 1) { i0.ɵɵlistener("bindmouseleave", () => ctx.up()); } }`,
+      `export const names = ['touchstart', 'mousedown', 'mouseup', 'click'];`,
+      `export const style = 'pointer-events: none';`,
+      `export const pointerdownCount = 1;`,
+      `export function T(rf) { if (rf & 1) { i0.ɵɵdeferOnIdle(); } }`,
+    ]) {
+      expect(enableOnDemand(code, '/app/src/p.ts'), code).toBe(code);
+    }
+  });
+
+  it("finds every pointer event the runtime makes, by the runtime's own names", () => {
+    const source = readFileSync(
+      path.join(
+        import.meta.dirname,
+        '../../runtime/src/lib/lynx-element/pointer-events.ts',
+      ),
+      'utf-8',
+    );
+    const list = /POINTER_EVENT_NAMES[^=]*= new Set\(\[([\s\S]*?)\]\)/.exec(
+      source,
+    )![1]!;
+    const names = [...list.matchAll(/'([^']+)'/g)].map(([, name]) => name!);
+    expect(names).toContain('pointerdown');
+    for (const name of names) expect(name).toMatch(POINTER_EVENTS);
+  });
+
   it('leaves a module that only mentions a video as it is', () => {
     for (const code of [
       `// Plays the video.\nexport const video = {};`,
@@ -865,6 +917,40 @@ describe('the globals Angular’s packages name', () => {
       '@angular/platform-browser/_browser-chunk.mjs fetch': 3,
       '@angular/router/_router-chunk.mjs fetch': 2,
     });
+  });
+});
+
+describe('the pointer events Angular’s packages name', () => {
+  // A module every app bundles that names one brings pointer events into
+  // every app. When this fails after an Angular update, look at what the new
+  // mention does (see namesPointerEvents()).
+  it('are only in @angular/core, whose hover triggers a template asks for', () => {
+    const require = createRequire(import.meta.url);
+    const scope = path.dirname(
+      path.dirname(require.resolve('@angular/core/package.json')),
+    );
+    const naming: string[] = [];
+    const enabling: string[] = [];
+    for (const name of [
+      'common',
+      'core',
+      'forms',
+      'platform-browser',
+      'router',
+    ]) {
+      const dir = path.join(scope, name, 'fesm2022');
+      for (const file of readdirSync(dir).filter((f) => f.endsWith('.mjs'))) {
+        const full = path.join(dir, file);
+        const code = readFileSync(full, 'utf8');
+        if (!POINTER_EVENTS.test(code)) continue;
+        naming.push(`@angular/${name}/${file}`);
+        if (enableOnDemand(code, full).includes('ɵenablePointerEvents')) {
+          enabling.push(`@angular/${name}/${file}`);
+        }
+      }
+    }
+    expect(naming).toContain('@angular/core/_debug_node-chunk.mjs');
+    expect(enabling).toEqual([]);
   });
 });
 

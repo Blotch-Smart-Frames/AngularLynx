@@ -284,6 +284,10 @@ export {
   ɵenableList,
   ɵenableVideo,
 } from './lib/lynx-document/enable-elements';
+// Called by the build plugin in each main-thread module that names a pointer
+// event, such as 'pointerdown', or that defers on hover, so apps that never
+// listen for one leave them out of their bundle.
+export { ɵenablePointerEvents } from './lib/lynx-element/enable-pointer-events';
 // Called by the testing library: ɵforgetElements when it resets the Lynx
 // environment after each test (the new element tree numbers its elements
 // from the start again), and ɵtextFieldNameOf when a role query matches a

@@ -358,7 +358,7 @@ class MainTest(unittest.TestCase):
 
     GOOD = ([{"scroll_ms": "2500.0"}], "Nominal")
 
-    def main(self, results, runs):
+    def main(self, results, runs, *options):
         """Runs two apps, results holding each one's outcomes in order, and
         returns the order they ran in and the CSV's (app, run) rows."""
         order = []
@@ -372,7 +372,7 @@ class MainTest(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             out = os.path.join(folder, "scroll.csv")
-            arguments = ["ios_scroll.py", "--device", "UDID", "--app", "a=x.a", "--app", "b=x.b"]
+            arguments = ["ios_scroll.py", "--device", "UDID", "--app", "a=x.a", "--app", "b=x.b", *options]
             with (
                 mock.patch.object(sys, "argv", [*arguments, "--runs", str(runs), "--rest", "0", "--out", out]),
                 mock.patch.object(ios_scroll, "device_value", return_value="1"),
@@ -395,6 +395,20 @@ class MainTest(unittest.TestCase):
         order, rows = self.main({"a": [none] * ios_scroll.TRIES, "b": [self.GOOD] * 3}, runs=3)
         self.assertEqual(order, ["a"] * ios_scroll.TRIES + ["b"] * 3)
         self.assertEqual(rows, [("b", "1"), ("b", "2"), ("b", "3")])
+
+    def test_a_refused_busy_run_leaves_the_phone_to_rest(self):
+        ended = ios_scroll.ListEnded("the list stopped at its end")
+        order, rows = self.main(
+            {"a": [ended, self.GOOD], "b": [self.GOOD] * 2}, 2, "--screen", "a=pokedex?busy=100", "--screen", "b=pokedex?busy=0"
+        )
+        self.assertEqual(order, ["a", "b", "b", "a"])
+        self.assertEqual(rows, [("b", "1"), ("b", "2"), ("a", "2")])
+
+    def test_a_busy_screen_is_told_as_the_ui_test_tells_it(self):
+        for screen in ("pokedex?busy=100", "pokedex?from=launch&busy=0.5", "pokedex?busy=0&busy=1"):
+            self.assertTrue(ios_scroll.is_busy(screen), screen)
+        for screen in ("", "pokedex", "pokedex?busy=0", "pokedex?busy=", "pokedex?busy=x", "pokedex?preload=4"):
+            self.assertFalse(ios_scroll.is_busy(screen), screen)
 
     def test_any_other_failure_goes_on_to_the_next_run(self):
         order, rows = self.main({"a": [RuntimeError("a banner"), self.GOOD], "b": [self.GOOD] * 2}, runs=2)

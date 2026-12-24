@@ -556,7 +556,8 @@ the session leaves them out.
 By hand, two apps at a time. **These commands protect the phone from nothing:**
 they don't wait for it to cool, stop when it gets hot, close the app or rest
 the phone, so close the busy app yourself, and leave the phone five minutes
-after each busy run. `--runs 1 --swipes 5` a time makes that easier.
+after each busy run. `--runs 1 --swipes 5` a time makes that easier. A busy run
+that's refused, its list at its end, isn't made again for you.
 
 ```sh
 ours=$(sh harness/build_ios_app.sh angular-lynx com.angularlynx.bench.angularlynx)

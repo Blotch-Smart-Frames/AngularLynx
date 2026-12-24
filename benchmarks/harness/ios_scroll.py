@@ -47,8 +47,9 @@ A run whose list stood at its end isn't counted: each swipe only bounces
 there, at next to no CPU, so the app would look faster than it is (#1673).
 Two swipes in a row of under 1.5 s say so. That run, and one that measured no
 swipe at all, is made again, and its screenshots from before and after the
-swipes are kept beside the CSV. After three such runs in a row the app is left
-out of the rest.
+swipes are kept beside the CSV. After three such runs with none measured
+between them, the app is left out of the rest. A busy screen's run (below)
+isn't made again: the phone needs its rest first.
 
 Battery level, charging, thermal state, the OS build and the Mac's load
 average (the fixture server runs on it) are recorded with every run.
@@ -100,6 +101,7 @@ import argparse
 import csv
 import datetime
 import json
+import math
 import os
 import re
 import shutil
@@ -107,6 +109,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -295,6 +298,16 @@ def list_ended(rows):
         for row in rows
     ]
     return any(one and other for one, other in zip(bounced, bounced[1:]))
+
+
+def is_busy(screen):
+    """Whether a BENCH_SCREEN keeps the app's thread busy, as the UI test
+    reads it (ScrollBench.swift, isBusy)."""
+    values = urllib.parse.parse_qs(urllib.parse.urlsplit(screen).query).get("busy", ["0"])
+    try:
+        return 0 < float(values[-1]) < math.inf
+    except ValueError:
+        return False
 
 
 def keep_screenshots(result_bundle, folder, name):
@@ -669,11 +682,15 @@ def main():
                 except NoScroll as error:
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
                     refused[name] += 1
-                    if refused[name] < TRIES:
+                    if refused[name] >= TRIES:
+                        print(f"{name}: {TRIES} runs in a row refused: leaving it out", file=sys.stderr, flush=True)
+                    elif is_busy(screens.get(name, "")):
+                        # A busy run heats the phone, and this script can't
+                        # rest it: whoever runs it does (README.md, "By hand").
+                        print(f"{name} run {run}: not made again, as the phone needs a rest first", file=sys.stderr, flush=True)
+                    else:
                         # Again at once, while the app is still installed.
                         turns.insert(0, app)
-                    else:
-                        print(f"{name}: {TRIES} runs in a row refused: leaving it out", file=sys.stderr, flush=True)
                     continue
                 except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)

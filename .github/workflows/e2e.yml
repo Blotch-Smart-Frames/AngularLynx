@@ -525,10 +525,10 @@ jobs:
     # their times in FLOWS (splitIntoShards in src/native/maestro.ts), so the
     # shards take about as long, counting shard 1's build of the shells with
     # code left out, and every flow still runs on every pull request. Taking
-    # every other flow left one shard minutes behind the other. Each shard
-    # builds the shell itself, which costs less than handing it over from
-    # another job: the build overlaps the simulator's boot, and a job
-    # waiting for it couldn't. When a shard's Layer 6 step nears 15
+    # every other flow left one shard minutes behind the other. When
+    # there's no built shell to restore (below), each shard builds it itself:
+    # a job that built it for both would need a third of GitHub's few macOS
+    # runners. When a shard's Layer 6 step nears 15
     # minutes again, add a shard here and to --shard below.
     strategy:
       fail-fast: false
@@ -715,6 +715,31 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/native"
           tar -xzf "$tarball" -C "$RUNNER_TEMP/native"
+      # The shell an earlier run built, without the app's JavaScript, which is
+      # all most pull requests change: building it again took each shard 4 to
+      # 13 minutes beside the simulator's boot (issue #1658). The harness puts
+      # this app's bundle in it and signs it (src/native/kept-shell.ts). The
+      # key is a hash of everything else the build reads, the unpacked builder
+      # included, so a change to any of it builds the shell anew. It's 19 MB,
+      # where Xcode's derived data is 473 MB and still needs its packages
+      # resolved (up to 6 minutes here).
+      #
+      # Only a pull request takes it. The nightly run, a manual one and the
+      # release gate always build the app as a user does.
+      - name: The iOS shell's cache key
+        id: shell
+        run: |
+          xcode=$(defaults read "$(xcode-select -p)/../version" ProductBuildVersion)
+          key=$(node packages/e2e/src/native/kept-shell.ts \
+            --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package" --xcode "$xcode")
+          echo "key=ios-shell-$key" >> "$GITHUB_OUTPUT"
+      - name: Restore the iOS shell
+        id: shell-cache
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/ios-shell
+          key: ${{ steps.shell.outputs.key }}
       # The prebuilt Lynx XCFrameworks the shell links, which the native
       # builder downloads on first use. frameworks.ts pins them.
       - name: Cache Lynx iOS frameworks
@@ -726,7 +751,8 @@ jobs:
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
       - name: 'Layer 6: iOS Simulator'
-        # Per shard, the shell's build takes 6 to 11 minutes, starting
+        # Per shard, the shell's build takes 4 to 13 minutes when there's none
+        # to restore (above), and seconds when there is, starting
         # Maestro 2, the shell's flows about 8 and Explorer's 2 to 5, and a
         # restart after a device fault (src/native/maestro.ts) about 9 more:
         # 3 to reboot and 5 for a new Maestro session's driver. So with
@@ -749,7 +775,21 @@ jobs:
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
+          --kept-shell "$RUNNER_TEMP/ios-shell"
           $EXPLORER --shard "$SHARD" --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+      # For this pull request's next run, or from master's nightly run for
+      # every pull request: GitHub lets one read its own caches and master's.
+      # Whether or not the flows passed, since the harness keeps only a shell
+      # that built. The shard that saves second finds the key taken.
+      - name: Save the iOS shell
+        if: >-
+          !cancelled() && steps.shell.outcome == 'success'
+          && steps.shell-cache.outputs.cache-hit != 'true'
+          && (github.event_name == 'pull_request' || github.ref == 'refs/heads/master')
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/ios-shell
+          key: ${{ steps.shell.outputs.key }}
       # The flows test the shell with everything in it, since the app has a
       # fixture for every feature. Most apps get a shell with the canvas left
       # out, or with WebGL and ANGLE left out for a 2D-only canvas, which

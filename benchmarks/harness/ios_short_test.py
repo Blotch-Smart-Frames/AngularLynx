@@ -31,20 +31,25 @@ class ShortSessionTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.out = folder.name
 
-    def write(self, date, name, column, ours, control):
+    def write(self, date, name, column, ours, control, installs=(1, 2, 1, 2, 1, 2)):
         """One of a session's CSVs: a row per launch of each app, or a row per
-        swipe when a run is a list of them."""
+        swipe when a run is a list of them. installs is where each scroll run
+        comes after its install, or None for a CSV that doesn't say."""
         folder = os.path.join(self.out, f"session-{date}")
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, f"{name}.csv"), "w", newline="") as file:
             # As ios_scroll.py's CSVs, which have a row per swipe.
             swipes = ["swipe"] if name == "scroll" else []
-            writer = csv.DictWriter(file, fieldnames=["app", "run", *swipes, column])
+            place = ["install_run"] if swipes and installs else []
+            writer = csv.DictWriter(file, fieldnames=["app", "run", *swipes, *place, column])
             writer.writeheader()
             for app, runs in (("angular-lynx", ours), ("react-lynx", control)):
                 for run, values in enumerate(runs, 1):
                     for value in values if isinstance(values, list) else [values]:
-                        writer.writerow({"app": app, "run": run, column: value})
+                        row = {"app": app, "run": run, column: value}
+                        if place:
+                            row["install_run"] = installs[run - 1]
+                        writer.writerow(row)
         return folder
 
     def compare(self, *args):
@@ -107,16 +112,29 @@ class ShortSessionTest(unittest.TestCase):
         self.assertEqual(row[7], "+0.1%")
         self.assertEqual(row[9], "no")
 
+    def test_a_runs_place_after_its_install_counts_not_its_number(self):
+        # Runs 3 and 4 follow the same install as 1 and 2, as when an app's
+        # next turn comes straight after its last one.
+        folder = self.write("2026-12-23", "scroll", "cpu_ms", [420, 360, 361, 362], [380, 320, 321, 322], installs=(1, 2, 3, 4))
+        runs = ios_short.runs_of(os.path.join(folder, "scroll.csv"), "cpu_ms")
+        self.assertEqual(runs, {"angular-lynx": [[420], [360, 361, 362]], "react-lynx": [[380], [320, 321, 322]]})
+
+    def test_scroll_runs_that_dont_say_their_place_get_no_verdict(self):
+        self.write("2026-12-23", "scroll", "cpu_ms", [420, 360], [380, 320], installs=None)
+        self.write("2027-01-05", "scroll", "cpu_ms", [520, 460], [380, 320])
+        verdict = self.row(self.compare(), "scroll: CPU")[9]
+        self.assertEqual(verdict, "not judged: the first runs after an install aren't marked")
+
     def test_a_run_whose_list_stopped_is_left_out_and_named(self):
         folder = os.path.join(self.out, "session-2026-12-23")
         os.makedirs(folder)
         with open(os.path.join(folder, "scroll.csv"), "w", newline="") as file:
             writer = csv.writer(file)
-            writer.writerow(["app", "run", "swipe", "scroll_ms", "cpu_ms"])
+            writer.writerow(["app", "run", "swipe", "scroll_ms", "cpu_ms", "install_run"])
             for run, scroll, cpu in ((1, 2500, 420), (2, 2510, 360), (3, 2490, 421), (4, 820, 104)):
-                writer.writerow(["angular-lynx", run, 1, scroll, cpu])
+                writer.writerow(["angular-lynx", run, 1, scroll, cpu, 2 - run % 2])
             for run, cpu in ((1, 380), (2, 320), (3, 381), (4, 321)):
-                writer.writerow(["react-lynx", run, 1, 2500, cpu])
+                writer.writerow(["react-lynx", run, 1, 2500, cpu, 2 - run % 2])
         text = self.compare()
         self.assertEqual(self.row(text, "scroll: CPU")[1], "390.2")
         self.assertIn("Left out of session-2026-12-23: angular-lynx's scroll run 4", text)

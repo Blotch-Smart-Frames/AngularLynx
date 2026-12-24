@@ -107,31 +107,36 @@ def stopped_runs(rows):
     return {run for run, value in medians.items() if value < usual / 2}
 
 
+def records_installs(rows):
+    """Whether every scroll run says where it comes after its install."""
+    return all(row.get(ios_session.INSTALL_RUN) for row in rows)
+
+
 def runs_of(path, column):
     """Each app's values in one of a session's CSVs, one per run, in groups of
     runs that are alike.
 
     Launches are one group. A scroll run's value is the median of its swipes:
     they share a launch, so they're one sample of how the app scrolls, not
-    ten. And scroll runs are two groups, since the first run after an install
-    costs about 20% more CPU than the second, in both apps: a median over both
-    jumps from one to the other with the number of runs. An app's turn is an
-    install and two runs (ios_session.py's --scroll-turn), so the odd runs are
-    the first ones."""
+    ten. And scroll runs are two groups, the first after each install and the
+    ones after it, since the first costs about 20% more CPU, in both apps: a
+    median over both jumps from one to the other with the number of runs. A CSV
+    from before ios_session.py recorded which is which (INSTALL_RUN) has them
+    in one group, and report() doesn't judge it."""
     with open(path, newline="") as file:
         rows = [row for row in csv.DictReader(file) if row["app"] in (APP, CONTROL)]
     scrolls = bool(rows) and "swipe" in rows[0]
     stopped = stopped_runs(rows) if scrolls else set()
+    split = scrolls and records_installs(rows)
     runs = {APP: {}, CONTROL: {}}
     for row in rows:
         value = number(row.get(column))
         if value is not None and (row["app"], row["run"]) not in stopped:
-            runs[row["app"]].setdefault(row["run"], []).append(value)
+            runs[row["app"]].setdefault((row["run"], split and row[ios_session.INSTALL_RUN] == "1"), []).append(value)
     groups = {}
     for app, by_run in runs.items():
-        values = [(int(run), statistics.median(swipes)) for run, swipes in by_run.items()]
-        split = (1, 0) if scrolls else (None,)
-        groups[app] = [[value for run, value in values if odd is None or run % 2 == odd] for odd in split]
+        values = [(first, statistics.median(swipes)) for (_, first), swipes in by_run.items()]
+        groups[app] = [[value for is_first, value in values if is_first == first] for first in ((True, False) if split else (False,))]
     return groups
 
 
@@ -232,6 +237,13 @@ def method_of(path, csv_name, timed_by):
     return f"measured swiping the {first.get('swiped') or 'list'}"
 
 
+def marks_installs(path):
+    """Whether a scroll CSV's runs can be compared by their place after an
+    install (runs_of)."""
+    with open(path, newline="") as file:
+        return records_installs([row for row in csv.DictReader(file) if row["app"] in (APP, CONTROL)])
+
+
 def last_short(folder):
     """Finds each measurement in the short session before: (path, its
     session's name, how it was timed), or None."""
@@ -311,6 +323,8 @@ def report(folder, find=None):
                 if methods[0] != methods[1]:
                     differ = True
                     verdict = f"not judged: {methods[0]} then, {methods[1]} now"
+                elif csv_name == "scroll" and not (marks_installs(last_path) and marks_installs(path)):
+                    verdict = "not judged: the first runs after an install aren't marked"
                 row += [change, interval, verdict, session]
                 if csv_name == "scroll":
                     notes += [note for note in left_out(last_path, session) if note not in notes]

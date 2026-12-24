@@ -329,10 +329,13 @@ python3 harness/ios_short.py compare --full
   place of a verdict. ReactLynx's last full launches and mounts, on 15 December,
   were recorded with Instruments, which slows the apps, and a short session's
   apps time themselves. So with `--full`, only the scroll rows get a verdict.
-- **Scroll runs are compared in pairs.** The first run after an install costs
-  about 20% more CPU than the second, in both apps. So the table's value is
-  the mean of the first runs' median and the second runs'. A run whose list
-  stopped at its end (#1673) is left out, and named under the table.
+- **The first scroll run after each install is compared apart.** It costs
+  about 20% more CPU than the ones after it, in both apps. So the table's value
+  is the mean of two medians: the first runs' and the others'. The CSV's
+  `install_run` column says which is which. For 23 December's runs, made before
+  the column, it was filled in from the sessions' logs.
+- **A run whose list stopped at its end** (#1673) is left out, and named under
+  the table.
 - **Its results stay apart,** in `results/ios-short/session-<date>`. The
   website doesn't read that folder, so a short session never replaces a
   full one's numbers. Commit the folder, since the next session is compared

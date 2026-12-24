@@ -210,6 +210,13 @@ CLOSE_TRIES = 5
 # The measures made with the scroll test, whose launch allows the local
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
+# A plain scroll run's extra column: which scroll run it is since the app was
+# installed, from 1. One whose UI test failed doesn't count: it mostly never
+# got to open the app (#1454). The first costs about 20% more CPU
+# than the ones after it, and the run's number doesn't say which it is: an app
+# whose next turn follows its last one keeps its install, and a session
+# that's carried on installs again. ios_short.py compares the two apart.
+INSTALL_RUN = "install_run"
 # Where the probe writes its report, in the app's data container.
 REPORT = "Library/Caches/bench-timing.json"
 # A session whose launches fail this many times in a row measures nothing.
@@ -293,7 +300,7 @@ class Measure:
     def fields(self):
         """Its CSV's columns."""
         return {
-            "scroll": ios_scroll.FIELDS,
+            "scroll": ios_scroll.FIELDS + [INSTALL_RUN],
             "blank": ios_scroll.FIELDS + ios_scroll.BLANK_FIELDS,
             "rows": ROWS_FIELDS,
         }.get(self.kind, ios_launch.FIELDS)
@@ -859,6 +866,7 @@ class Session:
         self.device = device
         self.builds = builds  # {app: {build: path}}
         self.installed = None  # (app, build)
+        self.scrolls = 0  # scroll runs since that install (INSTALL_RUN)
         self.previous = ""  # (app, screen) launched last, or ""
         self.failures = 0
         self.date = args.date
@@ -901,6 +909,7 @@ class Session:
         print(f"== {app} {build}: installing", flush=True)
         self.device.install(self.builds[app][build])
         self.installed = (app, build)
+        self.scrolls = 0
         return True
 
     def previous_app(self, app, screen):
@@ -1120,7 +1129,11 @@ class Session:
                     self.note_busy(BUSY)
             try:
                 swipes, thermal = self.device.scroll(bundle_id, swiped, measure.app, app_env)
+                self.scrolls += 1
+                if not blank:
+                    row[INSTALL_RUN] = self.scrolls
             except ios_scroll.NoScroll as error:
+                self.scrolls += 1
                 # Kept to this app's scrolling: a build that measures no
                 # swipe (Flutter's from before it signposted its scrolling,
                 # #1624) would otherwise end the session at its first turn,

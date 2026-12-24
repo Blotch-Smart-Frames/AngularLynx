@@ -1,0 +1,22 @@
+# Layer 6, the app's own builds only: a font LynxFont.addFont() loads replaces
+# one the app declares with @font-face under the same family name (issue
+# #1668). The build packages the @font-face font and the shells register it
+# before the first screen, and on Android Lynx asks for it before the fonts
+# added at runtime, so the added one never showed. The page (fixtures/fonts.ts)
+# tells the fonts apart by the width of a text drawn in them: "system" means
+# neither drew it.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open fonts
+- extendedWaitUntil:
+    visible: 'Fonts: packaged'
+    timeout: 15000
+- tapOn: 'Fonts: packaged'
+- extendedWaitUntil:
+    visible: 'Fonts: packaged, then added'
+    timeout: 15000
+- takeScreenshot: fonts

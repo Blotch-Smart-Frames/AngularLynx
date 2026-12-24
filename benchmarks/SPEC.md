@@ -231,7 +231,9 @@ screen, before anything renders, so a link can't ask for them.
   Pokédex is fully drawn (`from=drawn`, the default), while the scroll test
   swipes, or before the app renders anything (`from=launch`), for a launch
   busy from the start. `pokedex` alone draws the markers with nothing busy,
-  the same list's baseline.
+  the same list's baseline. AngularLynx's app also takes `preload=<rows>`,
+  its list's `preload-buffer-count` (none by default, as in the published
+  results), to measure what rows rendered ahead change (#1672).
 
   The thread is the one each app's own code runs on, which is where a busy
   app's work lands, and differs: Lynx's main thread in AngularLynx, which

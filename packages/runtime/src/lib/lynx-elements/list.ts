@@ -32,7 +32,7 @@ import {
     { name: 'scroll-event-throttle', transform: numberInput },
     { name: 'need-visible-item-info', transform: booleanInput },
     { name: 'need-layout-complete-info', transform: booleanInput },
-    'preload-buffer-count',
+    { name: 'preload-buffer-count', transform: itemCountInput },
     'item-snap',
     'update-animation',
     { name: 'enable-async-list', transform: booleanInput },
@@ -91,7 +91,8 @@ export class LynxList extends LynxElementBase {
    */
   declare 'need-layout-complete-info'?: boolean;
   /**
-   * Number of items to preload beyond the visible area.
+   * Number of items to render ahead on each side of the screen, so they're
+   * there when they scroll in, even while the app is busy. @default 0
    */
   declare 'preload-buffer-count'?: number;
   /**

@@ -44,7 +44,7 @@ iOS and Android draw the screen on a thread of their own, the [**UI thread**](/g
 
 So while your app is busy, building a big screen or running a long handler, the phone keeps going:
 
-- A `<scroll-view>` you flicked keeps scrolling.
+- A `<scroll-view>` you flicked keeps scrolling. So does a `<list>`, but its new rows wait for your app, unless you [have some ready](/guide/busy-lists).
 - Text fields and web views keep taking touches and typing.
 
 What waits for your app is what Lynx draws from your templates: the next screen, a changed style, and Lynx's animations (CSS transitions, `@keyframes` and `element.animate()`), which run on the main thread too. Keep handlers short, and send heavy work to the [background thread](#apis-that-live-on-one-thread).

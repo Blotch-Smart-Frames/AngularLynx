@@ -16,6 +16,7 @@ import {
 } from '@blotch/angular-lynx';
 
 import { UiSpinner } from '../../components/ui/spinner';
+import { pokedexBench } from '../data/bench-screen';
 import type { Pokemon } from '../data/pokemon';
 import { PokemonItem } from './pokemon-item';
 
@@ -27,6 +28,13 @@ export type ListEmptyState = 'loading' | 'error' | { readonly message: string };
  * so the list knows how long it is before it has built the rows.
  */
 const ROW_HEIGHT = 106;
+
+/**
+ * The rows rendered ahead outside the screen on a `pokedex?preload=` launch
+ * (data/bench-screen.ts), or undefined, which leaves Lynx's default: read
+ * once, as the module loads.
+ */
+const PRELOAD = pokedexBench()?.preload || undefined;
 
 /**
  * The list of Pokémon both tabs show (PokemonList in the original, a
@@ -48,6 +56,7 @@ const ROW_HEIGHT = 106;
       list-type="single"
       scroll-orientation="vertical"
       [attr.lower-threshold-item-count]="threshold()"
+      [preload-buffer-count]="preload"
       (bindscrolltolower)="endReached.emit()"
       (bindlayoutchange)="measure($event.detail.height)"
     >
@@ -147,6 +156,7 @@ export class PokemonList {
   /** The list has laid out what it shows (Lynx's `layoutcomplete`). */
   readonly laidOut = output<void>();
 
+  protected readonly preload = PRELOAD;
   readonly #height = signal(0);
   readonly list = viewChild.required<ElementRef<unknown>>('list');
 

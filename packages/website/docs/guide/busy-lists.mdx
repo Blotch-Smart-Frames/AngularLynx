@@ -1,0 +1,47 @@
+# Keep a list filled while your app is busy
+
+Stop gaps from showing in a [`<list>`](/api/elements/list) when someone scrolls while your code is working. Have a few items ready before they scroll in:
+
+```html
+<list list-type="single" preload-buffer-count="2" style="height: 100vh;"></list>
+```
+
+In [`<ui-list>`](/dolan/list), it's `[preloadBufferCount]="2"`.
+
+## Why gaps show
+
+A list keeps scrolling while your code runs. But a new item is built on the [main thread](/guide/glossary#main-thread), where your code runs too. If that thread is busy, the item waits, and its place stays blank until your code is done.
+
+**Check it in a build of your own app.** [Lynx Explorer](/guide/glossary#lynx-explorer) is different: there, a busy app [freezes scrolling too](/guide/concepts/threads#the-phones-ui-thread).
+
+## Choose a number
+
+**Start with 2.** Use 4 for short rows, fast flings or a very busy app.
+
+In a test app with one column of rows 106px tall, part of the list was blank for this long in each swipe:
+
+| Items ahead | Busy for 100 ms at a time | Nothing busy | Extra memory |
+| ----------- | ------------------------- | ------------ | ------------ |
+| 0           | 300 ms                    | 17 ms        | –            |
+| 2           | 0 ms                      | 0 ms         | About 1 MB   |
+| 4           | 0 ms                      | 0 ms         | About 3 MB   |
+| 8           | 0 ms                      | 0 ms         | About 8 MB   |
+
+These are medians from the iOS Simulator, not a real iPhone. Compare the numbers with each other, and check your own app on a phone.
+
+## What to know
+
+- **It costs some memory.** The list keeps that many more items on each side of the screen.
+- **It counts items, not rows.** With two columns, 4 items are two rows.
+- **Leave it out for big items,** such as full-screen pages. A count of 2 would build four more pages, with their images and videos.
+- **An item ahead isn't on screen yet.** Its code runs before anyone sees it, so don't count it as viewed. To know what's been seen, [detect when it's visible](/guide/exposure).
+
+## Long work
+
+Items ahead only cover short stretches of work. Move long work to the [background thread](/api/main-thread/background-fn), or split it into short pieces.
+
+## Related
+
+- [`<list>`](/api/elements/list): every attribute, event and method
+- [Threads](/guide/concepts/threads): what waits while your app is busy
+- [Benchmarks](/guide/benchmarks#busy-scrolling): how lists scroll in a busy app, in eight frameworks

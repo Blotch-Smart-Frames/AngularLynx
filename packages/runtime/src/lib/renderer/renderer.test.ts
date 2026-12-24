@@ -358,8 +358,9 @@ describe('LynxRenderer', () => {
 
     // Android's list ignores a threshold it's given as a string, and an
     // attribute binding, `[attr.lower-threshold-item-count]="5"`, gives one:
-    // the list then sent scrolltolower only at its very end.
-    it("hands a list's threshold item counts to Lynx as numbers", () => {
+    // the list then sent scrolltolower only at its very end. iOS's ignores a
+    // string preload-buffer-count too, and rendered nothing ahead (#1672).
+    it("hands a list's item counts to Lynx as numbers", () => {
       const { renderer } = createRenderer();
       const el = new InMemoryElement();
       // Only a `<list>` takes them: its directive declares them.
@@ -368,10 +369,12 @@ describe('LynxRenderer', () => {
 
       renderer.setAttribute(el, 'lower-threshold-item-count', '5');
       renderer.setAttribute(el, 'upper-threshold-item-count', '2');
+      renderer.setAttribute(el, 'preload-buffer-count', '4');
 
       expect(spy.mock.calls).toEqual([
         ['lower-threshold-item-count', 5],
         ['upper-threshold-item-count', 2],
+        ['preload-buffer-count', 4],
       ]);
     });
     // Issue #1385: an element's own attribute is read only on the elements

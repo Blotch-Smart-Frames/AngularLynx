@@ -54,14 +54,15 @@ function panInterceptScopeInput(
 }
 
 /**
- * Hands Lynx a list's threshold item count (`lower-threshold-item-count`,
- * `upper-threshold-item-count`) as a number when a template gives it as a
- * string, as a static attribute and an attribute binding
- * (`[attr.lower-threshold-item-count]`) do. Android's list ignores a string
- * there, and then sends scrolltolower only once its very end is on screen,
- * which an infinite list loading its next page from that event reaches with
- * nothing more to show. A string that isn't a number is dropped, which
- * leaves Lynx's default.
+ * Hands Lynx a list's item count (`lower-threshold-item-count`,
+ * `upper-threshold-item-count`, `preload-buffer-count`) as a number when a
+ * template gives it as a string, as a static attribute and an attribute
+ * binding (`[attr.lower-threshold-item-count]`) do. Android's list ignores a
+ * string threshold, and then sends scrolltolower only once its very end is
+ * on screen, which an infinite list loading its next page from that event
+ * reaches with nothing more to show. iOS's and Android's both ignore a
+ * string `preload-buffer-count`, and render nothing ahead. A string that
+ * isn't a number is dropped, which leaves Lynx's default.
  */
 // oxlint-disable-next-line func-style, @blotch/no-function-declaration -- Angular's compiler takes a named input transform only as a function declaration (NG1010)
 export function itemCountInput(
@@ -159,6 +160,7 @@ const OWN_TRANSFORMS: ReadonlyMap<string, OwnTransform> = new Map<
 >([
   ['upper-threshold-item-count', own(itemCountInput, 'list')],
   ['lower-threshold-item-count', own(itemCountInput, 'list')],
+  ['preload-buffer-count', own(itemCountInput, 'list')],
   ['item-key', own(itemKeyInput, 'list-item')],
   ['scroll-event-throttle', own(numberInput, 'scroll-view', 'list')],
   ['android-incognito', own(booleanInput, 'input')],

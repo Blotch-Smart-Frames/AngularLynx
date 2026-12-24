@@ -199,6 +199,8 @@ If your app makes its list from a tag it builds at runtime (`renderer.createElem
 
 ## Attributes
 
+Write `preload-buffer-count` and the two `-threshold-item-count` attributes either way: `preload-buffer-count="2"` and `[preload-buffer-count]="2"` both give Lynx a number.
+
 | Attribute                                 | Type                                                        | Default                     | Description                                                                                                                                                      |
 | ----------------------------------------- | ----------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list-type`                               | `'single' \| 'flow' \| 'waterfall'`                         | `'single'`                  | Layout: one column, a grid with aligned rows, or a masonry grid where each item goes into the shortest column.                                                   |
@@ -215,7 +217,7 @@ If your app makes its list from a tag it builds at runtime (`renderer.createElem
 | `need-visible-item-info`                  | `boolean`                                                   | `false`                     | Adds `attachedCells`, the items on screen, to the scroll events.                                                                                                 |
 | `need-layout-complete-info`               | `boolean`                                                   | `false`                     | iOS and Android. Adds item positions and the update's diff to `bindlayoutcomplete`.                                                                              |
 | `layout-id`                               | `number`                                                    | `-1`                        | iOS and Android. An id you set with each data update. `bindlayoutcomplete` reports it back.                                                                      |
-| `preload-buffer-count`                    | `number`                                                    | `0`                         | iOS and Android. Items to render ahead, outside the screen, so they don't pop in.                                                                                |
+| `preload-buffer-count`                    | `number`                                                    | `0`                         | iOS and Android. Items to [render ahead](/guide/busy-lists) on each side of the screen.                                                                          |
 | `item-snap`                               | `{ factor: number; offset: number; maxSnapCount?: number }` | —                           | Paging: after each scroll, an item stops at `factor` (`0` top, `1` bottom) plus `offset` px. `single` lists only.                                                |
 | `sticky`                                  | `boolean`                                                   | `false`                     | Allows items with `sticky-top` or `sticky-bottom` to pin.                                                                                                        |
 | `sticky-offset`                           | `number`                                                    | `0`                         | Distance in px from the edge at which sticky items pin.                                                                                                          |
@@ -306,5 +308,6 @@ export class Inbox {
 
 - [`<scroll-view>`](/api/elements/scroll-view): for a short, fixed set of children
 - [List](/dolan/list): the UI component built on it
+- [Lists in a busy app](/guide/busy-lists): keep the list filled while your code runs
 - [CSS on Lynx](/guide/styling/)
 - [Call element methods](/guide/selector-query)

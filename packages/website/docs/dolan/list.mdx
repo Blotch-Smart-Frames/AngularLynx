@@ -114,7 +114,7 @@ Each input sets one [`<list>`](/api/elements/list) attribute, named in brackets.
 | `nestedScroll`            | `boolean`                           | `false`      | Coordinate scrolling with a scrolling parent (`enable-nested-scroll`).                         |
 | `sticky`                  | `boolean`                           | `false`      | Let items with `sticky-top` or `sticky-bottom` stick to the edge (`sticky`).                   |
 | `stickyOffset`            | `number`                            | `0`          | Distance in px from the edge where sticky items stop (`sticky-offset`).                        |
-| `preloadBufferCount`      | `number`                            | `0`          | Extra items to prepare beyond the visible ones (`preload-buffer-count`).                       |
+| `preloadBufferCount`      | `number`                            | `0`          | Items to render ahead on each side of the screen (`preload-buffer-count`).                     |
 | `lowerThresholdItemCount` | `number`                            | `0`          | How many items before the end `scrolledToEnd` emits (`lower-threshold-item-count`).            |
 | `upperThresholdItemCount` | `number`                            | `0`          | How many items before the start `scrolledToStart` emits (`upper-threshold-item-count`).        |
 | `class`                   | `string`                            | `''`         | Extra Tailwind classes for the list's box, which the `<list>` fills. It's `w-full` by default. |

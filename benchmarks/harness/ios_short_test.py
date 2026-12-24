@@ -170,6 +170,23 @@ class ShortSessionTest(unittest.TestCase):
         self.assertIn("--no-export", self.argv)
         self.assertIn("No short session before", output.getvalue())
 
+    def test_the_session_takes_every_option_run_gives_it(self):
+        # Through ios_session.py's own command line, up to where it would
+        # reach for the phone.
+        made = mock.Mock(side_effect=SystemExit)
+        with (
+            mock.patch.object(ios_short.ios_session, "Phone"),
+            mock.patch.object(ios_short.ios_session, "find_builds"),
+            mock.patch.object(ios_short.ios_session, "check_builds"),
+            mock.patch.object(ios_short.ios_session, "Session", made),
+            self.assertRaises(SystemExit),
+        ):
+            ios_short.main(["run", "--device", "phone", "--builds", "builds", "--out-dir", self.out])
+        (options, _, _), _ = made.call_args
+        self.assertEqual(options.apps, ["angular-lynx", "react-lynx"])
+        self.assertEqual(options.out_dir, self.out)
+        self.assertTrue(options.no_export)
+
     def test_its_results_stay_out_of_the_pages_folder(self):
         self.assertEqual(os.path.basename(ios_short.OUT_DIR), "ios-short")
 

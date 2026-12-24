@@ -270,6 +270,13 @@ class NoScroll(RuntimeError):
 RUN_ENV = ["BENCH_SCREEN", "BENCH_BLANK", "BENCH_COOL", "BENCH_REST"]
 
 
+class NotStarted(RuntimeError):
+    """The UI test's runner never started, as when iOS waits for the phone's
+    passcode, so it hasn't opened the app: a retry is still the app's first
+    run after its install (ios_session.INSTALL_RUN). Any other failure can
+    come after it opened."""
+
+
 class TooHot(RuntimeError):
     """The phone was too hot to start a run, or got hot during one
     (ScrollBench.swift, BENCH_COOL)."""
@@ -323,7 +330,10 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
             hot = re.search(r"BENCH_TOO_HOT (.*)", result.stdout + result.stderr)
             if hot:
                 raise TooHot(hot.group(1))
-            raise RuntimeError(f"the UI test failed: {failure_reason(result.stdout + result.stderr)}")
+            output = result.stdout + result.stderr
+            # XCTest's own words for it.
+            failure = NotStarted if "failed to initialize for UI testing" in output else RuntimeError
+            raise failure(f"the UI test failed: {failure_reason(output)}")
         rows = read_metrics(result_bundle, check)
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)

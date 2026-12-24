@@ -211,9 +211,9 @@ CLOSE_TRIES = 5
 # network prompt and so needs no warm-up before it.
 SCROLL_KINDS = ("scroll", "blank")
 # A plain scroll run's extra column: which scroll run it is since the app was
-# installed, from 1. One whose UI test failed doesn't count: it mostly never
-# got to open the app (#1454). The first costs about 20% more CPU
-# than the ones after it, and the run's number doesn't say which it is: an app
+# installed, from 1. A run that failed counts, as the app may have opened in
+# it, unless its UI test never started (ios_scroll.NotStarted). The first costs
+# about 20% more CPU than the ones after it, and the run's number doesn't say which it is: an app
 # whose next turn follows its last one keeps its install, and a session
 # that's carried on installs again. ios_short.py compares the two apart.
 INSTALL_RUN = "install_run"
@@ -1165,6 +1165,8 @@ class Session:
                     hot += f" ({closing})"
                 raise SystemExit(hot)
             except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
+                if not isinstance(error, ios_scroll.NotStarted):
+                    self.scrolls += 1
                 if blank:
                     self.end_busy(measure)
                 self.failures += 1

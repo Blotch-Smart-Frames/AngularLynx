@@ -849,11 +849,12 @@ class TurnTest(unittest.TestCase):
         # and a new session, or another app's turn between, installs again.
         session, device, _ = self.session()
         session.args.swipes = 1
-        failed = RuntimeError("the UI test failed")
+        # A UI test that never started didn't open the app, so its retry is
+        # still the first run. One that failed later may have.
+        never, later = ios_scroll.NotStarted("the UI test failed"), RuntimeError("the UI test failed")
         # Never steady, so the stop rule asks for every turn.
         swipes = [([{"fps": "60", "cpu_ms": str(400 * run)}], "Nominal") for run in range(1, 7)]
-        # A UI test that failed never opened the app, so it isn't counted.
-        device.scroll.side_effect = [failed, *swipes[:4]]
+        device.scroll.side_effect = [never, *swipes[:2], later, *swipes[2:4]]
         measure = ios_session.Measure("flutter", "scroll", "pokedex", 3, 10, 2)
         session.turn("flutter", [measure])
         session.turn("flutter", [measure])
@@ -861,7 +862,7 @@ class TurnTest(unittest.TestCase):
         device.scroll.side_effect = swipes[4:]
         session.turn("flutter", [measure])
         written = [call.args[2][0] for call in session.write.call_args_list]
-        self.assertEqual([(row["run"], row["install_run"]) for row in written], [(1, 1), (2, 2), (3, 3), (4, 4), (5, 1), (6, 2)])
+        self.assertEqual([(row["run"], row["install_run"]) for row in written], [(1, 1), (2, 2), (3, 4), (4, 5), (5, 1), (6, 2)])
         self.assertIn("install_run", measure.fields)
 
     def test_a_build_that_measures_no_scroll_loses_only_its_scrolling(self):

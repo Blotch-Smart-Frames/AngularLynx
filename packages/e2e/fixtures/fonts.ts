@@ -39,10 +39,10 @@ const fontOf = (width: number): string =>
  * "Fonts" shows which font drew the page's first text. A tap adds the narrow
  * font under the same name, and once addFont() resolves, shows a second text
  * and the font that drew it: `Fonts: packaged, then added`. On Android the
- * packaged font used to win. On iOS the second text stays in it (issue #1699),
- * so fonts.yaml is marked as a known failure there. The two texts are the same
- * on purpose: Lynx for Android keeps the layouts of texts it has drawn and
- * hands them to a text with the same content and style, old font included.
+ * packaged font used to win. On iOS the second text stayed in it (issue #1699).
+ * The two texts are the same on purpose: Lynx for Android keeps the layouts of
+ * texts it has drawn and hands them to a text with the same content and style,
+ * old font included.
  *
  * The tap adds a font with a family name of its own too, which the docs say to
  * use, and shows a text in it with the second one: `, own added`.

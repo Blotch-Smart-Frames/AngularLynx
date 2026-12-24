@@ -52,7 +52,7 @@ import com.lynx.tasm.LynxEnv
  * just added with `lynx.addFont()` in place of the packaged `@font-face` font
  * of the same name. It calls back once it does, or with the reason if the
  * added font didn't load (BundledFonts.kt). The runtime's LynxFont calls it.
- * The iOS shell has none: Lynx looks at the added font first there.
+ * The iOS shell has `loadFont` for this.
  *
  * `reportFullyDrawn` calls `Activity.reportFullyDrawn()` when the app's first
  * screen is complete (the runtime's `reportFullyDrawn()`), which logcat prints

@@ -2,6 +2,51 @@
 
 **Status:** Resolved. Lists render on iOS, Android and the web; the sections after "Lazy items and view recycling" are the history of getting there (the crashes came from keying a `WeakSet` on element refs inside `componentAtIndex`, see `create-list-element.ts`).
 
+## Rows rendered ahead keep a list filled while the app is busy (2026-12-24, #1672)
+
+While an app keeps the main thread busy, native's list keeps moving, but a row it needs waits for the thread, so part of the list goes blank. `preload-buffer-count="2"` closed the gaps on the Simulator, for about 1 MB of memory. The runtime leaves Lynx's default of 0, and the docs say when to set it.
+
+**The setup.** The benchmark's busy Pokédex (`benchmarks/SPEC.md`), one build whose launch names the count (`pokedex?busy=100&preload=2`), with rows 106 px tall. An iPhone 18 Pro Simulator on iOS 27.0, five swipes a launch, the counts taking turns. The Mac was shared and loaded, so these are Simulator numbers, not an iPhone's: compare the counts with each other.
+
+**Where the blank time goes.** A Time Profiler trace of four swipes at `busy=100`, with a signpost from the probe on each blank frame:
+
+| Engine thread while part of the list was blank | None ahead | 2 rows ahead |
+| ---------------------------------------------- | ---------- | ------------ |
+| Blank time, all four swipes                    | 1,000 ms   | 44 ms        |
+| … in timers' JavaScript, the busy slices       | 961 ms     | 44 ms        |
+| … in `componentAtIndex`                        | 4 ms       | 0 ms         |
+| … in the list's own layout                     | 1 ms       | 0 ms         |
+
+So the blank time is nearly all waiting. A cheaper row wouldn't shorten it.
+
+**The counts.** Medians a swipe (and the range), with the memory after each launch's last swipe:
+
+| Screen                       | Ahead | Blank, ms       | Most blank at once | CPU, ms | Instructions | Memory  |
+| ---------------------------- | ----- | --------------- | ------------------ | ------- | ------------ | ------- |
+| Slices of 100 ms, 4 launches | 0     | 300 (133–533)   | 13.3%              | –       | –            | 88.7 MB |
+|                              | 2     | 0 (0–0)         | 0%                 | –       | –            | 89.9 MB |
+|                              | 4     | 0 (0–83)        | 0%                 | –       | –            | 92.2 MB |
+|                              | 8     | 0 (0–17)        | 0%                 | –       | –            | 96.7 MB |
+| Nothing busy, 4 launches     | 0     | 17 (0–33)       | 3.5%               | 149     | 332M         | 89.5 MB |
+|                              | 2     | 0 (0–0)         | 0%                 | 152     | 394M         | 90.8 MB |
+|                              | 4     | 0 (0–0)         | 0%                 | 172     | 404M         | 91.5 MB |
+|                              | 8     | 0 (0–0)         | 0%                 | 189     | 458M         | 96.7 MB |
+| Slices of 500 ms, 2 launches | 0     | 908 (767–1,217) | 51.2%              | –       | –            | 88.1 MB |
+|                              | 4     | 0 (0–583)       | 0%                 | –       | –            | 92.8 MB |
+|                              | 8     | 0 (0–517)       | 0%                 | –       | –            | 95.6 MB |
+
+The busy screens' CPU is the slices', so it's left out.
+
+- **The launch didn't move.** 12 launches of each count, taking turns, were fully drawn at a median of 1,832 ms with none ahead and 1,679, 1,661 and 1,695 ms with 2, 4 and 8. That's within the spread (quartiles 1,661–2,044 ms with none), so a cost of a few tens of ms wouldn't show.
+- **What native does** (`decoupled_linear_layout_manager.cc`, Lynx 4.1). After each layout and scroll, `Preload()` binds that many items past the last one on screen and before the first, through the same `componentAtIndex`, and lets go only of items further away. So a row ahead is built, laid out and in the list before it scrolls in.
+- **How many.** Enough for the rows that scroll in during one stretch of work. The docs say to start with 2, and to use 4 for short rows or a very busy app: a faster fling than the test's, shorter rows or longer work need more.
+
+**Why it isn't a default.** The count is in items, whatever their size. In a list of full-screen pages, two ahead on each side are four more pages built, with their images and videos. Lynx and ReactLynx default to 0 too.
+
+**A string count did nothing.** Lynx's list takes `preload-buffer-count` only as a number (`value.IsNumber()` in `decoupled_list_container_impl.cc`). Angular makes a string of a static attribute and of every `[attr.…]` binding, so `ui-list`'s `preloadBufferCount` never reached the list. On the Simulator, a string `4` left the list as blank as none (283 ms a swipe, both). The runtime now hands it over as a number, as it does the thresholds.
+
+**Not measured:** a phone, and Android.
+
 ## Lazy items and view recycling (`*lynxListFor`, 2026-11-14)
 
 `@for` in a `<list>` builds every item's Angular view and elements up front; the native list draws only the items near the screen, and every view stays. `*lynxListFor` (`packages/runtime/src/lib/list-for/`) builds an item's view only when native asks for it, and reuses views native let go of, following React Lynx's protocol (`lynx-stack/packages/react/runtime/src/snapshot/list/list.ts`):

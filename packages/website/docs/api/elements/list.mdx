@@ -191,6 +191,34 @@ A reused view keeps everything that isn't bound to its item: a component's own s
   - In a measured row, these made each check 22% and 45% cheaper.
 - **In the web preview,** Lynx for Web's `<list>` asks for every item at once and never lets one go. So every item gets a view there.
 
+## Keep the list filled while your app is busy
+
+A list keeps scrolling while your code runs. But a new row is built on the [main thread](/guide/glossary#main-thread), where your code runs too. If that thread is busy, the row waits, and its place stays blank until your code is done.
+
+Set `preload-buffer-count` to have rows ready before they scroll in:
+
+```html
+<list list-type="single" preload-buffer-count="2" style="height: 100vh;"></list>
+```
+
+- **Start with 2.** Use 4 for short rows, fast flings or a very busy app.
+- **It costs some memory,** as the list keeps that many more rows on each side of the screen.
+- **Leave it out for big items,** such as full-screen pages. The count is in items, so 2 would build four more pages, with their images and videos.
+- **A row ahead isn't on screen yet.** Its code runs before anyone sees it, so don't count it as viewed. To know what's been seen, use [exposure](/guide/exposure).
+
+In a test app with rows 106px tall, part of the list was blank for this long in each swipe:
+
+| Rows ahead | Busy for 100 ms at a time | Nothing busy | Extra memory |
+| ---------- | ------------------------- | ------------ | ------------ |
+| 0          | 300 ms                    | 17 ms        | –            |
+| 2          | 0 ms                      | 0 ms         | About 1 MB   |
+| 4          | 0 ms                      | 0 ms         | About 3 MB   |
+| 8          | 0 ms                      | 0 ms         | About 8 MB   |
+
+These are medians from the iOS Simulator, not a real iPhone. Compare the rows with each other, and check your own app on a phone.
+
+Rows ahead only cover short stretches of work. Move long work to the [background thread](/api/main-thread/background-fn), or split it into short pieces.
+
 ## Making one at runtime
 
 The build includes `<list>`'s code by itself in an app with a module that names `'list'` in quotes, as a template with a `<list>` does, and otherwise only when the app calls `ɵenableList()`. An app with neither leaves it out of its main-thread script, about 7 kB smaller.
@@ -215,7 +243,7 @@ If your app makes its list from a tag it builds at runtime (`renderer.createElem
 | `need-visible-item-info`                  | `boolean`                                                   | `false`                     | Adds `attachedCells`, the items on screen, to the scroll events.                                                                                                 |
 | `need-layout-complete-info`               | `boolean`                                                   | `false`                     | iOS and Android. Adds item positions and the update's diff to `bindlayoutcomplete`.                                                                              |
 | `layout-id`                               | `number`                                                    | `-1`                        | iOS and Android. An id you set with each data update. `bindlayoutcomplete` reports it back.                                                                      |
-| `preload-buffer-count`                    | `number`                                                    | `0`                         | iOS and Android. Items to render ahead, outside the screen, so they don't pop in.                                                                                |
+| `preload-buffer-count`                    | `number`                                                    | `0`                         | iOS and Android. Items to [render ahead](#keep-the-list-filled-while-your-app-is-busy) on each side of the screen.                                               |
 | `item-snap`                               | `{ factor: number; offset: number; maxSnapCount?: number }` | —                           | Paging: after each scroll, an item stops at `factor` (`0` top, `1` bottom) plus `offset` px. `single` lists only.                                                |
 | `sticky`                                  | `boolean`                                                   | `false`                     | Allows items with `sticky-top` or `sticky-bottom` to pin.                                                                                                        |
 | `sticky-offset`                           | `number`                                                    | `0`                         | Distance in px from the edge at which sticky items pin.                                                                                                          |

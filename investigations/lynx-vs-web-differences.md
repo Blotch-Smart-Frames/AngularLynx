@@ -2537,7 +2537,7 @@ The AngularLynx renderer handles this transparently: `LynxListElement` intercept
 
 ---
 
-## Android's `<list>` ignores a threshold item count given as a string
+## `<list>` ignores an item count given as a string
 
 ### What you'd expect
 
@@ -2546,6 +2546,8 @@ The AngularLynx renderer handles this transparently: `LynxListElement` intercept
 ### What Lynx does
 
 Both give Lynx the string `"5"` (Angular stringifies every attribute binding), and Android's list ignores a threshold that isn't a number: `bindscrolltolower` fires only once the very end of the list is on screen. An infinite list that loads its next page from that event runs out of rows on every fling that reaches a page's end, and stops there. On the Pixel 9 Pro Fold the benchmark's Pokédex, whose list bound its threshold as an attribute, stopped short on every third half-screen fling (200 to 500 ms where the others ran 1.46 s), and a list binding a property, `[lower-threshold-item-count]`, never did. The renderer now hands both threshold item counts (`lower-` and `upper-threshold-item-count`) to Lynx as numbers whatever the template gives (`itemCountInput` in `lynx-elements/base.ts`), as it reads `flatten="false"` and `pan-intercept-scope="5"`. Found in November 2026.
+
+`preload-buffer-count` is the same on iOS and Android: Lynx's C++ list takes only a number, and rendered nothing ahead for a string. The renderer hands it over as a number too, since December 2026 (#1672).
 
 ---
 
@@ -3024,7 +3026,7 @@ CSS Grid provides multi-column and masonry (experimental `grid-template-rows: ma
 Additional features:
 
 - **`item-snap`** — page-snap scrolling: `{ factor: 0-1, offset: px }` where `factor=0` snaps item to list top and `factor=1` to list bottom. More precise than CSS `scroll-snap-type`.
-- **`preload-buffer-count`** — pre-renders N items outside the visible area to reduce pop-in. Set to approximately one screen's worth of items.
+- **`preload-buffer-count`** — renders N items ahead on each side of the screen. The rows it keeps ready show even while the main thread is busy, when a list with none ahead goes blank in places. Two rows were enough for stretches of 100 ms on the Simulator (`list.md`, "Rows rendered ahead…").
 - **`update-animation`** — when `"default"`, list animates item insertions and deletions when `update-list-info` changes. `"none"` disables this. No web equivalent.
 - **`reuse-identifier`** on `<list-item>` — groups item templates so that only compatible layouts are reused during recycling (prevents wrong-size items from being recycled into wrong slots).
 

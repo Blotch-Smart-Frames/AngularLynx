@@ -31,13 +31,17 @@ export const benchScreen = (): string => {
  *   then starts the next, until the process ends;
  * - `from`: when the slices start: `drawn`, once the Pokédex is fully drawn,
  *   while the scroll test swipes, or `launch`, before the app renders
- *   anything.
+ *   anything;
+ * - `preload`: the list's `preload-buffer-count`, the rows Lynx renders ahead
+ *   outside the screen (0 for none, Lynx's default), so one build measures
+ *   several counts.
  *
  * Parsed by hand, as the other screens' queries are by the router.
  */
 export const pokedexBench = (): {
   readonly busy: number;
   readonly from: 'drawn' | 'launch';
+  readonly preload: number;
 } | null => {
   const [name, query = ''] = benchScreen().split('?');
   if (name !== 'pokedex') return null;
@@ -46,9 +50,13 @@ export const pokedexBench = (): {
     const [key = '', value = ''] = pair.split('=');
     if (key) params[key] = value;
   }
-  const busy = Number(params['busy'] ?? 0);
+  const count = (key: string): number => {
+    const value = Number(params[key] ?? 0);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
   return {
-    busy: Number.isFinite(busy) && busy > 0 ? busy : 0,
+    busy: count('busy'),
     from: params['from'] === 'launch' ? 'launch' : 'drawn',
+    preload: count('preload'),
   };
 };

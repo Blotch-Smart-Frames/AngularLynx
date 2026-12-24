@@ -43,6 +43,13 @@ The UI test allows the local network prompt a new install asks for. The
 apps alternate run by run (ABBA order), as in ios_launch.py, which with one
 app installed at a time reinstalls every other run.
 
+A run whose list stood at its end isn't counted: each swipe only bounces
+there, at next to no CPU, so the app would look faster than it is (#1673).
+Two swipes in a row of under 1.5 s say so. That run, and one that measured no
+swipe at all, is made again, and its screenshots from before and after the
+swipes are kept beside the CSV. After three such runs in a row the app is left
+out of the rest.
+
 Battery level, charging, thermal state, the OS build and the Mac's load
 average (the fixture server runs on it) are recorded with every run.
 
@@ -259,7 +266,67 @@ def swipe_metrics(tests, check=False):
 class NoScroll(RuntimeError):
     """A run that measured no swipe: the app isn't on its list, or (for an
     app that signposts its own scrolling) a build from before it did, which
-    measures none however often it runs (ios_session.py drops its scrolling)."""
+    measures none however often it runs. Made again, up to TRIES in a row."""
+
+
+class ListEnded(NoScroll):
+    """A run whose list stood at its end, so its swipes only bounced (#1673)."""
+
+
+# How many runs in a row an app may have refused (NoScroll) before it's left
+# out: a list that never scrolls, however often it's launched, won't start to.
+TRIES = 3
+
+# A swipe that scrolled for less than this bounced off the list's end. The
+# test's fast swipe scrolls for as long as the phone's own deceleration takes,
+# whatever the app: 2,458 ms or more in every idle run in results/ios. One at
+# the end of its list bounces for 749 to 926 ms.
+BOUNCE_MS = 1500
+
+
+def list_ended(rows):
+    """Whether the run's list stopped at its end: two swipes in a row only
+    bounced. One alone counts, as the app's own doing: its next page wasn't
+    there yet when the swipe reached the end, which is what a scroll
+    benchmark is there to show. By the next swipe, at least four seconds
+    later, the page should have come."""
+    bounced = [
+        0 < float(row.get("scroll_ms") or row.get("app_scroll_ms") or 0) < BOUNCE_MS
+        for row in rows
+    ]
+    return any(one and other for one, other in zip(bounced, bounced[1:]))
+
+
+def keep_screenshots(result_bundle, folder, name):
+    """Copies the run's screenshots (ScrollBench.swift's before and after)
+    out of its result bundle, which is deleted, into folder. Returns what to
+    say of them, never raising: the run's own problem matters more."""
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H%M%SZ")
+    kept = []
+    try:
+        with tempfile.TemporaryDirectory() as exported:
+            subprocess.run(
+                [
+                    "xcrun", "xcresulttool", "export", "attachments",
+                    "--path", result_bundle, "--output-path", exported,
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            with open(os.path.join(exported, "manifest.json")) as file:
+                tests = json.load(file)
+            for attachment in (a for test in tests for a in test.get("attachments", [])):
+                # XCTest adds an index and a UUID to the name: before_0_<UUID>.png.
+                moment = attachment.get("suggestedHumanReadableName", "").split("_")[0]
+                if moment not in ("before", "after"):
+                    continue
+                path = os.path.join(folder, f"refused-{name}-{stamp}-{moment}.png")
+                shutil.copyfile(os.path.join(exported, attachment["exportedFileName"]), path)
+                kept.append(path)
+    except (subprocess.SubprocessError, OSError, ValueError, KeyError) as error:
+        return f"couldn't keep its screenshots: {error}"
+    return f"its screenshots: {', '.join(kept)}" if kept else "it has no screenshots"
 
 
 # The launch settings run_once() owns: the app's screen and the probe's
@@ -293,10 +360,11 @@ def failure_reason(output):
     return "\n".join(dict.fromkeys(failures)) or output.strip()[-800:]
 
 
-def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False):
+def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check=False, keep=None):
     """One launch's swipes. app_env is what the runner hands the app's
     environment (BENCH_SCREEN, BENCH_BLANK), and BENCH_SETTLE for the runner
-    itself; check turns the probe's scroll check on (--check)."""
+    itself; check turns the probe's scroll check on (--check); keep is the
+    folder for the screenshots of a run that's refused (NoScroll)."""
     result_bundle = os.path.join(work, f"{name}-{time.time_ns()}.xcresult")
     env = {
         **os.environ,
@@ -335,13 +403,20 @@ def run_once(udid, xctestrun, bundle_id, swipes, work, name, app_env=None, check
             failure = NotStarted if "failed to initialize for UI testing" in output else RuntimeError
             raise failure(f"the UI test failed: {failure_reason(output)}")
         rows = read_metrics(result_bundle, check)
+        # In a check, a run whose swipes only the app's signpost measured is
+        # kept: UIKit missing them is what the check is there to show.
+        measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
+        refused = None
+        if not any(row.get(column) for row in rows for column in measured):
+            refused = NoScroll("no scroll measured: is the app on its list?")
+        elif list_ended(rows):
+            times = ", ".join(row.get("scroll_ms") or row.get("app_scroll_ms") or "-" for row in rows)
+            refused = ListEnded(f"the list stopped at its end, so its swipes only bounced (ms: {times})")
+        if refused:
+            # Before the bundle goes: they show what the list was at.
+            raise type(refused)(f"{refused}; {keep_screenshots(result_bundle, keep, name)}") if keep else refused
     finally:
         shutil.rmtree(result_bundle, ignore_errors=True)
-    # In a check, a run whose swipes only the app's signpost measured is
-    # kept: UIKit missing them is what the check is there to show.
-    measured = ["scroll_ms", "app_scroll_ms"] if check else ["scroll_ms"]
-    if not rows or not any(row.get(column) for row in rows for column in measured):
-        raise NoScroll("no scroll measured: is the app on its list?")
     # From the runner itself, not assumed: it's what decides whether the
     # CPU time counts XCTest's own reads of the app (FIELDS). A run that
     # doesn't say can't be compared with any other, so it's no result:
@@ -533,14 +608,17 @@ def main():
     xctestrun = build_runner(args.device, args.team, os.path.join(work, "build"))
 
     installed = None
+    # Runs in a row that each app had refused (NoScroll).
+    refused = {app[0]: 0 for app in apps}
     with open(args.out, "a", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=fields)
         if new_file:
             writer.writeheader()
         for run in range(1, args.runs + 1):
             # ABBA: A B, B A, A B, ...
-            order = apps if run % 2 else list(reversed(apps))
-            for app in order:
+            turns = [app for app in (apps if run % 2 else reversed(apps)) if refused[app[0]] < TRIES]
+            while turns:
+                app = turns.pop(0)
                 name, bundle_id = app[0], app[1]
                 if swap and installed != bundle_id:
                     if installed:
@@ -573,11 +651,22 @@ def main():
                     row["screen"] = screens.get(name, "")
                 try:
                     swipes, thermal = run_once(
-                        args.device, xctestrun, bundle_id, args.swipes, work, name, app_env, args.check
+                        args.device, xctestrun, bundle_id, args.swipes, work, name, app_env, args.check,
+                        keep=os.path.dirname(os.path.abspath(args.out)),
                     )
+                except NoScroll as error:
+                    print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
+                    refused[name] += 1
+                    if refused[name] < TRIES:
+                        # Again at once, while the app is still installed.
+                        turns.insert(0, app)
+                    else:
+                        print(f"{name}: {TRIES} runs in a row refused: leaving it out", file=sys.stderr, flush=True)
+                    continue
                 except Exception as error:  # noqa: BLE001 - one bad run shouldn't end a session
                     print(f"{name} run {run}: {error}", file=sys.stderr, flush=True)
                     continue
+                refused[name] = 0
                 blank = [{} for _ in swipes]
                 if token:
                     report = read_blank_report(args.device, bundle_id, work, args.simulator)

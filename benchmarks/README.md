@@ -335,7 +335,8 @@ python3 harness/ios_short.py compare --full
   `install_run` column says which is which. For 23 December's runs, made before
   the column, it was filled in from the sessions' logs.
 - **A run whose list stopped at its end** (#1673) is left out, and named under
-  the table.
+  the table. The harness makes such a run again since then, so only an older
+  session's CSV holds one.
 - **Only a finished session is compared with.** `run` writes `finished.txt` into
   the session's folder once every measurement has its runs, so one that stopped
   halfway doesn't become the next one's baseline.
@@ -380,7 +381,10 @@ python3 harness/ios_mount.py --device <UDID> --rival react-native --runs 10
 #    measured, each launch
 #    (harness/ios-scroll). With a third field, each app's .app, it keeps one
 #    of the two installed at a time, beside the test's own runner app. Turn on
-#    Do Not Disturb first: a run whose app a banner covers fails. A CSV
+#    Do Not Disturb first: a run whose app a banner covers fails. A run
+#    whose list stood at its end, or that measured no swipe, is made again, and
+#    its screenshots (refused-<app>-<time>-before.png and -after.png) are kept
+#    beside the CSV (SPEC.md, "Scrolling"). A CSV
 #    without a swiped column is from before #1644, and its CPU and memory
 #    don't compare with a later one's (SPEC.md, "Scrolling"): summarize.py tables
 #    them apart, and the website doesn't build with both

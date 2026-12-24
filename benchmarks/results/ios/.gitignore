@@ -3,3 +3,6 @@
 # record, and the UDID identifies someone's phone.
 session-*/device.txt
 session-*/exported.txt
+# The screenshots of a run the harness refused (ios_scroll.keep_screenshots),
+# kept to explain it, not as a result.
+refused-*.png

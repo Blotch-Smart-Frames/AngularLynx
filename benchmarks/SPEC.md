@@ -141,6 +141,13 @@ that went elsewhere is never measured. A CSV says so in its `swiped` column
 (`screen`). One without the column is from before, and its `cpu_ms` and
 `memory_mb` don't compare with a later one's.
 
+A run whose list stops at its end isn't counted (#1673): there each swipe only
+bounces, for about 0.8 s where a real one scrolls for 2.5 s, at next to no
+CPU. Two such swipes in a row (under 1.5 s) refuse the run. A single one is the
+app's own, its next page having come late, and counts. `ios_scroll.py` and
+`ios_session.py` make a refused run again, up to three in a row, then leave the
+app's scrolling out, and keep the run's screenshots, so it can be explained.
+
 - Flutter: its `ListView` draws itself inside one `FlutterView`. The list's
   `ScrollStartNotification` and `ScrollEndNotification` call
   `launch_perf_scroll` in `ios/Runner/AppDelegate.swift` through `dart:ffi`,

@@ -128,8 +128,11 @@ class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
             TypefaceCache.cacheTypeface(family, style, Typeface.create(typeface, style))
         }
         // Lynx gives a text the layout of an equal one it has drawn, which
-        // would still be in the packaged font.
-        TextRendererCache.cache().clearCache()
+        // would still be in the packaged font. Cleared on the engine thread,
+        // which lays text out in this shell (MostOnTASM): from here, a text
+        // being laid out in the packaged font could be cached after the clear.
+        // addFont() resolves on that thread too, in a later task.
+        context.runOnTasmThread { TextRendererCache.cache().clearCache() }
         replaced += family
     }
 

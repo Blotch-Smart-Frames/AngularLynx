@@ -98,12 +98,19 @@ test('the generated app loads lazy routes', async ({ page }) => {
 // (issue #1081): the copy of the page compiles and its rows show, the @empty's
 // pipe included. Lynx for Web's list asks for every row, so all 500 are built
 // here; native/recycled-list.yaml checks that a phone builds only a screen's.
+// The globals page on the way there checks that an RxJS subscriber's error and
+// what an async function rejects with reach ErrorHandler (issues #1319 and
+// #1326), and only that: the preview also reported each such rejection as one
+// nothing took. native/globals.yaml checks the same on a phone.
 test('an @for in a <list recycle> shows its rows', async ({ page }) => {
   const errors = collectErrors(page);
   await page.goto('/');
   await expect(page.getByText(appName, { exact: true })).toBeVisible();
 
   await page.getByText('Open globals', { exact: true }).click();
+  await expect(
+    page.getByText('Uncaught: rejected text, subscriber'),
+  ).toBeVisible();
   await page.getByText('Open list', { exact: true }).click();
   await expect(page.getByText('Row 1 of 500', { exact: true })).toBeVisible();
   await expect(page.getByText(/^Recycled rows: \d+ of 500$/)).toBeVisible();

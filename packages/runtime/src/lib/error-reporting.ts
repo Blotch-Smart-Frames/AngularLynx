@@ -47,14 +47,17 @@ if (firesErrorEvents(host)) {
    * the event: the event says whether a listener added after this one took
    * the error. Angular's does, and hands it to the app's ErrorHandler, which
    * reports it to Lynx itself (LynxErrorHandler), so it's reported here only
-   * when nothing took it. The listeners have all run by the next microtask.
+   * when nothing took it. That's known in the next task: a browser runs the
+   * microtasks after each listener of an `unhandledrejection` event, so in
+   * one the later listeners hadn't run, and each rejection Angular's took was
+   * reported as unhandled too.
    */
   const reportUnlessTaken =
     (error: (event: any) => Error) =>
     (event: any): void => {
-      queueMicrotask(() => {
+      setTimeout(() => {
         if (!event.defaultPrevented) reportUnhandledError(error(event));
-      });
+      }, 0);
     };
   host['addEventListener'](
     'error',

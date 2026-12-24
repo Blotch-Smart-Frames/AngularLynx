@@ -132,10 +132,12 @@ describe('error-reporting', () => {
     };
 
     /**
-     * Lets the microtask that checks the event run.
+     * Lets the task that checks the event run.
      */
     const settle = () =>
-      new Promise<void>((resolve) => queueMicrotask(resolve));
+      new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
 
     it('listens for the events rather than taking onerror', async () => {
       const listeners = await loadInBrowser({ document: { nodeType: 9 } });
@@ -199,6 +201,8 @@ describe('error-reporting', () => {
 
       listeners.get('error')!(error);
       listeners.get('unhandledrejection')!(rejection);
+      // A browser runs the microtasks before the event's next listener.
+      await Promise.resolve();
       error.defaultPrevented = true;
       rejection.defaultPrevented = true;
       await settle();

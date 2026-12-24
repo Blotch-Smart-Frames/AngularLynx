@@ -30,9 +30,10 @@ const fontOf = (width: number): string =>
  * "Fonts" shows which font drew the page's first text. A tap adds the narrow
  * font under the same name, and once addFont() resolves, shows a second text
  * and the font that drew it: `Fonts: packaged, then added`. On Android the
- * packaged font used to win. The two texts are the same on purpose: Lynx for
- * Android keeps the layouts of texts it has drawn and hands them to a text
- * with the same content and style, old font included.
+ * packaged font used to win. On iOS the second text stays in it (issue #1699),
+ * so fonts.yaml runs on Android only. The two texts are the same on purpose:
+ * Lynx for Android keeps the layouts of texts it has drawn and hands them to
+ * a text with the same content and style, old font included.
  *
  * It covers the screen, like websocket.ts, and is opened from the places
  * page's "Open fonts": the pages under the counter page have no room left.
@@ -80,7 +81,7 @@ export class FontsRoute {
   });
 
   replace(): void {
-    // Kept, as iOS can draw the first text again in the new font.
+    // Kept, so the line says what the first text was drawn in before this.
     this.#before.set(fontOf(this.first()));
     this.#fonts
       .addFont({ fontFamily: 'E2E Font', src: `url("${NARROW_FONT}")` })

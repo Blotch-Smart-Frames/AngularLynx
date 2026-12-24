@@ -1275,14 +1275,12 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'fonts.yaml',
-    // Not yet measured in CI: websocket.yaml's path and one page more, with
-    // a single tap to wait for.
-    seconds: 20,
     description:
       "draws text in a font added at runtime under an @font-face font's name",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
-    only: { host: 'shell' },
+    // On iOS the text stays in the packaged font (issue #1699).
+    only: { platform: 'android', host: 'shell' },
   },
   {
     file: 'region.yaml',

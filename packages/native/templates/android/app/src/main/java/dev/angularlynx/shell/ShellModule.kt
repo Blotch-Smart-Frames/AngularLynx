@@ -51,8 +51,8 @@ import com.lynx.tasm.LynxEnv
  * `replaceBundledFont(family, callback)` has text use the font the app has
  * just added with `lynx.addFont()` in place of the packaged `@font-face` font
  * of the same name, and calls back once it does, or can't (BundledFonts.kt).
- * The runtime's LynxFont calls it. iOS needs none: Lynx looks at the added
- * font first there.
+ * The runtime's LynxFont calls it. The iOS shell has none: Lynx looks at the
+ * added font first there.
  *
  * `reportFullyDrawn` calls `Activity.reportFullyDrawn()` when the app's first
  * screen is complete (the runtime's `reportFullyDrawn()`), which logcat prints

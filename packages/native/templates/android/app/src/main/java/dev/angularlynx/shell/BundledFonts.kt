@@ -32,7 +32,7 @@ import org.json.JSONArray
  *
  * Lynx asks its providers before the fonts `lynx.addFont()` adds, and keeps
  * the first answer, so a font added under one of these names would never
- * show. replace() puts it in this one's place, as iOS does by itself.
+ * show. replace() puts it in this one's place.
  */
 class BundledFonts(context: Context) : TypefaceCache.LazyProvider {
     private val assets = context.applicationContext.assets

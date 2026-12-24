@@ -54,7 +54,7 @@ Registers a font family with Lynx and resolves when it has loaded.
 
 - **Already loaded:** resolves at once.
 - **Already loading:** returns the same promise, so Lynx loads it only once.
-- **Same name as an `@font-face` font:** replaces it, for text you show after the promise resolves.
+- **Same name as an `@font-face` font:** on Android, replaces it for text you show after the promise resolves. On iOS, text can stay in the `@font-face` font, so use another name.
 - **Failed:** rejects and sets the family's status to `'error'`. Calling again retries.
 - **Outside Lynx:** rejects, such as in unit tests.
 

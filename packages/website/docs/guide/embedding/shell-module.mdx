@@ -186,7 +186,7 @@ Keep your own loading view over the LynxView until Angular has drawn its first s
 To use it:
 
 1. Give `AngularLynxShell` a `hideSplashScreen()` method.
-2. Take your loading view down when it's called. Do that on the UI thread: Lynx calls the method on one of its own threads, unless your LynxView runs everything on the UI thread.
+2. Take your loading view down when it's called. Do that on the UI thread, since Lynx calls native modules off it.
 3. If you fade it out, let taps through it from the start of the fade. On iOS, set `isUserInteractionEnabled = false` first, or UIKit gives your view every tap until the fade ends.
 4. Add a timeout of your own, in case it never is.
 

@@ -46,10 +46,8 @@ const flush = () => {
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
 /**
- * The shells' AngularLynxShell module, as the background thread sees it: the
- * way there on a host without main-thread modules, as these tests' is unless
- * they stub `lynx.module`. Unit tests run as the background thread, so the
- * relay calls it directly.
+ * The shells' AngularLynxShell module, as the background thread sees it.
+ * Unit tests run as the background thread, so the service calls it directly.
  */
 let hideSplashScreen: ReturnType<typeof vi.fn>;
 
@@ -115,23 +113,6 @@ describe('LynxSplashScreen', () => {
       await settle();
 
       expect(hideSplashScreen).toHaveBeenCalledTimes(1);
-    });
-
-    it('asks from the main thread, without waiting for the background thread', () => {
-      const invoke = vi.fn();
-      const module = vi.fn(() => ({ invoke }));
-      vi.stubGlobal('lynx', { module });
-      const splash = create();
-
-      splash.hide();
-      expect(invoke).not.toHaveBeenCalled();
-      flush();
-
-      // Within the flush's own callback: no hop to another thread, which at
-      // launch is busy starting its engine and fetching.
-      expect(module).toHaveBeenCalledWith('AngularLynxShell');
-      expect(invoke).toHaveBeenCalledExactlyOnceWith('hideSplashScreen');
-      expect(hideSplashScreen).not.toHaveBeenCalled();
     });
 
     it('does nothing the second time', async () => {

@@ -5,8 +5,15 @@ import {
   type Signal,
   signal,
 } from '@angular/core';
+import { callOnBackground } from '../background-call';
 import { afterNextFlush } from '../lynx-element/lynx-element';
-import { callShell } from '../shell-module';
+
+/**
+ * The native module of the apps `ng build --platform` makes (`ShellModule` in
+ * `packages/native/templates`), whose `hideSplashScreen()` lets the launch
+ * screen go.
+ */
+const SHELL_MODULE = 'AngularLynxShell';
 
 /**
  * When {@link provideSplashScreen} hides the splash screen:
@@ -83,10 +90,18 @@ export class LynxSplashScreen {
     // After the flush that carries the app's latest changes to native, so the
     // screen they make is there when the splash screen goes. The shells fade
     // it out over a quarter of a second, by which time native has drawn it.
-    // Straight from this thread: the background thread is busy at launch, and
-    // a call through it waits its turn while the splash screen stays up over
-    // a screen that's drawn.
-    afterNextFlush(() => callShell('hideSplashScreen'));
+    afterNextFlush(() => {
+      // Through the background thread, where NativeModules lives. A host
+      // without the module (Lynx Explorer, the web, a test) rejects the call:
+      // it has no splash screen to hide.
+      callOnBackground(
+        'callModule',
+        'native',
+        SHELL_MODULE,
+        'hideSplashScreen',
+        [],
+      ).catch(() => {});
+    });
   }
 }
 

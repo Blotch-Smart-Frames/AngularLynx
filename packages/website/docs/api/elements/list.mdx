@@ -225,7 +225,7 @@ On the web, an `[attr.…]` binding that turns `undefined` or `null` [removes th
 | `item-snap`                               | `{ factor: number; offset: number; maxSnapCount?: number }` | —                           | Paging: after each scroll, an item stops at `factor` (`0` top, `1` bottom) plus `offset` px. `single` lists only.                                                |
 | `sticky`                                  | `boolean`                                                   | `false`                     | Allows items with `sticky-top` or `sticky-bottom` to pin.                                                                                                        |
 | `sticky-offset`                           | `number`                                                    | `0`                         | Distance in px from the edge at which sticky items pin.                                                                                                          |
-| `update-animation`                        | `'default' \| 'none'`                                       | `'none'`                    | `'default'` animates inserted and removed items. `single` and `flow` lists only.                                                                                 |
+| `update-animation`                        | `'default' \| 'none'`                                       | `'none'`                    | `'default'` animates changes, but [leaves removed items on screen](#update-animation-leaves-removed-items-on-screen). `single` and `flow` only.                  |
 | `enable-async-list`                       | `boolean`                                                   | `true` (set by AngularLynx) | Lynx's native list needs it to render items in an AngularLynx app. Leave it on.                                                                                  |
 | `enable-insert-platform-view-operation`   | `boolean`                                                   | `false`                     | iOS (Lynx 4.0 and later) and Android. Inserts item views through the native list's own operations.                                                               |
 | `experimental-search-ref-anchor-strategy` | `0 \| 1 \| 2`                                               | `0`                         | Experimental, Lynx 4.0 and later. How the list keeps its place when on-screen items are removed: `0` doesn't, `1` searches toward the start, `2` toward the end. |
@@ -233,6 +233,19 @@ On the web, an `[attr.…]` binding that turns `undefined` or `null` [removes th
 Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
 
 **Item gaps** are CSS properties that only `<list>` understands, not attributes. Set `list-main-axis-gap` and `list-cross-axis-gap` in `style`, such as `style="list-main-axis-gap: 8px;"`.
+
+### `update-animation` leaves removed items on screen
+
+:::warning
+Leave `update-animation` out of a list whose items can be removed. With `update-animation="default"`, Lynx keeps drawing the items you remove.
+:::
+
+- **One removal is enough.** The items that move up are drawn over the ones left behind, so opaque rows can hide them until the list changes again.
+- **Turning it off later doesn't clear them.** A list that has items left behind keeps them after `update-animation` is `'none'`.
+- **It's a bug in Lynx,** which React Lynx has too. It happens on Lynx 4.1.0 and 4.3.0 in the iOS Simulator. Android isn't tested.
+- **Without the attribute, the list is right.** Items come and go with no animation.
+
+Lynx 4.3.0 also has a rewritten animation that removes the items properly, behind two experimental attributes: `experimental-use-new-update-animation` and `experimental-new-update-animation`. AngularLynx's `<list>` doesn't take them yet. [Issue #1684](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1684) follows this.
 
 ## Events
 

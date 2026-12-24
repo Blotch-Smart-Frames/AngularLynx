@@ -195,6 +195,11 @@ export const installUnhandledRejections = (): void => {
    * Waits to see whether `promise`, which the engine is rejecting with a
    * reason that isn't an `Error`, is handled, and reports it if not. Returns
    * the prototype for the engine's wrapper.
+   *
+   * JavaScript that reads `prototype` on a promise, such as a debug printer,
+   * looks the same from here. If that promise is rejected, it's reported
+   * unless it's handled after the read: whether it was before can't be told,
+   * and Lynx no longer reports it, as the then() below handles it.
    */
   const watchRejection = (promise: Promise<unknown>): object | undefined => {
     const { constructor } = promise;
@@ -222,10 +227,15 @@ export const installUnhandledRejections = (): void => {
     // `Error` like any other then, still tells of it.
     if (!watched) return undefined;
     wrapping = true;
+    // The engine has made the wrapper by the next microtask. The promise can't
+    // say when: if it was JavaScript that read this, it may never be rejected,
+    // and the hook would skip every `Error` from then on.
+    void Promise.resolve().then(() => {
+      wrapping = false;
+    });
     // The reason, which the engine doesn't hand over. The promise joins the
     // engine's list after this, so it stays unhandled there.
     Promise.prototype.then.call(promise, undefined, (reason) => {
-      wrapping = false;
       rejection.reason = reason;
       report(rejection);
     });

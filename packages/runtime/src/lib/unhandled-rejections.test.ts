@@ -176,6 +176,21 @@ describe('a promise rejected with an Error', () => {
     expect(events.map(({ reason }) => reason)).toEqual([error]);
     expect(error.__error_code__).toBe(1101);
   });
+
+  it.each([
+    ['fulfilled', () => Promise.resolve(1)],
+    ['pending', () => new Promise(() => {})],
+  ])(
+    "is still heard after JavaScript reads a %s promise's prototype",
+    async (_state, make) => {
+      void (make() as { prototype?: unknown }).prototype;
+      await microtasks();
+      const error = new Error('after');
+      lynxReportsRejection(error);
+      vi.runAllTimers();
+      expect(events.map(({ reason }) => reason)).toEqual([error]);
+    },
+  );
 });
 
 describe('a promise rejected with something else', () => {

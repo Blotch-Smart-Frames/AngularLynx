@@ -152,8 +152,12 @@ export class PokemonItem {
   protected readonly pressing = signal(false);
   protected readonly color = typeColor;
 
-  /** This row's Pokémon's detail, fetched once per id (see PokemonDetails). */
-  readonly #detail = computed(() => this.#details.get(this.pokemon().id)());
+  /**
+   * This row's Pokémon's detail, fetched once per id. Its state is read in a
+   * computed of its own (see PokemonDetails.get()).
+   */
+  readonly #entry = computed(() => this.#details.get(this.pokemon().id));
+  readonly #detail = computed(() => this.#entry()());
 
   protected readonly types = computed(() => {
     const detail = this.#detail();

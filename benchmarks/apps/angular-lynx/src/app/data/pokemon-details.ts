@@ -46,7 +46,9 @@ export class PokemonDetails {
    *
    * Rows call this from a `computed()`, whose value is the signal it
    * returns: the fetch it may start sets that signal later, never during
-   * the computation.
+   * the computation. That computed mustn't read the signal too: it would run
+   * again once every try has failed, and start the fetch over, for as long as
+   * the row is on screen.
    */
   get(id: string): Signal<DetailState> {
     let entry = this.#entries.get(id);

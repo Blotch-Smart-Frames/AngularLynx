@@ -29,7 +29,7 @@
 
 ### Optional Attributes
 
-- **`span-count`** — number of columns (for grid/flow layouts). Default is `1`.
+- **`span-count`** — number of columns (for grid/flow layouts). Default is `1`. Like the list's other numbers, write it static (`span-count="2"`), `[span-count]` or `[attr.span-count]`: Lynx's list ignores a string, so the renderer hands it a number
 - **`upper-threshold-item-count`** / **`lower-threshold-item-count`** — `(bindscrolltoupper)` / `(bindscrolltolower)` fire when fewer than this many items remain above or below the screen (`upper-threshold` and `lower-threshold`, in px, are `<scroll-view>`'s). Bind them typed (`[lower-threshold-item-count]="5"`); written as a static attribute or `[attr.…]`, the renderer still hands them to Lynx as numbers: Android's list ignores a string there
 - **`preload-buffer-count`** — items to render ahead on each side of the screen (default `0`). New rows are built on the main thread, so while the app is busy there, a moving list goes blank where a row waits. `preload-buffer-count="2"` closed those gaps in a test with 100 ms stretches of work and 106px rows (iOS Simulator), for about 1 MB; start with 2 on a list that scrolls while the app parses or sorts data, and use 4 for short rows or a very busy app. Leave it out for full-screen items: each one ahead is a whole page built. Static, `[…]` and `[attr.…]` all work. Move long work off the main thread all the same (`callOnBackground()`, `backgroundFn()`)
 - **`initial-scroll-index`** — the item to start at
@@ -169,7 +169,7 @@ In the web preview the list scrolls to the item's top plus `offset` and ignores 
 A chat opens on its newest message and loads older ones as the person scrolls up: `[upper-threshold-item-count]="4"` and `(bindscrolltoupper)` to fetch a page, prepended to the items.
 
 - **Nothing keeps the person's place.** Items inserted above the visible ones push them down, so the new page slides into view (measured in the web preview). Put the list back yourself: give the rows above the first item fixed heights, so where that item sits is their sum less the `scrollTop` from `(bindscroll)`; after the page renders, `scrollToPosition` to that item with `alignTo: 'top'` and `offset` minus that distance, from `(bindlayoutcomplete)` on iOS and Android and retried each frame in the web preview.
-- **Opening at the end:** on iOS, `initial-scroll-index` and a `scrollToPosition` in the first frames don't land while a `<lynx-stack-outlet>` screen slides in. Scroll to the last item each frame for the first ~40 frames, and stop when the person drags (`(bindscrollstatechange)` state `2`, or a `(bindscroll)` with `eventSource` `2` in the web preview).
+- **Opening at the end:** on iOS, `[initial-scroll-index]="rows().length - 1"` opens the list on its last item, also while a `<lynx-stack-outlet>` screen slides in. A `scrollToPosition` in the first frames doesn't land there. Only iOS was tried, so `examples/chat` also scrolls to the last item each frame for the first ~40 frames, and stops when the person drags (`(bindscrollstatechange)` state `2`, or a `(bindscroll)` with `eventSource` `2` in the web preview).
 - **`attachedCells`** (with `need-visible-item-info`) in the web preview lists every item the list has rendered, not only those on screen, with `top` relative to the list's top: filter it before taking the first one as the topmost visible item.
 
 `examples/chat` (Par Avion) does all of this.

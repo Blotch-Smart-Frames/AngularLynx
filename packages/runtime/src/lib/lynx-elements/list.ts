@@ -18,26 +18,27 @@ import {
   selector: 'list',
   inputs: [
     'list-type',
-    'span-count',
+    { name: 'span-count', transform: numberInput },
     'scroll-orientation',
     { name: 'enable-scroll', transform: booleanInput },
     { name: 'enable-nested-scroll', transform: booleanInput },
     { name: 'bounces', transform: booleanInput },
     { name: 'sticky', transform: booleanInput },
-    'sticky-offset',
+    { name: 'sticky-offset', transform: numberInput },
     { name: 'scroll-bar-enable', transform: booleanInput },
-    'initial-scroll-index',
+    { name: 'initial-scroll-index', transform: numberInput },
     { name: 'upper-threshold-item-count', transform: itemCountInput },
     { name: 'lower-threshold-item-count', transform: itemCountInput },
     { name: 'scroll-event-throttle', transform: numberInput },
     { name: 'need-visible-item-info', transform: booleanInput },
     { name: 'need-layout-complete-info', transform: booleanInput },
+    { name: 'layout-id', transform: numberInput },
     { name: 'preload-buffer-count', transform: itemCountInput },
     'item-snap',
     'update-animation',
     { name: 'enable-async-list', transform: booleanInput },
     { name: 'enable-insert-platform-view-operation', transform: booleanInput },
-    'experimental-search-ref-anchor-strategy',
+    { name: 'experimental-search-ref-anchor-strategy', transform: numberInput },
     { name: 'harmony-scroll-edge-effect', transform: booleanInput },
   ],
 })
@@ -90,6 +91,11 @@ export class LynxList extends LynxElementBase {
    * Include layout completion info in events.
    */
   declare 'need-layout-complete-info'?: boolean;
+  /**
+   * An id to set with a data update: the next `bindlayoutcomplete` reports
+   * it back, and later ones report `-1` until it's set again.
+   */
+  declare 'layout-id'?: number;
   /**
    * Number of items to render ahead on each side of the screen, so they're
    * there when they scroll in, even while the app is busy. @default 0

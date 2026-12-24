@@ -17,6 +17,7 @@ import {
   ANGULAR_UNUSED,
   enableOnDemand,
   namedGlobals,
+  namesPointerEvents,
   POINTER_EVENTS,
   resolveRuntimeEntry,
   WEBGL_OBJECT_NAMES,
@@ -944,7 +945,9 @@ describe('the pointer events Angular’s packages name', () => {
         const code = readFileSync(full, 'utf8');
         if (!POINTER_EVENTS.test(code)) continue;
         naming.push(`@angular/${name}/${file}`);
-        if (enableOnDemand(code, full).includes('ɵenablePointerEvents')) {
+        // Not enableOnDemand(), which parses each module for its globals:
+        // Angular core's take seconds on a busy CI runner.
+        if (namesPointerEvents(code, full)) {
           enabling.push(`@angular/${name}/${file}`);
         }
       }

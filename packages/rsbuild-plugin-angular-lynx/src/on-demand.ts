@@ -559,7 +559,7 @@ const createElementTag = (call: ts.CallExpression): string | undefined => {
  * for event replay, which needs a server-rendered page. A test checks that
  * no other package every app bundles names one.
  */
-const namesPointerEvents = (code: string, filename: string): boolean =>
+export const namesPointerEvents = (code: string, filename: string): boolean =>
   POINTER_EVENTS.test(code) &&
   !angularModule(filename)?.startsWith('@angular/core/');
 

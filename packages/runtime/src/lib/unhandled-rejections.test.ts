@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LynxPromiseRejectionEvent } from './global-events/event';
+import type {
+  LynxErrorEvent,
+  LynxPromiseRejectionEvent,
+} from './global-events/event';
+import { LynxErrorHandler } from './error-handler/lynx-error-handler';
 import {
   installUnhandledRejections,
   isCalledByLynx,
@@ -80,19 +84,26 @@ const microtasks = async (): Promise<void> => {
 };
 
 const report = vi.fn();
+/** The rejections the window heard of, and the exceptions. */
 let events: LynxPromiseRejectionEvent[];
+let errors: LynxErrorEvent[];
 /** What the window's listener does with each event. */
-let listener: (event: LynxPromiseRejectionEvent) => void;
+let listener: (event: LynxPromiseRejectionEvent | LynxErrorEvent) => void;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout'] });
   events = [];
+  errors = [];
   listener = (event) => event.preventDefault();
   vi.stubGlobal('_ReportError', report);
-  vi.stubGlobal('dispatchEvent', (event: LynxPromiseRejectionEvent) => {
-    events.push(event);
-    listener(event);
-  });
+  vi.stubGlobal(
+    'dispatchEvent',
+    (event: LynxPromiseRejectionEvent | LynxErrorEvent) => {
+      if (event.type === 'error') errors.push(event as LynxErrorEvent);
+      else events.push(event as LynxPromiseRejectionEvent);
+      listener(event);
+    },
+  );
   installUnhandledRejections();
 });
 
@@ -153,22 +164,6 @@ describe('a promise rejected with an Error', () => {
     expect(events).toHaveLength(0);
   });
 
-  it("isn't made of an exception that escaped a call", () => {
-    expect(lynxReportsEscape(new Error('escaped'))).toBeUndefined();
-    vi.runAllTimers();
-    expect(events).toHaveLength(0);
-  });
-
-  it("isn't made of an exception Lynx's own functions threw", () => {
-    const error = errorFromLynx();
-    expect(lynxReportsEscape(error)).toBe(1101);
-    // The same error can escape again.
-    expect(lynxReportsEscape(error)).toBe(1101);
-    vi.runAllTimers();
-    expect(events).toHaveLength(0);
-    expect(Object.keys(error)).toEqual(['__error_code__']);
-  });
-
   it("reaches the window when one of Lynx's own functions threw it", () => {
     const error = errorFromLynx();
     lynxReportsRejection(error);
@@ -191,6 +186,80 @@ describe('a promise rejected with an Error', () => {
       expect(events.map(({ reason }) => reason)).toEqual([error]);
     },
   );
+});
+
+describe('an exception that escapes a call of Lynx', () => {
+  it('reaches the window as an error event, not a rejection', () => {
+    const error = new Error('escaped');
+    expect(lynxReportsEscape(error)).toBeUndefined();
+    // Not in the middle of Lynx's report.
+    expect(errors).toHaveLength(0);
+
+    vi.runAllTimers();
+
+    expect(events).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      type: 'error',
+      cancelable: true,
+      message: 'escaped',
+      error,
+    });
+  });
+
+  it('is reported to Lynx once, by Lynx itself', () => {
+    listener = () => {};
+    lynxReportsEscape(new Error('nobody took it'));
+    vi.runAllTimers();
+    expect((globalThis as any).__lynxLastError).toContain(
+      'Error: nobody took it',
+    );
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("isn't reported again by LynxErrorHandler", () => {
+    const handler = new LynxErrorHandler();
+    // As Angular's provideBrowserGlobalErrorListeners().
+    listener = (event) => {
+      handler.handleError((event as LynxErrorEvent).error);
+      event.preventDefault();
+    };
+    lynxReportsEscape(new Error('taken'));
+    vi.runAllTimers();
+    expect((globalThis as any).__lynxLastError).toContain('Error: taken');
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("reaches the window when Lynx's own functions threw it, each time", () => {
+    const error = errorFromLynx();
+    expect(lynxReportsEscape(error)).toBe(1101);
+    expect(lynxReportsEscape(error)).toBe(1101);
+    vi.runAllTimers();
+    expect(events).toHaveLength(0);
+    expect(errors.map((event) => event.error)).toEqual([error, error]);
+    expect(Object.keys(error)).toEqual(['__error_code__']);
+  });
+
+  it('is told from a rejection with the same error', () => {
+    const error = new Error('both');
+    lynxReportsEscape(error);
+    lynxReportsRejection(error);
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events.map(({ reason }) => reason)).toEqual([error]);
+  });
+
+  // Lynx reads no code of these (LepusErrorHelper::GetErrorCode).
+  it("reaches the window when the engine doesn't count it as an Error", () => {
+    // As RxJS's EmptyError.
+    const error = Object.create(Error.prototype, {
+      message: { value: 'no elements' },
+    });
+    textForLynx(error);
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events).toHaveLength(0);
+  });
 });
 
 describe('a promise rejected with something else', () => {
@@ -260,12 +329,34 @@ describe('a promise rejected with something else', () => {
     expect(promise.constructor).toBe(Promise);
   });
 
-  it('has the wrapper for its reason when the promise is frozen', () => {
+  it('has the wrapper for its reason when the promise is frozen', async () => {
     const wrapper = engineWraps(Object.freeze(rejected('frozen')), 'frozen');
+    // Lynx runs them before it reports.
+    await microtasks();
     lynxReportsRejection(wrapper);
     vi.runAllTimers();
     expect(events.map(({ reason }) => reason)).toEqual([wrapper]);
     expect(wrapper.message).toBe('frozen');
+  });
+
+  it("isn't taken for an exception while the engine wraps it, its promise frozen", async () => {
+    const reason = Object.create(Error.prototype, {
+      message: { value: 'no elements' },
+    });
+    engineWraps(Object.freeze(rejected(reason)), reason);
+    await microtasks();
+    vi.runAllTimers();
+    expect(errors).toHaveLength(0);
+  });
+
+  it('that has a tag is still a rejection', () => {
+    const error = Object.assign(new Error('aborted'), {
+      [Symbol.toStringTag]: 'DOMException',
+    });
+    lynxReportsRejection(error);
+    vi.runAllTimers();
+    expect(errors).toHaveLength(0);
+    expect(events.map(({ reason }) => reason)).toEqual([error]);
   });
 });
 

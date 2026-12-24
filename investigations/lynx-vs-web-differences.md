@@ -8612,9 +8612,15 @@ A rejection can't be caught by wrapping anything: an `async` function's promise 
 - Lynx makes text of the reason (`LepusErrorHelper::GetErrorMessage` calls `LEPUS_ToCString`), which for an `Error` calls `error[Symbol.toPrimitive]('string')` with no JavaScript under the call. It does the same for an exception that escapes a call, but then reads the error's `__error_code__`, which it doesn't for a rejection.
 - PrimJS wraps a reason that isn't an `Error` in one as the promise is rejected, with the promise as `new.target` (`fulfill_or_reject_promise` in `quickjs.cc`), so it reads `promise.prototype`. It then drops the rejection if the wrapper has no stack, as when an `async` function throws a string after an `await`, so Lynx reports nothing at all. The runtime reports those too: whether the promise was handled since shows in a read of its `constructor`, which `then()` and `await` make.
 
-So the window hears an `unhandledrejection` event (`reportUnhandledRejection`), with the same `reason` as in a browser, and Angular's listener hands it to `ErrorHandler`. It costs a promise nothing until one is rejected. What's left of the difference:
+So the window hears an `unhandledrejection` event (`reportUnhandledRejection`), with the same `reason` as in a browser, and Angular's listener hands it to `ErrorHandler`. It costs a promise nothing until one is rejected.
 
-- Canceling the event doesn't stop Lynx's own report, which comes first. The runtime doesn't report the rejection a second time.
+An `Error` that escapes any other call Lynx makes into JavaScript is heard the same way (issue #1697), and the window hears an `error` event for it (`reportUncaughtError`). In Lynx 4.3.0 every such call goes through `InternalCall`: an element's event (`runWorklet`), a list's callbacks, a UI method's callback, `onLayoutReady`, and the listeners on `lynx.getJSContext()`, which bring the background thread's events and native methods' callbacks. Angular catches what a template's listener throws, so these are the rest: main-thread scripts, listeners added with `addEventListener()`, gestures, rows a `<list recycle>` builds, and functions passed to native modules. The `__error_code__` getter tells of Lynx reading the code. An error Lynx's own functions throw, such as an element function given a bad argument, has a code of its own, so the hook puts the getter on that one too. An object that only inherits from `Error`, as ES5 code builds RxJS's `EmptyError`, isn't an `Error` to the engine: Lynx makes text of it and reads no code, and since a rejection with one is wrapped, that alone says it escaped.
+
+What's left of the difference:
+
+- Canceling either event doesn't stop Lynx's own report, which comes first. The runtime doesn't report it a second time.
+- The event comes from a task of its own, after the call has returned.
+- A string or another value that isn't an `Error`, thrown out of a call that isn't a timer's, runs no JavaScript on its way to Lynx's report, so the window doesn't hear of it.
 - For an `Error`, the event's `promise` is another promise rejected with the same reason, as the engine names only the reason. There's no `rejectionhandled` event.
 - An `Error` whose `stack` was emptied isn't heard of: Lynx drops it.
 

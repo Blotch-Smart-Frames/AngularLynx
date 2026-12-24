@@ -1,6 +1,7 @@
 import {
   Component,
   DestroyRef,
+  DOCUMENT,
   ErrorHandler,
   inject,
   signal,
@@ -9,6 +10,7 @@ import { RouterLink } from '@angular/router';
 import {
   LYNX_ELEMENTS,
   LynxMainThreadEvent,
+  LynxNativeModule,
   LynxShare,
   mainThreadFn,
 } from '@blotch/angular-lynx';
@@ -27,16 +29,34 @@ const UNCAUGHT_MESSAGE = 'E2E error thrown in a subscriber';
 const REJECTED_TEXT = 'E2E text an async function rejects with';
 const REJECTED_MESSAGE = 'E2E error an async function rejects with';
 
-/** The error that escapes a main-thread script, which isn't a rejection. */
-const ESCAPED_MESSAGE = 'E2E error a main-thread script throws';
+/** The errors that escape Lynx's calls into the app, one for each kind. */
+const SCRIPT_MESSAGE = 'E2E error a main-thread script throws';
+const ROW_MESSAGE = 'E2E error a list row throws';
+const LISTENER_MESSAGE = 'E2E error a background listener throws';
 
 /**
  * Throws out of Lynx's call into the app: Angular's listener wrapper, which
  * would catch it, isn't around a main-thread script.
  */
 const throwError = mainThreadFn(() => {
-  throw new Error(ESCAPED_MESSAGE);
+  throw new Error(SCRIPT_MESSAGE);
 });
+
+/**
+ * A row that can't be built. Lynx's list asks for it, so what it throws
+ * leaves the list's callback rather than Angular's change detection.
+ */
+@Component({ selector: 'app-broken-row', template: '' })
+export class BrokenRow {
+  constructor() {
+    throw new Error(ROW_MESSAGE);
+  }
+}
+
+type Emitter = {
+  addListener(event: string, listener: () => void): void;
+  emit(event: string, args: unknown[]): void;
+};
 
 /**
  * The web platform's globals to look for on the main thread: the ones
@@ -169,14 +189,17 @@ const CHECKS: Readonly<Record<string, () => string>> = {
  * screen then covers the page, so the Error rejects when the line is tapped,
  * which the flow does in the app's own build alone.
  *
- * The same tap runs a main-thread script that throws. Lynx makes text of that
- * error as it does of a rejection's, and the runtime tells them apart by what
- * Lynx reads next. An upgrade that changes it would list "escaped error" here
- * too, before the rejection, which comes from a later microtask.
+ * The same tap has an `Error` escape three kinds of Lynx's calls into the app
+ * (issue #1697): a main-thread script's, a list's callback asking for a row,
+ * and one that brings an event from the background thread. Lynx reports those
+ * itself too, making text of each as it does of a rejection's reason, and the
+ * runtime tells them apart by what Lynx reads next. So the line lists an error
+ * only once ErrorHandler has it and the window heard the right event for it,
+ * and names the event if it's the other one.
  */
 @Component({
   selector: 'app-globals',
-  imports: [LYNX_ELEMENTS, LynxMainThreadEvent, RouterLink],
+  imports: [LYNX_ELEMENTS, LynxMainThreadEvent, RouterLink, BrokenRow],
   styles: `
     .pin {
       position: sticky;
@@ -233,9 +256,20 @@ const CHECKS: Readonly<Record<string, () => string>> = {
       flatten="false"
       style="margin-top: 8px;"
       [mainThreadBindtap]="throwError"
-      (bindtap)="rejectError()"
+      (bindtap)="fail()"
       >Uncaught: {{ uncaught().join(', ') || 'not reported' }}</text
     >
+    @if (showsBrokenRow()) {
+      <list
+        recycle
+        list-type="single"
+        style="position: absolute; top: 0; right: 0; width: 20px; height: 20px;"
+      >
+        @for (row of brokenRows; track row) {
+          <list-item><app-broken-row /></list-item>
+        }
+      </list>
+    }
     <text flatten="false" style="margin-top: 8px;">Globals: {{ present }}</text>
   `,
 })
@@ -244,7 +278,11 @@ export class GlobalsRoute {
   /** One row after each sticky element, made as an app's list is. */
   protected readonly stickyRows = [1];
   protected readonly throwError = throwError;
-  /** What reached ErrorHandler. */
+  protected readonly brokenRows = [1];
+  protected readonly showsBrokenRow = signal(false);
+  readonly #emitter =
+    inject(LynxNativeModule).getJSModule<Emitter>('GlobalEventEmitter');
+  /** What reached ErrorHandler through the window. */
   protected readonly uncaught = signal<readonly string[]>([]);
   readonly present = Object.entries(CHECKS)
     .filter(([, check]) => check() !== 'undefined')
@@ -260,21 +298,45 @@ export class GlobalsRoute {
     inject(DestroyRef).onDestroy(() => {
       handler.handleError = handleError;
     });
-    const expected = new Map<unknown, string>([
-      [UNCAUGHT_MESSAGE, 'subscriber'],
-      [REJECTED_TEXT, 'rejected text'],
-      [REJECTED_MESSAGE, 'rejected error'],
-      [ESCAPED_MESSAGE, 'escaped error'],
+    const expected = new Map<unknown, [name: string, event: string]>([
+      [UNCAUGHT_MESSAGE, ['subscriber', 'error']],
+      [REJECTED_TEXT, ['rejected text', 'unhandledrejection']],
+      [REJECTED_MESSAGE, ['rejected error', 'unhandledrejection']],
+      [SCRIPT_MESSAGE, ['script', 'error']],
+      [ROW_MESSAGE, ['list row', 'error']],
+      [LISTENER_MESSAGE, ['background listener', 'error']],
     ]);
+    const find = (error: unknown) =>
+      expected.get(error instanceof Error ? error.message : error);
+    const taken = new Set<unknown>();
     handler.handleError = (error: unknown) => {
-      const name = expected.get(error instanceof Error ? error.message : error);
-      if (name === undefined) {
-        handleError.call(handler, error);
-        return;
-      }
-      // Sorted, as a timer and a rejection come in either order.
-      this.uncaught.update((names) => [...names, name].sort());
+      if (find(error)) taken.add(error);
+      else handleError.call(handler, error);
     };
+    /**
+     * Runs after Angular's listener, which hands the error to ErrorHandler.
+     */
+    const hear = (event: Event) => {
+      const { type } = event;
+      const error =
+        type === 'error'
+          ? (event as ErrorEvent).error
+          : (event as PromiseRejectionEvent).reason;
+      const [name, wanted] = find(error) ?? [];
+      if (!name || !taken.has(error)) return;
+      const line = type === wanted ? name : `${name} as ${type}`;
+      // Once each, as a list may ask for its row again. Sorted, as they come
+      // in any order.
+      this.uncaught.update((lines) => [...new Set([...lines, line])].sort());
+    };
+    const view = inject(DOCUMENT).defaultView;
+    for (const type of ['error', 'unhandledrejection']) {
+      view?.addEventListener(type, hear);
+      inject(DestroyRef).onDestroy(() => view?.removeEventListener(type, hear));
+    }
+    this.#emitter?.addListener('angularLynxE2eThrow', () => {
+      throw new Error(LISTENER_MESSAGE);
+    });
     of(1).subscribe(() => {
       throw new Error(UNCAUGHT_MESSAGE);
     });
@@ -286,9 +348,19 @@ export class GlobalsRoute {
   }
 
   /**
-   * Has an `async` function fail with nothing handling its promise.
+   * Has everything fail that Lynx reports itself, but the script, which the
+   * tap runs without Angular.
    */
-  protected async rejectError() {
+  protected fail() {
+    this.showsBrokenRow.set(true);
+    this.#emitter?.emit('angularLynxE2eThrow', []);
+    void this.#rejectError();
+  }
+
+  /**
+   * An `async` function that fails, with nothing handling its promise.
+   */
+  async #rejectError() {
     await Promise.resolve();
     throw new Error(REJECTED_MESSAGE);
   }

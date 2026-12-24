@@ -1,9 +1,13 @@
-import { reportUnhandledRejection } from './uncaught-errors';
+import {
+  reportUncaughtError,
+  reportUnhandledRejection,
+} from './uncaught-errors';
 
 /**
- * Hears of the promises Lynx's main thread finds rejected with nothing
- * handling them, which a browser tells its window with an
- * `unhandledrejection` event.
+ * Hears of what Lynx's main thread reports to the host and tells no
+ * JavaScript, though a browser tells its window: the promises rejected with
+ * nothing handling them (an `unhandledrejection` event), and the exceptions
+ * that escape Lynx's calls into JavaScript (an `error` event).
  *
  * PrimJS, the main thread's engine, keeps the list of them itself, and Lynx
  * reports each to the host once the microtasks have run (`QuickContext::
@@ -22,26 +26,33 @@ import { reportUnhandledRejection } from './uncaught-errors';
  *   the promise as `new.target` (`fulfill_or_reject_promise`, quickjs.cc), so
  *   the engine reads `promise.prototype`.
  *
- * An exception that escapes a call, which isn't a rejection, is made text of
- * the same way. What tells the two apart is that Lynx then reads the error's
- * `__error_code__`, for an exception and not for a rejection.
+ * An `Error` that escapes a call is made text of the same way, whatever the
+ * call: an element's event, a list asking for a row, a UI method's callback or
+ * a message from the background thread, as all go through `InternalCall`. What
+ * tells it from a rejection is that Lynx then reads the error's
+ * `__error_code__`, for an exception and not for a rejection. Anything else
+ * that's thrown, such as a string, runs no JavaScript on the way, so only
+ * Lynx's report has it.
  *
  * None of these is an API. Should a new Lynx stop doing one of the first two,
  * those rejections go to Lynx's report alone, as they all did before. Should
  * it stop reading the code, or make text of an error somewhere new, the window
- * hears of rejections that never happened. The E2E flow `globals.yaml` fails
- * for each.
+ * hears of exceptions as rejections. The E2E flow `globals.yaml` fails for
+ * each.
  */
 
-/** A rejection the engine told of, waiting for the task to report it. */
-type Rejection = {
+/** What the engine told of, waiting for the task to report it. */
+type Report = {
+  /** What was thrown, or what the promise was rejected with. */
   reason: unknown;
   /** Absent for an `Error`: the engine hands over the reason alone. */
   promise?: Promise<unknown>;
   /** Whether Lynx has reported it to the host itself. */
   reportedByLynx: boolean;
-  /** Whether it turned out not to be an unhandled rejection. */
-  dropped: boolean;
+  /** Whether it's an exception that escaped a call, not a rejection. */
+  escaped: boolean;
+  /** Whether the promise was handled after all. */
+  handled: boolean;
 };
 
 /** Marks a realm whose rejections are heard, so it's done once. */
@@ -95,10 +106,21 @@ const ordinaryToPrimitive = (value: any, hint: string): unknown => {
 };
 
 /**
+ * Whether the engine counts `value` as an `Error`, which it decides by how the
+ * object was made. One that only inherits from `Error`, as ES5 code builds
+ * RxJS's `EmptyError`, isn't one.
+ */
+const isEngineError = (value: object): boolean =>
+  Object.prototype.toString.call(value) === '[object Error]' ||
+  // A tag, such as a DOMException's, hides the answer. Those are errors.
+  Symbol.toStringTag in value;
+
+/**
  * Has the window hear an `unhandledrejection` event for each promise that's
- * rejected with nothing handling it (reportUnhandledRejection). For Lynx's
- * main thread only: a browser, the web preview's included, fires the event
- * itself.
+ * rejected with nothing handling it (reportUnhandledRejection), and an `error`
+ * event for each `Error` that escapes a call of Lynx's (reportUncaughtError).
+ * For Lynx's main thread only: a browser, the web preview's included, fires
+ * both itself.
  */
 export const installUnhandledRejections = (): void => {
   const errorPrototype = Error.prototype as any;
@@ -109,9 +131,9 @@ export const installUnhandledRejections = (): void => {
     value: true,
   });
 
-  let waiting: Rejection[] = [];
+  let waiting: Report[] = [];
   /** The error Lynx last made text of, until it's known why it did. */
-  let lastError: Rejection | undefined;
+  let lastError: Report | undefined;
   /** Whether the engine is wrapping a reason that isn't an `Error`. */
   let wrapping = false;
 
@@ -127,7 +149,7 @@ export const installUnhandledRejections = (): void => {
     configurable: true,
     enumerable,
     get(this: Error) {
-      if (lastError?.reason === this) lastError.dropped = true;
+      if (lastError?.reason === this) lastError.escaped = true;
       return code;
     },
     // Setting it gives the error a property, as without this accessor.
@@ -142,19 +164,27 @@ export const installUnhandledRejections = (): void => {
   });
 
   const reportWaiting = (): void => {
-    const rejections = waiting;
+    const reports = waiting;
     waiting = [];
     lastError = undefined;
-    for (const { dropped, reason, promise, reportedByLynx } of rejections) {
-      if (!dropped) reportUnhandledRejection(reason, promise, reportedByLynx);
+    for (const heard of reports) {
+      if (heard.escaped) {
+        reportUncaughtError(heard.reason, heard.reportedByLynx);
+      } else if (!heard.handled) {
+        reportUnhandledRejection(
+          heard.reason,
+          heard.promise,
+          heard.reportedByLynx,
+        );
+      }
     }
   };
   /**
    * Reports it from a task of its own: Lynx is in the middle of its report
    * here, and an app's ErrorHandler can do anything.
    */
-  const report = (rejection: Rejection): void => {
-    if (waiting.push(rejection) === 1) setTimeout(reportWaiting, 0);
+  const report = (heard: Report): void => {
+    if (waiting.push(heard) === 1) setTimeout(reportWaiting, 0);
   };
 
   const hook = {
@@ -166,7 +196,15 @@ export const installUnhandledRejections = (): void => {
         !wrapping &&
         isCalledByLynx(String(new Error().stack))
       ) {
-        lastError = { reason: this, reportedByLynx: true, dropped: false };
+        lastError = {
+          reason: this,
+          reportedByLynx: true,
+          // Lynx reads the code of what the engine counts as an Error alone.
+          // Anything else can only have escaped a call: a rejection with it
+          // has a wrapper, which is what Lynx makes text of.
+          escaped: !isEngineError(this),
+          handled: false,
+        };
         report(lastError);
         // An error Lynx's own functions throw, such as an element function
         // given a bad argument, has a code of its own (QuickContext::
@@ -208,12 +246,20 @@ export const installUnhandledRejections = (): void => {
    * and Lynx no longer reports it, as the then() below handles it.
    */
   const watchRejection = (promise: Promise<unknown>): object | undefined => {
+    wrapping = true;
+    // The engine has made the wrapper by the next microtask. The promise can't
+    // say when: if it was JavaScript that read this, it may never be rejected,
+    // and the hook would skip every `Error` from then on.
+    void Promise.resolve().then(() => {
+      wrapping = false;
+    });
     const { constructor } = promise;
-    const rejection: Rejection = {
+    const rejection: Report = {
       reason: undefined,
       promise,
       reportedByLynx: false,
-      dropped: false,
+      escaped: false,
+      handled: false,
     };
     // Handling a promise (`then()`, `catch()`, `await`, `Promise.all()`)
     // reads its `constructor`. The engine's list can't say here whether
@@ -225,20 +271,13 @@ export const installUnhandledRejections = (): void => {
       get() {
         // For the then() below, which isn't the app handling it.
         if (ownRead) return Promise;
-        rejection.dropped = true;
+        rejection.handled = true;
         return constructor;
       },
     });
     // A frozen promise can't be watched. Lynx's report of the wrapper, an
     // `Error` like any other then, still tells of it.
     if (!watched) return undefined;
-    wrapping = true;
-    // The engine has made the wrapper by the next microtask. The promise can't
-    // say when: if it was JavaScript that read this, it may never be rejected,
-    // and the hook would skip every `Error` from then on.
-    void Promise.resolve().then(() => {
-      wrapping = false;
-    });
     // The reason, which the engine doesn't hand over. The promise joins the
     // engine's list after this, so it stays unhandled there.
     Promise.prototype.then.call(promise, undefined, (reason) => {

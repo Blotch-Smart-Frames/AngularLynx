@@ -124,7 +124,7 @@ Lynx sends only touches, so AngularLynx turns each touch into the pointer events
 
 Libraries written for the web listen for these, such as angular-three for taps on a 3D scene.
 
-**Write the event's name out.** On iOS and Android, the code that makes these events and the mouse events below comes only into apps that use it: where a file of your app or its libraries names one of them, as a template's `(pointerdown)` does, or has an `@defer (on hover)` block. A listener for a name built at runtime (`'pointer' + phase`) hears nothing, with a console warning, unless another file names one. Call `ɵenablePointerEvents()` from `@blotch/angular-lynx` before you add it.
+**Write the event's name out.** On iOS and Android, the code that makes these events and the mouse events below comes only into apps that use it: where a file of your app or its libraries names one of them, as a template's `(pointerdown)` does, or has an `@defer (on hover)` block. A listener for a name built at runtime (`'pointer' + phase`) hears nothing, with a console warning, unless a file that names one has already run. One in a lazy route that hasn't loaded doesn't count, and an element's listener added too early stays silent after it loads. Call `ɵenablePointerEvents()` from `@blotch/angular-lynx` before you add the listener.
 
 - **Every pointer acts as if captured.** A touch's events go to the element it started on, wherever the finger moves. `setPointerCapture()` changes only `hasPointerCapture()` and the capture events.
 - **In the web preview**, they're the browser's own pointer events, including a mouse's.

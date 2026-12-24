@@ -201,6 +201,8 @@ If your app makes its list from a tag it builds at runtime (`renderer.createElem
 
 Write the number attributes either way: `span-count="2"` and `[span-count]="2"` both give Lynx a number.
 
+A binding that turns `undefined` or `null` puts the attribute back to its default: `[preload-buffer-count]="busy() ? 4 : undefined"` renders nothing ahead once `busy()` is false.
+
 | Attribute                                 | Type                                                        | Default                     | Description                                                                                                                                                      |
 | ----------------------------------------- | ----------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `list-type`                               | `'single' \| 'flow' \| 'waterfall'`                         | `'single'`                  | Layout: one column, a grid with aligned rows, or a masonry grid where each item goes into the shortest column.                                                   |

@@ -23,7 +23,7 @@ Every app's config calls `provideRenderer()`. Among other things, it registers `
 
 ## Errors outside Angular
 
-Some errors never pass through Angular, such as one thrown in a `setTimeout`, `setInterval` or `requestAnimationFrame` callback, or in an RxJS subscriber: RxJS throws it again from a `setTimeout`, whether it's a subscriber to `Router.events`, an `HttpClient` call or `LynxNotifications.taps`. As on the web, Angular's [`provideBrowserGlobalErrorListeners()`](https://angular.dev/api/core/provideBrowserGlobalErrorListeners) hands these to your `ErrorHandler`. `ng new` puts it in `app.config.ts`, and `ng add` keeps it there:
+Some errors never pass through Angular, such as one thrown in a `setTimeout`, `setInterval` or `requestAnimationFrame` callback, a main-thread script, a native module's callback or a row of a `<list recycle>`. An RxJS subscriber's doesn't either: RxJS throws it again from a `setTimeout`, whether it's a subscriber to `Router.events`, an `HttpClient` call or `LynxNotifications.taps`. As on the web, Angular's [`provideBrowserGlobalErrorListeners()`](https://angular.dev/api/core/provideBrowserGlobalErrorListeners) hands these to your `ErrorHandler`. `ng new` puts it in `app.config.ts`, and `ng add` keeps it there:
 
 ```typescript title="src/app/app.config.ts"
 import {
@@ -45,7 +45,11 @@ export const appConfig: ApplicationConfig = {
 
 `ng update @blotch/angular-lynx` adds it to the config of an app made before `ng add` kept it. Without it, AngularLynx still saves each of these errors in `__lynxLastError` and reports it to Lynx.
 
-A promise rejection that nothing handles, such as a request that fails in an `async` tap handler, reaches your `ErrorHandler` the same way. Lynx reports it itself as well, so Lynx Explorer opens its error screen even when your `ErrorHandler` takes the error.
+A promise rejection that nothing handles, such as a request that fails in an `async` tap handler, reaches your `ErrorHandler` the same way.
+
+Throw an `Error`, not a string. When a string is thrown outside Angular anywhere but in a timer, only Lynx reports it: your `ErrorHandler` doesn't get it, and it isn't saved in `__lynxLastError`.
+
+Lynx reports a rejection itself as well, and any error that isn't from a timer. So Lynx Explorer opens its error screen even when your `ErrorHandler` takes the error, or when a listener of yours calls `preventDefault()` on the window's `error` or `unhandledrejection` event, which stops the report in a browser.
 
 ## Add your own handling
 

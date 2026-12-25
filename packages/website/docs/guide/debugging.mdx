@@ -168,7 +168,7 @@ export class App {
 ```
 
 - **Why a signal.** Under zoneless change detection, Angular re-renders only when a signal changes. A template that reads a plain variable never updates.
-- **Errors outside Angular.** An error in a timer or an unhandled promise rejection reaches the error handler through [`provideBrowserGlobalErrorListeners()`](/guide/error-handling#errors-outside-angular). Without it, AngularLynx still saves the error, as text in `globalThis.__lynxLastError`. That's a plain string, so read it on demand, e.g. from a tap handler that copies it into `errors.last`.
+- **Errors outside Angular.** An error in a timer, an `Error` thrown in a main-thread script or a native module's callback, or an unhandled promise rejection reaches the error handler through [`provideBrowserGlobalErrorListeners()`](/guide/error-handling#errors-outside-angular). Without it, AngularLynx still saves the error, as text in `globalThis.__lynxLastError`. That's a plain string, so read it on demand, e.g. from a tap handler that copies it into `errors.last`.
 - **Before you ship,** remove the display. It's a development aid, not something to show users.
 
 ## Related

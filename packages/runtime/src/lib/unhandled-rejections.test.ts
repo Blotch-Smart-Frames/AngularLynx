@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LynxPromiseRejectionEvent } from './global-events/event';
+import type {
+  LynxErrorEvent,
+  LynxPromiseRejectionEvent,
+} from './global-events/event';
+import { LynxErrorHandler } from './error-handler/lynx-error-handler';
 import {
   installUnhandledRejections,
   isCalledByLynx,
@@ -80,19 +84,26 @@ const microtasks = async (): Promise<void> => {
 };
 
 const report = vi.fn();
+/** The rejections the window heard of, and the exceptions. */
 let events: LynxPromiseRejectionEvent[];
+let errors: LynxErrorEvent[];
 /** What the window's listener does with each event. */
-let listener: (event: LynxPromiseRejectionEvent) => void;
+let listener: (event: LynxPromiseRejectionEvent | LynxErrorEvent) => void;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout'] });
   events = [];
+  errors = [];
   listener = (event) => event.preventDefault();
   vi.stubGlobal('_ReportError', report);
-  vi.stubGlobal('dispatchEvent', (event: LynxPromiseRejectionEvent) => {
-    events.push(event);
-    listener(event);
-  });
+  vi.stubGlobal(
+    'dispatchEvent',
+    (event: LynxPromiseRejectionEvent | LynxErrorEvent) => {
+      if (event.type === 'error') errors.push(event as LynxErrorEvent);
+      else events.push(event as LynxPromiseRejectionEvent);
+      listener(event);
+    },
+  );
   installUnhandledRejections();
 });
 
@@ -153,22 +164,6 @@ describe('a promise rejected with an Error', () => {
     expect(events).toHaveLength(0);
   });
 
-  it("isn't made of an exception that escaped a call", () => {
-    expect(lynxReportsEscape(new Error('escaped'))).toBeUndefined();
-    vi.runAllTimers();
-    expect(events).toHaveLength(0);
-  });
-
-  it("isn't made of an exception Lynx's own functions threw", () => {
-    const error = errorFromLynx();
-    expect(lynxReportsEscape(error)).toBe(1101);
-    // The same error can escape again.
-    expect(lynxReportsEscape(error)).toBe(1101);
-    vi.runAllTimers();
-    expect(events).toHaveLength(0);
-    expect(Object.keys(error)).toEqual(['__error_code__']);
-  });
-
   it("reaches the window when one of Lynx's own functions threw it", () => {
     const error = errorFromLynx();
     lynxReportsRejection(error);
@@ -191,6 +186,117 @@ describe('a promise rejected with an Error', () => {
       expect(events.map(({ reason }) => reason)).toEqual([error]);
     },
   );
+});
+
+describe('an exception that escapes a call of Lynx', () => {
+  it('reaches the window as an error event, not a rejection', () => {
+    const error = new Error('escaped');
+    expect(lynxReportsEscape(error)).toBeUndefined();
+    // Not in the middle of Lynx's report.
+    expect(errors).toHaveLength(0);
+
+    vi.runAllTimers();
+
+    expect(events).toHaveLength(0);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({
+      type: 'error',
+      cancelable: true,
+      message: 'escaped',
+      error,
+    });
+  });
+
+  it('is reported to Lynx once, by Lynx itself', () => {
+    listener = () => {};
+    lynxReportsEscape(new Error('nobody took it'));
+    vi.runAllTimers();
+    expect((globalThis as any).__lynxLastError).toContain(
+      'Error: nobody took it',
+    );
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("isn't reported again by LynxErrorHandler", () => {
+    const handler = new LynxErrorHandler();
+    // As Angular's provideBrowserGlobalErrorListeners().
+    listener = (event) => {
+      handler.handleError((event as LynxErrorEvent).error);
+      event.preventDefault();
+    };
+    lynxReportsEscape(new Error('taken'));
+    vi.runAllTimers();
+    expect((globalThis as any).__lynxLastError).toContain('Error: taken');
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it("reaches the window when Lynx's own functions threw it, each time", () => {
+    const error = errorFromLynx();
+    expect(lynxReportsEscape(error)).toBe(1101);
+    expect(lynxReportsEscape(error)).toBe(1101);
+    vi.runAllTimers();
+    expect(events).toHaveLength(0);
+    expect(errors.map((event) => event.error)).toEqual([error, error]);
+    expect(Object.keys(error)).toEqual(['__error_code__']);
+  });
+
+  it('is told from a rejection with the same error', () => {
+    const error = new Error('both');
+    lynxReportsEscape(error);
+    lynxReportsRejection(error);
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events.map(({ reason }) => reason)).toEqual([error]);
+  });
+
+  it("doesn't take the reports after it along when it can't be read", () => {
+    const unreadable = Object.defineProperties(new Error(), {
+      message: {
+        get() {
+          throw new Error('from the message getter');
+        },
+      },
+      toString: { value: () => 'unreadable' },
+    });
+    const error = new Error('escaped after it');
+    const reason = new Error('rejected after it');
+    lynxReportsEscape(unreadable);
+    lynxReportsEscape(error);
+    lynxReportsRejection(reason);
+    // On a device, the timer's wrapper reports it (installBrowserTimers).
+    expect(() => vi.runAllTimers()).toThrow('from the message getter');
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events.map((event) => event.reason)).toEqual([reason]);
+  });
+
+  it('reaches the window when its tag is a getter that throws', () => {
+    const error = Object.defineProperty(
+      new Error('tagged'),
+      Symbol.toStringTag,
+      {
+        get() {
+          throw new Error('from the tag getter');
+        },
+      },
+    );
+    expect(() => lynxReportsEscape(error)).not.toThrow();
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events).toHaveLength(0);
+  });
+
+  // Lynx reads no code of these (LepusErrorHelper::GetErrorCode).
+  it("reaches the window when the engine doesn't count it as an Error", () => {
+    // As RxJS's EmptyError.
+    const error = Object.create(Error.prototype, {
+      message: { value: 'no elements' },
+    });
+    textForLynx(error);
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events).toHaveLength(0);
+  });
 });
 
 describe('a promise rejected with something else', () => {
@@ -260,12 +366,34 @@ describe('a promise rejected with something else', () => {
     expect(promise.constructor).toBe(Promise);
   });
 
-  it('has the wrapper for its reason when the promise is frozen', () => {
+  it('has the wrapper for its reason when the promise is frozen', async () => {
     const wrapper = engineWraps(Object.freeze(rejected('frozen')), 'frozen');
+    // Lynx runs them before it reports.
+    await microtasks();
     lynxReportsRejection(wrapper);
     vi.runAllTimers();
     expect(events.map(({ reason }) => reason)).toEqual([wrapper]);
     expect(wrapper.message).toBe('frozen');
+  });
+
+  it("isn't taken for an exception while the engine wraps it, its promise frozen", async () => {
+    const reason = Object.create(Error.prototype, {
+      message: { value: 'no elements' },
+    });
+    engineWraps(Object.freeze(rejected(reason)), reason);
+    await microtasks();
+    vi.runAllTimers();
+    expect(errors).toHaveLength(0);
+  });
+
+  it('that has a tag is still a rejection', () => {
+    const error = Object.assign(new Error('aborted'), {
+      [Symbol.toStringTag]: 'DOMException',
+    });
+    lynxReportsRejection(error);
+    vi.runAllTimers();
+    expect(errors).toHaveLength(0);
+    expect(events.map(({ reason }) => reason)).toEqual([error]);
   });
 });
 
@@ -316,6 +444,59 @@ describe('what it adds to the built-in classes', () => {
   });
 });
 
+describe("Lynx's functions that run JavaScript", () => {
+  /**
+   * Installs it again, over a function of Lynx's that the test plays.
+   */
+  const installOver = (
+    name: string,
+    lynxFunction: (...args: unknown[]) => unknown,
+  ): void => {
+    delete (Error.prototype as any)[REJECTIONS_HEARD];
+    vi.stubGlobal(name, lynxFunction);
+    installUnhandledRejections();
+  };
+
+  it('are given the same arguments, and as many', () => {
+    const flush = vi.fn(() => 'flushed');
+    installOver('__FlushElementTree', flush);
+    const element = {} as any;
+    const options = { triggerLayout: true };
+
+    expect(__FlushElementTree()).toBe('flushed');
+    __FlushElementTree(element);
+    __FlushElementTree(undefined, options);
+
+    // Lynx reads the options only when it's given two arguments.
+    expect(flush.mock.calls).toEqual([[], [element], [undefined, options]]);
+  });
+
+  it.each(['__FlushElementTree', '__QueryComponent', '__LoadLepusChunk'])(
+    "%s has what Lynx reports told from the app's own text",
+    (name) => {
+      const row = new Error('a row threw');
+      const logged = new Error('only logged');
+      installOver(name, () => {
+        const limit = Error.stackTraceLimit;
+        // The hook's line and its caller's. Lynx's function has no line of its
+        // own, which the test's does, so its caller's name goes in its place.
+        Error.stackTraceLimit = 2;
+        const asLynx = {
+          angularLynxCallsLynx: () => `${row}`,
+        }.angularLynxCallsLynx;
+        asLynx();
+        Error.stackTraceLimit = limit;
+        return `${logged}`;
+      });
+
+      (globalThis as any)[name]();
+      vi.runAllTimers();
+
+      expect(events.map((event) => event.reason)).toEqual([row]);
+    },
+  );
+});
+
 describe('isCalledByLynx', () => {
   // Stacks as PrimJS 4.3.0 writes them.
   const hook = '    at angularLynxRejectionReason (main-thread.js:1:52)\n';
@@ -323,9 +504,14 @@ describe('isCalledByLynx', () => {
   it.each([
     ['nothing under the hook', hook, true],
     [
-      "an element function's callback",
-      `${hook}    at __FlushElementTree (native)\n    at render (main-thread.js:1:9)\n`,
+      'a flush, during which Lynx asks for a row',
+      `${hook}    at angularLynxCallsLynx (main-thread.js:1:70)\n    at end (main-thread.js:1:9)\n`,
       true,
+    ],
+    [
+      'a row that makes a string of an error during a flush',
+      `${hook}    at row (main-thread.js:1:9)\n    at angularLynxCallsLynx (main-thread.js:1:70)\n`,
+      false,
     ],
     [
       'String(error)',

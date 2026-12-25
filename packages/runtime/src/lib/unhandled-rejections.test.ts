@@ -270,6 +270,22 @@ describe('an exception that escapes a call of Lynx', () => {
     expect(events.map((event) => event.reason)).toEqual([reason]);
   });
 
+  it('reaches the window when its tag is a getter that throws', () => {
+    const error = Object.defineProperty(
+      new Error('tagged'),
+      Symbol.toStringTag,
+      {
+        get() {
+          throw new Error('from the tag getter');
+        },
+      },
+    );
+    expect(() => lynxReportsEscape(error)).not.toThrow();
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events).toHaveLength(0);
+  });
+
   // Lynx reads no code of these (LepusErrorHelper::GetErrorCode).
   it("reaches the window when the engine doesn't count it as an Error", () => {
     // As RxJS's EmptyError.

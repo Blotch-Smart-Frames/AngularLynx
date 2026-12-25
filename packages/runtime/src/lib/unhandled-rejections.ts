@@ -150,9 +150,10 @@ const ordinaryToPrimitive = (value: any, hint: string): unknown => {
  * RxJS's `EmptyError`, isn't one.
  */
 const isEngineError = (value: object): boolean =>
-  Object.prototype.toString.call(value) === '[object Error]' ||
-  // A tag, such as a DOMException's, hides the answer. Those are errors.
-  Symbol.toStringTag in value;
+  // A tag, such as a DOMException's, hides the answer. Those are errors. Looked
+  // for first, as toString() reads it, and a getter for it can throw.
+  Symbol.toStringTag in value ||
+  Object.prototype.toString.call(value) === '[object Error]';
 
 /**
  * Has the window hear an `unhandledrejection` event for each promise that's

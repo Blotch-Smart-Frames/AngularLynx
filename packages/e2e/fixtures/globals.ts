@@ -55,6 +55,7 @@ export class BrokenRow {
 
 type Emitter = {
   addListener(event: string, listener: () => void): void;
+  removeListener(event: string, listener: () => void): void;
   emit(event: string, args: unknown[]): void;
 };
 
@@ -334,9 +335,14 @@ export class GlobalsRoute {
       view?.addEventListener(type, hear);
       inject(DestroyRef).onDestroy(() => view?.removeEventListener(type, hear));
     }
-    this.#emitter?.addListener('angularLynxE2eThrow', () => {
+    const throwInListener = () => {
       throw new Error(LISTENER_MESSAGE);
-    });
+    };
+    this.#emitter?.addListener('angularLynxE2eThrow', throwInListener);
+    // The emitter is the app's, so it would keep one for each visit.
+    inject(DestroyRef).onDestroy(() =>
+      this.#emitter?.removeListener('angularLynxE2eThrow', throwInListener),
+    );
     of(1).subscribe(() => {
       throw new Error(UNCAUGHT_MESSAGE);
     });

@@ -288,6 +288,10 @@ export {
 // event, such as 'pointerdown', or that defers on hover, so apps that never
 // listen for one leave them out of their bundle.
 export { ɵenablePointerEvents } from './lib/lynx-element/enable-pointer-events';
+// Called by the build plugin in each main-thread module with an
+// animate.enter or an animate.leave, or that names getComputedStyle, so apps
+// with neither leave out what resolves a timing's var().
+export { ɵenableAnimationTiming } from './lib/lynx-element/enable-animation-timing';
 // Called by the testing library: ɵforgetElements when it resets the Lynx
 // environment after each test (the new element tree numbers its elements
 // from the start again), and ɵtextFieldNameOf when a role query matches a

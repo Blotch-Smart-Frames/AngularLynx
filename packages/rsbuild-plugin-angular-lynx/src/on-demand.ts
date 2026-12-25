@@ -88,6 +88,20 @@ const DOM_RENDERER_NAMES: readonly string[] = [
 ];
 
 /**
+ * The names that ask for what resolves an animation timing's `var()` (see
+ * GLOBALS): the instructions a template's or a host's `animate.enter` and
+ * `animate.leave` compile to, and `getComputedStyle`, which Angular reads
+ * the timing with.
+ */
+const ANIMATION_TIMING_NAMES: readonly string[] = [
+  'getComputedStyle',
+  'ɵɵanimateEnter',
+  'ɵɵanimateEnterListener',
+  'ɵɵanimateLeave',
+  'ɵɵanimateLeaveListener',
+];
+
+/**
  * The main thread's globals the runtime installs only for the apps that use
  * them, each by the enable function the build calls, and the names in a
  * module's code that ask for it (namedGlobals()). Lynx's main thread has none
@@ -177,6 +191,10 @@ const DOM_RENDERER_NAMES: readonly string[] = [
  *   them or bootstrap with them, which every app bundles, don't count
  *   (ANGULAR_UNUSED). Another library's class of its own named
  *   `EventManager` brings them too, which costs bytes and changes nothing else.
+ * - What resolves the `var()`s in an animation's or a transition's timing
+ *   (#707), which Angular asks `getComputedStyle()` for to time an
+ *   `animate.enter` or `animate.leave`. `getComputedStyle()` itself is in
+ *   every app, and answers any other timing without it.
  *
  * `names` count as an identifier or as a string of only the name, `strings`
  * only as a string, and `createElement` only as the tag a module passes to
@@ -283,6 +301,7 @@ const GLOBALS: readonly {
     enable: 'ɵenableDomRenderer',
     names: DOM_RENDERER_NAMES,
   },
+  { enable: 'ɵenableAnimationTiming', names: ANIMATION_TIMING_NAMES },
 ];
 
 /**
@@ -448,11 +467,14 @@ export const ANGULAR_UNUSED: Readonly<Record<string, readonly string[]>> = {
     'TextDecoder',
     'Blob',
   ],
+  // NgOptimizedImage's development checks, which read an image's size.
+  '@angular/common/common.mjs': ['getComputedStyle'],
   '@angular/core': [
     'IntersectionObserver',
     'ɵɵdeferOnViewport',
     'ɵɵdeferPrefetchOnViewport',
     'ɵɵdeferHydrateOnViewport',
+    ...ANIMATION_TIMING_NAMES,
   ],
   '@angular/platform-browser': ['fetch'],
   '@angular/platform-browser/_dom_renderer-chunk.mjs': DOM_RENDERER_NAMES,
@@ -595,7 +617,8 @@ const globalsAskedFor = (code: string, filename: string): string[] => {
  * 37 kB of a minified main-thread script, #707), the canvas and its image
  * classes (about 25 kB, #707), the classes WebGL libraries check against and
  * `ResizeObserver` (#707), `<list>`, the drawn `<apple-sign-in-button>` and
- * `<video>`'s wrapper (#707), pointer events (#707),
+ * `<video>`'s wrapper (#707), pointer events (#707), the `var()`s of
+ * animation timings (#707),
  * `@angular/platform-browser`'s DOM renderer (#707), the 2D context (#729),
  * the relayed `fetch` and
  * `XMLHttpRequest`, `IntersectionObserver` (#719), and `TextEncoder`,

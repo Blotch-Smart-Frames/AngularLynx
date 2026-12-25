@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ɵenableAnimationTiming } from './enable-animation-timing';
+import { setAnimationTimingResolver } from './optional-animation-timing';
 import {
   ALL_TEXT_PROPERTIES,
   ANIMATION_TIMING_PROPERTIES,
@@ -846,6 +848,31 @@ describe('matchedAnimationTimingFor', () => {
     expect(
       matchedAnimationTimingFor('animation-duration', new Set(['slow']), none),
     ).toBeNull();
+  });
+
+  it("can't tell a timing with a var() in an app whose build left the resolver out", () => {
+    (
+      globalThis as { __angularLynxStyleIndex?: unknown }
+    ).__angularLynxStyleIndex = {
+      rules: [],
+      animations: [
+        [['fade'], [], 1, null, 1000, 0, 0, ['var(--quick)']],
+        [['plain'], [], 1, '300ms', 1000, 0, 1],
+      ],
+      pageVariables: { '--quick': [['200ms', 1, 0]] },
+    };
+    resetStyleIndex();
+    const duration = (token: string) =>
+      matchedAnimationTimingFor('animation-duration', new Set([token]), none);
+    setAnimationTimingResolver(null);
+    try {
+      expect(duration('fade')).toBeNull();
+      // One without a var() needs no resolver.
+      expect(duration('plain')).toBe('300ms');
+    } finally {
+      ɵenableAnimationTiming();
+    }
+    expect(duration('fade')).toBe('200ms');
   });
 
   it('reads null where stylesheets disagree, and the value where they agree', () => {

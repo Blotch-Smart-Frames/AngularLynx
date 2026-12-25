@@ -444,16 +444,22 @@ const handlers = {
     );
     // On Android, a font the app also declares with `@font-face` is packaged
     // in the app, and Lynx asks for the packaged one first. The shell puts the
-    // added one in its place. Only the Android shell has the method: Lynx for
-    // iOS looks at the added font first. A font that doesn't load leaves the
-    // packaged one in place, so it rejects, and a later call can try again.
+    // added one in its place. On iOS, Lynx starts loading the added font at the
+    // first text that names it, and that text can stay in the packaged one. The
+    // shell loads it beforehand. Each shell has only its own method. A font
+    // that doesn't load rejects, and a later call can try again.
     const shell = findModule('native', 'AngularLynxShell');
-    if (typeof shell?.replaceBundledFont !== 'function') return;
-    await new Promise<void>((resolve, reject) =>
-      shell.replaceBundledFont(fontFamily, (error?: string) =>
-        error ? reject(new Error(error)) : resolve(),
-      ),
-    );
+    await new Promise<void>((resolve, reject) => {
+      const done = (error?: string): void =>
+        error ? reject(new Error(error)) : resolve();
+      if (typeof shell?.replaceBundledFont === 'function') {
+        shell.replaceBundledFont(fontFamily, done);
+      } else if (typeof shell?.loadFont === 'function') {
+        shell.loadFont(fontFamily, src, done);
+      } else {
+        done();
+      }
+    });
   },
 
   setObserverFrameRate: (options?: ObserverFrameRateOptions): void =>

@@ -22,7 +22,7 @@ import type {
  *
  * await fontService.addFont({
  *   fontFamily: 'CustomFont',
- *   src: 'https://example.com/custom-font.ttf',
+ *   src: 'url("https://example.com/custom-font.ttf")',
  * });
  *
  * // Reactive state

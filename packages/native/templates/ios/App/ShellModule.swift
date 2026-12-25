@@ -26,6 +26,12 @@ import os
 /// over the app until its first screen is ready (SplashScreen.swift). The
 /// runtime's LynxSplashScreen calls it.
 ///
+/// `loadFont(family, src, callback)` loads the font the app has just added
+/// with `lynx.addFont()`, so text shown from then on is drawn in it from the
+/// start, and calls back with an empty string, or with why it couldn't
+/// (BundledFonts.swift). The runtime's LynxFont calls it. Android's shell has
+/// `replaceBundledFont` for this.
+///
 /// `reportFullyDrawn` marks the moment the app's first screen is complete
 /// (the runtime's `reportFullyDrawn()`) with an `os_signpost` event named
 /// `Fully Drawn` in the Points of Interest category, which Instruments shows
@@ -45,6 +51,7 @@ final class ShellModule: NSObject, LynxModule {
     [
       "collectGarbage": NSStringFromSelector(#selector(collectGarbage)),
       "hideSplashScreen": NSStringFromSelector(#selector(hideSplashScreen)),
+      "loadFont": NSStringFromSelector(#selector(loadFont(_:src:callback:))),
       "setColorScheme": NSStringFromSelector(#selector(setColorScheme(_:))),
       "reportFullyDrawn": NSStringFromSelector(#selector(reportFullyDrawn)),
       "markEvent": NSStringFromSelector(#selector(markEvent(_:))),
@@ -86,6 +93,14 @@ final class ShellModule: NSObject, LynxModule {
   @objc func hideSplashScreen() {
     DispatchQueue.main.async {
       SplashScreen.shared.hide()
+    }
+  }
+
+  @objc func loadFont(_ family: String, src: String, callback: @escaping LynxCallbackBlock) {
+    // No view has the number 0, so a font for a controller that has gone is
+    // left out.
+    BundledFonts.load(family, src: src, forView: host?.fontsView ?? 0) { error in
+      callback(error ?? "")
     }
   }
 

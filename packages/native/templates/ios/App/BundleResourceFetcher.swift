@@ -55,7 +55,8 @@ final class BundleResourceFetcher: NSObject, LynxTemplateProvider,
     return file
   }
 
-  private func load(_ url: String, completion: @escaping (Data?, Error?) -> Void) {
+  /// The file or remote resource at `url`, for BundledFonts too.
+  func load(_ url: String, completion: @escaping (Data?, Error?) -> Void) {
     if let remote = DevServer.shared.remoteURL(for: url) {
       // Never from URLSession's cache: the server has a new build after
       // every edit, under the same URL.

@@ -15,6 +15,13 @@ import { HTTP_DATA, serveStatic } from '../static-server.ts';
 import { runOnAndroidEmulator } from './android.ts';
 import { prepareIos, runOnIosSimulator } from './ios.ts';
 import {
+  keepShell,
+  shellKey,
+  signApp,
+  useKeptShell,
+  xcodeVersion,
+} from './kept-shell.ts';
+import {
   flowsFor,
   type NativeHost,
   parseShard,
@@ -39,11 +46,15 @@ import {
  * builder, rspeedy), which is the same on every platform: build-app runs it
  * for Android, and the nightly macOS fresh-app job installs and builds the
  * app on a Mac.
+ *
+ * With `keptDir`, for iOS, it uses the shell kept there instead of building
+ * one, or keeps the one it builds there (see kept-shell.ts).
  */
 const buildWithNativePackage = async (
   platform: Platform,
   appDir: string,
   nativeDir: string,
+  keptDir: string | undefined,
   logFile: string,
 ) => {
   step(`Layer 6: the ${platform} app, from the built bundle`);
@@ -53,17 +64,39 @@ const buildWithNativePackage = async (
     console.log(message);
     appendFileSync(logFile, `${message}\n`);
   };
+  const outputDir = path.join(bundleDir, platform);
+  const key = keptDir && shellKey({ appDir, nativeDir, xcode: xcodeVersion() });
+  if (keptDir && key) {
+    const app = await useKeptShell({
+      key,
+      keptDir,
+      nativeDir,
+      bundleDir,
+      outputDir,
+    });
+    if (app) {
+      await signApp(app, logFile);
+      log(
+        `  ✓ ${path.relative(appDir, app)}, an earlier run's build with this app's bundle: nothing else the build reads has changed`,
+      );
+      return;
+    }
+  }
   const { artifacts } = await buildFromBundle({
     native: await loadNativePackage(nativeDir),
     platform,
     appDir,
     bundleDir,
     workDir: path.join(tmpdir(), 'angular-lynx-e2e-native', projectName),
-    outputDir: path.join(bundleDir, platform),
+    outputDir,
     log,
   });
   for (const artifact of artifacts) {
     log(`  ✓ ${path.relative(appDir, artifact)}`);
+  }
+  const app = artifacts.find((artifact) => artifact.endsWith('-simulator.app'));
+  if (keptDir && key && app) {
+    await keepShell({ app, key, keptDir, nativeDir, bundleDir });
   }
 };
 
@@ -83,9 +116,10 @@ const shellHost = async (
   logFile: string,
   prebuilt: boolean,
   nativeDir: string | undefined,
+  keptDir: string | undefined,
 ): Promise<NativeHost> => {
   if (nativeDir) {
-    await buildWithNativePackage(platform, appDir, nativeDir, logFile);
+    await buildWithNativePackage(platform, appDir, nativeDir, keptDir, logFile);
   } else if (!prebuilt) {
     step(`Layer 6: ng build --platform ${platform}`);
     await run('npx', ['ng', 'build', '--platform', platform], {
@@ -260,6 +294,7 @@ export const runNative = async ({
   explorer = !appDir,
   prebuilt = false,
   nativeDir,
+  keptDir,
   artifactsDir,
   port,
   keepRunning = false,
@@ -282,6 +317,12 @@ export const runNative = async ({
    * `<appDir>/dist`, instead of running `ng build --platform` in the app.
    */
   nativeDir?: string;
+  /**
+   * With `nativeDir`, a folder that keeps the iOS shell between runs: used if
+   * the one in it was built from the same things (see shellKey), and filled
+   * if not.
+   */
+  keptDir?: string;
   artifactsDir: string;
   port: number;
   keepRunning?: boolean;
@@ -346,6 +387,7 @@ export const runNative = async ({
                   logFile,
                   prebuilt,
                   nativeDir,
+                  keptDir,
                 ),
                 options,
               )
@@ -386,6 +428,9 @@ if (import.meta.main) {
       // With --app, build the binary from the app's dist/ with this unpacked
       // @blotch/angular-lynx-native, for an app without node_modules.
       native: { type: 'string' },
+      // With --native, use the iOS shell kept in this folder, or keep the one
+      // it builds there. CI caches it under kept-shell.ts's key.
+      'kept-shell': { type: 'string' },
       'artifacts-dir': { type: 'string' },
       port: { type: 'string', default: '3210' },
       // Start the simulator booting and download Explorer, then exit. A later
@@ -428,6 +473,10 @@ if (import.meta.main) {
         !values.native || !values.prebuilt,
         '--native builds the app; --prebuilt uses one already built. Pass one.',
       );
+      check(
+        !values['kept-shell'] || (values.native && values.platform === 'ios'),
+        '--kept-shell needs --platform ios and --native, whose build it keeps',
+      );
       const shard = values.shard && parseShard(values.shard);
       check(
         values.shard === undefined || shard,
@@ -440,6 +489,7 @@ if (import.meta.main) {
         explorer: !values.app || values.explorer || !!values.dist,
         prebuilt: values.prebuilt,
         nativeDir: values.native,
+        keptDir: values['kept-shell'],
         artifactsDir,
         port: Number(values.port),
         shard: shard || undefined,

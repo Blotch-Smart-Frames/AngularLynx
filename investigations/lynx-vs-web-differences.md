@@ -1916,14 +1916,14 @@ From reading Lynx 4.3.0, and from the E2E page `fonts.ts` (issues #1668 and #169
 
 - **iOS** keeps the last font set for a family, from `lynx.addFont()` or `@font-face`, and looks it up each time it lays a text out (`LynxFontFaceContext`). Until that font has loaded, it uses one the host registered under the name, and should lay the text out again once it has. On CI's iOS Simulator it didn't: a text shown after `addFont()` resolved stayed in the font the shell had registered, every time, and a text in a font with a family name of its own stayed in the system font.
 - **Android** asks the host's providers first (`TypefaceCache.getCachedTypeface`) and keeps their answer for the life of the process. Without one, `LynxContext.getFontFace` keeps the first rule it reads for a family for the life of the `LynxView`. Either way, `addFont()` changes nothing once a text has used the family.
-- **On both**, the stylesheet's `@font-face` rules are set when the first text with a `font-family` is styled (`TextElement::ResolveAndFlushFontFaces`), all at once, over any font `addFont()` added under one of their names before then.
+- **On both**, the stylesheet's `@font-face` rules are set when the first text with a `font-family` is styled (`TextElement::ResolveAndFlushFontFaces`), all at once, over any font `addFont()` added under one of their names before then. The source says once per `LynxView`, but logging each rule on the iOS Simulator showed them set again for a later text, after `addFont()`. Their font had loaded by then, so Lynx drew the text in it, whatever font was registered under the name.
 - **Android** also gives a text the layout of an equal one it has drawn (`TextRendererCache`), whose key has the family's name but not its font.
 
 ### Workaround
 
 Each shell makes up for its Lynx.
 
-The iOS shell loads every added font itself and registers it under the family's name before `LynxFont.addFont()` resolves (`BundledFonts.load()`), so the font Lynx draws the text in while it loads its own copy is already the right one.
+The iOS shell loads every added font itself and registers it under the family's name before `LynxFont.addFont()` resolves (`BundledFonts.load()`), so the font Lynx draws the text in while it loads its own copy is already the right one. For a family the stylesheet has a rule for, that isn't enough, as the rule comes before a registered font. So the shell swaps `LynxFontFaceContext`'s `getFontFaceWithFamilyName:` for one that finds no rule for a family with an added font.
 
 The Android shell packages the main bundle's fonts and gives them to Lynx through a provider (`BundledFonts.kt`), so the packaged font always won. `LynxFont.addFont()` now has the shell load the added font, put it in `TypefaceCache` for every style, and clear `TextRendererCache`, before its promise resolves. Text laid out after that uses the new font. Text already on screen keeps the old one, as Lynx has no call that lays every text out again. In Lynx Explorer, `ng serve --platform android` and an older ejected shell of either platform, Lynx's own rule still holds. Another name for the font helps on Android, but not on iOS.
 

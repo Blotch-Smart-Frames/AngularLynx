@@ -110,7 +110,7 @@ export const isCalledByLynx = (stack: string): boolean => {
  * call Lynx's, so only Lynx can be between it and the hook.
  */
 const nameCallsIntoLynx = (): void => {
-  const target = globalThis as any;
+  const target = globalThis as unknown as Record<string, unknown>;
   for (const name of RUNS_JAVASCRIPT) {
     const lynxFunction = target[name];
     if (typeof lynxFunction !== 'function') continue;
@@ -171,7 +171,6 @@ export const installUnhandledRejections = (): void => {
   });
   nameCallsIntoLynx();
 
-  let waiting: Report[] = [];
   /** The error Lynx last made text of, until it's known why it did. */
   let lastError: Report | undefined;
   /** Whether the engine is wrapping a reason that isn't an `Error`. */
@@ -203,11 +202,15 @@ export const installUnhandledRejections = (): void => {
     },
   });
 
-  const reportWaiting = (): void => {
-    const reports = waiting;
-    waiting = [];
-    lastError = undefined;
-    for (const heard of reports) {
+  /**
+   * Reports it from a task of its own: Lynx is in the middle of its report
+   * here, and an app's ErrorHandler can do anything. A task for each, so one
+   * that can't be read, as its `message` is a getter that throws, doesn't take
+   * the ones after it along.
+   */
+  const report = (heard: Report): void => {
+    setTimeout(() => {
+      if (lastError === heard) lastError = undefined;
       if (heard.escaped) {
         reportUncaughtError(heard.reason, heard.reportedByLynx);
       } else if (!heard.handled) {
@@ -217,14 +220,7 @@ export const installUnhandledRejections = (): void => {
           heard.reportedByLynx,
         );
       }
-    }
-  };
-  /**
-   * Reports it from a task of its own: Lynx is in the middle of its report
-   * here, and an app's ErrorHandler can do anything.
-   */
-  const report = (heard: Report): void => {
-    if (waiting.push(heard) === 1) setTimeout(reportWaiting, 0);
+    }, 0);
   };
 
   const hook = {

@@ -249,6 +249,27 @@ describe('an exception that escapes a call of Lynx', () => {
     expect(events.map(({ reason }) => reason)).toEqual([error]);
   });
 
+  it("doesn't take the reports after it along when it can't be read", () => {
+    const unreadable = Object.defineProperties(new Error(), {
+      message: {
+        get() {
+          throw new Error('from the message getter');
+        },
+      },
+      toString: { value: () => 'unreadable' },
+    });
+    const error = new Error('escaped after it');
+    const reason = new Error('rejected after it');
+    lynxReportsEscape(unreadable);
+    lynxReportsEscape(error);
+    lynxReportsRejection(reason);
+    // On a device, the timer's wrapper reports it (installBrowserTimers).
+    expect(() => vi.runAllTimers()).toThrow('from the message getter');
+    vi.runAllTimers();
+    expect(errors.map((event) => event.error)).toEqual([error]);
+    expect(events.map((event) => event.reason)).toEqual([reason]);
+  });
+
   // Lynx reads no code of these (LepusErrorHelper::GetErrorCode).
   it("reaches the window when the engine doesn't count it as an Error", () => {
     // As RxJS's EmptyError.

@@ -8618,7 +8618,7 @@ An `Error` that escapes any other call Lynx makes into JavaScript is heard the s
 
 What's left of the difference:
 
-- Canceling either event doesn't stop Lynx's own report, which comes first. The runtime doesn't report it a second time.
+- Where Lynx reports the error or the rejection itself, canceling the event doesn't stop that report, which comes first. The runtime doesn't report it a second time. Lynx never hears of a timer's error, or of a rejection it drops for having no stack, so for those canceling the event stops the only report, as in a browser.
 - The event comes from a task of its own, after the call has returned.
 - A string or another value that isn't an `Error`, thrown out of a call that isn't a timer's, runs no JavaScript on its way to Lynx's report, so the window doesn't hear of it.
 - For an `Error`, the event's `promise` is another promise rejected with the same reason, as the engine names only the reason. There's no `rejectionhandled` event.

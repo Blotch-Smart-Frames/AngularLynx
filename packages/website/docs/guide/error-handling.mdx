@@ -47,7 +47,9 @@ export const appConfig: ApplicationConfig = {
 
 A promise rejection that nothing handles, such as a request that fails in an `async` tap handler, reaches your `ErrorHandler` the same way.
 
-Lynx reports a rejection itself as well, and any error that isn't from a timer, so Lynx Explorer opens its error screen even when your `ErrorHandler` takes the error.
+Throw an `Error`, not a string. When a string is thrown outside Angular anywhere but in a timer, only Lynx reports it: your `ErrorHandler` doesn't get it, and it isn't saved in `__lynxLastError`.
+
+Lynx reports a rejection itself as well, and any error that isn't from a timer. So Lynx Explorer opens its error screen even when your `ErrorHandler` takes the error, or when a listener of yours calls `preventDefault()` on the window's `error` or `unhandledrejection` event, which stops the report in a browser.
 
 ## Add your own handling
 

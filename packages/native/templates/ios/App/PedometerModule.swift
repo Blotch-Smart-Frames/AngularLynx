@@ -29,8 +29,10 @@ import Lynx
 ///   `CMPedometer` keeps (the last seven days), or `{ error, message }`.
 ///
 /// `CMPedometer` counts on while the app is suspended: its updates stop
-/// then, and the first one after the app comes back has the steps taken
-/// meanwhile, counted from the start.
+/// then, and arrive as the app comes back, each counted from the start. They
+/// can be several at once, one for each count it made meanwhile (four after
+/// 31 seconds away, on an iPhone 14 Pro with iOS 27.2.1), so the last has
+/// the total, not the first.
 ///
 /// App Review asks about Core Motion's pedometer in an app without
 /// `NSMotionUsageDescription`, which the generator writes only for an app

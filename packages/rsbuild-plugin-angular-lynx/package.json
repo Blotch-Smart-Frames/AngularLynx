@@ -53,7 +53,7 @@
   },
   "dependencies": {
     "@lynx-js/css-extract-webpack-plugin": "^0.11.3",
-    "@lynx-js/rsbuild-plugin": "^0.3.3",
+    "@lynx-js/rsbuild-plugin": "^0.4.0",
     "@lynx-js/runtime-wrapper-webpack-plugin": "^0.2.4",
     "@lynx-js/template-webpack-plugin": "^0.17.0",
     "@lynx-js/webpack-runtime-globals": "^0.0.10",

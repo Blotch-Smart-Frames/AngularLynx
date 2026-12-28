@@ -1,6 +1,8 @@
 package dev.angularlynx.shell
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -8,6 +10,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -59,6 +62,11 @@ import com.lynx.tasm.behavior.LynxContext
  * counter is a low-power sensor that counts in hardware. A subscription's
  * count is the counter less its value at the first reading after it began.
  *
+ * Android 9 and later send an app in the background no readings, and don't
+ * make up for them as it comes back: the count would stay the old one until
+ * the person's next step (issue #1711). So this registers again as an
+ * activity resumes ([refresh]), which brings the counter's current value.
+ *
  * Only an app whose angular.json sets `permissions.motion` declares
  * `ACTIVITY_RECOGNITION` and has this module: the generator deletes it, and
  * the lines between `MainActivity.kt`'s `// angular-lynx:pedometer`
@@ -70,10 +78,12 @@ class PedometerModule : LynxContextModule {
     // Lynx creates a module through whichever of its constructors it finds.
     constructor(context: LynxContext) : super(context) {
         host = null
+        watchLifecycle()
     }
 
     constructor(context: LynxContext, param: Any?) : super(context, param) {
         host = param as? PermissionHost
+        watchLifecycle()
     }
 
     private val host: PermissionHost?
@@ -145,15 +155,52 @@ class PedometerModule : LynxContextModule {
      */
     private val epochAtBootMs = System.currentTimeMillis() - SystemClock.elapsedRealtimeNanos() / 1_000_000.0
 
-    private val listener =
+    /**
+     * What's registered for the counter. A new one for each registration:
+     * Android sends the counter's current value to a listener it hasn't
+     * got yet, and nothing to one that registers a second time.
+     */
+    private var listener: SensorEventListener? = null
+
+    private fun newListener() =
         object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) = counted(event)
+            override fun onSensorChanged(event: SensorEvent) {
+                // An older reading can still be on its way to the listener
+                // [refresh] just replaced.
+                if (this === listener) counted(event)
+            }
 
             override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) = Unit
         }
 
+    private val lifecycle =
+        object : Application.ActivityLifecycleCallbacks {
+            // Whichever of the app's activities it is: one in front is
+            // enough for Android to send readings again.
+            override fun onActivityResumed(resumed: Activity) {
+                handler.post { refresh() }
+            }
+
+            override fun onActivityPaused(paused: Activity) = Unit
+
+            override fun onActivityCreated(created: Activity, state: Bundle?) = Unit
+
+            override fun onActivityStarted(started: Activity) = Unit
+
+            override fun onActivityStopped(stopped: Activity) = Unit
+
+            override fun onActivitySaveInstanceState(saved: Activity, state: Bundle) = Unit
+
+            override fun onActivityDestroyed(destroyed: Activity) = Unit
+        }
+
+    private fun watchLifecycle() {
+        (mLynxContext.applicationContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
+    }
+
     override fun destroy() {
         closed = true
+        (mLynxContext.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         // angular-lynx:step-history
         history.close()
         // /angular-lynx:step-history
@@ -209,7 +256,7 @@ class PedometerModule : LynxContextModule {
                         // registered.
                         watches[key] = Watch().apply { base = latest }
                         apply()
-                        if (registered) {
+                        if (listener != null) {
                             callback.invoke(JavaOnlyMap().apply { putDouble("since", System.currentTimeMillis().toDouble()) })
                         } else {
                             watches.remove(key)
@@ -244,21 +291,35 @@ class PedometerModule : LynxContextModule {
         // /angular-lynx:no-step-history
     }
 
-    /** Whether the listener is registered for the counter. */
-    private var registered = false
-
-    /** Registers the counter while a subscription counts, and only then. */
+    /** Registers for the counter while a subscription counts, and only then. */
     private fun apply() {
-        val sensor = counter ?: return
         val wanted = watches.isNotEmpty()
-        if (wanted == registered) return
+        if (wanted == (listener != null)) return
         if (wanted) {
-            registered = sensors.registerListener(listener, sensor, SensorManager.SENSOR_DELAY_NORMAL, handler)
+            listener = register()
         } else {
-            sensors.unregisterListener(listener, sensor)
-            registered = false
+            sensors.unregisterListener(listener)
+            listener = null
             latest = null
         }
+    }
+
+    /** A new listener registered for the counter, or null if Android refuses it. */
+    private fun register(): SensorEventListener? =
+        newListener().takeIf { sensors.registerListener(it, counter, SensorManager.SENSOR_DELAY_NORMAL, handler) }
+
+    /**
+     * Registers again while a subscription counts, for the counter's current
+     * value. The new listener goes on before the old one comes off, so the
+     * counter, which counts only while something is registered, never stops.
+     */
+    private fun refresh() {
+        val old = listener ?: return
+        listener = register() ?: return
+        sensors.unregisterListener(old)
+        // From before the app went away: a subscription that starts now
+        // counts from the value on its way, not from this one.
+        latest = null
     }
 
     private fun counted(event: SensorEvent) {

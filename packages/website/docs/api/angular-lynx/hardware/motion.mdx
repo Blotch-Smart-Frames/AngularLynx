@@ -289,7 +289,8 @@ type LynxStepCount = { steps: number; since: number; timestamp: number };
 Emits the steps the person takes, counted from when the subscription began.
 
 - **It emits `0` first,** once the phone starts counting, then each new count: every few seconds on iOS, with each step on Android.
-- **It keeps counting in the background.** The first count after the app comes back includes the steps taken meanwhile.
+- **On iOS it can stay at `0` as the person starts walking,** then jump: iOS reports the first few steps together.
+- **It keeps counting in the background.** The steps taken meanwhile arrive once the app comes back. iOS can send them as several counts at once, each with its own `timestamp`, so show the latest one rather than taking the first.
 - **Each subscription counts from its own start.** `since` is that time, and `timestamp` when the phone counted, both in milliseconds since the epoch.
 - **Subscribing asks for the permission** if the person hasn't been asked.
 - **It completes when the app is destroyed.** End the subscription with `takeUntilDestroyed()`, or read it with `toSignal()`.

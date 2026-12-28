@@ -21,7 +21,7 @@
     "@capacitor/core": "9.2.1",
     "@capacitor/ios": "9.2.1",
     "@capacitor/preferences": "9.0.3",
-    "@capacitor/status-bar": "9.0.3",
+    "@capacitor/status-bar": "9.0.4",
     "@ionic/angular": "9.1.2",
     "@tanstack/angular-query-experimental": "5.107.2",
     "ionicons": "8.1.1",

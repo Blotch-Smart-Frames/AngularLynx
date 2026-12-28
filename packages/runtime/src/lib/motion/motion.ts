@@ -725,13 +725,14 @@ export class LynxMotion {
   /**
    * Emits the steps the person takes, counted from when the subscription
    * began: `0` once the phone starts counting, then each time the count
-   * goes up, every few seconds on iOS and with each step on Android. iOS
-   * reports the first few steps of a walk together, so the count can stay
-   * at `0` before it jumps. It counts on with the app in the background,
-   * and the steps taken meanwhile arrive once the app comes back (on
-   * Android, while the phone hasn't restarted). iOS can send them as
-   * several counts at once, so the latest has them all, not the first.
-   * Each subscription counts from its own start.
+   * goes up, every few seconds on iOS and about once a second on Android
+   * while the person walks. iOS reports the first few steps of a walk
+   * together, so the count can stay at `0` before it jumps. It counts on
+   * with the app in the background, and the steps taken meanwhile arrive
+   * once the app comes back. On Android they come with the person's next
+   * step, while the phone hasn't restarted. iOS can send them as several
+   * counts at once, so the latest has them all, not the first. Each
+   * subscription counts from its own start.
    *
    * Subscribing asks the person for the permission first if they haven't
    * been asked (see {@link permission}). Errors with a {@link MotionError}:

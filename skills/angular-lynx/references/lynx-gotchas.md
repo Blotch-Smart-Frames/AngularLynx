@@ -515,7 +515,7 @@ It never asks the person for anything: for the weather where they are, read thei
 
 It takes a paid membership of the Apple Developer Program, on Android too:
 
-- **iOS 16 and later:** `"weather": true` in the `build` target's options, and WeatherKit ticked on the App ID, under both Capabilities and App Services. WeatherKit then decides where a day starts, whatever `timeZone` says.
+- **iOS 16 and later:** `"weather": true` in the `build` target's options, and WeatherKit ticked on the App ID, under both Capabilities and App Services. WeatherKit isn't given `timeZone`, so it changes nothing there.
 - **Android, iOS 15, and an iOS app without `weather`:** `provideWeatherToken(() => inject(MyServer).weatherToken())` in the app's own providers, whose function resolves with a JWT the app's server signs with a WeatherKit key and a Services ID. **Never put that key in the app**, and have the server check who's asking. The [Weather page](https://angularlynx.js.org/api/angular-lynx/device/weather#on-android) has a server to copy.
 
 Apple requires its name and a link wherever its weather is shown: put `<lynx-weather-attribution [forecast]="forecast" />` (import `LynxWeatherAttribution`) next to it, with a translated `label`. `forecast()` rejects with a `WeatherError`, whose `code` is `unavailable` (neither of the two is set up here, or the web preview, which Apple's web API turns away), `refused` (Apple turned the App ID or the token down, or, as developers report, the month's calls are used up), `network` or `failed`, or with the token function's own error. Under the testing library, `setWeather()` steers it.

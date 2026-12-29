@@ -207,7 +207,7 @@ Reads the weather at a place. It rejects with a [`WeatherError`](#weathererror),
 
 It throws a `RangeError` for a place that isn't on Earth, a time zone that isn't one, or more hours or days than there are.
 
-- **WeatherKit decides itself where a day starts.** So on iOS 16 and later with `"weather": true`, `timeZone` changes nothing. Give it anyway: it's checked everywhere, and the other phones use it.
+- **WeatherKit isn't given `timeZone`.** So on iOS 16 and later with `"weather": true`, it changes nothing. Give it anyway: it's checked everywhere, and the other phones use it.
 - **The place is rounded to two decimals** before it leaves the phone, at most 0.8 km away. That's near enough for the weather, and it doesn't say which house the person is in.
 - **It keeps the last eight places.** Another one takes the place of the one used longest ago.
 - **What you get is yours.** Changing it changes nobody else's.
@@ -241,7 +241,7 @@ It throws a `RangeError` for a place that isn't on Earth, a time zone that isn't
 
 | Field                 | Type               | Description                                                                   |
 | --------------------- | ------------------ | ----------------------------------------------------------------------------- |
-| `date`                | `Date`             | The day's start: in `timeZone`, or where WeatherKit puts it                   |
+| `date`                | `Date`             | The day's start, as Apple sent it. Only its web API gets `timeZone`           |
 | `condition`           | `WeatherCondition` | What most of it is like                                                       |
 | `high`, `low`         | `number`           | The highest and lowest temperature, in °C                                     |
 | `precipitationChance` | `number`           | How likely rain or snow is, from 0 to 1                                       |

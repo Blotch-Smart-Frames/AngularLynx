@@ -2,8 +2,8 @@
  * Where {@link LynxWeather.forecast} looks: a place on Earth, and its time
  * zone, which says where its days start.
  *
- * Only Apple's web API takes the time zone. WeatherKit, which an iOS app with
- * angular.json's `weather` asks from iOS 16, decides itself where a day starts.
+ * Only Apple's web API is given the time zone. WeatherKit, which an iOS app
+ * with angular.json's `weather` asks from iOS 16, isn't.
  */
 export type WeatherPlace = {
   /** Degrees north, from -90 to 90. */
@@ -97,8 +97,8 @@ export type WeatherHour = WeatherNow & {
 /** The weather on one day. */
 export type WeatherDay = {
   /**
-   * The day's start: in the `timeZone` of the {@link WeatherPlace}, or where
-   * WeatherKit puts it.
+   * The day's start, as Apple sent it. Only its web API is given the
+   * `timeZone` of the {@link WeatherPlace}.
    */
   readonly date: Date;
   /** What most of it is like. */

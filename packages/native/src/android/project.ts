@@ -25,7 +25,11 @@ import {
   NativeConfigError,
   shortcutIdentifier,
 } from '../options.ts';
-import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
+import {
+  type AndroidPermission,
+  PERMISSION_MAP,
+  PHOTOS_ANDROID_PERMISSIONS,
+} from '../permissions.ts';
 import { readPngSize } from '../png.ts';
 import {
   ANDROID_PLUGIN_DEPENDENCIES_FILE,
@@ -94,7 +98,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
  * `permissions.contacts`, the module that says what's playing and its
- * notification listener only in one with `permissions.nowPlaying`, the motion
+ * notification listener only in one with `permissions.nowPlaying`, the photo
+ * albums module only in one with `permissions.photos.android`, the motion
  * module only in one with `motion` (its
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the audio
@@ -494,6 +499,19 @@ export const androidGenerator: PlatformGenerator = {
         'now-playing',
       );
     }
+    // Reading the photo library is only for an app that asks for it on
+    // Android (`permissions.photos.android`, which also declares the photo
+    // permissions): the module, what it reads MediaStore with and
+    // MainActivity's lines that register it (`// angular-lynx:photo-albums`).
+    // The reason alone turns it on only on iOS, and the image picker stays,
+    // since picking needs no permission.
+    if (!app.photosOnAndroid) {
+      removeTemplateFiles(dir, ANDROID_PHOTO_ALBUMS_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'photo-albums',
+      );
+    }
     // As on iOS, the geolocation module is only for an app that says why it
     // finds the phone (`permissions.location`, which also declares the
     // location permissions): the module and MainActivity's lines that
@@ -784,6 +802,16 @@ export const nowPlayingEntries = (app: ResolvedApp): string =>
         '</service>',
       ].join('\n')
     : '';
+
+/**
+ * The module behind `LynxPhotoAlbums` and what it reads the photos with,
+ * which only `permissions.photos.android` keeps. `ScaledJpeg.kt`, which it
+ * shares with the image picker, is in every app.
+ */
+export const ANDROID_PHOTO_ALBUMS_SOURCES = [
+  `${SHELL_SOURCES}/PhotoAlbumsModule.kt`,
+  `${SHELL_SOURCES}/PhotoStore.kt`,
+] as const;
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;
@@ -1265,6 +1293,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
   return [
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
+      ...(app.photosOnAndroid ? PHOTOS_ANDROID_PERMISSIONS : []),
       ...wifiPermissions(app),
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),

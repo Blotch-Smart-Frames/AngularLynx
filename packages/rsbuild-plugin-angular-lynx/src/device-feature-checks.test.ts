@@ -11,6 +11,7 @@ import path from 'node:path';
 import * as ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  type App,
   applyDeviceFeatureChecks,
   checkedApps,
   EJECT_MARKER,
@@ -631,15 +632,6 @@ export const uses = ${name};`,
     expect(appleMusic).toContain(
       '"permissions": { "appleMusic": "Shows the song you are playing" }',
     );
-    const [photoAlbums] = deviceFeatureCheckMessages(
-      [usage('LynxPhotoAlbums')],
-      {},
-      '/app',
-    );
-    expect(photoAlbums).toContain('so the iOS app leaves out its native code');
-    expect(photoAlbums).toContain(
-      '"permissions": { "photos": "Shows the album you choose" }',
-    );
     const [reminders] = deviceFeatureCheckMessages(
       [usage('LynxReminders')],
       {},
@@ -682,6 +674,61 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read the photos, until the app decides', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxPhotoAlbums'
+        ? [
+            {
+              rule: index,
+              label: 'LynxPhotoAlbums',
+              files: ['/app/src/app/app.ts'],
+            },
+          ]
+        : [],
+    );
+    const messages = (photos?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { photos } },
+        '/app',
+        apps,
+      );
+    const fix =
+      '"permissions": { "photos": { "reason": "Shows the album you choose", "android": true } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining('no permissions.photos, so the iOS and Android'),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    // The reason alone is for iOS.
+    for (const photos of ['Albums', { reason: 'Albums' }]) {
+      expect(messages(photos)).toEqual([
+        expect.stringContaining(
+          'no permissions.photos.android, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(photos)[0]).toContain(fix);
+      expect(messages(photos)[0]).toContain('"android": false leaves them out');
+    }
+    for (const android of [true, false]) {
+      expect(messages({ reason: 'Albums', android })).toEqual([]);
+    }
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask for the photos too.
+    expect(messages(undefined, ['ios'])).toEqual([
+      expect.stringContaining('no permissions.photos, so the iOS app leaves'),
+    ]);
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain(
+      'add "permissions": { "photos": "Shows the album you choose" } to',
+    );
+    expect(onIos).not.toMatch(/"android"|Google Play/);
+    expect(messages('Albums', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says nothing about the apps the build options no longer decide', () => {

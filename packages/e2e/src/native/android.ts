@@ -12,7 +12,7 @@ import {
   stop,
 } from '../process.ts';
 import { HTTP_DATA } from '../static-server.ts';
-import { retryAdbForkFailure } from './adb.ts';
+import { photoPermissions, retryAdbForkFailure } from './adb.ts';
 import { watchAnrDialogs } from './anr-dialogs.ts';
 import { checkBackgroundRefresh } from './background-refresh.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
@@ -122,6 +122,15 @@ export const runOnAndroidEmulator = async ({
       'android.permission.READ_CALENDAR',
       'android.permission.WRITE_CALENDAR',
     ]) {
+      await adb(['shell', 'pm', 'revoke', appId, permission]);
+    }
+    // And the photos', so photo-albums.yaml sees LynxPhotoAlbums ask.
+    const { output: sdk } = await adb([
+      'shell',
+      'getprop',
+      'ro.build.version.sdk',
+    ]);
+    for (const permission of photoPermissions(sdk)) {
       await adb(['shell', 'pm', 'revoke', appId, permission]);
     }
   }

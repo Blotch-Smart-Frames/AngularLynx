@@ -348,8 +348,8 @@ def wait_for_load(max_load):
 
 def launch(device, watcher, package, activity, seconds, memory_after, on_start, screen="", drawn_within=0):
     """Launches the app once from a stopped process, on the screen if one is
-    named, and returns what it measured. The app is stopped again at the end. on_start is called once
-    the app has started, even if what follows fails."""
+    named, and returns what it measured. The app is stopped again at the end.
+    on_start is called once the app has started, even if what follows fails."""
     # Before every launch, so one without a screen never opens on the last's.
     device.open_on(screen)
     since = watcher.mark()

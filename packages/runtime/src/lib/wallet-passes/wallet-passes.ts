@@ -83,7 +83,13 @@ export type WalletPassResult = 'added' | 'canceled';
  */
 export type WalletPassErrorCode = 'unavailable' | 'busy' | 'invalid' | 'failed';
 
-/** The error {@link LynxWalletPasses.add} rejects with. */
+/**
+ * The error {@link LynxWalletPasses.add} rejects with. Its message is for
+ * whoever makes the pass: don't log it in production, or show it to people.
+ * On Android it can hold Google's own reason, which could quote what Google
+ * read from the pass, such as a name or a card number. The code is safe to
+ * log.
+ */
 export class WalletPassError extends Error {
   constructor(
     readonly code: WalletPassErrorCode,

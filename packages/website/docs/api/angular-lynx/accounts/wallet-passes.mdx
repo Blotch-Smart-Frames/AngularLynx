@@ -179,7 +179,9 @@ It rejects with whatever your source threw, such as a server that couldn't be re
 | `invalid`     | What your server gave isn't a pass: a file iOS can't read or whose signature is wrong, text that isn't a signed token, or something too big. No sheet opened |
 | `failed`      | The sheet couldn't open, or the wallet refused the pass                                                                                                      |
 
-The message says why, for you rather than the person. On Android it can end with Google's own text. AngularLynx takes the token out of that, and never logs one, but Google could still quote something from the pass. Think before you send it to a log service.
+The message says why, to help you fix the pass while you develop.
+
+**Don't log the message in production, or show it to people.** On Android it can hold Google's own reason, which could quote what Google read from the pass, such as a name or a card number. AngularLynx takes the token out of it, but can't tell what else is private. `code` is safe to log.
 
 - **A broken token is `invalid` only if it isn't a JWT at all.** Google checks the rest. A wrong signature, a class that doesn't exist or an app it doesn't know is `failed`, with Google's reason when it gives one.
 - **iOS says little about a bad `.pkpass`.** Connect the iPhone and open the Console app on your Mac: PassKit writes there what's wrong with it.

@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import {
   LYNX_ELEMENTS,
+  LynxNativeModule,
   LynxWalletPasses,
   WalletPassError,
 } from '@blotch/angular-lynx';
@@ -9,13 +10,17 @@ import {
  * LynxWalletPasses and the platform's `<add-to-wallet-button>`, which the app
  * has because the harness turns on angular.json's `walletPasses`.
  *
- * "Passes" shows what canAdd() found: `yes` or `no` once the shell's module
- * has answered, and never `…`. "Taps" counts what the button sent, which must
- * be one for one press. Each press offers a pass no server signed, a file
- * that isn't a `.pkpass` and text that isn't a token, and "Pass" shows how
- * that ended: `invalid`, from PassKit itself on iOS, or `unavailable` where
- * canAdd() is false, as on an emulator without Google Wallet. No sheet opens
- * either way: CI has no pass a company signed, and no Google Account.
+ * "Passes" shows what canAdd() found. It's `no` without the native module as
+ * well as on an emulator without Google Wallet, so "module" shows whether the
+ * module itself answers: `here`, or `missing`. "Taps" counts what the button
+ * sent, which must be one for one press.
+ *
+ * Each press offers something that isn't a pass, and "Pass" shows how that
+ * ended: `unavailable` where canAdd() is false, and `invalid` elsewhere. On
+ * iOS that's PassKit's answer about the file. On Android it's the runtime's,
+ * which sees that the text isn't a token and never calls the shell, so an
+ * emulator with Google Wallet opens no sheet that would wait for a person. A
+ * text that looked like a token would open one: only Google can check it.
  *
  * It covers the screen, like fonts.ts, and is opened from the places page's
  * "Open passes". The button is far enough from the top for a tap to miss the
@@ -28,7 +33,7 @@ import {
     <view
       style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999; display: flex; flex-direction: column; background-color: white; padding-top: calc(env(safe-area-inset-top) + 16px); padding-left: 16px; padding-right: 16px;"
     >
-      <text flatten="false">Passes: {{ passes() }}</text>
+      <text flatten="false">Passes: {{ passes() }}, module {{ module() }}</text>
       <text flatten="false" style="margin-top: 8px;">Taps: {{ taps() }}</text>
       <text flatten="false" style="margin-top: 8px;">Pass: {{ pass() }}</text>
       <add-to-wallet-button
@@ -44,6 +49,7 @@ import {
 export class WalletPassesRoute {
   readonly #wallet = inject(LynxWalletPasses);
   readonly passes = signal('…');
+  readonly module = signal('…');
   readonly taps = signal(0);
   readonly pass = signal('tap');
 
@@ -51,6 +57,12 @@ export class WalletPassesRoute {
     void this.#wallet
       .canAdd()
       .then((canAdd) => this.passes.set(canAdd ? 'yes' : 'no'));
+    const module = inject(LynxNativeModule).getNativeModule(
+      'AngularLynxWalletPasses',
+    ) as { availability(done: () => void): Promise<unknown> } | undefined;
+    module
+      ?.availability(() => this.module.set('here'))
+      .catch(() => this.module.set('missing'));
   }
 
   offer(): void {

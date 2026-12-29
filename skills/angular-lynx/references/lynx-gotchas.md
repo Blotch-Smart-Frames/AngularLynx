@@ -399,6 +399,7 @@ async add() {
 - **The server signs both passes.** Never put Apple's certificate or Google's service account key in the app: anyone can unpack it and make passes in the app's name.
 - **Give both functions, and don't check the platform.** `add()` calls only the one for this phone, and shows nothing while it runs, so say that you're working.
 - **`add()` rejects with what the function threw,** or a `WalletPassError`: `unavailable`, `busy`, `invalid` (not a pass, or too big; no sheet opened) or `failed` (the wallet refused it: the message has Google's reason).
+- **Don't log the error's message in production, or show it to people:** Google's reason could quote what it read from the pass, such as a name or a card number. Log `code`.
 - **There's no asking whether the wallet has the pass:** remember `added` yourself. On iOS `added` also covers a person who had it already.
 - **Google Wallet needs setting up before anyone can add a pass:** the app's package name and signing SHA-1 in the Google Pay & Wallet Console, and publishing access. Until Google grants it, only the console's admins, developers and test accounts can add passes, which say "[TEST ONLY]".
 

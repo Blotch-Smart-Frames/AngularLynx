@@ -145,6 +145,9 @@ describe('LynxWalletPasses', () => {
   describe('what it refuses', () => {
     it.each([
       ['a web page', '<html> not found </html>'],
+      // What the E2E app offers: past this check, Google's sheet would open
+      // on the emulator and wait for a person.
+      ['plain words', 'not a token'],
       ['the unsigned JSON', '{"iss":"a@b.c"}'],
       ['a token without a signature', 'header.the_pass-1.'],
       ['another link', `https://example.com/${TOKEN}`],

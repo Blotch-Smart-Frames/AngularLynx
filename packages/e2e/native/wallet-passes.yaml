@@ -1,14 +1,18 @@
 # Layer 6, the app's own builds only: the platform's "Add to Wallet" button,
 # <add-to-wallet-button>, and LynxWalletPasses behind it. The harness sets
-# angular.json's walletPasses, so the shells have both. The flow finds the
-# button by the name the company gave it, so the shell registered the real one
-# (the runtime draws none of its own), and one press must send the app one tap.
+# angular.json's walletPasses, so the shells have both.
 #
-# Nothing here is a pass a company signed, so what a press offers isn't one,
-# and add() must say so without ending the app: on iOS that's PassKit's own
-# answer. An emulator without Google Wallet answers unavailable instead. No
-# sheet opens, as adding a real pass needs an Apple or a Google developer
-# account.
+# "module here" proves the shell registered the module and that it answers,
+# since without it the line says "module missing". The flow finds the button by
+# the name the company gave it, so the shell registered the real one (the
+# runtime draws none of its own), and one press must send the app one tap.
+#
+# What a press offers isn't a pass, and add() must say so without ending the
+# app. Where the phone has a wallet that's "invalid": PassKit's own answer on
+# iOS, and the runtime's on Android, which never hands Google a text that isn't
+# a token. An emulator without Google Wallet says "Passes: no" and
+# "unavailable" instead. No sheet opens in any of these, so nothing waits for a
+# person. Adding a real pass needs an Apple or a Google developer account.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -17,8 +21,12 @@ appId: ${APP_ID}
 - tapOn: Open places
 - tapOn: Open passes
 - extendedWaitUntil:
-    visible: 'Passes: (yes|no)'
+    visible: 'Passes: \w+, module \w+'
     timeout: 30000
+    label: Wait for the wallet to answer
+- assertVisible:
+    text: 'Passes: (yes|no), module here'
+    label: 'canAdd() asked the wallet ("module missing" means the shell has no wallet module)'
 - takeScreenshot: wallet-passes
 - tapOn:
     text: 'Add to (Apple|Google) Wallet'
@@ -27,9 +35,22 @@ appId: ${APP_ID}
     visible: 'Pass: (invalid|unavailable)'
     timeout: 30000
 - assertVisible: 'Taps: 1'
+# The two answers agree: "invalid" with a wallet, "unavailable" without one.
+- extendedWaitUntil:
+    visible: 'Passes: yes, module here|Passes: no, module here'
+    timeout: 10000
+- runFlow:
+    when:
+      visible: 'Passes: yes, module here'
+    commands:
+      - assertVisible: 'Pass: invalid'
+- runFlow:
+    when:
+      visible: 'Passes: no, module here'
+    commands:
+      - assertVisible: 'Pass: unavailable'
 - runFlow:
     when:
       platform: iOS
     commands:
-      - assertVisible: 'Passes: yes'
-      - assertVisible: 'Pass: invalid'
+      - assertVisible: 'Passes: yes, module here'

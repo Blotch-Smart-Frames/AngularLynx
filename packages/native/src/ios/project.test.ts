@@ -1831,6 +1831,14 @@ describe('iosGenerator', () => {
       ],
       asks: true,
     });
+    // What Android reads changes nothing on iOS.
+    expect(
+      generate({
+        permissions: {
+          reminders: { reason: 'Shows your reminders', googleTasks: true },
+        },
+      }),
+    ).toEqual(generate({ permissions: { reminders: 'Shows your reminders' } }));
     expect(generate({})).toEqual({ module: false, reasons: [], asks: false });
     // LynxViewController finds the module by this name when it's there.
     const name = 'AngularLynxRemindersModule';

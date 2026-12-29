@@ -341,15 +341,21 @@ describe('renderEjectedProject', () => {
     expect(render('android', undefined, onBoth).has(android)).toBe(true);
   });
 
-  // Android has no reminders of the system's own, so its shell has no module.
-  it('has the reminders module only when the app sets permissions.reminders', () => {
-    const module = 'App/RemindersModule.swift';
-    expect(render('ios').has(module)).toBe(false);
-    expect(
-      render('ios', undefined, {
-        permissions: { reminders: 'Shows what is due' },
-      }).has(module),
-    ).toBe(true);
+  it('has the reminders module only when the app sets permissions.reminders, and on Android with googleTasks', () => {
+    const ios = 'App/RemindersModule.swift';
+    const android = `${ANDROID_SHELL_SOURCES}/RemindersModule.kt`;
+    const reason = 'Shows what is due';
+    for (const [reminders, onIos, onAndroid] of [
+      [undefined, false, false],
+      [reason, true, false],
+      [{ reason, googleTasks: true }, true, true],
+    ] as const) {
+      const options = reminders && { permissions: { reminders } };
+      expect(render('ios', undefined, options).has(ios)).toBe(onIos);
+      expect(render('android', undefined, options).has(android)).toBe(
+        onAndroid,
+      );
+    }
   });
 
   // HealthKit is iOS's alone, so Android's shell has no module.

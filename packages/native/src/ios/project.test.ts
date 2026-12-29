@@ -1552,6 +1552,21 @@ describe('iosGenerator', () => {
     expect(shell('XElementRegistry.swift')).toContain('"AngularLynxPayButton"');
   });
 
+  // Neither shows in a build: without the first the button is dead to a touch,
+  // and without the second one the app has turned off still pays.
+  it("sends the pay button's tap from the button itself, once, and only where Lynx would", () => {
+    const swift = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/PayButton.swift'),
+      'utf8',
+    );
+    expect(swift.match(/\.addAction\(.*/g)).toEqual([
+      '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
+    ]);
+    expect(swift).toMatch(
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(at: middle\), /s,
+    );
+  });
+
   it('refuses to build for iOS with pay but no merchant ID', () => {
     expect(() =>
       infoPlistEntries(

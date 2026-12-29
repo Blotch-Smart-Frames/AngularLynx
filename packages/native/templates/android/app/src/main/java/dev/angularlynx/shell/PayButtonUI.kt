@@ -152,19 +152,6 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
         )
     }
 
-    /**
-     * Whether Lynx would give the element a touch: neither it nor an element
-     * around it has `user-interaction-enabled` off. Only Lynx knows of that
-     * attribute, so TalkBack and a keyboard press Google's button all the same.
-     *
-     * What's shown apart from the page gets its touches without asking the
-     * elements around it, and `<overlay>` always says that it takes none.
-     */
-    private fun takesTouches(): Boolean =
-        generateSequence<LynxBaseUI>(this) { it.parentBaseUI }
-            .takeWhile { !it.isOverlay && (it as? HostElementUI)?.isShowingChildrenElsewhere != true }
-            .all { it.isUserInteractionEnabled }
-
     companion object {
         /** Registers the element under `pay-button`, which Lynx's core doesn't have. */
         fun behavior(): Behavior = object : Behavior("pay-button") {
@@ -227,6 +214,19 @@ internal fun logoButton(context: Context, theme: Int, corners: Int?): View {
         corners?.let { (background.mutate() as? GradientDrawable)?.cornerRadius = it.toFloat() }
     }
 }
+
+/**
+ * Whether Lynx would give the element a touch: neither it nor an element around
+ * it has `user-interaction-enabled` off. Only Lynx knows of that attribute, so
+ * TalkBack and a keyboard press a native button in it all the same.
+ *
+ * What's shown apart from the page gets its touches without asking the elements
+ * around it, and `<overlay>` always says that it takes none.
+ */
+internal fun LynxBaseUI.takesTouches(): Boolean =
+    generateSequence(this) { it.parentBaseUI }
+        .takeWhile { !it.isOverlay && (it as? HostElementUI)?.isShowingChildrenElsewhere != true }
+        .all { it.isUserInteractionEnabled }
 
 /** Whether a touch presses a button of this size: a finger is down, and still on it. */
 internal fun isPressing(action: Int, x: Float, y: Float, width: Int, height: Int): Boolean =

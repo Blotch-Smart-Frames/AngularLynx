@@ -1390,6 +1390,20 @@ describe('androidGenerator', () => {
     expect(read(manifest)).not.toContain('wallet');
   });
 
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would still pay.
+  it("sends the pay button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
   it('refuses to build for Android with pay but no Google Pay settings', () => {
     expect(() =>
       androidGenerator.configure(

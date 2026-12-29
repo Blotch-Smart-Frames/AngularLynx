@@ -216,6 +216,9 @@ describe('changes in specs', () => {
     setHealthRefused([]);
     await settle();
     expect(next).toHaveBeenCalledTimes(2);
+    setHealthRefused(['sleep']);
+    await settle();
+    expect(next).toHaveBeenCalledTimes(3);
     // They've still been asked about it.
     await expect(health.permission(['steps'])).resolves.toBe('asked');
   });

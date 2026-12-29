@@ -116,6 +116,8 @@ SCREEN_PROPERTY = "debug.bench.screen"
 # Android's limit on a property's value.
 MAX_PROPERTY = 91
 MOUNT_START = "MountStart"
+# How long the app's own fully drawn line may come after the system's.
+APP_LINE_SECONDS = 2
 
 
 def find_adb():
@@ -279,6 +281,7 @@ class FullyDrawnWatcher:
             if shell:
                 with self.condition:
                     self.marks.append((shell.group(1), shell.group(2), int(shell.group(3))))
+                    self.condition.notify_all()
                 continue
             match = FULLY_DRAWN.search(line)
             if match:
@@ -305,10 +308,18 @@ class FullyDrawnWatcher:
                     return None
                 self.condition.wait(remaining)
 
-    def shell_marks(self, since):
-        """The shell's marks after `since`."""
+    def mount_ms(self, pid, since, deadline):
+        """mount_ms() of the process's marks after `since`, waiting until the
+        monotonic `deadline` for a screen that has started to be drawn: the
+        app's own line can come after the system's."""
         with self.condition:
-            return list(self.marks[since[1]:])
+            while True:
+                marks = self.marks[since[1]:]
+                found = mount_ms(marks, pid)
+                remaining = deadline - time.monotonic()
+                if found or remaining <= 0 or not any(p == pid and name == MOUNT_START for p, name, _ in marks):
+                    return found
+                self.condition.wait(remaining)
 
     def close(self):
         self.process.terminate()
@@ -322,6 +333,16 @@ def run_order(apps, run):
         turn = (run - 1) // 2 % len(apps)
         apps = apps[turn:] + apps[:turn]
     return list(apps) if run % 2 else list(reversed(apps))
+
+
+def drop_cut_row(path):
+    """Takes a CSV's last line out if the session was stopped while writing
+    it: a whole one ends in a line break. The launch is then made again, and
+    the next row doesn't join onto what was left of this one."""
+    if not os.path.exists(path):
+        return
+    with open(path, "rb+") as rows:
+        rows.truncate(rows.read().rfind(b"\n") + 1)
 
 
 def recorded_launches(path):
@@ -348,8 +369,8 @@ def wait_for_load(max_load):
 
 def launch(device, watcher, package, activity, seconds, memory_after, on_start, screen="", drawn_within=0):
     """Launches the app once from a stopped process, on the screen if one is
-    named, and returns what it measured. The app is stopped again at the end. on_start is called once
-    the app has started, even if what follows fails."""
+    named, and returns what it measured. The app is stopped again at the end.
+    on_start is called once the app has started, even if what follows fails."""
     # Before every launch, so one without a screen never opens on the last's.
     device.open_on(screen)
     since = watcher.mark()
@@ -375,10 +396,12 @@ def launch(device, watcher, package, activity, seconds, memory_after, on_start, 
     rest = started + seconds - time.monotonic()
     if rest > 0:
         time.sleep(rest)
-    # After the rest of the launch, by when the shell's lines have long
-    # arrived: the app logs them as it calls, before the system's line.
+    # After the rest of the launch, by when the app's lines have long arrived.
+    # Not in one that ran on until it was drawn: the app logs its own line
+    # after its call, which logs the system's, so that one gets a moment more.
     # The process ID from the memory reading, which dumpsys gives with it.
-    mount = mount_ms(watcher.shell_marks(since), memory[2] if memory else None)
+    drawn_line = time.monotonic() + (APP_LINE_SECONDS if fully_drawn is not None else 0)
+    mount = watcher.mount_ms(memory[2] if memory else None, since, drawn_line)
     device.shell("am", "force-stop", package)
     kb = lambda value: f"{value / 1024:.1f}" if value else ""
     return {
@@ -445,6 +468,8 @@ def main():
         parser.error(f"--screen names no --app: {', '.join(sorted(unknown))}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    if args.resume:
+        drop_cut_row(args.out)
     new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
     if not new_file:
         # Rows go by FIELDS' order, so a CSV from a version of the harness

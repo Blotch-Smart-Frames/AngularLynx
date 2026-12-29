@@ -137,19 +137,22 @@ Android tells an app about the other apps' players only once the person turns on
 
 ### Tell the person first
 
-Your app does none of what Android's warning says. So say in the app what you do read, and why, right before you call `requestPermission()`.
+Your app does none of what Android's warning says. So before you call `requestPermission()`, which opens Settings, say in the app why it asks for notification access, and that it reads only what's playing.
 
-Google Play has rules for this too. As of December 2026, no Play policy page names notification access and there's no declaration form for it, but the general ones apply:
+### Check Google Play's policies
 
-- **[Permissions](https://support.google.com/googleplay/android-developer/answer/9888170):** ask only for what a feature people can see in the app needs, and don't use it for anything else.
-- **[User data](https://support.google.com/googleplay/android-developer/answer/10144311):** when people wouldn't expect it, say in the app what you read, how you use it and who gets it, and let them agree, before Android asks.
-- **[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469):** what's playing counts as collected data once you send it off the phone. Data that stays on the phone needn't be declared.
+We found no Google Play rule that names notification access, as of December 2026. That doesn't mean Google Play allows it in every app: its general rules apply, and it reviews each app.
 
-Check them again before you publish, since Google changes them.
+Before you publish:
+
+- **Read the [permissions policy](https://support.google.com/googleplay/android-developer/answer/9888170).** Ask only for what a feature people can see in the app needs, and don't use it for anything else.
+- **Read the [user data policy](https://support.google.com/googleplay/android-developer/answer/10144311).** When people may not expect it, the app has to say what it reads, how you use it and who gets it, and let them agree first.
+- **Declare what you send off the phone** in the [Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469). Data that stays on the phone needn't be declared.
+- **Open Play Console's [App content page](https://support.google.com/googleplay/android-developer/answer/9859455)** once you've uploaded the app. It lists the declarations Google wants for it.
 
 ### Test an APK
 
-Android 13 and later block notification access for an app installed from a downloaded file, and Settings says it's a restricted setting. The tester opens the app's page in Settings, taps the menu, then **Allow restricted settings** ([Google's steps](https://support.google.com/android/answer/12623953)). An app from Google Play isn't blocked.
+Android 13 and later block notification access for an app installed from a downloaded file, and Settings says it's a restricted setting. The tester opens the app's page in Settings, taps the menu, then **Allow restricted settings** ([Google's steps](https://support.google.com/android/answer/12623953)). An app installed from Google Play doesn't have this step.
 
 ## API
 

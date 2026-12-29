@@ -410,7 +410,8 @@ Add `"permissions": { "nowPlaying": "<reason>" }` to the `build` target's option
 
 - **Android reads any app** (YouTube Music, Spotify, a podcast), the one that's playing before one that's paused. **iOS reads Apple's Music app alone,** so `current()` is `null` while Spotify plays there. Neither includes what the app itself plays.
 - **The reads never ask,** unlike `LynxAppleMusic`'s: they reject with a `NowPlayingError` whose `code` is `permission-denied` until `requestPermission()` resolves `granted`. Call it from a button: iOS shows a prompt once, and Android opens the app's notification access in Settings each time, and resolves once the person comes back.
-- **Say in the app what it reads, before asking.** Android warns that the app can read all notifications. It gets none: its listener has no code that reads them. Google Play's user data policy asks for that disclosure too.
+- **Say in the app why it asks, and that it reads only what's playing, before asking.** Android warns that the app can read all notifications. It gets none: its listener has no code that reads them.
+- **Check Google Play's policies before publishing.** No rule naming notification access was found as of December 2026, which doesn't mean Google Play allows it. Its permissions and user data policies apply. Declare what's sent off the phone in the Data safety form, and look at Play Console's App content page after uploading.
 - **`permissions.appleMusic` is enough on iOS,** but not on Android, where only `nowPlaying` adds the notification listener.
 - **An APK installed from a downloaded file** can't get the access on Android 13 and later until the person taps **Allow restricted settings** in the app's page in Settings.
 

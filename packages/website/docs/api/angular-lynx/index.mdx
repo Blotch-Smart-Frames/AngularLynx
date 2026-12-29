@@ -135,22 +135,23 @@ import {
 
 The phone's settings and state.
 
-| Export                                                                                                     | Kind                     | Reference                                                         |
-| ---------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
-| `LynxTheme`, `provideColorScheme`                                                                          | Service, function        | [Theme](/api/angular-lynx/device/theme)                           |
-| `LynxColorScheme`, `LynxAppearance`                                                                        | Types                    | [Theme](/api/angular-lynx/device/theme#types)                     |
-| `DYNAMIC_COLOR_ROLES`, `DynamicColors`, `DynamicColorScheme`, `DynamicColorRole`                           | Constant, types          | [Theme](/api/angular-lynx/device/theme#types)                     |
-| `LynxSafeArea`                                                                                             | Service                  | [Safe area](/api/angular-lynx/device/safe-area)                   |
-| `SAFE_AREA_INSET_TOP`, `SAFE_AREA_INSET_BOTTOM`, `SAFE_AREA_INSET_LEFT`, `SAFE_AREA_INSET_RIGHT`           | Constants                | [Safe area](/api/angular-lynx/device/safe-area)                   |
-| `LynxViewport`, `ViewportOrientation`                                                                      | Service, type            | [Viewport](/api/angular-lynx/device/viewport)                     |
-| `LynxKeyboard`                                                                                             | Service                  | [Keyboard](/api/angular-lynx/device/keyboard)                     |
-| `LynxLocale`                                                                                               | Service                  | [Locale](/api/angular-lynx/device/locale)                         |
-| `LynxSystemInfo`, `PlatformType`                                                                           | Service, type            | [System info](/api/angular-lynx/device/system-info)               |
-| `LynxAppState`, `LynxAppStateValue`                                                                        | Service, type            | [App state](/api/angular-lynx/device/app-state)                   |
-| `LynxBackgroundRefresh`, `provideBackgroundRefresh`, `BackgroundRefreshStatus`, `BackgroundRefreshOptions` | Service, function, types | [Background refresh](/api/angular-lynx/device/background-refresh) |
-| `LynxNetwork`                                                                                              | Service                  | [Network](/api/angular-lynx/device/network)                       |
-| `LynxClipboard`, `ClipboardError`, `ClipboardErrorCode`                                                    | Service, class, type     | [Clipboard](/api/angular-lynx/device/clipboard)                   |
-| `LynxHaptics`, `HapticImpactStyle`, `HapticNotificationType`                                               | Service, types           | [Haptics](/api/angular-lynx/device/haptics)                       |
+| Export                                                                                                                                                  | Kind                     | Reference                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ----------------------------------------------------------------- |
+| `LynxTheme`, `provideColorScheme`                                                                                                                       | Service, function        | [Theme](/api/angular-lynx/device/theme)                           |
+| `LynxColorScheme`, `LynxAppearance`                                                                                                                     | Types                    | [Theme](/api/angular-lynx/device/theme#types)                     |
+| `DYNAMIC_COLOR_ROLES`, `DynamicColors`, `DynamicColorScheme`, `DynamicColorRole`                                                                        | Constant, types          | [Theme](/api/angular-lynx/device/theme#types)                     |
+| `LynxSafeArea`                                                                                                                                          | Service                  | [Safe area](/api/angular-lynx/device/safe-area)                   |
+| `SAFE_AREA_INSET_TOP`, `SAFE_AREA_INSET_BOTTOM`, `SAFE_AREA_INSET_LEFT`, `SAFE_AREA_INSET_RIGHT`                                                        | Constants                | [Safe area](/api/angular-lynx/device/safe-area)                   |
+| `LynxViewport`, `ViewportOrientation`                                                                                                                   | Service, type            | [Viewport](/api/angular-lynx/device/viewport)                     |
+| `LynxKeyboard`                                                                                                                                          | Service                  | [Keyboard](/api/angular-lynx/device/keyboard)                     |
+| `LynxLocale`                                                                                                                                            | Service                  | [Locale](/api/angular-lynx/device/locale)                         |
+| `LynxSystemInfo`, `PlatformType`                                                                                                                        | Service, type            | [System info](/api/angular-lynx/device/system-info)               |
+| `LynxAppState`, `LynxAppStateValue`                                                                                                                     | Service, type            | [App state](/api/angular-lynx/device/app-state)                   |
+| `LynxBackgroundRefresh`, `provideBackgroundRefresh`, `BackgroundRefreshStatus`, `BackgroundRefreshOptions`                                              | Service, function, types | [Background refresh](/api/angular-lynx/device/background-refresh) |
+| `LynxWatchApp`, `WatchAppError`, `WatchAppErrorCode`, `WatchAppStatus`, `WatchMessage`, `WatchMessageHandler`, `WatchValue`, `WatchJson`, `WatchAnswer` | Service, class, types    | [Watch app](/api/angular-lynx/device/watch-app)                   |
+| `LynxNetwork`                                                                                                                                           | Service                  | [Network](/api/angular-lynx/device/network)                       |
+| `LynxClipboard`, `ClipboardError`, `ClipboardErrorCode`                                                                                                 | Service, class, type     | [Clipboard](/api/angular-lynx/device/clipboard)                   |
+| `LynxHaptics`, `HapticImpactStyle`, `HapticNotificationType`                                                                                            | Service, types           | [Haptics](/api/angular-lynx/device/haptics)                       |
 
 ## Hardware
 
@@ -172,7 +173,7 @@ The phone's sensors, radios and camera. Each needs a setting in angular.json: se
 
 ## Media
 
-Photos, files, contacts, the calendar, reminders, music, Health data and the home.
+Photos, files, contacts, the calendar, reminders, music, health data and the home.
 
 | Export                                                                                                                                                                                                                      | Kind                            | Reference                                              |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
@@ -184,6 +185,7 @@ Photos, files, contacts, the calendar, reminders, music, Health data and the hom
 | `LynxCalendar`, `CalendarError`, `CalendarEvent`, `PersonCalendar`, `CalendarSheetResult`, `CalendarErrorCode`                                                                                                              | Service, class, types           | [Calendar](/api/angular-lynx/media/calendar)           |
 | `LynxReminders`, `RemindersError`, `Reminder`, `ReminderList`, `ReminderPriority`, `RemindersPermission`, `RemindersErrorCode`, `GetRemindersOptions`                                                                       | Service, class, types           | [Reminders](/api/angular-lynx/media/reminders)         |
 | `LynxAppleMusic`, `AppleMusicError`, `NowPlaying`, `MusicTrack`, `PlayedTrack`, `MusicArtwork`, `AppleMusicPermission`, `AppleMusicErrorCode`, `RecentlyPlayedOptions`, `MusicArtworkOptions`                               | Service, class, types           | [Apple Music](/api/angular-lynx/media/apple-music)     |
+| `LynxNowPlaying`, `NowPlayingError`, `NowPlayingItem`, `NowPlayingApp`, `NowPlayingPermission`, `NowPlayingErrorCode`                                                                                                       | Service, class, types           | [Now playing](/api/angular-lynx/media/now-playing)     |
 | `LynxHealth`, `HealthError`, `HealthData`, `HealthMetric`, `HealthPermission`, `HealthErrorCode`, `HealthRange`, `HealthQuery`, `HealthReading`, `SleepStage`, `SleepStageName`, `ActivityRing`, `ActivityRings`, `Workout` | Service, class, types           | [Health](/api/angular-lynx/media/health)               |
 | `LynxAppleHome`, `AppleHomeError`, `AppleHome`, `HomeAccessory`, `HomeState`, `HomeStates`, `HomeStateKind`, `AppleHomePermission`, `AppleHomeErrorCode`, `HomeAccessoriesOptions`                                          | Service, class, types           | [Apple Home](/api/angular-lynx/media/apple-home)       |
 

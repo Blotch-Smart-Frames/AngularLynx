@@ -16,13 +16,17 @@ afterEach(async () => {
 });
 
 /**
- * The test server's URL for `path`, started with only the cookie route.
+ * The test server's URL for `path`, started with only the cookie and pause
+ * routes. It calls `onRequest` with each request it logs.
  */
-const url = async (path: string): Promise<string> => {
-  server = await serveStatic([{ cookie: '/e2e-cookie' }], {
-    port: 0,
-    host: '127.0.0.1',
-  });
+const url = async (
+  path: string,
+  onRequest?: (line: string) => void,
+): Promise<string> => {
+  server = await serveStatic(
+    [{ cookie: '/e2e-cookie' }, { pause: '/e2e-pause' }],
+    { port: 0, host: '127.0.0.1', onRequest },
+  );
   const { port } = server.address() as AddressInfo;
   return `http://127.0.0.1:${port}${path}`;
 };
@@ -41,5 +45,21 @@ describe('the cookie route', () => {
     });
     expect(sent.headers.getSetCookie()).toEqual([]);
     expect(await sent.json()).toEqual({ reply: 'e2e=123' });
+  });
+});
+
+// How native/contacts.yaml waits without Maestro looking at the screen.
+describe('the pause route', () => {
+  it('answers only once the seconds it is asked for have passed, and logs the request', async () => {
+    const log: string[] = [];
+    const pause = await url('/e2e-pause?seconds=0.3', (line) => log.push(line));
+    const start = performance.now();
+    const response = await fetch(pause);
+    // A little under 300 ms: Node's timers can fire a millisecond early.
+    expect(performance.now() - start).toBeGreaterThan(290);
+    expect(response.status).toBe(204);
+    // The harness's request log is what shows, on a run that passed, that
+    // the flow had to pause.
+    expect(log).toEqual(['pause GET /e2e-pause?seconds=0.3']);
   });
 });

@@ -437,6 +437,16 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWatchApp, WatchAppError } from './lib/watch-app';
+export type {
+  WatchAnswer,
+  WatchAppErrorCode,
+  WatchAppStatus,
+  WatchJson,
+  WatchMessage,
+  WatchMessageHandler,
+  WatchValue,
+} from './lib/watch-app';
 export { LynxPurchases, PurchaseError } from './lib/purchases';
 export type {
   FinishPurchaseOptions,
@@ -504,6 +514,13 @@ export type {
   PlayedTrack,
   RecentlyPlayedOptions,
 } from './lib/apple-music';
+export { LynxNowPlaying, NowPlayingError } from './lib/now-playing';
+export type {
+  NowPlayingApp,
+  NowPlayingErrorCode,
+  NowPlayingItem,
+  NowPlayingPermission,
+} from './lib/now-playing';
 export { LynxPhotoAlbums, PhotoAlbumsError } from './lib/photo-albums';
 export type {
   AlbumPhoto,

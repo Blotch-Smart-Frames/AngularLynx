@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { resolveAppOptions } from '../options.ts';
+import { type PermissionOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
@@ -28,11 +28,14 @@ import {
   ANDROID_PURCHASES_MARKED,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
+  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_NOW_PLAYING_SOURCES,
   ANDROID_IMAGE_PICKER_CAMERA_MARKED,
   ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_CONTACTS_SOURCE,
@@ -41,7 +44,9 @@ import {
   ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_PEDOMETER_SOURCE,
-  ANDROID_STEP_HISTORY_SOURCES,
+  ANDROID_STEP_HISTORY_SOURCE,
+  ANDROID_HEALTH_CONNECT_SOURCES,
+  ANDROID_HEALTH_SOURCES,
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -64,18 +69,22 @@ import {
   backgroundLocationEntries,
   backgroundRefreshEntries,
   backgroundRecordingEntries,
+  watchAppEntries,
   ANDROID_RECORDING_SERVICE_SOURCES,
   locationRegionEntries,
   notificationChannelsXml,
   notificationsEntries,
+  nowPlayingStringsXml,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_BACKGROUND_REFRESH_SOURCE,
+  ANDROID_BACKGROUND_PAGE_SOURCE,
+  ANDROID_WATCH_APP_SOURCES,
   ANDROID_LOCATION_SERVICE_SOURCES,
   shareTargetEntries,
   shareTargetStringsXml,
   shortcutStringsXml,
   shortcutsXml,
-  stepHistoryStringsXml,
+  healthConnectStringsXml,
   stringResource,
   usesPermissions,
   webCredentialsEntries,
@@ -434,14 +443,20 @@ describe('biometricsStringsXml', () => {
   });
 });
 
-describe('stepHistoryStringsXml', () => {
+describe('healthConnectStringsXml', () => {
   it("keeps a reason's percent signs out of the resource compiler's format checks", () => {
     // The resource compiler fails a formatted <string> with two non-positional % in it.
     expect(
-      stepHistoryStringsXml('Shows 50% of your goal and 100% of yesterday'),
+      healthConnectStringsXml(['Shows 50% of your goal and 100% of yesterday']),
     ).toContain(
-      '<string name="angular_lynx_step_history_reason" formatted="false">Shows 50% of your goal and 100% of yesterday</string>',
+      '<string name="angular_lynx_health_connect_reason" formatted="false">Shows 50% of your goal and 100% of yesterday</string>',
     );
+  });
+
+  it('gives each reason a paragraph of its own', () => {
+    expect(
+      healthConnectStringsXml(["Shows last night's sleep", 'Shows your steps']),
+    ).toContain(">Shows last night\\'s sleep\\n\\nShows your steps</string>");
   });
 });
 
@@ -1156,15 +1171,16 @@ describe('androidGenerator', () => {
     expect(kept).toContain('registerModule(MotionModule.NAME');
   });
 
-  it("keeps Health Connect's step history only in an app with permissions.stepHistory", () => {
-    const module = path.join(dir, ANDROID_PEDOMETER_SOURCE);
-    const activity = path.join(
-      dir,
-      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
-    );
-    const buildFile = path.join(dir, 'app/build.gradle.kts');
-    const manifest = path.join(dir, 'app/src/main/AndroidManifest.xml');
-    const reason = path.join(dir, 'app/src/main/res/values/step_history.xml');
+  describe('and Health Connect', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const buildFile = 'app/build.gradle.kts';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const reasons = 'app/src/main/res/values/health_connect.xml';
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const has = (files: readonly string[]) =>
+      files.map((file) => existsSync(path.join(dir, file)));
+    const count = (text: string, part: string) => text.split(part).length - 1;
+
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
@@ -1177,75 +1193,248 @@ describe('androidGenerator', () => {
       );
     };
 
-    generate({
-      motion: true,
-      permissions: {
-        motion: 'Counts your steps',
-        stepHistory: "Shows today's steps: https://example.com/privacy",
-      },
+    /**
+     * What an app that reads from Health Connect has once, whatever for.
+     */
+    const expectOneHealthConnect = () => {
+      expect(has(ANDROID_HEALTH_CONNECT_SOURCES)).not.toContain(false);
+      // The activity lends PermissionRequests Health Connect's screen, which
+      // then shows it one request at a time with Android's prompt (the
+      // shell's PermissionRequestsTest).
+      expect(
+        count(
+          read(activity),
+          'healthPrompt = { names -> healthPermissionPrompt.launch(names) }',
+        ),
+      ).toBe(1);
+      expect(
+        count(read(buildFile), 'androidx.health.connect:connect-client:'),
+      ).toBe(1);
+      const declared = read(manifest);
+      for (const once of [
+        '<uses-permission android:name="android.permission.health.READ_STEPS" />',
+        '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />',
+        '<package android:name="com.google.android.apps.healthdata" />',
+        'android:name=".HealthConnectRationaleActivity"',
+        'android:name=".HealthConnectPermissionUsage"',
+      ]) {
+        expect(count(declared, once), once).toBe(1);
+      }
+      expect(declared).toContain(
+        '<action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+      );
+      expect(declared).toContain(
+        '<category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+      );
+    };
+
+    /**
+     * An app that reads nothing from it has nothing of it.
+     */
+    const expectNoHealthConnect = () => {
+      expect(has(ANDROID_HEALTH_CONNECT_SOURCES)).not.toContain(true);
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(true);
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([false]);
+      // The comments on the lines that are left may still name it.
+      expect(read(activity)).not.toContain('healthPrompt');
+      expect(read(activity)).not.toContain('HealthModule.NAME');
+      expect(read(activity)).not.toMatch(/angular-lynx:health/);
+      expect(read(buildFile)).not.toContain('androidx.health');
+      expect(read(buildFile)).not.toMatch(/angular-lynx:health/);
+      const declared = read(manifest);
+      expect(declared).not.toContain('permission.health');
+      expect(declared).not.toContain('uses-sdk tools');
+      expect(declared).not.toContain('healthdata');
+      expect(declared).not.toContain('ACTION_SHOW_PERMISSIONS_RATIONALE');
+      expect(declared).not.toContain('.HealthConnectRationaleActivity"');
+    };
+
+    it('reads the step history only in an app with permissions.stepHistory', () => {
+      generate({
+        motion: true,
+        permissions: {
+          motion: 'Counts your steps',
+          stepHistory: "Shows today's steps: https://example.com/privacy",
+        },
+      });
+      expectOneHealthConnect();
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([true]);
+      expect(read(reasons)).toContain(
+        '<string name="angular_lynx_health_connect_reason" formatted="false">Shows today\\\'s steps: https://example.com/privacy</string>',
+      );
+      const pedometer = read(ANDROID_PEDOMETER_SOURCE);
+      expect(pedometer).toContain('history.read(start, end, host)');
+      expect(pedometer).not.toContain('The step counter keeps no history');
+      expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
+
+      // LynxHealth has nothing in it, nor does it see the apps that write.
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(true);
+      expect(read(activity)).not.toContain('HealthModule.NAME');
+      expect(read(activity)).not.toMatch(/\/\/ angular-lynx:health$/m);
+      expect(count(read(manifest), 'ACTION_SHOW_PERMISSIONS_RATIONALE')).toBe(
+        1,
+      );
     });
-    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
+
+    it('reads health data only in an app that names some in permissions.health', () => {
+      generate({
+        permissions: {
+          health: {
+            reason: "Shows last night's sleep",
+            data: ['steps', 'sleep'],
+          },
+        },
+      });
+      expectOneHealthConnect();
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(false);
+      expect(read(activity)).toContain('registerModule(HealthModule.NAME');
+      expect(read(reasons)).toContain(">Shows last night\\'s sleep</string>");
+      const declared = read(manifest);
+      expect(declared).toContain(
+        '<uses-permission android:name="android.permission.health.READ_SLEEP" />',
+      );
+      // Only what it names.
+      expect(count(declared, 'android.permission.health.')).toBe(2);
+      // The apps that recorded it, whose names it gives.
+      expect(count(declared, 'ACTION_SHOW_PERMISSIONS_RATIONALE')).toBe(2);
+
+      // The step counter and its history are other options'.
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([false]);
+      expect(has([ANDROID_PEDOMETER_SOURCE])).toEqual([false]);
+      expect(read(activity)).not.toContain('PedometerModule');
+    });
+
+    it('shares one library, one screen and one permission between the two', () => {
+      const permissions = {
+        motion: 'Counts your steps',
+        stepHistory: 'Shows your steps',
+        health: { reason: 'Shows your sleep', data: ['steps', 'sleep'] },
+      };
+      generate({ motion: true, permissions });
+      expectOneHealthConnect();
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(false);
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([true]);
+      expect(read(reasons)).toContain(
+        '>Shows your sleep\\n\\nShows your steps</string>',
+      );
+
+      // The same words for both are said once.
+      generate({
+        motion: true,
+        permissions: { ...permissions, stepHistory: 'Shows your sleep' },
+      });
+      expect(read(reasons)).toContain('>Shows your sleep</string>');
+    });
+
+    it.each([
+      ['no permission for it', { motion: true }],
+      [
+        // Counting from now alone, which needs no Health Connect.
+        'the step counter alone',
+        { motion: true, permissions: { motion: 'Counts your steps' } },
+      ],
+      [
+        'a reason to read health data and no data',
+        { permissions: { health: 'Shows your sleep' } },
+      ],
+      [
+        'only health data that Android lacks',
+        {
+          permissions: {
+            health: { reason: 'Shows your rings', data: ['activityRings'] },
+          },
+        },
+      ],
+    ])('leaves it all out of an app with %s', (_, options) => {
+      generate(options);
+      expectNoHealthConnect();
+    });
+
+    it('answers that there is no step history in an app that only counts', () => {
+      generate({ motion: true, permissions: { motion: 'Counts your steps' } });
+      const counter = read(ANDROID_PEDOMETER_SOURCE);
+      expect(counter).not.toContain('history.read');
+      expect(counter).not.toContain('StepHistory(');
+      expect(counter).toContain('The step counter keeps no history');
+      expect(counter).not.toMatch(/^\s*\/\/ angular-lynx:step-history$/m);
+      expect(read(activity)).toContain('registerModule(PedometerModule.NAME');
+    });
+  });
+
+  it('keeps the now-playing module and its notification listener only in an app with permissions.nowPlaying', () => {
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (permissions: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app({ permissions });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return readFileSync(
+        path.join(dir, 'app/src/main/AndroidManifest.xml'),
+        'utf8',
+      );
+    };
+
+    const manifest = generate({ nowPlaying: "Shows what's on" });
+    for (const file of ANDROID_NOW_PLAYING_SOURCES) {
       expect(existsSync(path.join(dir, file))).toBe(true);
     }
-    expect(readFileSync(reason, 'utf8')).toContain(
-      '<string name="angular_lynx_step_history_reason" formatted="false">Shows today\\\'s steps: https://example.com/privacy</string>',
-    );
-    const pedometer = readFileSync(module, 'utf8');
-    expect(pedometer).toContain('history.read(start, end, host)');
-    expect(pedometer).not.toContain('The step counter keeps no history');
-    expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
-    // The activity lends PermissionRequests Health Connect's screen, which
-    // then shows it one request at a time with Android's prompt (the
-    // shell's PermissionRequestsTest).
     expect(readFileSync(activity, 'utf8')).toContain(
-      'healthPrompt = { names -> healthPermissionPrompt.launch(names) }',
+      'registerModule(NowPlayingModule.NAME',
     );
-    expect(readFileSync(buildFile, 'utf8')).toContain(
-      'androidx.health.connect:connect-client:',
+    // The person reads the reason beside the switch in Settings.
+    expect(manifest).toContain(
+      'android:label="@string/angular_lynx_now_playing_reason"',
     );
-    const declared = readFileSync(manifest, 'utf8');
-    expect(declared).toContain(
-      '<uses-permission android:name="android.permission.health.READ_STEPS" />',
+    expect(
+      readFileSync(
+        path.join(dir, 'app/src/main/res/values/now_playing.xml'),
+        'utf8',
+      ),
+    ).toBe(nowPlayingStringsXml("Shows what's on"));
+    expect(nowPlayingStringsXml("Shows what's on")).toContain(
+      `<string name="angular_lynx_now_playing_reason" formatted="false">Shows what\\'s on</string>`,
     );
-    expect(declared).toContain(
-      '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />',
+    // Only the system may start the listener, and it gives it no kind of
+    // notification.
+    expect(manifest).toMatch(
+      /android:name="\.NowPlayingListenerService"\s+android:exported="false"/,
     );
-    expect(declared).toContain(
-      '<package android:name="com.google.android.apps.healthdata" />',
+    expect(manifest).toContain(
+      'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
     );
-    expect(declared).toContain(
-      '<action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+    expect(manifest).toMatch(
+      /default_autobind_listenerservice"\s+android:value="false"/,
     );
-    expect(declared).toContain(
-      '<category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+    expect(manifest).toMatch(
+      /disabled_filter_types"\s+android:value="conversations\|alerting\|ongoing\|silent"/,
+    );
+    // So the app can name the one that's playing.
+    expect(manifest).toContain(
+      '<action android:name="android.media.browse.MediaBrowserService" />',
     );
 
-    // Counting from now alone, which needs no Health Connect.
-    generate({ motion: true, permissions: { motion: 'Counts your steps' } });
-    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
-      expect(existsSync(path.join(dir, file))).toBe(false);
+    // Notification access never comes with the Music app's permission, which
+    // apps had before there was a listener.
+    for (const permissions of [{}, { appleMusic: 'Shows your song' }]) {
+      const plain = generate(permissions);
+      for (const file of ANDROID_NOW_PLAYING_SOURCES) {
+        expect(existsSync(path.join(dir, file))).toBe(false);
+      }
+      expect(readFileSync(activity, 'utf8')).not.toMatch(
+        /NowPlaying|angular-lynx:now-playing/,
+      );
+      expect(plain).not.toContain('.NowPlayingListenerService"');
+      expect(plain).not.toContain('BIND_NOTIFICATION_LISTENER_SERVICE');
+      expect(plain).not.toContain('MediaBrowserService');
     }
-    const counter = readFileSync(module, 'utf8');
-    expect(counter).not.toContain('history.read');
-    expect(counter).not.toContain('StepHistory(');
-    expect(counter).toContain('The step counter keeps no history');
-    expect(counter).not.toMatch(/^\s*\/\/ angular-lynx:step-history$/m);
-    const kept = readFileSync(activity, 'utf8');
-    expect(kept).not.toContain('health');
-    expect(kept).not.toContain('angular-lynx:step-history');
-    expect(kept).toContain('registerModule(PedometerModule.NAME');
-    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
-    const plain = readFileSync(manifest, 'utf8');
-    expect(plain).not.toContain('READ_STEPS');
-    expect(plain).not.toContain('uses-sdk tools');
-    expect(plain).not.toContain('healthdata');
-    expect(plain).not.toContain('.StepHistoryRationaleActivity"');
-
-    // Without the step counter either, whose module is gone with its lines.
-    generate({ motion: true });
-    expect(existsSync(module)).toBe(false);
-    expect(readFileSync(activity, 'utf8')).not.toContain('health');
-    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
   });
 
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
@@ -1331,6 +1520,54 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (reminders?: PermissionOptions['reminders']) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(reminders && { permissions: { reminders } });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const reason = 'Shows what is due today';
+
+    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
+    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
+    expect(activity).toContain(
+      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+    );
+    expect(activity).toContain('googleConsent = GoogleConsent(this)');
+    expect(read('app/build.gradle.kts')).toContain(
+      'com.google.android.gms:play-services-auth:',
+    );
+    // Google asks the person itself, so Android has no permission to declare.
+    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+      /REMINDERS|TASKS|GET_ACCOUNTS/,
+    );
+
+    // The reason alone is what an app that only reads them on iOS has.
+    for (const reminders of [
+      reason,
+      { reason },
+      { reason, googleTasks: false },
+      undefined,
+    ]) {
+      expect(generate(reminders)).toEqual([false, false, false]);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        expect(read(file)).not.toMatch(
+          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+        );
+      }
+    }
   });
 
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
@@ -1980,6 +2217,59 @@ describe('androidGenerator', () => {
     expect(off.activity).not.toContain('BackgroundRefresh');
     expect(off.manifest).not.toContain(permission);
     expect(off.manifest).not.toContain('BackgroundRefreshService');
+  });
+
+  it('keeps what talks to the watch only in an app with watchApp', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+      return {
+        files: ANDROID_WATCH_APP_SOURCES.filter((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        page: existsSync(path.join(dir, ANDROID_BACKGROUND_PAGE_SOURCE)),
+        activity: read(
+          'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+        ),
+        manifest: read('app/src/main/AndroidManifest.xml'),
+        gradle: read('app/build.gradle.kts'),
+      };
+    };
+    const library = 'com.google.android.gms:play-services-wearable:';
+    const setPage = 'BackgroundPage.page = BackgroundPage.Page(lynxView)';
+
+    const on = generate({ watchApp: true });
+    expect(on.files).toEqual(ANDROID_WATCH_APP_SOURCES);
+    expect(on.page).toBe(true);
+    expect(on.activity).toContain('registerModule(WatchAppModule.NAME');
+    expect(on.activity).toContain('WatchApp.open(this)');
+    expect(on.activity).toContain('WatchApp.close(this)');
+    expect(on.activity).toContain(setPage);
+    // The page is shared with the refreshes, and the rest of theirs isn't.
+    expect(on.activity).not.toContain('BackgroundRefresh');
+    expect(on.manifest).toContain('android:name=".WatchAppService"');
+    expect(on.gradle).toContain(library);
+
+    const off = generate({});
+    expect(off.files).toEqual([]);
+    expect(off.page).toBe(false);
+    expect(off.activity).not.toMatch(/WatchApp|BackgroundPage/);
+    expect(off.manifest).not.toContain('WatchAppService');
+    expect(off.gradle).not.toContain(library);
+
+    const refresh = generate({ backgroundRefresh: true });
+    expect(refresh.files).toEqual([]);
+    expect(refresh.page).toBe(true);
+    expect(refresh.activity).toContain(setPage);
+    expect(refresh.activity).not.toContain('WatchApp');
   });
 
   it('keeps the location service, its icon and its permissions only in an app with backgroundLocation', () => {
@@ -3050,14 +3340,18 @@ describe('androidGenerator.leaveOut', () => {
       savePhotos: 'Save',
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
+      nowPlaying: 'Shows your song',
       photos: { reason: 'x', android: true },
+      reminders: { reason: 'Shows what is due today', googleTasks: true },
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',
       stepHistory: 'Shows your steps today',
+      health: { reason: 'Shows your sleep', data: ['sleep'] },
     },
     filePicker: true,
     backgroundRefresh: true,
+    watchApp: true,
     storeReview: true,
     inAppPurchases: true,
     games: { android: { projectId: '123456789012' } },
@@ -3319,6 +3613,37 @@ describe('backgroundRefreshEntries', () => {
         '    android:permission="android.permission.BIND_JOB_SERVICE" />',
       ].join('\n'),
     );
+  });
+});
+
+describe('watchAppEntries', () => {
+  it('writes nothing for an app without watchApp', () => {
+    expect(watchAppEntries(app())).toBe('');
+  });
+
+  it('declares the service for what the watch asks, and that alone', () => {
+    const entries = watchAppEntries(app({ watchApp: true }));
+    expect(entries).toContain('android:name=".WatchAppService"');
+    expect(entries).toContain(
+      'com.google.android.gms.wearable.REQUEST_RECEIVED',
+    );
+    // The path the shell answers at.
+    const [, path_] = /android:path="([^"]+)"/.exec(entries)!;
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'android', ANDROID_WATCH_APP_SOURCES[1]),
+        'utf8',
+      ),
+    ).toContain(`const val WATCH_REQUEST = "${path_}"`);
+  });
+
+  it("keeps the capability's list, which only Google Play services reads, from the resource shrinker", () => {
+    const [, , values, keep] = ANDROID_WATCH_APP_SOURCES.map((file) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'android', file), 'utf8'),
+    );
+    expect(values).toContain('<string-array name="android_wear_capabilities"');
+    expect(values).toContain('<item>angular_lynx_phone</item>');
+    expect(keep).toContain('tools:keep="@array/android_wear_capabilities"');
   });
 });
 

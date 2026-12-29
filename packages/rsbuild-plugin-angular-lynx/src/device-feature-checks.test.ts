@@ -603,6 +603,59 @@ export const uses = ${name};`,
     );
   });
 
+  it('knows a setting that turns the native code on in one app only', () => {
+    const messages = (
+      service: string,
+      permissions: readonly string[] = [],
+      apps?: readonly App[],
+    ) =>
+      deviceFeatureCheckMessages(
+        [usage(service)],
+        {
+          permissions: Object.fromEntries(
+            permissions.map((name) => [name, 'Shows your song']),
+          ),
+        },
+        '/app',
+        apps,
+      );
+    const fix =
+      'add "permissions": { "nowPlaying": "Shows the song you are playing" } to';
+    const [neither] = messages('LynxNowPlaying');
+    expect(neither).toContain(
+      'no permissions.nowPlaying, so the iOS and Android apps leave out',
+    );
+    expect(neither).toContain(fix);
+    // iOS reads the Music app with the same code for either service. Android
+    // needs notification access, which only nowPlaying asks for.
+    const [onlyMusic, ...more] = messages('LynxNowPlaying', ['appleMusic']);
+    expect(onlyMusic).toContain('so the Android app leaves out');
+    expect(onlyMusic).toContain(fix);
+    expect(more).toEqual([]);
+    expect(messages('LynxNowPlaying', ['nowPlaying'])).toEqual([]);
+    expect(messages('LynxAppleMusic', ['nowPlaying'])).toEqual([]);
+
+    // An iOS build needs either, and following its message mustn't put the
+    // notification listener in the Android app.
+    for (const [service, missing] of [
+      ['LynxNowPlaying', 'permissions.nowPlaying or permissions.appleMusic'],
+      ['LynxAppleMusic', 'permissions.appleMusic or permissions.nowPlaying'],
+    ] as const) {
+      const [onIos] = messages(service, [], ['ios']);
+      expect(onIos).toContain(`have no ${missing}, so the iOS app leaves out`);
+      expect(onIos).toContain(
+        'add "permissions": { "appleMusic": "Shows the song you are playing" } to',
+      );
+      expect(onIos).not.toContain('"nowPlaying"');
+    }
+    expect(messages('LynxNowPlaying', ['appleMusic'], ['ios'])).toEqual([]);
+    const [onAndroid] = messages('LynxNowPlaying', ['appleMusic'], ['android']);
+    expect(onAndroid).toContain(
+      'no permissions.nowPlaying, so the Android app leaves out',
+    );
+    expect(onAndroid).toContain(fix);
+  });
+
   it('names the one app a setting changes', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
@@ -624,24 +677,6 @@ export const uses = ${name};`,
     expect(appleMusic).toContain('so the iOS app leaves out its native code');
     expect(appleMusic).toContain(
       '"permissions": { "appleMusic": "Shows the song you are playing" }',
-    );
-    const [reminders] = deviceFeatureCheckMessages(
-      [usage('LynxReminders')],
-      {},
-      '/app',
-    );
-    expect(reminders).toContain('so the iOS app leaves out its native code');
-    expect(reminders).toContain(
-      '"permissions": { "reminders": "Shows what is due today" }',
-    );
-    const [health] = deviceFeatureCheckMessages(
-      [usage('LynxHealth')],
-      {},
-      '/app',
-    );
-    expect(health).toContain('so the iOS app leaves out its native code');
-    expect(health).toContain(
-      '"permissions": { "health": "Shows your steps and your sleep" }',
     );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
@@ -667,6 +702,100 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read health data', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxHealth'
+        ? [{ rule: index, label: 'LynxHealth', files: ['/app/src/app/app.ts'] }]
+        : [],
+    );
+    const messages = (health?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { health } },
+        '/app',
+        apps,
+      );
+    const fix =
+      '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining('no permissions.health, so the iOS and Android'),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const health of ['Steps', { reason: 'Steps' }]) {
+      expect(messages(health)).toEqual([
+        expect.stringContaining(
+          'no permissions.health.data, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(health)[0]).toContain(fix);
+    }
+    expect(messages({ reason: 'Steps', data: ['steps'] })).toEqual([]);
+    // Android has no rings. The app says that they're all it reads, so it's
+    // missing nothing, and more data would be more than it uses.
+    expect(messages({ reason: 'Rings', data: ['activityRings'] })).toEqual([]);
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask to read the data too.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.health, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "health": "Shows your steps and your sleep" } to',
+    );
+    expect(onIos).not.toContain('"data"');
+    expect(messages('Steps', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
+  });
+
+  it('says what Android needs beside the reason to read reminders', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxReminders'
+        ? [{ rule: index, label: 'LynxReminders', files: ['/app/src/app.ts'] }]
+        : [],
+    );
+    const messages = (reminders?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { reminders } },
+        '/app',
+        apps,
+      );
+    const fix =
+      '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining(
+        'no permissions.reminders, so the iOS and Android',
+      ),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const reminders of ['Due', { reason: 'Due' }]) {
+      expect(messages(reminders)).toEqual([
+        expect.stringContaining(
+          'no permissions.reminders.googleTasks, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(reminders)[0]).toContain(fix);
+    }
+    // Either answer is one: an app can want them on iOS alone.
+    for (const googleTasks of [true, false]) {
+      expect(messages({ reason: 'Due', googleTasks })).toEqual([]);
+    }
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // put Google's library in the Android app.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.reminders, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "reminders": "Shows what is due today" } to',
+    );
+    expect(onIos).not.toContain('googleTasks');
+    expect(messages('Due', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says what Android needs beside the reason to read the photos, until the app decides', () => {

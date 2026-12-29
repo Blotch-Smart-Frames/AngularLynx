@@ -62,11 +62,9 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     // Whether the person refused when this module asked.
     private var refused = false
 
-    private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
     // UI thread before then isn't opened after (PermissionPrompt). The calls
-    // waiting are answered CLOSED by destroy().
+    // waiting are answered by destroy().
     @Volatile private var closed = false
 
     // The prompt for READ_CONTACTS, which a second call joins while it's
@@ -77,23 +75,14 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { closed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                val allowed = granted()
-                refused = !allowed
-                if (allowed) Answer.GRANTED else Answer.DENIED
-            }
-            PermissionPrompt.Ended.Busy -> Answer.BUSY
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+        answered = { refused = !granted() },
+    )
 
     override fun destroy() {
         closed = true
         handler.post {
-            prompt.cancel(Answer.CLOSED)
+            prompt.cancel()
             watches.clear()
             thread.quitSafely()
         }
@@ -108,13 +97,7 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     @LynxMethod
     fun requestPermission(callback: Callback) {
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    else -> callback.invoke(permissionAnswer())
-                }
-            }
+            whenAnswered { error -> callback.invoke(error?.let(::failure) ?: permissionAnswer()) }
         }
     }
 
@@ -139,15 +122,13 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
             ?.let { list -> (0 until list.size()).map { list.getString(it) }.toSet() }
             ?: setOf("phones", "emails")
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    Answer.DENIED -> callback.invoke(
-                        failure("permission-denied", "The person didn't allow the app to read their contacts."),
-                    )
-                    Answer.GRANTED -> callback.invoke(
-                        try {
+            whenAnswered { unanswered ->
+                callback.invoke(
+                    when {
+                        unanswered != null -> failure(unanswered)
+                        !granted() ->
+                            failure("permission-denied", "The person didn't allow the app to read their contacts.")
+                        else -> try {
                             JavaOnlyMap().apply {
                                 putString("permission", "granted")
                                 putArray("contacts", readAll(fields))
@@ -156,9 +137,9 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
                             // A SecurityException for a permission taken back
                             // meanwhile, or the provider going away.
                             failure(FAILED, error.message ?: "The contacts couldn't be read.")
-                        },
-                    )
-                }
+                        }
+                    },
+                )
             }
         }
     }
@@ -211,15 +192,16 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     }
 
     /**
-     * Calls [done] with whether the app may read the contacts, asking the
-     * person first when it doesn't know: [Answer.BUSY] while another
-     * module's prompt is open, which says nothing about the contacts, and
-     * [Answer.CLOSED] once the page has closed.
+     * Calls [done] once the app may read the contacts or the person has
+     * refused, asking them first without the permission, or with the error
+     * to answer with when nobody answered the prompt.
      */
-    private fun whenAnswered(done: (Answer) -> Unit) {
-        if (granted()) return done(Answer.GRANTED)
+    private fun whenAnswered(done: (PermissionPrompt.Error?) -> Unit) {
+        if (granted()) return done(null)
         prompt.ask(done)
     }
+
+    private fun failure(error: PermissionPrompt.Error) = failure(error.code, error.message)
 
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
@@ -232,7 +214,5 @@ class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(cont
         private const val TAG = "AngularLynxContacts"
         private const val BUSY = "busy"
         private const val FAILED = "failed"
-        private const val PAGE_CLOSED = "The page closed before the person answered."
-        private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
     }
 }

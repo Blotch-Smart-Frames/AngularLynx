@@ -193,6 +193,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addAppleMusic(appDir);
+  addNowPlaying(appDir);
   addPhotoAlbums(appDir);
   addReminders(appDir);
   addHealth(appDir);
@@ -206,6 +207,7 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addWatchApp(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1137,6 +1139,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'health.ts',
     'photo-albums.ts',
     'websocket.ts',
     'places.ts',
@@ -1148,6 +1151,8 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'fonts.ts',
     'refresh.ts',
     'games.ts',
+    'watch.ts',
+    'opened.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1215,6 +1220,10 @@ export const routes: Routes = [
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
   },
   {
+    path: 'health',
+    loadComponent: () => import('./health').then((m) => m.HealthRoute),
+  },
+  {
     path: 'photo-albums',
     loadComponent: () =>
       import('./photo-albums').then((m) => m.PhotoAlbumsRoute),
@@ -1262,6 +1271,14 @@ export const routes: Routes = [
   {
     path: 'games',
     loadComponent: () => import('./games').then((m) => m.GamesRoute),
+  },
+  {
+    path: 'watch',
+    loadComponent: () => import('./watch').then((m) => m.WatchRoute),
+  },
+  {
+    path: 'opened',
+    loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
   },
 ];
 `,
@@ -1732,6 +1749,31 @@ const addBackgroundRefresh = (appDir: string) => {
 };
 
 /**
+ * Turns on angular.json's `watchApp`, so the native builds keep the shells'
+ * watch module, which fixtures/watch.ts uses and native/watch-app.yaml checks.
+ * Nothing shows at launch: neither platform asks the person.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addWatchApp = (appDir: string) => {
+  step('Layer 2: talk to a watch app, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWatchApp() in packages/e2e/src/scaffold.ts.",
+  );
+  options['watchApp'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
  * Asks for biometrics, so the native builds keep the shells' biometrics
  * module, which only an app with `permissions.biometrics` has (#918): the
  * storage page reports what LynxBiometrics sees, and its secure reads go
@@ -2054,6 +2096,38 @@ const addAppleMusic = (appDir: string) => {
 };
 
 /**
+ * Asks to read what's playing (`permissions.nowPlaying`), so the Android build
+ * keeps the shell's module that reads the other apps' media sessions, with its
+ * notification listener, which now-playing.yaml's "Playing" line
+ * (fixtures/places.ts) runs. On iOS it's addAppleMusic()'s module under another
+ * name. compile-features.ts builds the shells without it, as most apps get
+ * them.
+ */
+const addNowPlaying = (appDir: string) => {
+  step(
+    "Layer 2: ask to read what's playing, so the native builds keep the module",
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addNowPlaying() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    nowPlaying: "Shows what's playing in the end-to-end tests",
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
  * Asks to read the person's photos (`permissions.photos`, with the `android`
  * that Android needs beside the reason), so both builds keep the shells'
  * module that reads albums, which photo-albums.yaml's "Albums" line
@@ -2086,13 +2160,13 @@ const addPhotoAlbums = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's reminders (`permissions.reminders`), so the iOS
- * build keeps the shell's module that reads them, which reminders.yaml's
- * "Reminders" line (fixtures/contacts.ts) runs. Android has none.
+ * Asks to read the person's reminders (`permissions.reminders`), with
+ * `googleTasks`, so both builds keep the shells' module that reads them, which
+ * reminders.yaml's "Reminders" line (fixtures/contacts.ts) runs.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addReminders = (appDir: string) => {
-  step('Layer 2: ask to read the reminders, so the iOS build keeps the module');
+  step('Layer 2: ask to read the reminders, so both builds keep the module');
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2107,8 +2181,11 @@ const addReminders = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addReminders() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    reminders: 'Shows what is due in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    reminders: {
+      reason: 'Shows what is due in the end-to-end tests',
+      googleTasks: true,
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
@@ -2143,14 +2220,18 @@ const addAppleHome = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's Health data (`permissions.health`), so the iOS
- * build keeps the shell's module that reads it and has the HealthKit
- * entitlement, which health.yaml's "Health" line (fixtures/contacts.ts)
- * checks. Android has none. compile-features.ts builds the shells without it,
- * as most apps get them.
+ * Asks to read the person's health data (`permissions.health`), so both
+ * builds keep the shells' module that reads it. The iOS app has the HealthKit
+ * entitlement, and the Android app the permissions of Health Connect's for
+ * the `data`. health.yaml's "Health" lines (fixtures/health.ts) check both.
+ * compile-features.ts builds the shells without it too, as most apps get
+ * them, and with it but without `permissions.stepHistory`, which addMotion
+ * gives this app: the two share Android's Health Connect code.
  */
 const addHealth = (appDir: string) => {
-  step('Layer 2: ask to read Health data, so the iOS build keeps the module');
+  step(
+    'Layer 2: ask to read health data, so the native builds keep the module',
+  );
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2165,8 +2246,11 @@ const addHealth = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addHealth() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    health: 'Shows your steps in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    health: {
+      reason: 'Shows your day in the end-to-end tests',
+      data: ['steps', 'sleep', 'heartRateVariability', 'workouts'],
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

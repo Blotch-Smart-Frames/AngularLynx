@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   androidGames,
+  type HealthOptions,
   iosGames,
   type NativeAppOptions,
   NativeConfigError,
@@ -26,7 +27,9 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      healthConnectPermissions: [],
       photosOnAndroid: false,
+      googleTasks: false,
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
@@ -43,6 +46,7 @@ describe('resolveAppOptions', () => {
       backgroundLocation: false,
       backgroundRecording: false,
       backgroundRefresh: false,
+      watchApp: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
@@ -184,6 +188,114 @@ describe('resolveAppOptions', () => {
     ).toBe('Why');
   });
 
+  describe('permissions.health', () => {
+    const health = (value: unknown) =>
+      resolveAppOptions(
+        { permissions: { health: value as HealthOptions } },
+        { projectName: 'my-app' },
+      );
+
+    it('is a reason alone, which reads nothing on Android', () => {
+      for (const value of [
+        'Shows your steps',
+        { reason: 'Shows your steps' },
+      ]) {
+        const app = health(value);
+        expect(app.permissions.health).toBe('Shows your steps');
+        expect(app.healthConnectPermissions).toEqual([]);
+      }
+    });
+
+    it("declares Health Connect's permission for each kind of data", () => {
+      const app = health({
+        reason: 'Shows your day',
+        // Both the exercise sessions', and one only iOS has.
+        data: ['steps', 'exerciseTime', 'workouts', 'activityRings'],
+      });
+      expect(app.permissions.health).toBe('Shows your day');
+      expect(app.healthConnectPermissions).toEqual([
+        'android.permission.health.READ_STEPS',
+        'android.permission.health.READ_EXERCISE',
+      ]);
+    });
+
+    it('declares its history and its reads in the background only when set', () => {
+      const reason = 'Shows your sleep';
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: true,
+          background: true,
+        }).healthConnectPermissions,
+      ).toEqual([
+        'android.permission.health.READ_SLEEP',
+        'android.permission.health.READ_HEALTH_DATA_HISTORY',
+        'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+      ]);
+      expect(
+        health({ reason, data: ['sleep'], history: false, background: false })
+          .healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      // Angular CLI fills in what angular.json leaves out.
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: undefined,
+          types: undefined,
+        }).healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      expect(
+        health({ reason: undefined, data: undefined }).healthConnectPermissions,
+      ).toEqual([]);
+      // Nothing to read, and so no more of it.
+      expect(
+        health({ reason, data: ['standTime'], history: true })
+          .healthConnectPermissions,
+      ).toEqual([]);
+    });
+
+    it.each([
+      [{ data: ['steps'] }, 'permissions.health needs the reason'],
+      [{ reason: ' ', data: ['steps'] }, 'permissions.health needs the reason'],
+      [
+        { reason: 'Why', types: ['steps'] },
+        'Unknown permissions.health option "types". Supported: reason, data, history, background.',
+      ],
+      [
+        { reason: 'Why', data: [] },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: 'steps' },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: {} },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], background: {} },
+        'permissions.health.background',
+      ],
+      [
+        { reason: 'Why', data: ['step'] },
+        'Unknown permissions.health.data "step". Supported: steps, distance,',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], history: 'yes' },
+        'permissions.health.history',
+      ],
+      [
+        { reason: 'Why', background: true },
+        'permissions.health.history and permissions.health.background need permissions.health.data too',
+      ],
+    ])('rejects %j', (value, message) => {
+      expect(() => health(value)).toThrow(message);
+    });
+  });
+
   it('rejects permissions.stepHistory without permissions.motion, whose module reads it', () => {
     expect(() =>
       resolveAppOptions(
@@ -222,6 +334,70 @@ describe('resolveAppOptions', () => {
         ).calendar,
       ).toBe(true);
     }
+  });
+
+  describe('permissions.reminders', () => {
+    const resolve = (reminders: unknown) =>
+      resolveAppOptions(
+        { permissions: { reminders } } as NativeAppOptions,
+        defaults,
+      );
+    const reason = 'Shows what is due today';
+
+    it('reads Google Tasks on Android only when googleTasks says so', () => {
+      for (const [reminders, googleTasks] of [
+        [reason, false],
+        [{ reason }, false],
+        [{ reason, googleTasks: undefined }, false],
+        [{ reason, googleTasks: false }, false],
+        [{ reason, googleTasks: true }, true],
+      ] as const) {
+        const app = resolve(reminders);
+        expect(app.permissions).toEqual({ reminders: reason });
+        expect(app.googleTasks).toBe(googleTasks);
+      }
+      const without = resolveAppOptions({}, defaults);
+      expect(without.permissions).toEqual({});
+      expect(without.googleTasks).toBe(false);
+    });
+
+    it('takes what Angular CLI fills in as left out', () => {
+      const app = resolve({ reason: undefined, googleTasks: undefined });
+      expect(app.permissions).toEqual({});
+      expect(app.googleTasks).toBe(false);
+      expect(resolve({ reason, required: undefined }).googleTasks).toBe(false);
+    });
+
+    it('needs the reason, which iOS shows, with googleTasks too', () => {
+      for (const reminders of [
+        '',
+        true,
+        { googleTasks: true },
+        { reason: ' ', googleTasks: true },
+      ]) {
+        expect(() => resolve(reminders)).toThrow(
+          new NativeConfigError(
+            'permissions.reminders needs the reason shown to the user, e.g. "Scan receipts".',
+          ),
+        );
+      }
+    });
+
+    it('rejects a googleTasks that is not a boolean, and options it has none of', () => {
+      expect(() => resolve({ reason, googleTasks: 'false' })).toThrow(
+        /permissions\.reminders\.googleTasks "false" is not valid/,
+      );
+      expect(() => resolve({ reason, googleTasks: {} })).toThrow(
+        /permissions\.reminders\.googleTasks \{\} is not valid/,
+      );
+      for (const required of [true, {}]) {
+        expect(() => resolve({ reason, required })).toThrow(
+          new NativeConfigError(
+            'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
+          ),
+        );
+      }
+    });
   });
 
   describe('notifications', () => {
@@ -1658,6 +1834,19 @@ describe('resolveAppOptions', () => {
     expect(() => backgroundRefresh('true')).toThrow(
       /backgroundRefresh .* is not valid/,
     );
+  });
+
+  it('talks to the watch app only when watchApp is true', () => {
+    const watchApp = (value: unknown) =>
+      resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
+    // As Angular CLI gives an option angular.json leaves out.
+    expect(watchApp(undefined)).toBe(false);
+    expect(resolveAppOptions({}, defaults).watchApp).toBe(false);
+    expect(watchApp(false)).toBe(false);
+    expect(watchApp(true)).toBe(true);
+    for (const wrong of [{}, 'true', null, []]) {
+      expect(() => watchApp(wrong)).toThrow(/watchApp .* is not valid/);
+    }
   });
 
   it('records on in the background only when backgroundRecording is true', () => {

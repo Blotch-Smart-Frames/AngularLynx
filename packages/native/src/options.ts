@@ -1,4 +1,8 @@
-import { PERMISSION_MAP } from './permissions.ts';
+import {
+  HEALTH_CONNECT_PERMISSIONS,
+  type HealthData,
+  PERMISSION_MAP,
+} from './permissions.ts';
 
 /**
  * The app identity and native settings a project declares in angular.json, as
@@ -232,6 +236,17 @@ export type NativeAppOptions = {
    * apps.
    */
   readonly backgroundRefresh?: boolean;
+  /**
+   * Whether the app talks to its own watch app with the runtime's
+   * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
+   * Data Layer on Android, with Google's library, which asks for no
+   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
+   * by default, which leaves the native code out of both apps.
+   *
+   * Not `watch`, which is the builder's own option for building again as
+   * files change.
+   */
+  readonly watchApp?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -525,6 +540,7 @@ export type Permission =
   | 'calendarWriteOnly'
   | 'reminders'
   | 'appleMusic'
+  | 'nowPlaying'
   | 'health'
   | 'appleHome'
   | 'notifications'
@@ -550,6 +566,37 @@ export type PermissionOption =
   | { readonly reason: string; readonly required?: boolean };
 
 /**
+ * `permissions.health` with what the app reads, which Android needs: Health
+ * Connect has a permission for each kind of data, the app declares each one
+ * in its manifest, and Google Play has it justify each one it declares. So
+ * the app names them, rather than getting them all. iOS has one entitlement
+ * for all of them, and its reason alone.
+ */
+export type HealthOptions = {
+  /** Why the app reads the data: iOS's sheet shows it, and Android's screen. */
+  readonly reason: string;
+  /**
+   * What the app reads on Android, by the names `LynxHealth` takes. Without
+   * it, the Android app has no health module, and `LynxHealth` is
+   * `unsupported` there. Android has no `activityRings`, `standTime` or
+   * `timeInDaylight`, so those declare nothing. iOS doesn't need it.
+   */
+  readonly data?: readonly HealthData[];
+  /**
+   * Whether the Android app asks to read data from more than 30 days before
+   * the person first allowed it to read any. Off by default, and a read that
+   * starts earlier is then refused. iOS reads it without asking.
+   */
+  readonly history?: boolean;
+  /**
+   * Whether the Android app asks to read while it's in the background, as
+   * `provideBackgroundRefresh()` does. Off by default. iOS reads there
+   * without asking, while the phone is unlocked.
+   */
+  readonly background?: boolean;
+};
+
+/**
  * `permissions.photos` with more than its reason. The reason alone gives the
  * iPhone app `LynxPhotoAlbums`, and `android` gives it to the Android app
  * too. It's apart from the reason because of what it declares there: Google
@@ -561,18 +608,43 @@ export type PhotosOptions = Exclude<PermissionOption, string> & {
 };
 
 /**
+ * `permissions.reminders` with where Android reads them from. Android has no
+ * reminders of the system's own, as iOS has, so its app reads Google Tasks,
+ * which takes Google's library and a Google Cloud project of the
+ * developer's. An app turns that on by name, rather than getting it with the
+ * reason it gives for iOS.
+ */
+export type RemindersOptions = {
+  /** Why the app reads the reminders, which iOS shows as it asks. */
+  readonly reason: string;
+  /**
+   * Whether the Android app reads the person's Google Tasks. Off by default,
+   * and `LynxReminders` is `unsupported` on Android without it. iOS reads
+   * Apple's Reminders either way.
+   */
+  readonly googleTasks?: boolean;
+};
+
+/**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
  * {@link PermissionOption}), `photos` with whether Android reads them too
- * (see {@link PhotosOptions}), and `preciseLocation`'s reasons for asking iOS
+ * (see {@link PhotosOptions}), `health` with what the app reads (see
+ * {@link HealthOptions}), `reminders` with where Android reads them from (see
+ * {@link RemindersOptions}), and `preciseLocation`'s reasons for asking iOS
  * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Exclude<Permission, 'photos'>, PermissionOption>
+  Record<
+    Exclude<Permission, 'photos' | 'health' | 'reminders'>,
+    PermissionOption
+  >
 > & {
   readonly photos?: string | PhotosOptions;
+  readonly health?: string | HealthOptions;
+  readonly reminders?: string | RemindersOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -963,10 +1035,20 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * The Health Connect permissions `permissions.health` declares on Android.
+   * None leaves Android's health module out.
+   */
+  readonly healthConnectPermissions: readonly string[];
+  /**
    * Whether the Android app reads the phone's photos too
    * (`permissions.photos.android`).
    */
   readonly photosOnAndroid: boolean;
+  /**
+   * {@link RemindersOptions.googleTasks}: whether the Android app has the
+   * reminders module and Google's library.
+   */
+  readonly googleTasks: boolean;
   /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
@@ -1014,6 +1096,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly watchApp: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1129,6 +1212,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendarWriteOnly',
   'reminders',
   'appleMusic',
+  'nowPlaying',
   'health',
   'appleHome',
   'notifications',
@@ -1198,8 +1282,29 @@ export const resolveAppOptions = (
     );
   }
 
-  const { preciseLocation: rawPreciseLocation, ...rawPermissions } =
-    options.permissions ?? {};
+  const {
+    preciseLocation: rawPreciseLocation,
+    health: rawHealth,
+    reminders: rawReminders,
+    ...otherPermissions
+  } = options.permissions ?? {};
+  // Read from the options as given: compact() drops an empty object, so a
+  // `data` or a `googleTasks` of `{}` would read as left out rather than be
+  // rejected.
+  const healthConnectPermissions = resolveHealthConnect(
+    rawOptions.permissions?.health,
+  );
+  const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
+  // Their reasons are checked with the others'.
+  const rawPermissions: Record<string, PermissionOption | undefined> = {
+    ...otherPermissions,
+    ...(rawHealth !== undefined && {
+      health: isObject(rawHealth) ? rawHealth.reason : rawHealth,
+    }),
+    ...(rawReminders !== undefined && {
+      reminders: isObject(rawReminders) ? rawReminders.reason : rawReminders,
+    }),
+  };
   const permissions: Partial<Record<Permission, string>> = {};
   const requiredHardware: Permission[] = [];
   for (const [name, option] of Object.entries(rawPermissions)) {
@@ -1209,10 +1314,9 @@ export const resolveAppOptions = (
       );
     }
     const permission = name as Permission;
-    const { reason, required } =
-      option !== null && typeof option === 'object'
-        ? option
-        : { reason: option, required: false };
+    const { reason, required } = isObject(option)
+      ? option
+      : { reason: option, required: false };
     if (typeof reason !== 'string' || !reason.trim()) {
       throw new NativeConfigError(
         `permissions.${permission} needs the reason shown to the user, e.g. "Scan receipts".`,
@@ -1355,6 +1459,11 @@ export const resolveAppOptions = (
     'backgroundRefresh',
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
+  );
+  const watchApp = resolveSwitch(
+    'watchApp',
+    rawOptions.watchApp,
+    "to talk to the app's own watch app with LynxWatchApp",
   );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
@@ -1577,7 +1686,9 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    healthConnectPermissions,
     photosOnAndroid,
+    googleTasks,
     preciseLocation,
     filePicker,
     fileSharing,
@@ -1597,6 +1708,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    watchApp,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,
@@ -1909,6 +2021,99 @@ const resolvePushNotifications = (
     ios: { environment: environment as ApnsEnvironment },
     android: { googleServicesFile },
   };
+};
+
+/**
+ * Whether an option was given as an object rather than a plain value.
+ */
+const isObject = <T>(value: T): value is Extract<T, object> =>
+  typeof value === 'object' && value !== null;
+
+const HEALTH_OPTIONS = ['reason', 'data', 'history', 'background'];
+
+const HEALTH_DATA = Object.keys(HEALTH_CONNECT_PERMISSIONS);
+
+/**
+ * The Health Connect permissions the app declares for `permissions.health`:
+ * one for each kind of data it names, and one each for `history` and
+ * `background`. None for the reason alone, or when Android has none of the
+ * data.
+ */
+const resolveHealthConnect = (value: unknown): readonly string[] => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return [];
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !HEALTH_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health option "${key}". Supported: ${HEALTH_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  const { data, history, background } = value as Readonly<
+    Record<string, unknown>
+  >;
+  const extras = [
+    resolveSwitch(
+      'permissions.health.history',
+      history,
+      'to read data from more than 30 days before the person allowed it on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_HISTORY',
+    resolveSwitch(
+      'permissions.health.background',
+      background,
+      'to read in the background on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+  ].filter((permission) => permission !== false);
+  if (data === undefined) {
+    if (extras.length > 0) {
+      throw new NativeConfigError(
+        'permissions.health.history and permissions.health.background need permissions.health.data too: they widen what the app reads on Android, which that names, e.g. "data": ["steps", "sleep"].',
+      );
+    }
+    return [];
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new NativeConfigError(
+      'permissions.health.data must list what the app reads on Android, e.g. ["steps", "sleep"].',
+    );
+  }
+  const permissions = (data as unknown[]).map((name) => {
+    if (!HEALTH_DATA.includes(name as string)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health.data ${JSON.stringify(name)}. Supported: ${HEALTH_DATA.join(', ')}.`,
+      );
+    }
+    return HEALTH_CONNECT_PERMISSIONS[name as HealthData];
+  });
+  // `exerciseTime` and `workouts` are both the exercise sessions'.
+  const reads = [...new Set(permissions)].filter((name) => name !== undefined);
+  return reads.length > 0 ? [...reads, ...extras] : [];
+};
+
+const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
+
+/**
+ * Whether `permissions.reminders` has the Android app read Google Tasks,
+ * which takes the object form: the reason alone, as an app wrote it for iOS,
+ * leaves Android as it is.
+ */
+const resolveGoogleTasks = (value: unknown): boolean => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return false;
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !REMINDERS_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.reminders option "${key}". Supported: ${REMINDERS_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  return resolveSwitch(
+    'permissions.reminders.googleTasks',
+    (value as RemindersOptions).googleTasks,
+    "to read the person's Google Tasks with LynxReminders on Android",
+  );
 };
 
 /**

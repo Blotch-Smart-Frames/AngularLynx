@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, type WritableSignal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   AppleMusicError,
@@ -10,10 +10,8 @@ import {
   LYNX_ELEMENTS,
   LynxCalendar,
   LynxContacts,
-  LynxHealth,
   LynxNativeModule,
   LynxReminders,
-  HealthError,
   RemindersError,
 } from '@blotch/angular-lynx';
 
@@ -34,8 +32,8 @@ import {
  * edge. The "Contacts" line has a row of its own, so a long number or
  * address doesn't push the buttons off the screen.
  *
- * "Open audio", beside "Read contacts", opens audio.ts, a page of its own
- * for the same reason.
+ * "Open audio" and "Open health", beside "Read contacts", open audio.ts and
+ * health.ts, pages of their own for the same reason.
  *
  * "Cal events" (issue #975), which native/calendar-events.yaml checks, reads
  * the person's calendar with LynxCalendar.events(), which asks for full
@@ -51,11 +49,14 @@ import {
  * screen, and the line has a row of its own, as an error's code makes it
  * wrap.
  *
- * "Reminders", which native/reminders.yaml checks on iOS, reads the person's
- * lists and then their reminders with LynxReminders, which the app can because
- * the harness sets angular.json's `permissions.reminders`. It shows the
- * permission and how many of each it read, or the RemindersError's code where
- * a call failed.
+ * "Reminders", which native/reminders.yaml checks, reads the person's lists
+ * and then their reminders with LynxReminders, which the app can because the
+ * harness sets angular.json's `permissions.reminders`, with `googleTasks` for
+ * Android. It shows the permission and how many of each it read, or the
+ * RemindersError's code where a call failed. "module" shows what the native
+ * module itself answers as the page opens, without asking the person, as for
+ * "Home" below. That's all the flow checks on Android, where a read opens
+ * Google's screen and CI's emulator has no Google account.
  *
  * "Music", which native/apple-music.yaml checks on iOS, reads what the Music
  * app plays, what was played last and a song's artwork with LynxAppleMusic,
@@ -69,11 +70,6 @@ import {
  * permission starts `undetermined`, before the phone has answered, so
  * "module" shows what the native module itself answers: `missing` in a shell
  * without it.
- *
- * "Health", which native/health.yaml checks on iOS, shows what
- * LynxHealth.permission() resolves with, or the HealthError, which the app can
- * ask because the harness sets angular.json's `permissions.health`. It doesn't
- * ask the person.
  */
 @Component({
   selector: 'app-contacts',
@@ -93,6 +89,9 @@ import {
       <text flatten="false" style="margin-left: 16px;" routerLink="/audio"
         >Open audio</text
       >
+      <text flatten="false" style="margin-left: 16px;" routerLink="/health"
+        >Open health</text
+      >
     </view>
     <text flatten="false" style="margin-top: 8px;"
       >Contacts: {{ contacts() }}</text
@@ -101,7 +100,7 @@ import {
       >Cal events: {{ calendarEvents() }}</text
     >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readReminders()"
-      >Reminders: {{ reminders() }}</text
+      >Reminders: {{ reminders() }}, module {{ remindersModule() }}</text
     >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readMusic()"
       >Music: {{ music() }}</text
@@ -109,12 +108,10 @@ import {
     <text style="margin-top: 8px;"
       >Home: {{ home.permission() }}, module {{ homeModule() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
-      >Health: {{ health() }}</text
-    >
   `,
 })
 export class ContactsRoute {
+  readonly #modules = inject(LynxNativeModule);
   readonly #contacts = inject(LynxContacts);
   readonly contacts = signal('tap');
   readonly #calendar = inject(LynxCalendar);
@@ -123,15 +120,17 @@ export class ContactsRoute {
   readonly #music = inject(LynxAppleMusic);
   readonly music = signal('tap');
   readonly home = inject(LynxAppleHome);
-  readonly homeModule = signal('…');
-  readonly #health = inject(LynxHealth);
+  readonly homeModule = this.#moduleAnswer('AngularLynxAppleHome');
+  readonly remindersModule = this.#moduleAnswer('AngularLynxReminders');
   readonly reminders = signal('tap');
-  readonly health = signal('tap');
 
-  constructor() {
-    const module = inject(LynxNativeModule).getNativeModule(
-      'AngularLynxAppleHome',
-    ) as
+  /**
+   * The permission the native module called `name` answers with, once it has,
+   * or `missing` without one.
+   */
+  #moduleAnswer(name: string): WritableSignal<string> {
+    const answer = signal('…');
+    const module = this.#modules.getNativeModule(name) as
       | {
           permission(
             done: (answer: { permission: string }) => void,
@@ -139,8 +138,9 @@ export class ContactsRoute {
         }
       | undefined;
     module
-      ?.permission(({ permission }) => this.homeModule.set(permission))
-      .catch(() => this.homeModule.set('missing'));
+      ?.permission(({ permission }) => answer.set(permission))
+      .catch(() => answer.set('missing'));
+    return answer;
   }
 
   pick(select: ContactSelection): void {
@@ -244,26 +244,6 @@ export class ContactsRoute {
     } catch (error) {
       this.music.set(
         `${this.#music.permission()}, ${step}: ${error instanceof AppleMusicError ? error.code : String(error)}`,
-      );
-    }
-  }
-
-  async askHealth(): Promise<void> {
-    this.health.set('…');
-    try {
-      this.health.set(
-        await this.#health.permission([
-          'steps',
-          'sleep',
-          'activityRings',
-          'workouts',
-        ]),
-      );
-    } catch (error) {
-      this.health.set(
-        error instanceof HealthError
-          ? `${error.code}, ${error.message}`
-          : String(error),
       );
     }
   }

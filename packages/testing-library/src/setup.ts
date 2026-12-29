@@ -37,6 +37,7 @@ import { installContactsModule } from './contacts.js';
 import { installHealthModule } from './health.js';
 import { installAppleHomeModule } from './apple-home.js';
 import { installAppleMusicModule } from './apple-music.js';
+import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
@@ -47,6 +48,7 @@ import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
+import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
 import { installPurchasesModule } from './purchases.js';
 import { installGamesModule } from './games.js';
@@ -161,6 +163,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBackgroundRefresh's refreshes, which runBackgroundRefresh() runs (see
   // background-refresh.ts).
   installBackgroundRefreshModule(threadGlobals);
+  // LynxWatchApp talks to the watch the functions of watch-app.ts stand in
+  // for.
+  installWatchAppModule(threadGlobals);
   // LynxBarcodeScanner reads the codes queueBarcodeScan() queues (see
   // barcode-scanner.ts).
   installBarcodeScannerModule(threadGlobals);
@@ -186,6 +191,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxAppleMusic's songs, which setNowPlaying(), setPlayedTracks() and
   // setAppleMusicPermission() fill (see apple-music.ts).
   installAppleMusicModule(threadGlobals);
+  // What LynxNowPlaying finds playing, which setNowPlayingItem() and
+  // setNowPlayingPermission() set (see now-playing.ts).
+  installNowPlayingModule(threadGlobals);
   // LynxPhotoAlbums' albums and photos, which setPhotoAlbums() and
   // setPhotoAlbumsPermission() fill (see photo-albums.ts).
   installPhotoAlbumsModule(threadGlobals);

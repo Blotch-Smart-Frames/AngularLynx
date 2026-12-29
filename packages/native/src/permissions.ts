@@ -163,9 +163,11 @@ export const PERMISSION_MAP: Record<
   },
   // Reading the person's reminders with LynxReminders. iOS 17 asks with the
   // full-access reason, the only access reminders have, and earlier versions
-  // with NSRemindersUsageDescription, which gets the same reason. Android has
-  // no reminders of the system's own, so it declares nothing. The iOS shell's
-  // reminders module is only in apps that ask for this.
+  // with NSRemindersUsageDescription, which gets the same reason. The iOS
+  // shell's reminders module is only in apps that ask for this. Android has
+  // no reminders of the system's own, and so no permission: its module reads
+  // Google Tasks, which Google asks the person about on a screen of its own,
+  // and is only in apps that set `googleTasks`.
   reminders: {
     ios: [
       'NSRemindersFullAccessUsageDescription',
@@ -175,8 +177,20 @@ export const PERMISSION_MAP: Record<
   },
   // Reading what the person plays in Apple's Music app with LynxAppleMusic.
   // Android has no Music app of the system's own, so it declares nothing. The
-  // iOS shell's Apple Music module is only in apps that ask for this.
+  // iOS shell's Apple Music module is only in apps that ask for this or
+  // `nowPlaying`.
   appleMusic: {
+    ios: ['NSAppleMusicUsageDescription'],
+    android: [],
+  },
+  // Reading what's playing with LynxNowPlaying. On iOS that's the Music app
+  // alone, through the same module as `appleMusic`, so an app with either has
+  // both. Android has no permission to declare: the person turns on the app's
+  // notification access in Settings, for the listener in the manifest
+  // (nowPlayingEntries in android/project.ts), where they see this reason.
+  // `appleMusic` doesn't bring it, since notification access is far more to
+  // ask for than the Music app: an app gets it only by naming it here.
+  nowPlaying: {
     ios: ['NSAppleMusicUsageDescription'],
     android: [],
   },
@@ -192,8 +206,11 @@ export const PERMISSION_MAP: Record<
   // first reason for. It never writes any, but App Store Connect has refused
   // apps that only read without the second: HealthKit has one call to ask for
   // both. iOS never shows that one here, so it gets the same reason. Android
-  // declares nothing. The iOS shell's health module, and the HealthKit
-  // entitlement (IOS_ENTITLEMENTS), are only in apps that ask for this.
+  // has a permission for each kind of data, so it declares those of the data
+  // the app names (HEALTH_CONNECT_PERMISSIONS), and nothing for a reason
+  // alone. The iOS shell's health module, and the HealthKit entitlement
+  // (IOS_ENTITLEMENTS), are only in apps that ask for this, and the Android
+  // shell's only in those that name some data it has.
   health: {
     ios: ['NSHealthShareUsageDescription', 'NSHealthUpdateUsageDescription'],
     android: [],
@@ -303,7 +320,7 @@ export const PERMISSION_MAP: Record<
   // LynxMotion.stepsBetween() on Android, which keeps it there: the step
   // counter keeps none. Health Connect asks for READ_STEPS with its own
   // screen, which shows a link to the app's screen with this reason (the
-  // manifest's stepHistoryEntries), and Google Play reviews an app that
+  // manifest's healthConnectEntries), and Google Play reviews an app that
   // declares it with its Health Connect declaration. iOS reads the history with
   // `motion`'s Motion & Fitness, so it declares nothing. The shell's Health
   // Connect code and client library are only in apps that ask for this,
@@ -313,6 +330,33 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.health.READ_STEPS'],
   },
 };
+
+/**
+ * Health Connect's permission to read each kind of data `LynxHealth` names,
+ * which `permissions.health.data` declares on Android. Undefined for what
+ * only Apple Health has.
+ */
+export const HEALTH_CONNECT_PERMISSIONS = {
+  steps: 'android.permission.health.READ_STEPS',
+  distance: 'android.permission.health.READ_DISTANCE',
+  flightsClimbed: 'android.permission.health.READ_FLOORS_CLIMBED',
+  activeEnergy: 'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+  // How long the person's exercise sessions lasted.
+  exerciseTime: 'android.permission.health.READ_EXERCISE',
+  standTime: undefined,
+  water: 'android.permission.health.READ_HYDRATION',
+  timeInDaylight: undefined,
+  heartRate: 'android.permission.health.READ_HEART_RATE',
+  restingHeartRate: 'android.permission.health.READ_RESTING_HEART_RATE',
+  heartRateVariability: 'android.permission.health.READ_HEART_RATE_VARIABILITY',
+  weight: 'android.permission.health.READ_WEIGHT',
+  sleep: 'android.permission.health.READ_SLEEP',
+  activityRings: undefined,
+  workouts: 'android.permission.health.READ_EXERCISE',
+} as const satisfies Readonly<Record<string, string | undefined>>;
+
+/** What `LynxHealth` reads, as `permissions.health.data` names it. */
+export type HealthData = keyof typeof HEALTH_CONNECT_PERMISSIONS;
 
 /**
  * What `permissions.photos.android` declares, to read the phone's photos:

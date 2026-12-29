@@ -320,6 +320,31 @@ describe('renderEjectedProject', () => {
     ).toBe(true);
   });
 
+  it('has what LynxNowPlaying reads with only when the app sets permissions.nowPlaying', () => {
+    const shell = 'app/src/main/java/dev/angularlynx/shell';
+    for (const [platform, files] of [
+      ['ios', ['App/AppleMusicModule.swift']],
+      [
+        'android',
+        [
+          `${shell}/NowPlayingModule.kt`,
+          `${shell}/NowPlayingArtwork.kt`,
+          `${shell}/PlayingSession.kt`,
+          'app/src/main/res/values/now_playing.xml',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const kept = render(platform, undefined, {
+        permissions: { nowPlaying: 'Shows your song' },
+      });
+      for (const file of files) {
+        expect(without.has(file)).toBe(false);
+        expect(kept.has(file)).toBe(true);
+      }
+    }
+  });
+
   // The reason alone turns it on only on iOS: Google Play reviews an app
   // that asks to read the photos.
   it('has the photo albums module only when the app sets permissions.photos, and on Android only with its android', () => {
@@ -341,18 +366,23 @@ describe('renderEjectedProject', () => {
     expect(render('android', undefined, onBoth).has(android)).toBe(true);
   });
 
-  // Android has no reminders of the system's own, so its shell has no module.
-  it('has the reminders module only when the app sets permissions.reminders', () => {
-    const module = 'App/RemindersModule.swift';
-    expect(render('ios').has(module)).toBe(false);
-    expect(
-      render('ios', undefined, {
-        permissions: { reminders: 'Shows what is due' },
-      }).has(module),
-    ).toBe(true);
+  it('has the reminders module only when the app sets permissions.reminders, and on Android with googleTasks', () => {
+    const ios = 'App/RemindersModule.swift';
+    const android = `${ANDROID_SHELL_SOURCES}/RemindersModule.kt`;
+    const reason = 'Shows what is due';
+    for (const [reminders, onIos, onAndroid] of [
+      [undefined, false, false],
+      [reason, true, false],
+      [{ reason, googleTasks: true }, true, true],
+    ] as const) {
+      const options = reminders && { permissions: { reminders } };
+      expect(render('ios', undefined, options).has(ios)).toBe(onIos);
+      expect(render('android', undefined, options).has(android)).toBe(
+        onAndroid,
+      );
+    }
   });
 
-  // HealthKit is iOS's alone, so Android's shell has no module.
   it('has the health module and its entitlement only when the app sets permissions.health', () => {
     const module = 'App/HealthModule.swift';
     const ejected = render('ios');
@@ -363,6 +393,21 @@ describe('renderEjectedProject', () => {
     });
     expect(withHealth.has(module)).toBe(true);
     expect(withHealth.has('Config/App.entitlements')).toBe(true);
+
+    // Android's needs the data too, whose permissions it declares.
+    const android = 'app/src/main/java/dev/angularlynx/shell/HealthModule.kt';
+    const reason = 'Shows your steps';
+    expect(render('android').has(android)).toBe(false);
+    expect(
+      render('android', undefined, { permissions: { health: reason } }).has(
+        android,
+      ),
+    ).toBe(false);
+    expect(
+      render('android', undefined, {
+        permissions: { health: { reason, data: ['steps'] } },
+      }).has(android),
+    ).toBe(true);
   });
 
   // HomeKit is iOS's alone, so Android's shell has no module.

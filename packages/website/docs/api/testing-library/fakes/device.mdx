@@ -110,6 +110,81 @@ function setBackgroundRefreshStatus(
 
 Sets what `status()` reads, as if the person had changed it in Settings. Call it before `render()`: the service reads it as it's made, and as the app comes back to the foreground.
 
+## Watch app
+
+Fakes the watch behind [`LynxWatchApp`](/api/angular-lynx/device/watch-app). Each test starts with one that can be reached, and has said nothing.
+
+```typescript
+await render(Kitchen);
+fireEvent.tap(screen.getByText('Tomato soup'));
+await waitForUpdate();
+expect(sentToWatch().state).toEqual({ name: 'Tomato soup' });
+
+sendFromWatch({ name: 'Tomato soup' });
+await waitForUpdate();
+expect(screen.getByText('Tomato soup is done')).toBeInTheDocument();
+expect(unreadFromWatch()).toEqual([]);
+```
+
+### `setWatchAppStatus()`
+
+```typescript
+function setWatchAppStatus(status: WatchAppStatus): void;
+```
+
+Sets `status()`. The app's calls follow it, as on a phone: with `no-app`, `send()` rejects and `setState()` doesn't.
+
+### `sentToWatch()`
+
+```typescript
+function sentToWatch(): {
+  state: WatchValue | undefined;
+  messages: readonly WatchValue[];
+};
+```
+
+What the app gave `setState()` last, and everything it gave `send()`, first to last. Each is as the watch app reads it, so a field that was `undefined` is gone.
+
+### `answerOnWatch()`
+
+```typescript
+function answerOnWatch(answer: (value: WatchValue) => unknown): void;
+```
+
+Answers the app's `request()`, with what `answer` returns or its promise resolves with. When it throws, the request rejects with `failed`. Until you call this, each one rejects with `no-answer`, without the wait.
+
+### `setStateOnWatch()`
+
+```typescript
+function setStateOnWatch(value: WatchValue): void;
+```
+
+Sets the watch app's state, which the app reads as `state()`. Set before `render()`, it's there as the app starts.
+
+### `sendFromWatch()`
+
+```typescript
+function sendFromWatch(value: WatchValue, options?: { id?: string }): void;
+```
+
+Queues a message for the app's `onMessage()`. Before `render()`, it's one that came while the app was closed. Give it an `id` to send the same one again.
+
+### `unreadFromWatch()`
+
+```typescript
+function unreadFromWatch(): readonly WatchValue[];
+```
+
+The messages the app hasn't read, oldest first: nothing takes them, a handler is still busy with one, or it failed. The next app a test renders gets them again. Use it to check that a message isn't read before you've saved it.
+
+### `requestFromWatch()`
+
+```typescript
+function requestFromWatch(value: WatchValue): Promise<WatchValue>;
+```
+
+Asks the app as the watch does, and resolves with what its `onRequest()` answers. It rejects with what the watch would hear, as the error's message: `no-answer` or `failed`.
+
 ## Network
 
 Fakes what [`LynxNetwork`](/api/angular-lynx/device/network) reports. Each test starts online.

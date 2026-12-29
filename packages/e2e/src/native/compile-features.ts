@@ -92,8 +92,13 @@ import {
  * `canvas-2d` keeps `motion` and `permissions.motion` without
  * `permissions.stepHistory`, an app that counts steps from now, which keeps
  * the step counter's module without its Health Connect lines
- * (`// angular-lynx:step-history`), Health Connect's client library and the
- * screen that says why the app reads the steps.
+ * (`// angular-lynx:step-history`).
+ *
+ * The E2E app sets `permissions.health` too, whose module reads Health
+ * Connect on Android with the same client library, permission screen and
+ * screen that says why the app reads it (`// angular-lynx:health-connect`).
+ * `no-canvas` keeps it, so those are compiled once without the step history,
+ * and `canvas-2d` has neither, which leaves them out.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -116,6 +121,8 @@ export const VARIANTS: readonly {
   readonly stepCounter: boolean;
   /** Whether it sets `games` (see {@link GAMES}). */
   readonly games: boolean;
+  /** Whether it keeps `permissions.health`. */
+  readonly health: boolean;
   readonly plugin?: boolean;
 }[] = [
   {
@@ -134,6 +141,7 @@ export const VARIANTS: readonly {
     location: false,
     stepCounter: false,
     games: false,
+    health: true,
     plugin: true,
   },
   {
@@ -152,6 +160,7 @@ export const VARIANTS: readonly {
     location: true,
     stepCounter: true,
     games: true,
+    health: false,
   },
 ];
 
@@ -305,16 +314,41 @@ const STORE_REVIEW_PROBES: Record<Platform, string> = {
   android: 'app/src/main/java/dev/angularlynx/shell/StoreReviewModule.kt',
 };
 
+/** A file that's to be gone, or with a `text`, one that's to go without it. */
+type Probe = { readonly path: string; readonly text?: string };
+
+/**
+ * What `watchApp` adds, which the variants build without for the same reason:
+ * the module and what starts it, what both it and `backgroundRefresh` run the
+ * page with, and on Android the service, the capability and Google's library.
+ */
+const WATCH_APP_PROBES: Record<Platform, readonly Probe[]> = {
+  ios: [
+    { path: 'App/WatchAppModule.swift' },
+    { path: 'App/BackgroundPage.swift' },
+    { path: 'App/AppDelegate.swift', text: 'WatchApp' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/WatchAppModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/WatchLink.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/BackgroundPage.kt' },
+    { path: 'app/src/main/res/values/wear.xml' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'WatchApp',
+    },
+    { path: 'app/src/main/AndroidManifest.xml', text: 'WatchAppService' },
+    { path: 'app/build.gradle.kts', text: 'play-services-wearable' },
+  ],
+};
+
 /**
  * What `backgroundRefresh` adds, which the variants build without for the
  * same reason: the module and what registers it, on Android the job in the
  * manifest, and on iOS the background mode. A file with a `text` stays, and
  * goes without it.
  */
-const BACKGROUND_REFRESH_PROBES: Record<
-  Platform,
-  readonly { readonly path: string; readonly text?: string }[]
-> = {
+const BACKGROUND_REFRESH_PROBES: Record<Platform, readonly Probe[]> = {
   ios: [
     { path: 'App/BackgroundRefreshModule.swift' },
     { path: 'App/AppDelegate.swift', text: 'BackgroundRefresh' },
@@ -411,10 +445,25 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 
 /**
  * The module that reads the reminders, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.reminders`.
- * iOS's alone.
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
+ * `googleTasks`. On Android its Google Tasks reader and Google's
+ * authorization library go too.
  */
-const REMINDERS_PROBE = 'App/RemindersModule.swift';
+const REMINDERS_PROBES: Record<
+  Platform,
+  readonly { readonly file: string; readonly text?: string }[]
+> = {
+  ios: [{ file: 'App/RemindersModule.swift' }],
+  android: [
+    { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    {
+      file: 'app/build.gradle.kts',
+      text: 'com.google.android.gms:play-services-auth',
+    },
+  ],
+};
 
 /**
  * The module that reads the Music app, which the variants build without, as
@@ -422,6 +471,33 @@ const REMINDERS_PROBE = 'App/RemindersModule.swift';
  * iOS's alone.
  */
 const APPLE_MUSIC_PROBE = 'App/AppleMusicModule.swift';
+
+/**
+ * What reads what's playing, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.nowPlaying`. On iOS it's
+ * APPLE_MUSIC_PROBE's module under another name. On Android the notification
+ * listener goes from the manifest too, which every app would otherwise ask
+ * the person to turn on. A file with a `text` stays, and goes without it.
+ */
+const NOW_PLAYING_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [{ path: APPLE_MUSIC_PROBE }],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingArtwork.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/PlayingSession.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'NowPlaying',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'BIND_NOTIFICATION_LISTENER_SERVICE',
+    },
+  ],
+};
 
 /**
  * The module that reads the photo albums, which the variants build without,
@@ -437,11 +513,31 @@ const PHOTO_ALBUMS_PROBES: Record<Platform, readonly string[]> = {
 };
 
 /**
- * The module that reads the Health data, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.health`. iOS's
- * alone.
+ * The module that reads the health data, which a variant keeps only with
+ * `health`. With it, on Android, go its reader and what it shares with the
+ * step history, which no variant keeps: Health Connect's client library and
+ * the screen that says why the app reads from it.
  */
-const HEALTH_PROBE = 'App/HealthModule.swift';
+const HEALTH_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [{ path: 'App/HealthModule.swift' }],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthReader.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthStore.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthConnect.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/HealthConnectRationaleActivity.kt',
+    },
+    { path: 'app/build.gradle.kts', text: 'androidx.health.connect' },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'android.permission.health.',
+    },
+  ],
+};
 
 /**
  * The module that reads the Home app, which the variants build without, as
@@ -545,16 +641,13 @@ const MOTION_PROBES: Record<Platform, readonly string[]> = {
 
 /**
  * What `permissions.stepHistory` adds on Android, which the variants build
- * without (issue #1363): the Health Connect reader and the screen that says
- * why the app reads the steps. iOS reads the history with Motion & Fitness,
- * so it has nothing of its own.
+ * without (issue #1363): what reads the steps from Health Connect. What it
+ * shares with `permissions.health` is in HEALTH_PROBES. iOS reads the history
+ * with Motion & Fitness, so it has nothing of its own.
  */
 const STEP_HISTORY_PROBES: Record<Platform, readonly string[]> = {
   ios: [],
-  android: [
-    'app/src/main/java/dev/angularlynx/shell/StepHistory.kt',
-    'app/src/main/java/dev/angularlynx/shell/StepHistoryRationaleActivity.kt',
-  ],
+  android: ['app/src/main/java/dev/angularlynx/shell/StepHistory.kt'],
 };
 
 /**
@@ -641,6 +734,7 @@ export const compileFeatureVariants = async ({
       location,
       stepCounter,
       games,
+      health,
       plugin,
     } of variants) {
       step(`The ${platform} project with ${name}`);
@@ -680,9 +774,11 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
+          // microphone, contacts, reminders, photos, appleMusic, nowPlaying,
+          // health (unless the variant keeps it), appleHome, notifications,
+          // stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
-          // backgroundLocation, backgroundRecording, locationAlways and
+          // backgroundLocation, backgroundRecording, watchApp, locationAlways and
           // preciseLocation, which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
           // the variant leaves out (location among them). The plugin is
@@ -697,6 +793,7 @@ export const compileFeatureVariants = async ({
             backgroundAudio: false,
             backgroundLocation: false,
             backgroundRefresh: false,
+            watchApp: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
             // Its channels need permissions.notifications, which the
@@ -717,7 +814,8 @@ export const compileFeatureVariants = async ({
                   permission !== 'reminders' &&
                   permission !== 'photos' &&
                   permission !== 'appleMusic' &&
-                  permission !== 'health' &&
+                  permission !== 'nowPlaying' &&
+                  (health || permission !== 'health') &&
                   permission !== 'appleHome' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
@@ -833,6 +931,18 @@ export const compileFeatureVariants = async ({
             );
           }
         }
+        for (const file of WATCH_APP_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without watchApp.`,
+            );
+          }
+        }
         // The module, and on Android Play's Billing Library, which declares
         // the BILLING permission, and on iOS the scheme's StoreKit
         // configuration.
@@ -934,15 +1044,33 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
-        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
-          );
+        for (const { file, text } of REMINDERS_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          if (
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_MUSIC_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${APPLE_MUSIC_PROBE}, though the variant builds without permissions.appleMusic.`,
           );
+        }
+        for (const file of NOW_PLAYING_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without permissions.nowPlaying.`,
+            );
+          }
         }
         for (const probe of PHOTO_ALBUMS_PROBES[platform]) {
           if (existsSync(path.join(projectDir, probe))) {
@@ -956,10 +1084,17 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${APPLE_HOME_PROBE}, though the variant builds without permissions.appleHome.`,
           );
         }
-        if (existsSync(path.join(projectDir, HEALTH_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${HEALTH_PROBE}, though the variant builds without permissions.health.`,
-          );
+        for (const file of HEALTH_PROBES[platform]) {
+          const probe = path.join(projectDir, file.path);
+          const has =
+            existsSync(probe) &&
+            (file.text === undefined ||
+              readFileSync(probe, 'utf8').includes(file.text));
+          if (has !== health) {
+            failures.push(
+              `${name}: the generated project ${health ? 'has no' : 'still has'} ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds ${health ? 'with' : 'without'} permissions.health.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {
           failures.push(

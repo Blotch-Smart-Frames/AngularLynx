@@ -52,8 +52,9 @@ export type BackgroundRefreshStatus = 'available' | 'denied' | 'unsupported';
 /** What {@link LynxBackgroundRefresh.start} takes. */
 export type BackgroundRefreshOptions = {
   /**
-   * How many minutes to leave between refreshes, at least: 15 or more, and 60
-   * by default. The phone waits longer when it sees fit.
+   * About how many minutes to leave between refreshes: 15 or more, and 60 by
+   * default. The phone waits longer when it sees fit, and Android, which runs
+   * one in each stretch of that long, can also run two closer together.
    */
   readonly every?: number;
 };
@@ -161,11 +162,12 @@ export class LynxBackgroundRefresh {
   }
 
   /**
-   * Turns the refreshes on, `every` so many minutes at the most often, and
-   * resolves with the {@link status}. They stay on after the app or the phone
-   * restarts, until {@link stop}. Call it each time the app opens too: the
-   * same `every` leaves the wait under way as it is, and Android drops the
-   * refreshes when the person force-stops the app in Settings.
+   * Turns the refreshes on, about `every` so many minutes, and resolves with
+   * the {@link status}. They stay on after the app or the phone restarts,
+   * until {@link stop}. Call it each time the app opens too, while the person
+   * wants them: the same `every` leaves the wait under way as it is, and
+   * Android drops the refreshes when the person force-stops the app in
+   * Settings.
    *
    * While the person doesn't allow them, it resolves `denied`, and the
    * refreshes start by themselves the next time the app opens after they do.

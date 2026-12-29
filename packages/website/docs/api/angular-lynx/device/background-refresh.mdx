@@ -4,7 +4,7 @@ Runs a function of yours **now and then while nobody has the app open**, so what
 
 Use it to download the news before breakfast, or to send your server the steps the person walked today.
 
-- **The phone decides when.** You say how long to leave between refreshes, and it waits longer when it sees fit: for the battery, the connection, or an app the person rarely opens.
+- **The phone decides when.** You say about how long to leave between refreshes, and it waits longer when it sees fit: for the battery, the connection, or an app the person rarely opens.
 - **So don't count on it.** Refresh as the app opens too, and use a [push](/api/angular-lynx/device/push-notifications) for something the person has to hear on time.
 
 ## Turn it on
@@ -70,7 +70,7 @@ export class Settings {
 ```
 
 - **Return a promise that settles when the work is done.** The phone lets the app run until then, or until its time is up: up to about half a minute on iOS.
-- **Call `start()` each time the app opens too,** if the person wants the refreshes. It doesn't start the wait again, and it brings them back after the person force-stops the app in Android's Settings.
+- **Call `start()` each time the app opens too,** if the person wants the refreshes: keep their choice, such as in `LynxLocalStorage`, so the app doesn't undo a `stop()`. It doesn't start the wait again, and it brings them back after the person force-stops the app in Android's Settings.
 - **Save what you did.** The phone may end the app straight after, so keep results in [`LynxLocalStorage`](/api/angular-lynx/persistent-storage) or on your server.
 
 ### When the app is closed
@@ -88,6 +88,7 @@ On iOS, closing the app in the app switcher stops the refreshes until the person
 A refresh can read the [calendar](/api/angular-lynx/media/calendar), [reminders](/api/angular-lynx/media/reminders) or [Health data](/api/angular-lynx/media/health) and send it on:
 
 - **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh.
+- **Read, and catch what it rejects with,** rather than check a service's `permission()` first. In an app the phone has just started, that isn't known yet.
 - **The [location](/api/angular-lynx/hardware/geolocation) needs permission for all the time,** with `permissions.locationAlways` and `requestPermission({ always: true })`. The usual one covers only an app that's on the screen.
 - **Health data can't be read while the phone is locked.** The read rejects with `locked`: send what you have, and leave the rest to the next refresh.
 
@@ -128,9 +129,11 @@ Whether the phone can run the app in the background now. It's read as `LynxBackg
 
 Turns the refreshes on, and resolves with `status`. They stay on after the app or the phone restarts.
 
-| Option  | Type     | Default | Description                                                                                                                         |
-| ------- | -------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `every` | `number` | `60`    | How many minutes to leave between refreshes, at least. A whole number from 15, the least Android takes, or it throws a `RangeError` |
+| Option  | Type     | Default | Description                                                                                                                     |
+| ------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `every` | `number` | `60`    | About how many minutes to leave between refreshes. A whole number from 15, the least Android takes, or it throws a `RangeError` |
+
+The phone often waits longer. Android runs one in each stretch of that many minutes, early or late in it, so two can also come closer together.
 
 While the person has them off, it resolves `denied`. The refreshes start by themselves the next time the app opens after they turn them on.
 

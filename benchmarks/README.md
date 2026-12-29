@@ -751,6 +751,10 @@ clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
   usual per-screen CSVs. One build of each app opens on every screen: each
   launch names its own (`android_launch.py --screen`, `SPEC.md`,
   "Benchmark screens").
+- **A slow screen can have longer.** A launch lasts ten seconds, and one that
+  isn't fully drawn by then has no time in its row. `--drawn-within 40` lets
+  only that launch run on, for up to 40 seconds: Angular Native's 5,000
+  images take 16 s or more on a Pixel 9.
 
 It prints each cost per element from each screen's fastest `mount_ms` at the
 end: (fastest 15,000-element mount − fastest 1,500-element mount) / 13,500.

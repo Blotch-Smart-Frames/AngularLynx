@@ -111,6 +111,14 @@ Flutter's Dart prints them itself, since a call to Kotlin would wait for the
 Dart code that's running to return. `mount_ms` there is from the earliest `MountStart`
 to the first `Fully Drawn` of the same process, as on iOS.
 
+Angular Native's app makes the call once Android's UI thread is done with the
+frame it's on, not from JavaScript's frame callback alone. That callback can
+run before the frame is drawn, and as this app lets its splash screen go
+before its screen is complete, Android wouldn't hold the mark back to the
+first frame. With 5,000 images on a Pixel 9 it came at 1.5 s in some launches
+and at 16 s or more in others, and only the second is when they were on
+screen.
+
 ## Scrolling
 
 The iOS scroll test (`harness/ios-scroll`) measures each swipe with UIKit's

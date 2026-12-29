@@ -737,13 +737,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let url = LinkCenter.shared.initialURL {
       props["initialURL"] = url
     }
-    // angular-lynx:widgets
-    // The route of the widget whose tap started the app, which the router
-    // starts at instead.
-    if let route = WidgetTap.initialRoute {
+    // angular-lynx:route-taps
+    // The route of the widget or the Live Activity whose tap started the app,
+    // which the router starts at instead.
+    if let route = ShortcutCenter.shared.initialRoute {
       props["initialRoute"] = route
     }
-    // /angular-lynx:widgets
+    // /angular-lynx:route-taps
     // Without useBoolLiterals, Lynx turns a Bool into 1 or 0.
     return LynxTemplateData(dictionary: props, useBoolLiterals: true)
   }

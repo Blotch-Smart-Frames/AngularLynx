@@ -28,7 +28,7 @@ const EVERYTHING = {
 
 /** What takes a tap out of an intent. */
 const TAKES =
-  /ShortcutsModule\.run\(|(?:NotificationsModule|PushModule)\.tapped\(|Widgets\.route\(/g;
+  /ShortcutsModule\.run\(|(?:NotificationsModule|PushModule)\.tapped\(|RouteTap\.route\(/g;
 
 /** What MainActivity asks first: whether the intent is the app's own. */
 const ASKS = 'if (PrivateStart.sent(intent)) {';
@@ -143,10 +143,10 @@ describe("A tap on something of the app's own", () => {
         'PushModule.tapped(',
       ],
       // The router starts at a widget's route, as it does at a link.
-      ['Widgets.route('],
+      ['RouteTap.route('],
       [
         'ShortcutsModule.run(',
-        'Widgets.route(',
+        'RouteTap.route(',
         'NotificationsModule.tapped(',
         'PushModule.tapped(',
       ],

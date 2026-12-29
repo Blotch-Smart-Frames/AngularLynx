@@ -1,7 +1,7 @@
 import { copyFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { removeMarkedLines, removeTemplateFiles } from '../features.ts';
+import { removeTemplateFiles } from '../features.ts';
 import {
   type ResolvedApp,
   type ResolvedWidget,
@@ -10,6 +10,7 @@ import {
 } from '../options.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import type { AppExtension } from './app-extensions.ts';
+import { IOS_ROUTE_TAP_SOURCE } from './route-taps.ts';
 import { swiftString } from './swift-string.ts';
 
 /**
@@ -23,16 +24,6 @@ export const IOS_WIDGET_SOURCES: readonly string[] = [
   'App/WidgetsModule.swift',
   'App/WidgetImage.swift',
   ...SHARED_SOURCES.map((file) => `App/${file}`),
-];
-
-/**
- * The files whose lines between `// angular-lynx:widgets` markers take a
- * widget's route to the router.
- */
-export const IOS_WIDGET_MARKED: readonly string[] = [
-  'App/AppDelegate.swift',
-  'App/LynxViewController.swift',
-  'App/ShortcutsModule.swift',
 ];
 
 /**
@@ -71,7 +62,7 @@ export const widgetExtensions = (app: ResolvedApp): readonly AppExtension[] => {
     dir: IOS_WIDGETKIT_DIR,
     entitlements: `Config/${name}.entitlements`,
     excludes: names.filter((other) => other !== name).map(bundleSource),
-    appSources: SHARED_SOURCES,
+    appSources: [IOS_ROUTE_TAP_SOURCE, ...SHARED_SOURCES],
   }));
 };
 
@@ -193,7 +184,4 @@ export const writeWidgetExtensions = (dir: string, app: ResolvedApp): void => {
 export const leaveOutWidgets = (dir: string): void => {
   removeTemplateFiles(dir, IOS_WIDGET_SOURCES);
   rmSync(path.join(dir, IOS_WIDGETKIT_DIR), { recursive: true });
-  for (const file of IOS_WIDGET_MARKED) {
-    removeMarkedLines(path.join(dir, file), 'widgets');
-  }
 };

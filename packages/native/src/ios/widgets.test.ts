@@ -19,11 +19,8 @@ import {
 } from '../options.ts';
 import { withAppExtensions } from './app-extensions.ts';
 import { iosGenerator, shareExtension } from './project.ts';
-import {
-  IOS_WIDGET_MARKED,
-  IOS_WIDGET_SOURCES,
-  widgetExtensions,
-} from './widgets.ts';
+import { IOS_ROUTE_TAP_MARKED, IOS_ROUTE_TAP_SOURCE } from './route-taps.ts';
+import { IOS_WIDGET_SOURCES, widgetExtensions } from './widgets.ts';
 
 const OPEN: WidgetOptions = {
   id: 'my-Walk',
@@ -80,7 +77,7 @@ describe('the iOS widgets', () => {
         /widget/i.test(file) ||
         (/\.(swift|plist|pbxproj|entitlements)$/.test(file) &&
           !path.basename(file).startsWith('.') &&
-          /WidgetKit|WidgetLink|WidgetTap|LynxWidgetGroup|angular-lynx:widgets/.test(
+          /WidgetKit|WidgetLink|initialRoute|LynxWidgetGroup|angular-lynx:route-taps/.test(
             read(file).replace(/^\s*\/\/.*$/gm, (line) =>
               line.includes('angular-lynx:') ? line : '',
             ),
@@ -94,8 +91,9 @@ describe('the iOS widgets', () => {
     generate({ widgets: [OPEN] });
     for (const file of IOS_WIDGET_SOURCES)
       expect(exists(file), file).toBe(true);
-    for (const file of IOS_WIDGET_MARKED) {
-      expect(read(file)).toMatch(/WidgetLink|WidgetTap|func open\(route/);
+    expect(exists(`App/${IOS_ROUTE_TAP_SOURCE}`)).toBe(true);
+    for (const file of IOS_ROUTE_TAP_MARKED) {
+      expect(read(file)).toMatch(/initialRoute/);
     }
     // LynxViewController registers the module by the name it gives itself.
     expect(read('App/LynxViewController.swift')).toContain(
@@ -124,7 +122,7 @@ describe('the iOS widgets', () => {
     }
     // A tap's link isn't one other apps can open.
     expect(read('App/Info.plist')).not.toContain(WIDGET_SCHEME);
-    expect(read('App/WidgetContent.swift')).toContain(
+    expect(read(`App/${IOS_ROUTE_TAP_SOURCE}`)).toContain(
       `static let scheme = "${WIDGET_SCHEME}"`,
     );
   });
@@ -228,11 +226,11 @@ describe('the iOS widgets', () => {
         .map(([, files]) => files!.match(/[\w.]+(?=,)/g));
     expect(leftOut('WidgetKitExtension')).toEqual([
       ['Info.plist', 'ProtectedWidgetKitExtensionBundle.swift'],
-      ['WidgetContent.swift', 'WidgetStore.swift'],
+      [IOS_ROUTE_TAP_SOURCE, 'WidgetContent.swift', 'WidgetStore.swift'],
     ]);
     expect(leftOut('ProtectedWidgetKitExtension')).toEqual([
       ['Info.plist', 'WidgetKitExtensionBundle.swift'],
-      ['WidgetContent.swift', 'WidgetStore.swift'],
+      [IOS_ROUTE_TAP_SOURCE, 'WidgetContent.swift', 'WidgetStore.swift'],
     ]);
     expect(leftOut('ShareExtension')).toEqual([['Info.plist']]);
 

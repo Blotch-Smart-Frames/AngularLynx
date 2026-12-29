@@ -428,7 +428,7 @@ const WIDGETS_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
     { path: 'App/WidgetsModule.swift' },
     { path: 'WidgetKitExtension' },
     { path: 'App/AppDelegate.swift', text: 'Widget' },
-    { path: 'App/LynxViewController.swift', text: 'WidgetTap' },
+    { path: 'App/LynxViewController.swift', text: 'initialRoute' },
     { path: 'App/Info.plist', text: 'AngularLynxWidget' },
     { path: 'App.xcodeproj/project.pbxproj', text: 'WidgetKit' },
   ],

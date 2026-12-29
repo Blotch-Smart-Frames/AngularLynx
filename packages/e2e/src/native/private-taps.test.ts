@@ -139,7 +139,7 @@ it('sends each tap as the shell does', () => {
     [shortcut!, 'ShortcutsModule.kt'],
     [notification!, 'Notifications.kt'],
     [push!, 'PushModule.kt'],
-    [widget!, 'WidgetsModule.kt'],
+    [widget!, 'RouteTap.kt'],
   ] as const) {
     const names = Object.keys(tap.carries('/')).filter(
       // The key an app's server puts the route in, which the runtime reads.

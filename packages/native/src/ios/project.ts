@@ -46,6 +46,7 @@ import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import { type AppExtension, withAppExtensions } from './app-extensions.ts';
 import { swiftString } from './swift-string.ts';
+import { leaveOutRouteTaps } from './route-taps.ts';
 import {
   leaveOutWidgets,
   widgetExtensions,
@@ -440,6 +441,7 @@ export const iosGenerator: PlatformGenerator = {
     // only an app that lists `widgets` has.
     if (app.widgets.length === 0) {
       leaveOutWidgets(dir);
+      leaveOutRouteTaps(dir);
     }
     // Core NFC goes with its usage description and entitlement, which only
     // `permissions.nfc` writes: an app without them would be ended, or

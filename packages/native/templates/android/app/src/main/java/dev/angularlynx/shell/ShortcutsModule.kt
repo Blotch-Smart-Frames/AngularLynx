@@ -63,16 +63,17 @@ class ShortcutsModule(context: Context, param: Any?) : LynxModule(context, param
             return true
         }
 
-        // angular-lynx:widgets
+        // angular-lynx:route-taps
         /**
-         * Leaves the route of a widget the person tapped (WidgetsModule.kt).
+         * Leaves the route of a widget or a live activity the person tapped
+         * (RouteTap.kt).
          * The router goes there as it does for a shortcut's, and without an ID
          * there's no shortcut for the app to hear.
          */
         fun open(route: String) {
             synchronized(waiting) { waiting.add(mapOf("route" to route)) }
         }
-        // /angular-lynx:widgets
+        // /angular-lynx:route-taps
 
         private fun takeWaiting(): List<Map<String, String>> =
             synchronized(waiting) {

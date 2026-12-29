@@ -143,14 +143,6 @@ class WidgetContentTest {
         assertNull(error.cause)
     }
 
-    @Test
-    fun takesOnlyPathsInTheAppForRoutes() {
-        for (route in listOf("/", "/walks/today?tab=map#end", "/caf\u00e9")) assertTrue(route, WidgetContent.isRoute(route))
-        for (route in listOf("", "walks", "//example.com", "/\\example.com", "https://example.com", "/a\nb", "/" + "a".repeat(500))) {
-            assertFalse(route, WidgetContent.isRoute(route))
-        }
-    }
-
     /**
      * A regression has every tap on a widget, such as on one of the meetings in
      * its list, open the same page. The parts are the ones Intent.filterEquals

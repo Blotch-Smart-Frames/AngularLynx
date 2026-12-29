@@ -1382,7 +1382,7 @@ const VERSION = /^\d+(\.\d+){0,2}$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
 /**
  * The scheme a tap on an iOS widget has (`WidgetLink` in the shell's
- * WidgetContent.swift). It's the widget's own, so Info.plist never lists it.
+ * WidgetLink.swift). It's the widget's own, so Info.plist never lists it.
  */
 export const WIDGET_SCHEME = 'angularlynx-widget';
 /**

@@ -52,6 +52,7 @@ import { writeAndroidSplash } from '../splash.ts';
 import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import { stringResource } from './string-resource.ts';
+import { leaveOutRouteTaps } from './route-taps.ts';
 import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
@@ -709,9 +710,12 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
     // As on iOS, only an app that lists `widgets` has their code: the module,
-    // their receivers, which configure declares, and layouts, and the lines
-    // that take a tap's route to the router (`// angular-lynx:widgets`).
-    if (app.widgets.length === 0) leaveOutWidgets(dir);
+    // their receivers, which configure declares, and layouts, and what takes a
+    // tap's route to the router (`// angular-lynx:route-taps`).
+    if (app.widgets.length === 0) {
+      leaveOutWidgets(dir);
+      leaveOutRouteTaps(dir);
+    }
     // As on iOS, only an app with `watchApp` talks to a watch: the module and
     // its service, which the manifest names, the capability the watch app
     // finds this one by, Google's library, and MainActivity's lines

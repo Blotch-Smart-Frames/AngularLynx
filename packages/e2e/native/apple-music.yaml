@@ -1,0 +1,22 @@
+# Layer 6, iOS's own build only: LynxAppleMusic. The harness asks for
+# angular.json's `permissions.appleMusic` (addAppleMusic in src/scaffold.ts),
+# which keeps the module that reads the Music app in the shell, and grants the
+# access before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no
+# prompt. The contacts page's "Music" line (fixtures/contacts.ts) reads what's
+# playing, what was played last and the artwork of a song that isn't there. The
+# Simulator has no Music app and no songs, so each finds nothing: "granted"
+# proves the shell registered the module by name (LynxViewController.swift),
+# since without it the line shows "unsupported, playing: unavailable".
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: 'Music: tap'
+- extendedWaitUntil:
+    visible: 'Music: (granted|denied|undetermined|unsupported), .+'
+    timeout: 20000
+    label: Wait for the reads to answer
+- assertVisible:
+    text: 'Music: granted, nothing playing, 0 played, no artwork'
+    label: 'nowPlaying(), recentlyPlayed() and artwork() read the phone (on failure the "Music:" line in the screenshot says which call failed, and why)'
+- takeScreenshot: apple-music

@@ -164,7 +164,7 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
       ) { image, info in
         // PhotoKit answers on the main thread.
         self.queue.async {
-          guard let image, let jpeg = Self.jpeg(image, side: side, quality: quality) else {
+          guard let image, let jpeg = ScaledJpeg.answer(for: image, side: side, quality: quality) else {
             let error = info?[PHImageErrorKey] as? Error
             callback([
               "error": "failed",
@@ -172,12 +172,7 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
             ])
             return
           }
-          callback([
-            "permission": permission,
-            "base64": jpeg.data.base64EncodedString(),
-            "width": Int(jpeg.size.width),
-            "height": Int(jpeg.size.height),
-          ])
+          callback(jpeg.merging(["permission": permission]) { $1 })
         }
       }
     }
@@ -224,35 +219,5 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
     ]
     if let taken = photo.creationDate { answer["taken"] = taken.timeIntervalSince1970 * 1000 }
     return answer
-  }
-
-  /// `image` as a JPEG whose longest side is `side` at most, since PhotoKit
-  /// may give a larger one than it was asked for, with its size in pixels.
-  /// Drawn again in sRGB, it reads the same in a browser or on a display that
-  /// ignores the iPhone's wider colors.
-  private static func jpeg(_ image: UIImage, side: CGFloat, quality: CGFloat) -> (
-    data: Data, size: CGSize
-  )? {
-    let pixels = CGSize(
-      width: image.size.width * image.scale, height: image.size.height * image.scale)
-    let longest = max(pixels.width, pixels.height)
-    guard longest > 0 else { return nil }
-    let scale = min(1, side / longest)
-    let size = CGSize(
-      width: max(1, (pixels.width * scale).rounded()),
-      height: max(1, (pixels.height * scale).rounded()))
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    format.opaque = true
-    format.preferredRange = .standard
-    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(
-      withCompressionQuality: quality
-    ) { context in
-      // A JPEG has no transparency: a cut-out would be on black.
-      UIColor.white.setFill()
-      context.fill(CGRect(origin: .zero, size: size))
-      image.draw(in: CGRect(origin: .zero, size: size))
-    }
-    return data.isEmpty ? nil : (data, size)
   }
 }

@@ -1,6 +1,8 @@
 import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
+  AppleMusicError,
+  LynxAppleMusic,
   CalendarError,
   ContactsError,
   type ContactSelection,
@@ -55,6 +57,12 @@ import {
  * permission and how many of each it read, or the RemindersError's code where
  * a call failed.
  *
+ * "Music", which native/apple-music.yaml checks on iOS, reads what the Music
+ * app plays, what was played last and a song's artwork with LynxAppleMusic,
+ * which the app can because the harness sets angular.json's
+ * `permissions.appleMusic`. It shows the permission and what each found, or
+ * the AppleMusicError's code where a call failed.
+ *
  * "Albums", which native/photo-albums.yaml checks on iOS, reads the person's
  * albums, then the library's photos, and loads the newest at 64 pixels with
  * LynxPhotoAlbums, which the app can because the harness sets angular.json's
@@ -94,6 +102,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readReminders()"
       >Reminders: {{ reminders() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readMusic()"
+      >Music: {{ music() }}</text
+    >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readAlbums()"
       >Albums: {{ albums() }}</text
     >
@@ -108,6 +119,8 @@ export class ContactsRoute {
   readonly #calendar = inject(LynxCalendar);
   readonly calendarEvents = signal('tap');
   readonly #reminders = inject(LynxReminders);
+  readonly #music = inject(LynxAppleMusic);
+  readonly music = signal('tap');
   readonly #albums = inject(LynxPhotoAlbums);
   readonly albums = signal('tap');
   readonly #health = inject(LynxHealth);
@@ -196,6 +209,25 @@ export class ContactsRoute {
     } catch (error) {
       this.calendarEvents.set(
         `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
+      );
+    }
+  }
+
+  async readMusic(): Promise<void> {
+    this.music.set('…');
+    let step = 'playing';
+    try {
+      const now = await this.#music.nowPlaying();
+      step = 'played';
+      const played = await this.#music.recentlyPlayed();
+      step = 'artwork';
+      const artwork = await this.#music.artwork(now?.track.id ?? '1');
+      this.music.set(
+        `${this.#music.permission()}, ${now ? 'playing' : 'nothing playing'}, ${played.length} played, ${artwork ? 'artwork' : 'no artwork'}`,
+      );
+    } catch (error) {
+      this.music.set(
+        `${this.#music.permission()}, ${step}: ${error instanceof AppleMusicError ? error.code : String(error)}`,
       );
     }
   }

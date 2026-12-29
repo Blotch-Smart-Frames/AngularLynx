@@ -570,6 +570,15 @@ describe('deviceFeatureCheckMessages', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
     ).toContain('so the iOS app leaves out its native code');
+    const [appleMusic] = deviceFeatureCheckMessages(
+      [usage('LynxAppleMusic')],
+      {},
+      '/app',
+    );
+    expect(appleMusic).toContain('so the iOS app leaves out its native code');
+    expect(appleMusic).toContain(
+      '"permissions": { "appleMusic": "Shows the song you are playing" }',
+    );
     const [photoAlbums] = deviceFeatureCheckMessages(
       [usage('LynxPhotoAlbums')],
       {},

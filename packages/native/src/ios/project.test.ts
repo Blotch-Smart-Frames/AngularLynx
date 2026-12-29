@@ -50,6 +50,7 @@ import {
   IOS_AUDIO_RECORDER_SOURCE,
   IOS_CONTACTS_SOURCE,
   IOS_HEALTH_SOURCE,
+  IOS_APPLE_MUSIC_SOURCE,
   IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
   IOS_WIFI_SOURCE,
@@ -1572,6 +1573,49 @@ describe('iosGenerator', () => {
     );
     // The interruption that a call brings still pauses it.
     expect(source).toContain('AVAudioSession.interruptionNotification');
+  });
+
+  it('keeps the Apple Music module only in an app with permissions.appleMusic', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const plist = readFileSync(path.join(dir, 'App/Info.plist'), 'utf8');
+      return {
+        module: existsSync(path.join(dir, IOS_APPLE_MUSIC_SOURCE)),
+        reason:
+          /<key>NSAppleMusicUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(
+            plist,
+          )?.[1],
+      };
+    };
+    expect(
+      generate({ permissions: { appleMusic: 'Shows your song' } }),
+    ).toEqual({
+      module: true,
+      reason: 'Shows your song',
+    });
+    expect(generate({})).toEqual({ module: false, reason: undefined });
+    // LynxViewController finds the module by this name when it's there.
+    const name = 'AngularLynxAppleMusicModule';
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
+        'utf8',
+      ),
+    ).toContain(`@objc(${name})`);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+        'utf8',
+      ),
+    ).toContain(`NSClassFromString("${name}")`);
   });
 
   it('keeps the photo albums module only in an app with permissions.photos', () => {

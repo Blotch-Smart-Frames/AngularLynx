@@ -524,6 +524,10 @@ export default defineConfig({
               text: 'LynxReminders',
               link: '/api/angular-lynx/media/reminders',
             },
+            {
+              text: 'LynxAppleMusic',
+              link: '/api/angular-lynx/media/apple-music',
+            },
             { text: 'LynxHealth', link: '/api/angular-lynx/media/health' },
           ],
         },
@@ -698,7 +702,7 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/media',
                 },
                 {
-                  text: 'Contacts, Calendar, Reminders and Health',
+                  text: 'Contacts, Calendar, Reminders, Music and Health',
                   link: '/api/testing-library/fakes/people',
                 },
                 {

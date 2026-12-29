@@ -315,6 +315,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'permission() is unsupported and its reads reject with unavailable',
   },
   {
+    service: 'LynxAppleMusic',
+    needs: [permission('appleMusic', 'Shows the song you are playing')],
+    platforms: ['ios'],
+    effect:
+      'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
     service: 'LynxPhotoAlbums',
     needs: [permission('photos', 'Shows the album you choose')],
     platforms: ['ios'],

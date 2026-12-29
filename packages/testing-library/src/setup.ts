@@ -35,6 +35,7 @@ import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installContactsModule } from './contacts.js';
 import { installHealthModule } from './health.js';
+import { installAppleMusicModule } from './apple-music.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
@@ -169,6 +170,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxCalendar's events, which calendarEvents() lists and
   // answerCalendarSheet() closes the editor for (see calendar.ts).
   installCalendarModule(threadGlobals);
+  // LynxAppleMusic's songs, which setNowPlaying(), setPlayedTracks() and
+  // setAppleMusicPermission() fill (see apple-music.ts).
+  installAppleMusicModule(threadGlobals);
   // LynxPhotoAlbums' albums and photos, which setPhotoAlbums() and
   // setPhotoAlbumsPermission() fill (see photo-albums.ts).
   installPhotoAlbumsModule(threadGlobals);

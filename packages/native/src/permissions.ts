@@ -173,6 +173,13 @@ export const PERMISSION_MAP: Record<
     ],
     android: [],
   },
+  // Reading what the person plays in Apple's Music app with LynxAppleMusic.
+  // Android has no Music app of the system's own, so it declares nothing. The
+  // iOS shell's Apple Music module is only in apps that ask for this.
+  appleMusic: {
+    ios: ['NSAppleMusicUsageDescription'],
+    android: [],
+  },
   // Reading the person's Health data with LynxHealth, which iOS shows the
   // first reason for. It never writes any, but App Store Connect has refused
   // apps that only read without the second: HealthKit has one call to ask for

@@ -1224,6 +1224,14 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'apple-music.yaml',
+    seconds: 20,
+    description:
+      'reads what the Music app plays with LynxAppleMusic, which the harness grants',
+    // Android's shell has no module, nor has Lynx Explorer.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'photo-albums.yaml',
     seconds: 20,
     description:

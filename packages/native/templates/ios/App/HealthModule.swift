@@ -161,7 +161,7 @@ final class HealthModule: NSObject, LynxModule {
           callback(Self.failure(for: error))
           return
         }
-        let stages = samples.compactMap { sample -> [String: Any]? in
+        let stages = Self.after(start, samples).compactMap { sample -> [String: Any]? in
           guard
             let sample = sample as? HKCategorySample, let stage = Self.stages[sample.value]
           else { return nil }
@@ -229,10 +229,18 @@ final class HealthModule: NSObject, LynxModule {
           callback(Self.failure(for: error))
           return
         }
-        callback(["workouts": samples.compactMap { $0 as? HKWorkout }.map(Self.answer(for:))])
+        let workouts = Self.after(start, samples).compactMap { $0 as? HKWorkout }
+        callback(["workouts": workouts.map(Self.answer(for:))])
       }
       self.store.execute(query)
     }
+  }
+
+  /// Those of `samples` that go on past `start`. HealthKit's predicate for a
+  /// range also takes one that ends just as it starts, such as a workout that
+  /// ended at midnight, which belongs to the day before.
+  private static func after(_ start: Date, _ samples: [HKSample]) -> [HKSample] {
+    samples.filter { $0.endDate > start }
   }
 
   private static func answer(for workout: HKWorkout) -> [String: Any] {

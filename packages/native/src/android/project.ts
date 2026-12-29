@@ -92,7 +92,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `inAppPurchases`, the payment module, its button and Google Pay's
  * library only in one with `pay`, the games module and Google's games library
  * only in one with `games`, the Google sign-in module and Credential Manager
- * only in one with `googleSignIn`, the reminders module and Google's
+ * only in one with `googleSignIn`, the map element, Google's Maps library and
+ * its key only in one with `map`, the reminders module and Google's
  * authorization library only in one with `permissions.reminders.googleTasks`,
  * the calendar module only in one with `calendar`, the wallet passes module,
  * its button and Google's libraries for them only in one with `walletPasses`, the
@@ -181,6 +182,7 @@ export const androidGenerator: PlatformGenerator = {
       'web-credentials',
       webCredentialsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'map', mapEntries(app));
     manifest = replaceMarker(manifest, 'pay', payEntries(app));
     writeFileSync(manifestPath, manifest);
 
@@ -436,6 +438,20 @@ export const androidGenerator: PlatformGenerator = {
       for (const file of ANDROID_GOOGLE_SIGN_IN_MARKED) {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
+    }
+    // As on iOS, an app that shows no maps (angular.json's `map`) leaves out
+    // the map element and its module, the lines that register them, Google's
+    // Maps library and the key (`// angular-lynx:map`). Without
+    // `permissions.location`, the map keeps no code that looks for the
+    // person (`// angular-lynx:map-location`): the manifest declares no
+    // location permission for it.
+    if (!app.map) {
+      removeTemplateFiles(dir, ANDROID_MAP_SOURCES);
+      for (const file of ANDROID_MAP_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'map');
+      }
+    } else if (!app.permissions.location) {
+      removeMarkedLines(path.join(dir, ANDROID_MAP_SOURCES[0]), 'map-location');
     }
     // The reminders module reads the person's Google Tasks, so it's only for
     // an app that says so (`permissions.reminders.googleTasks`): the reason
@@ -1150,6 +1166,24 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 
+/** `<map-view>` and the module that announces it, which only `map` keeps. */
+export const ANDROID_MAP_SOURCES = [
+  `${SHELL_SOURCES}/MapUI.kt`,
+  `${SHELL_SOURCES}/MapOverlays.kt`,
+  `${SHELL_SOURCES}/MapMoves.kt`,
+  `${SHELL_SOURCES}/MapData.kt`,
+  `${SHELL_SOURCES}/MapModule.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:map` markers register the map
+ * and pull in Google's Maps library and the key, which only `map` keeps.
+ */
+export const ANDROID_MAP_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
 /**
  * The module behind `LynxReminders`, its Google Tasks reader and its access
  * to them, which only `permissions.reminders.googleTasks` keeps.
@@ -1504,6 +1538,11 @@ export const properties = (app: ResolvedApp): string =>
     `maxTextScale=${app.textScaling.max ?? 0}`,
     // Whether WebSocketModule's handshakes send and store the app's cookies.
     `webSocketCookies=${app.webSocketCookies}`,
+    // Google's key for <map-view>, when angular.json has it or the builder has
+    // read it from the environment. app/build.gradle.kts reads it.
+    ...(app.map?.androidApiKey
+      ? [`mapApiKey=${propertyValue(app.map.androidApiKey)}`]
+      : []),
     '',
   ].join('\n');
 
@@ -1668,6 +1707,16 @@ export const webCredentialsEntries = (app: ResolvedApp): string =>
   app.webCredentialDomains.length === 0
     ? ''
     : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
+
+/**
+ * The manifest's entry for `map`: Google's key, which its Maps library stops
+ * the app without. app/build.gradle.kts fills in the placeholder, so the key
+ * can come from the environment.
+ */
+export const mapEntries = (app: ResolvedApp): string =>
+  app.map
+    ? '<meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapApiKey}" />'
+    : '';
 
 /**
  * The manifest's entry for `pay`. Google's reference (WalletConstants) calls

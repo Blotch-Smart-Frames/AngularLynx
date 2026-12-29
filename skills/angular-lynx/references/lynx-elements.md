@@ -39,6 +39,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius`                  |
 | `<pay-button>`           | Apple Pay's or Google Pay's own button       | `type` (`plain`/`buy`/`book`/`checkout`/`donate`/`order`/`subscribe`), `button-style` (`black`/`white`), `corner-radius` |
 | `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `accessibility-label` (Android only)                                                                                     |
+| `<map-view>`             | A map: Apple's on iOS, Google's on Android   | `camera`, `markers`, `lines`, `show-location`, `color-scheme`, `enable-gestures`                                         |
 | `<block>`                | Grouping container                           | —                                                                                                                        |
 | `<raw-text>`             | Unprocessed text                             | —                                                                                                                        |
 
@@ -241,6 +242,34 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **Give it a size with classes or an inline style:** it has none of its own, so without one it has no height. 48 tall, 240 wide or more, and 8 clear on every side (Google's rules; Apple names no size). Apple's button fills it. Google's is never stretched: it's 280 wide, or 240 in a narrower element, and stays in the middle. It takes no children, and has no options for its look.
 - **On Android, give `accessibility-label` in the person's language:** Google's words are a picture, which a screen reader can't read, so it says "Add to Google Wallet" in English without one. iOS reads Apple's own words.
 - **In specs** find it with `document.querySelector('add-to-wallet-button')`.
+
+### Maps
+
+`<map-view>` is Apple's map (MapKit) on iOS and Google's (the Maps SDK for Android) on Android, with the same attributes, events and methods. Don't put a web map in a `<webview>` for one:
+
+```html
+<map-view
+  #map
+  class="h-80 w-full"
+  [camera]="{ latitude: 51.5074, longitude: -0.1278, zoom: 12 }"
+  [markers]="shops()"
+  [lines]="[{ coordinates: route(), color: '#d6336c', width: 6 }]"
+  accessibility-label="Map of our shops"
+  (bindmarkertap)="open($event.detail.id)"
+  (bindcameraidle)="load($event.detail.bounds)"
+/>
+```
+
+- **Turn it on with `"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }`** in the `build` target's options (or `androidApiKey` with the key itself; `"map": true` is enough for iOS alone, and an Android build then fails). Apple's map needs no key. Google's needs a Google Cloud project with billing on, the Maps SDK for Android turned on, and a key; its [usage and billing page](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing) says what it charges for. The key is readable in the app either way, so restrict it to `appId` with each signing certificate's SHA-1, and to that one API. Google's terms also want the app's own terms of service to say it includes Google Maps. Without `map`, and in Lynx Explorer and the web preview, the element is an empty `<view>`.
+- **Markers are `{ id, latitude, longitude, title? }`** (`LynxMapMarker`), each with its own `id`. `title` is what a screen reader says, so always give one; iOS writes it under the pin, and Android doesn't show it. Coordinates off the globe are left out.
+- **Events:** `bindmarkertap` (`{ id }`), `bindmaptap` (`{ latitude, longitude }`, away from a marker), `bindcameraidle` (`{ latitude, longitude, zoom, bounds: { north, east, south, west } }`, as the map comes to rest) and, on an Android phone without Google Play services, `binderror` (`{ code: 'unavailable', message }`). Use these rather than `bindtap`: a screen reader's press on a marker sends no `bindtap`.
+- **Move it with `invoke()`:** `moveCamera` (`{ latitude, longitude, zoom?, smooth? }`) and `fitCoordinates` (`{ coordinates, padding?, smooth? }`, which takes the markers as they are). With markers, give it `padding: 48`: it fits the places, and a pin stands above its place, so the top one is cut off without room. Setting `[camera]` to the value it had doesn't bring back a map the person moved; `moveCamera` does.
+- **`show-location` never asks for the permission.** It needs `permissions.location`: call `LynxGeolocation.requestPermission()` yourself, and the dot shows once it's allowed.
+- **A drag on the map moves the map,** not the `<scroll-view>` or `<list>` it's in, and swipes back in a `<lynx-stack-outlet>` only from the screen's edge. `enable-gestures="false"` gives drags back to the page, and taps still arrive.
+- **A refused Google key looks like an empty map with Google's logo,** where the markers and lines can be missing too. Google's library doesn't tell the app, so there's no event for it. Android's log says why.
+- **Keep the app's UI off the map's bottom edge.** Apple's and Google's names are there, with Apple's legal link, and both companies require them to stay visible. On iOS they need a map of at least 200 × 100.
+- **For directions, open the maps app** with `LynxLinking.openURL('https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12')`, which needs neither `map` nor a key.
+- **In specs** the element is there with its attributes; `tapMapMarker(mapElement, 'soho')` from the testing library taps a marker.
 
 ### Blur and Liquid Glass
 

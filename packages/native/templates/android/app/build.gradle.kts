@@ -76,6 +76,17 @@ android {
         // Whether WebSocketModule's handshakes send and store the app's
         // cookies: angular.json's webSocketCookies, on unless it's false.
         resValue("bool", "websocket_cookies", appConfig.getProperty("webSocketCookies") ?: "true")
+        // angular-lynx:map
+        // The Google Maps key behind `<map-view>`, for the manifest: the
+        // builder sets ORG_GRADLE_PROJECT_angularLynxMapApiKey, which reaches
+        // an ejected project too, and angular-lynx.properties has the one
+        // angular.json gives. Google's library stops an app without the
+        // manifest entry, and draws no map with an empty one.
+        manifestPlaceholders["mapApiKey"] =
+            providers.gradleProperty("angularLynxMapApiKey").orNull
+                ?: appConfig.getProperty("mapApiKey")
+                ?: ""
+        // /angular-lynx:map
     }
 
     signingConfigs {
@@ -157,6 +168,9 @@ android {
     // The generator leaves these lines out of every app's project, with the
     // tests.
     // angular-lynx:unit-tests
+    // Android's own classes answer 0, null or false there, where they would
+    // throw: Google's Maps library hands a marker's tag on in a Binder.
+    testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.all { test ->
         test.testLogging {
             events("failed")
@@ -320,13 +334,20 @@ dependencies {
     // angular-lynx:watch-app
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // /angular-lynx:watch-app
+    // Google's Maps SDK, which MapUI shows `<map-view>` with. The map itself
+    // is drawn by Google Play services on the phone. Only an app whose
+    // angular.json sets map keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:map
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    // /angular-lynx:map
     // The shell's own JVM unit tests (app/src/test), which packages/native's
     // test:android runs in a project made from this template. The
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
     // The JSON classes PayRequests and GoogleTasks use: the android.jar the
-    // unit tests run against only has stubs of them, which throw.
+    // unit tests run against only has stubs of them, which keep nothing.
     testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // /angular-lynx:unit-tests

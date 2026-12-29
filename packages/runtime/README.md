@@ -32,6 +32,7 @@ Then work as in any Angular app: `ng serve`, `ng build`, `ng test`, and `ng gene
 - `<apple-sign-in-button>`, the button that starts Sign in with Apple: iOS's own in apps built with `signInWithApple`, and drawn to Apple's guidelines elsewhere
 - `<pay-button>`, the button that starts Apple Pay or Google Pay: the platform's own in apps built with `pay`, and an empty view elsewhere
 - `<add-to-wallet-button>`, the button that offers a pass for Apple Wallet or Google Wallet: the company's own in apps built with `walletPasses`, and an empty view elsewhere
+- `<map-view>`, a native map with markers, lines and the person's location: Apple's on iOS and Google's on Android, in apps built with angular.json's `map`
 - Tailwind CSS 4, with the build rewriting its CSS for Lynx (or Tailwind CSS 3 with `@lynx-js/tailwind-preset`)
 
 ## Documentation

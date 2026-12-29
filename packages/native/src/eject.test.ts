@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ANDROID_CANVAS_SOURCES } from './android/project.ts';
 import { renderEjectedProject } from './eject.ts';
@@ -533,6 +533,29 @@ describe('renderEjectedProject', () => {
 
   // As with storeReview: an ejected project without motion has no module to
   // turn on later.
+  it('has the map element only when the app sets map, and never the key from the environment', () => {
+    for (const [platform, file] of [
+      ['ios', 'App/MapView.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/MapUI.kt`],
+    ] as const) {
+      expect(render(platform).has(file)).toBe(false);
+      expect(render(platform, undefined, { map: true }).has(file)).toBe(true);
+    }
+    vi.stubEnv('MAPS_KEY', 'AIza-from-the-environment');
+    try {
+      const files = render('android', undefined, {
+        map: { androidApiKeyEnv: 'MAPS_KEY' },
+      });
+      for (const [file, contents] of files) {
+        expect(contents.includes('AIza-from-the-environment'), file).toBe(
+          false,
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('has the motion module only when the app sets motion', () => {
     for (const [platform, module] of [
       ['ios', 'App/MotionModule.swift'],

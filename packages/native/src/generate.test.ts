@@ -222,6 +222,27 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the map element back once the app sets map, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MapView.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/MapUI.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      const map = { androidApiKey: 'AIza-one' };
+      expect(prepare(platform, { map }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform, { map }).regenerated).toBe(false);
+      // Another key is in the next build.
+      expect(
+        prepare(platform, { map: { androidApiKey: 'AIza-two' } }).regenerated,
+      ).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the calendar module back once the app sets calendar, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/CalendarModule.swift'],

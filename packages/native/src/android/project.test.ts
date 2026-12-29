@@ -23,6 +23,8 @@ import {
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
   ANDROID_PURCHASES_SOURCE,
+  ANDROID_MAP_MARKED,
+  ANDROID_MAP_SOURCES,
   ANDROID_GAMES_MARKED,
   ANDROID_GAMES_SOURCE,
   ANDROID_PURCHASES_MARKED,
@@ -1526,6 +1528,128 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  describe('map', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const gradle = 'app/build.gradle.kts';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    it("keeps the map element, its registration, Google's library and the key in an app with map", () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      for (const file of ANDROID_MAP_SOURCES) {
+        expect(existsSync(path.join(dir, file)), file).toBe(true);
+      }
+      expect(read(activity)).toContain('registerModule(MapModule.NAME');
+      expect(read(activity)).toContain('addBehavior(MapUI.behavior(');
+      expect(read(gradle)).toContain(
+        'com.google.android.gms:play-services-maps:',
+      );
+      // Gradle fills in the key, from the environment or these properties.
+      expect(read(gradle)).toContain('gradleProperty("angularLynxMapApiKey")');
+      expect(read(gradle)).toContain('appConfig.getProperty("mapApiKey")');
+      expect(read(manifest)).toContain(
+        '<meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapApiKey}" />',
+      );
+      expect(read('angular-lynx.properties')).toContain(
+        '\nmapApiKey=AIza-key\n',
+      );
+    });
+
+    it("leaves a key that's in the environment out of the project", () => {
+      generate({ map: { androidApiKeyEnv: 'MAPS_KEY' } });
+      expect(read(manifest)).toContain('com.google.android.geo.API_KEY');
+      expect(read('angular-lynx.properties')).not.toContain('mapApiKey');
+    });
+
+    it('leaves all of it out of an app without map', () => {
+      generate({ permissions: { location: 'Shows shops near you' } });
+      for (const file of ANDROID_MAP_SOURCES) {
+        expect(existsSync(path.join(dir, file)), file).toBe(false);
+      }
+      for (const file of ANDROID_MAP_MARKED) {
+        expect(read(file)).not.toContain('angular-lynx:map');
+      }
+      expect(read(activity)).not.toMatch(/\bMap(UI|Module)\b/);
+      expect(read(gradle)).not.toMatch(/play-services-maps:|mapApiKey"\]/);
+      expect(read(manifest)).not.toContain('geo.API_KEY');
+      expect(read('angular-lynx.properties')).not.toContain('mapApiKey');
+    });
+
+    it("opens nothing of Google's own on a marker tap, as on iOS", () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const onMarkerTap =
+        /setOnMarkerClickListener \{ marker ->\n([\s\S]*?)\n {8}\}/.exec(
+          kotlin,
+        )?.[1];
+      expect(onMarkerTap).toContain('send("markertap"');
+      // Any other answer has Google's map open its bubble with the title and
+      // move the marker to the middle.
+      expect(onMarkerTap).toMatch(/\n {12}true$/);
+      expect(kotlin).not.toContain('showInfoWindow');
+    });
+
+    // MapOverlaysTest.kt checks that these get to Google's map from there. An
+    // element that left them out would look like one whose key Google refused.
+    it('hands the markers, the lines and the map to what draws them', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "markers"\)\n.*\n\s+overlays\.setMarkers\(value\)/,
+      );
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "lines"\)\n.*\n\s+overlays\.setLines\(value\)/,
+      );
+      const ready = /private fun ready\(([\s\S]*?)\n {4}\}/.exec(kotlin)?.[1];
+      expect(ready).toMatch(/\n {8}overlays\.map = map\n {8}update\(\)\n/);
+    });
+
+    // As above, for MapMovesTest.kt and where the app sends the map.
+    it('hands the camera, the methods, the map and its size to what moves it', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const body = (name: string) =>
+        new RegExp(`fun ${name}\\(([\\s\\S]*?)\\n {4}\\}`).exec(kotlin)?.[1];
+      expect(body('setCamera')).toMatch(/\n {8}moves\.show\(next\)$/);
+      for (const method of ['moveCamera', 'fitCoordinates']) {
+        expect(body(method)).toMatch(
+          new RegExp(`\\n {8}moves\\.${method}\\(params, callback\\)$`),
+        );
+      }
+      expect(body('ready')).toMatch(
+        /\n {8}moves\.map = map\n {8}runWaiting\(\)$/,
+      );
+      expect(body('runWaiting')).toContain('if (!moves.run()) return');
+      // The map gets its size after Google hands it over, or before.
+      expect(body('start')).toMatch(
+        /addOnLayoutChangeListener \{.*-> runWaiting\(\) \}/,
+      );
+    });
+
+    it('looks for the person only in an app with permissions.location', () => {
+      const map = { androidApiKey: 'AIza-key' };
+      generate({ map, permissions: { location: 'Shows shops near you' } });
+      expect(read(ANDROID_MAP_SOURCES[0])).toContain('isMyLocationEnabled');
+      generate({ map });
+      expect(read(ANDROID_MAP_SOURCES[0])).not.toMatch(
+        /isMyLocationEnabled|ACCESS_\w+_LOCATION|"show-location"|angular-lynx:/,
+      );
+      // Nor does the map bring a permission of its own.
+      expect(read(manifest)).not.toContain('LOCATION"');
+    });
   });
 
   it("keeps the payment module, its button, its settings and Google Pay's library only in an app with pay", () => {
@@ -3548,6 +3672,7 @@ describe('androidGenerator.leaveOut', () => {
     watchApp: true,
     storeReview: true,
     inAppPurchases: true,
+    map: { androidApiKey: 'AIza-key' },
     pay: {
       country: 'GB',
       android: { environment: 'test', tokenization: { gateway: 'example' } },

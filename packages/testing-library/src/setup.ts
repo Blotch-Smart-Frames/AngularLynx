@@ -62,6 +62,7 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
+import { answerMapOnMainThread } from './map-view.js';
 import { installTrackingModule } from './tracking.js';
 import { installWeatherModule } from './weather.js';
 import { installWifiModule } from './wifi.js';
@@ -160,6 +161,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   answerPayButtonOnMainThread(threadGlobals);
   // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
   answerAddToWalletButtonOnMainThread(threadGlobals);
+  // <map-view> is the map's, as in an app with angular.json's map (see
+  // map-view.ts).
+  answerMapOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);

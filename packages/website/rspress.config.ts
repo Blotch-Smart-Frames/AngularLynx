@@ -783,6 +783,7 @@ export default defineConfig({
           text: '<add-to-wallet-button>',
           link: '/api/elements/add-to-wallet-button',
         },
+        { text: '<map-view>', link: '/api/elements/map-view' },
         { text: '<title-bar-view>', link: '/api/elements/title-bar-view' },
         { text: '<cover-view>', link: '/api/elements/cover-view' },
       ],

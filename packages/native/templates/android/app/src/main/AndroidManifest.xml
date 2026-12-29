@@ -235,6 +235,12 @@
         <!-- angular-lynx:web-credentials -->
 
         <!--
+          angular.json's map: the Google Maps key behind <map-view>
+          (MapUI.kt), which app/build.gradle.kts fills in.
+        -->
+        <!-- angular-lynx:map -->
+
+        <!--
           angular.json's pay: tells Google Play services the app uses Google
           Pay (PayModule.kt), which Google says it will come to require.
         -->

@@ -77,6 +77,26 @@ describe('findDeviceFeatureUses', () => {
     ).toEqual(['LynxNfc']);
   });
 
+  it('finds an element by the directive Angular names for its tag', () => {
+    /**
+     * A component as Angular's compiler writes it, with what it matched.
+     */
+    const component = (tag: string, directive: string) => `
+      import * as i0 from '@angular/core';
+      import * as i1 from '@blotch/angular-lynx';
+      import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+      export class Shops {
+        static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Shops, selectors: [['app-shops']], decls: 1, vars: 0,
+          template: function Shops_Template(rf, ctx) { if (rf & 1) { i0.ɵɵelement(0, '${tag}'); } },
+          dependencies: [i1.${directive}] });
+      }`;
+    expect(usesIn(component('map-view', 'LynxMapView'))).toEqual([
+      '<map-view>',
+    ]);
+    // Importing LYNX_ELEMENTS, as most components do, shows no map.
+    expect(usesIn(component('view', 'LynxView'))).toEqual([]);
+  });
+
   it('finds a method called on an injected service, however the app keeps it', () => {
     // An ES private field, which the compiled code keeps as one.
     expect(
@@ -476,6 +496,23 @@ export const uses = ${name};`,
     expect(deviceFeatureCheckMessages([usage('LynxNfc')], {}, '/app')).toEqual([
       `LynxNfc is used in src/app/scan.ts, but angular.json's build options have no permissions.nfc, so the iOS and Android apps leave out its native code: its state is unsupported and every call rejects with unsupported. To fix it, add "permissions": { "nfc": "Reads the tag on your frame" } to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
     ]);
+  });
+
+  it('asks for map where a template has a <map-view>', () => {
+    const map = {
+      ...usage('<map-view>'),
+      rule: ruleOf('<map-view>', 'LynxMapView'),
+    };
+    expect(deviceFeatureCheckMessages([map], {}, '/app')).toEqual([
+      expect.stringContaining(
+        'have no map, so the iOS and Android apps leave out its native code: it\'s an empty view. To fix it, add "map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" } to',
+      ),
+    ]);
+    for (const on of [true, { androidApiKey: 'AIza-key' }]) {
+      expect(deviceFeatureCheckMessages([map], { map: on }, '/app')).toEqual(
+        [],
+      );
+    }
   });
 
   it('says nothing once a setting that turns the feature on is there', () => {

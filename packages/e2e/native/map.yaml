@@ -1,0 +1,112 @@
+# Layer 6, the app's own builds only: `<map-view>`, Apple's map on iOS and
+# Google's on Android. The harness sets angular.json's `map` (addMap in
+# src/scaffold.ts), which keeps the element in both shells, and Google's Maps
+# library on Android. The map page (fixtures/map.ts) shows a map of London with
+# one marker, where the map came to rest, and what was tapped.
+#
+# THIS DOESN'T PROVE THAT ANDROID'S MAP DRAWS ANYTHING, OR SAYS WHERE IT WENT.
+# The Google Maps key is made up, since CI has none. Google refuses it, and
+# then draws an empty map: no streets, no markers, no lines, and not even its
+# own dot for the person, though it asks the phone where that is. A tap finds
+# no marker, and after either method Google doesn't say that the map came to
+# rest, so there's no `cameraidle`. So only iOS taps a marker and waits for
+# the map to say where it is. MapOverlaysTest.kt and MapMovesTest.kt
+# (packages/native's test:android) check that Android's markers, lines and
+# moves reach Google's library. Only a real key could show the rest.
+#
+# What it does prove on Android: the element is registered, Google's map
+# opens where `camera` says, the attributes reach it, both methods get to the
+# element, which passes what they were called with on to Google's map without
+# an error, and a tap on the map reaches the page. Google works out the place
+# that was tapped from where the map is, so one near Paris shows that
+# moveCamera() took it there.
+#
+# The optional steps can't fail it. They're for whoever reads an Android run:
+# Maestro marks one that didn't happen WARNED in the flow's commands.json, and
+# keeps the screen as it was.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open map
+- extendedWaitUntil:
+    visible: 'Camera: 51.5 -0.1 at 12'
+    timeout: 60000
+    label: 'The map opened where its camera is (on failure the "Camera:" line says why: none without the element, unavailable without Google Play services)'
+- takeScreenshot: map
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      # By its title, which is how a screen reader finds it, so this shows
+      # it can.
+      - tapOn: '.*Cafe.*'
+      - extendedWaitUntil:
+          visible: 'Tapped: first'
+          timeout: 10000
+      - tapOn: Move map
+      - extendedWaitUntil:
+          visible: 'Camera: 48.9 2.3 at 10'
+          timeout: 20000
+          label: 'moveCamera() went to Paris (on failure the "Answer:" line says whether it got to the map)'
+      # A little west of the map's middle. The marker is in London, so
+      # there's only the map under this.
+      - tapOn:
+          point: 30%,20%
+      - extendedWaitUntil:
+          visible: 'Tapped: 48.9 2.[123]'
+          timeout: 10000
+          label: The tap reached the page, with a place near Paris
+      - tapOn: Fit map
+      - extendedWaitUntil:
+          visible: 'Camera: 50.2 1.1 at \d+'
+          timeout: 20000
+          label: 'fitCoordinates() shows both cities (on failure the "Answer:" line says whether it got to the map)'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Android's own icon in the status bar. Nothing else in the app asks for
+      # the location here, so it's Google's map that does, as `show-location`
+      # has it. MapUI turns that on right after it gives the map its markers
+      # and lines, so that ran too. geolocation.yaml, earlier in the list,
+      # allowed the location.
+      - extendedWaitUntil:
+          visible: 'Location requests active'
+          timeout: 10000
+          label: "Google's map got the attributes, and looks for the person (it needs the location allowed, which geolocation.yaml does first)"
+      - tapOn: Move map
+      - extendedWaitUntil:
+          visible: 'Answer: moveCamera done'
+          timeout: 10000
+          label: 'moveCamera() got to the map (on failure the "Answer:" line says why not)'
+      - extendedWaitUntil:
+          visible: 'Camera: 48.9 2.3 at 10'
+          timeout: 5000
+          optional: true
+      # London's would be 51.5 -0.1.
+      - tapOn:
+          point: 30%,20%
+      - extendedWaitUntil:
+          visible: 'Tapped: 48.9 2.[123]'
+          timeout: 10000
+          label: 'The tap reached the page, with a place near Paris, where moveCamera() went (on failure the "Tapped:" line says where the map was)'
+      - tapOn: Fit map
+      - extendedWaitUntil:
+          visible: 'Answer: fitCoordinates done'
+          timeout: 10000
+          label: 'fitCoordinates() got to the map (on failure the "Answer:" line says why not)'
+      - extendedWaitUntil:
+          visible: 'Camera: 50.2 1.1 at \d+'
+          timeout: 5000
+          optional: true
+      # The same spot is between the two cities if the map shows both.
+      - tapOn:
+          point: 30%,20%
+      - extendedWaitUntil:
+          visible: 'Tapped: 50\.\d -[01]\.\d'
+          timeout: 5000
+          optional: true
+- takeScreenshot: map-fit

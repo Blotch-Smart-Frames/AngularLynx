@@ -227,7 +227,10 @@ type Provider = {
 
 /** A use of a device API, and the settings any one of which turns it on. */
 type Rule = {
-  /** The runtime's export: `LynxNfc`, or a provider function. */
+  /**
+   * The runtime's export: `LynxNfc`, a provider function, or an element's
+   * directive.
+   */
   readonly service: string;
   /**
    * The methods the rule is about. Without them, any use of the service
@@ -566,6 +569,16 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxStoreReview',
     needs: [toggle('storeReview')],
     effect: 'request() resolves without showing anything',
+  },
+  {
+    // The element's directive, which Angular's compiler names in each
+    // component whose template has a `<map-view>`, and in no other.
+    service: 'LynxMapView',
+    label: '<map-view>',
+    needs: [
+      toggle('map', '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }'),
+    ],
+    effect: "it's an empty view",
   },
   {
     service: 'LynxTracking',
@@ -1008,7 +1021,7 @@ export const findDeviceFeatureUses = (
       if (service) {
         DEVICE_FEATURE_RULES.forEach((rule, index) => {
           if (rule.service === service && !rule.methods) {
-            use(index, service);
+            use(index, rule.label ?? service);
           }
         });
       }

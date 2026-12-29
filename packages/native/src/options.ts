@@ -143,6 +143,17 @@ export type NativeAppOptions = {
    */
   readonly googleSignIn?: GoogleSignInOptions | false;
   /**
+   * Whether the app shows maps with the runtime's `<map-view>`: Apple's
+   * (MapKit) on iOS, which needs nothing else, and Google's (the Maps SDK for
+   * Android) on Android, which needs an API key: `true` for iOS alone, or an
+   * object that has the key or names it (see {@link MapOptions}).
+   *
+   * Off by default, which leaves the map element out of both apps, and
+   * Google's Maps library and the key out of the Android one. Google Pay's
+   * library asks for the Maps library too, so an app with `pay` has it still.
+   */
+  readonly map?: boolean | MapOptions;
+  /**
    * Whether the app sells digital goods and subscriptions with the
    * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
    * Library on Android. `true`, or an object (see
@@ -861,6 +872,21 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
   'production',
 ];
 
+/**
+ * angular.json's `map`: where the Android app's Google Maps API key is. One of
+ * the two, and only an Android build reads it.
+ *
+ * Google wants a billing account on the key's project (its usage and billing
+ * page says what it charges for), and the key is in the `.apk`, where anyone
+ * can read it. Restrict it to the app (its package name and signing
+ * certificate) and to the Maps SDK for Android, or others can spend with it.
+ */
+export type MapOptions = {
+  readonly androidApiKey?: string;
+  /** The environment variable that has it, to keep it out of the repository. */
+  readonly androidApiKeyEnv?: string;
+};
+
 /** angular.json's `googleSignIn`: the Google Cloud OAuth clients. */
 export type GoogleSignInOptions = {
   /**
@@ -1201,6 +1227,11 @@ export type ResolvedApp = {
    */
   readonly googleSignIn: ResolvedGoogleSignIn | undefined;
   /**
+   * {@link NativeAppOptions.map}, or undefined when it's off, which leaves the
+   * map element out of both apps.
+   */
+  readonly map: MapOptions | undefined;
+  /**
    * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
    * which leaves the purchases module out of both apps.
    */
@@ -1539,6 +1570,9 @@ export const resolveAppOptions = (
   // would then read as off rather than be rejected for its missing client.
   const googleSignIn = resolveGoogleSignIn(rawOptions.googleSignIn);
 
+  // As for inAppPurchases, below.
+  const map = resolveMap(rawOptions.map);
+
   // Read from the options as given, as pushNotifications: compact() drops
   // an empty object, which turns purchases on.
   const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
@@ -1844,6 +1878,7 @@ export const resolveAppOptions = (
     pushNotifications,
     signInWithApple,
     googleSignIn,
+    map,
     inAppPurchases,
     pay,
     games,
@@ -2371,6 +2406,91 @@ const resolveGoogleSignIn = (
  */
 export const reversedGoogleClientId = (clientId: string): string =>
   clientId.split('.').reverse().join('.');
+
+const MAP_EXAMPLE = '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }';
+
+/**
+ * What an API key can be made of. Google doesn't promise a form for its keys,
+ * so this only catches what isn't one: a space or a line break copied with it,
+ * a `$VARIABLE` nothing fills in, or an empty string.
+ */
+const API_KEY = /^[\w.-]+$/;
+
+/**
+ * Checks `map`: off for `false` or nothing, on for `true` or an object.
+ * Whether there's a key is checked when the Android app is built
+ * ({@link withMapKey}), so an app built for iOS alone needs none.
+ */
+const resolveMap = (value: unknown): MapOptions | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `map ${JSON.stringify(value)} is not valid. Use true, false, or an object with the Google Maps key Android needs, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  const settings = value as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'androidApiKey' && key !== 'androidApiKeyEnv') {
+      throw new NativeConfigError(
+        `Unknown map option "${key}". Supported: androidApiKey, androidApiKeyEnv.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { androidApiKey, androidApiKeyEnv } = settings;
+  if (androidApiKey !== undefined && androidApiKeyEnv !== undefined) {
+    throw new NativeConfigError(
+      'map has both androidApiKey and androidApiKeyEnv. Give the key, or the name of the environment variable that has it.',
+    );
+  }
+  if (androidApiKey !== undefined) {
+    if (typeof androidApiKey !== 'string' || !API_KEY.test(androidApiKey)) {
+      throw new NativeConfigError(
+        "map.androidApiKey is not an API key: it has a character none has, or is empty. Copy the key from the Google Cloud console's Credentials page.",
+      );
+    }
+    return { androidApiKey };
+  }
+  if (androidApiKeyEnv === undefined) return {};
+  if (typeof androidApiKeyEnv !== 'string' || !androidApiKeyEnv) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv ${JSON.stringify(androidApiKeyEnv)} is not valid. Name the environment variable that has the key, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  return { androidApiKeyEnv };
+};
+
+/**
+ * The app with its Google Maps key read from the environment, for an Android
+ * build of an app with `map`. A missing key fails here, before anything is
+ * generated: Google's map without one is empty on the phone, with the
+ * reason only in the device's log.
+ */
+export const withMapKey = (
+  app: ResolvedApp,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedApp => {
+  if (!app.map || app.map.androidApiKey) return app;
+  const name = app.map.androidApiKeyEnv;
+  if (!name) {
+    throw new NativeConfigError(
+      `map needs a Google Maps API key to build for Android, which shows Google's map in <map-view>. Make one for the Maps SDK for Android in the Google Cloud console, restrict it to this app (${app.id}), and give it in angular.json, e.g. ${MAP_EXAMPLE}. iOS shows Apple's map, which needs no key.`,
+    );
+  }
+  const androidApiKey = env[name];
+  if (!androidApiKey) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, which isn't set in the environment.`,
+    );
+  }
+  if (!API_KEY.test(androidApiKey)) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, whose value is not an API key: it has a character none has.`,
+    );
+  }
+  return { ...app, map: { androidApiKey } };
+};
 
 /**
  * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an

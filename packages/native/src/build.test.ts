@@ -745,6 +745,22 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
     expect(existsSync(path.join(dir, 'dist/android/my-app.aab'))).toBe(true);
   });
 
+  it('passes the Google Maps key through the environment, which an ejected project reads too', async () => {
+    const options = setup();
+    await buildAndroid({
+      ...options,
+      app: app({ map: { androidApiKey: 'AIza-key' } }),
+      signing: undefined,
+    });
+    expect(readFileSync(calls, 'utf8')).toBe(
+      [
+        ':app:assembleRelease :app:bundleRelease --console=plain',
+        'ORG_GRADLE_PROJECT_angularLynxMapApiKey=AIza-key',
+        '',
+      ].join('\n'),
+    );
+  });
+
   it('explains a missing Android SDK', async () => {
     const options = setup();
     // Hide every place findAndroidSdk looks, any of which a developer's

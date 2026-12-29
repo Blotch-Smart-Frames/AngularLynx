@@ -105,6 +105,7 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/hardware/geolocation',
     size: 'medium',
   },
+  { label: 'Maps', link: '/api/elements/map-view', size: 'medium' },
   {
     label: 'Barcode scanner',
     link: '/api/angular-lynx/hardware/barcode-scanner',

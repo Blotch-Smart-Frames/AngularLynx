@@ -8762,3 +8762,19 @@ Native Lynx gives no native view to an element that is "layout-only": one whose 
 AngularLynx's popover panel measured the page's height with a marker of that kind (`position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;`). Its measurement failed on both platforms, so the panel was placed in an area of no height and opened with no height: on iOS 26 the anchor hid and nothing showed, and on Android the anchored action sheet's rows drew at the top of the screen with no surface (`examples/ui-action-sheet`, iPhone 17 Pro on iOS 27.0, and `system-images;android-37.0;google_apis;x86_64`, Lynx 4.1.0). The safe area's marker beside it measured fine, because its `(bindlayoutchange)` kept it a native view. `flatten="false"` on the page marker fixed it on both platforms.
 
 - An element measured with `boundingClientRect` (or sent any UI method) needs an attribute or an event listener of its own when its styles only place it. `flatten="false"` says what it's for.
+
+## Android: a `<scroll-view>` takes a drag from a native element inside it
+
+### What you'd expect (web)
+
+An element with a drag of its own, such as an embedded map or a slider, keeps the drags that start on it: it sets `touch-action`, or cancels the event, and the page around it stays.
+
+### What Lynx does
+
+Lynx's Android `<scroll-view>` is a platform scroll view, which watches the touches on its way to its children and takes over a drag in its own direction once it passes the touch slop. The child gets `ACTION_CANCEL`, and the page scrolls. A native view that knows about this asks its parent not to (`requestDisallowInterceptTouchEvent(true)`), but only once it has seen enough of the drag to want it, which for Google's map can be too late: a drag up or down then scrolls the page. iOS has no such race, since the inner `UIScrollView`'s recognizer is the first to begin.
+
+### The fix
+
+`MapFrame`, the view around `<map-view>`'s map in the Android shell, asks as the finger goes down, and doesn't when `enable-gestures` is off, so that the page scrolls as over any other element. Read from the sources, not yet measured on a phone.
+
+- A native Android element that handles drags itself has to claim them on `ACTION_DOWN`, or the scroll view it's in gets them.

@@ -104,6 +104,13 @@ import {
  * screen that says why the app reads it (`// angular-lynx:health-connect`).
  * `no-canvas` keeps it, so those are compiled once without the step history,
  * and `canvas-2d` has neither, which leaves them out.
+ *
+ * The E2E app sets angular.json's `map` too, with `permissions.location`.
+ * `canvas-2d` is built without it, which leaves `<map-view>` out of both
+ * shells, with Google's Maps library and key on Android. `no-canvas` keeps
+ * the map without the location, as an app that only shows places, which
+ * takes the lines that look for the person out of it
+ * (`// angular-lynx:map-location`).
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -124,6 +131,8 @@ export const VARIANTS: readonly {
    * `permissions.stepHistory`.
    */
   readonly stepCounter: boolean;
+  /** Whether it keeps `map`. */
+  readonly map: boolean;
   /** Whether it sets `games` (see {@link GAMES}). */
   readonly games: boolean;
   /** Whether it keeps `permissions.health`. */
@@ -145,6 +154,7 @@ export const VARIANTS: readonly {
     wifiJoin: false,
     location: false,
     stepCounter: false,
+    map: true,
     games: false,
     health: true,
     plugin: true,
@@ -164,6 +174,7 @@ export const VARIANTS: readonly {
     wifiJoin: true,
     location: true,
     stepCounter: true,
+    map: false,
     games: true,
     health: false,
   },
@@ -393,6 +404,32 @@ const PURCHASES_PROBES: Record<Platform, string> = {
 const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
   ios: 'App/GoogleSignInModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/GoogleSignInModule.kt',
+};
+
+/**
+ * `<map-view>` and the module that announces it, which `canvas-2d` builds
+ * without, as most apps are, with Google's Maps library on Android. `person`
+ * is what looks for the person, which `no-canvas`, without
+ * `permissions.location`, has none of in its map.
+ */
+const MAP_PROBES: Record<
+  Platform,
+  { readonly files: readonly string[]; readonly person: string }
+> = {
+  ios: {
+    files: ['App/MapView.swift', 'App/MapData.swift', 'App/MapModule.swift'],
+    person: 'showsUserLocation',
+  },
+  android: {
+    files: [
+      'app/src/main/java/dev/angularlynx/shell/MapUI.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapOverlays.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapMoves.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapData.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapModule.kt',
+    ],
+    person: 'isMyLocationEnabled',
+  },
 };
 
 /**
@@ -776,6 +813,7 @@ export const compileFeatureVariants = async ({
       wifiJoin,
       location,
       stepCounter,
+      map,
       games,
       health,
       plugin,
@@ -848,6 +886,8 @@ export const compileFeatureVariants = async ({
             inAppPurchases: false,
             walletPasses: false,
             googleSignIn: false,
+            // The variant that keeps it takes the app's own, with its key.
+            ...(!map && { map: false }),
             pay: false,
             games: games && GAMES,
             permissions: Object.fromEntries(
@@ -1029,6 +1069,37 @@ export const compileFeatureVariants = async ({
         if (googleSignInLeft) {
           failures.push(
             `${name}: the generated project still has ${GOOGLE_SIGN_IN_PROBES[platform]}, Google's Swift package or Credential Manager, though the variant builds without googleSignIn.`,
+          );
+        }
+        const mapFiles = MAP_PROBES[platform].files.map((file) =>
+          path.join(projectDir, file),
+        );
+        const googleMaps =
+          platform === 'android' &&
+          readFileSync(
+            path.join(projectDir, 'app/build.gradle.kts'),
+            'utf8',
+          ).includes('play-services-maps');
+        if (map && !mapFiles.every((file) => existsSync(file))) {
+          failures.push(
+            `${name}: the generated project has not all of ${MAP_PROBES[platform].files.join(', ')}, though the variant builds with map.`,
+          );
+        } else if (
+          map &&
+          !location &&
+          readFileSync(mapFiles[0]!, 'utf8').includes(
+            MAP_PROBES[platform].person,
+          )
+        ) {
+          failures.push(
+            `${name}: ${MAP_PROBES[platform].files[0]} still has ${MAP_PROBES[platform].person}, though the variant builds without permissions.location.`,
+          );
+        } else if (
+          !map &&
+          (googleMaps || mapFiles.some((file) => existsSync(file)))
+        ) {
+          failures.push(
+            `${name}: the generated project still has one of ${MAP_PROBES[platform].files.join(', ')}, or Google's Maps library, though the variant builds without map.`,
           );
         }
         // The module and the button, and on iOS the entitlement, or on

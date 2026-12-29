@@ -88,7 +88,8 @@ import {
   withEmbeddedProducts,
   xcconfig,
 } from './project.ts';
-import { withAppExtensions } from './app-extensions.ts';
+import { appExtensionTarget } from './app-extensions.ts';
+import { withTargets } from './xcode-targets.ts';
 
 const app = (options = {}) =>
   resolveAppOptions(options, { projectName: 'my-app' });
@@ -3667,7 +3668,9 @@ describe('the Share Extension', () => {
       path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
       'utf8',
     );
-    const project = withAppExtensions(template, [shareExtension(sharing())]);
+    const project = withTargets(template, [
+      appExtensionTarget(shareExtension(sharing())),
+    ]);
     expect(project).toContain(
       'productType = "com.apple.product-type.app-extension";',
     );
@@ -3698,7 +3701,9 @@ describe('the Share Extension', () => {
 
   it('refuses a template it no longer fits, rather than writing half a target', () => {
     expect(() =>
-      withAppExtensions('// !$*UTF8*$!\n{\n}\n', [shareExtension(sharing())]),
+      withTargets('// !$*UTF8*$!\n{\n}\n', [
+        appExtensionTarget(shareExtension(sharing())),
+      ]),
     ).toThrow(/no PBXBuildFile section/);
   });
 

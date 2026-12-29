@@ -44,7 +44,7 @@ import {
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
-import { type AppExtension, withAppExtensions } from './app-extensions.ts';
+import { type AppExtension, appExtensionTarget } from './app-extensions.ts';
 import { swiftString } from './swift-string.ts';
 import {
   leaveOutLiveActivities,
@@ -61,6 +61,7 @@ import {
   widgetIdsPlistEntries,
   writeWidgetExtensions,
 } from './widgets.ts';
+import { withTargets } from './xcode-targets.ts';
 
 const ORIENTATIONS: Record<Orientation, readonly string[]> = {
   portrait: ['UIInterfaceOrientationPortrait'],
@@ -186,15 +187,15 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     // The extensions, each with its own target, Info.plist and entitlements.
-    const extensions = [
+    const targets = [
       ...(app.shareTarget ? [shareExtension(app)] : []),
       ...widgetExtensions(app, projectRoot),
-    ];
-    if (extensions.length > 0) {
+    ].map(appExtensionTarget);
+    if (targets.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
       writeFileSync(
         projectFile,
-        withAppExtensions(readFileSync(projectFile, 'utf8'), extensions),
+        withTargets(readFileSync(projectFile, 'utf8'), targets),
       );
     }
 

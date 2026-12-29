@@ -1,3 +1,5 @@
+import type { AddedTarget, EmbedPhase } from './xcode-targets.ts';
+
 /**
  * An app extension the generator adds to the project: a process of its own
  * that iOS runs beside the app, such as for its share sheet or its widgets.
@@ -20,10 +22,7 @@ export type AppExtension = {
 };
 
 /**
- * The IDs of what {@link withAppExtensions} adds to the project for each
- * extension. Any 24 hex digits do, as long as they're not the template's:
- * fixed ones keep the project the same from one build to the next, which
- * Xcode's incremental build state relies on.
+ * The IDs of what each extension's target adds to the project.
  */
 const EXTENSION_IDS = {
   ShareExtension: {
@@ -80,345 +79,52 @@ const DIR_IDS: Readonly<Record<string, string>> = {
 };
 
 /** The app's one phase that copies its extensions into it. */
-const EMBED_PHASE = '7AAA86580D6ADC71A7F9AEF7';
-
-/** The template's own objects that the extensions' are tied to. */
-const TEMPLATE_IDS = {
-  project: '0C772889932C3A1BA02CADB1',
-  appTarget: 'FAC36A2364C8DD5EE47C8F83',
-  xcconfig: '33520879069FA35A78AACE2A',
-} as const;
-
-/**
- * A path as Xcode's project format takes it: in quotes, but for a plain one.
- */
-const projectString = (file: string): string =>
-  /^[\w./]+$/.test(file) ? file : JSON.stringify(file);
-
-const EXCEPTIONS = 'PBXFileSystemSynchronizedBuildFileExceptionSet';
-
-/**
- * The project with a target for each extension: built from its folder, which
- * is synchronized as App/ is, embedded in the app (Embed Foundation
- * Extensions), and built before it. The targets read App.xcconfig, as the
- * app's does, for the version, the team and the display name, and have
- * settings of their own for the bundle ID (the app's and then the extension's
- * name, as Apple requires), the Info.plist and the entitlements. They link
- * none of Lynx's frameworks: an extension can't run Lynx.
- *
- * Xcode's project format has no includes, so the targets' objects are
- * written into the sections they belong to, and each list that names them
- * (the project's targets, the app's build phases and dependencies, the
- * groups) gets a line after a line of the template's it must find once.
- */
-export const withAppExtensions = (
-  project: string,
-  added: readonly AppExtension[],
-): string => {
-  const extensions = added.map((extension) => ({
-    ...extension,
-    ids: EXTENSION_IDS[extension.name],
-  }));
-  const dirs = [...new Set(added.map(({ dir }) => dir))];
-  const lines = project.split('\n');
-  /**
-   * Inserts `added` after the one line that is `after`, trimmed.
-   */
-  const insertAfter = (after: string, inserted: readonly string[]) => {
-    const found = lines.flatMap((line, index) =>
-      line.trim() === after ? [index] : [],
-    );
-    if (found.length !== 1) {
-      throw new Error(
-        `The project template has ${found.length} lines "${after}", where an app extension's target needs one.`,
-      );
-    }
-    const indent = /^\s*/.exec(lines[found[0]!]!)![0];
-    lines.splice(
-      found[0]! + 1,
-      0,
-      ...inserted.map((line) => `${indent}${line}`),
-    );
-  };
-  /**
-   * Inserts a section of its own after the section `after` ends.
-   */
-  const section = (after: string, name: string, objects: readonly string[]) => {
-    const end = lines.findIndex(
-      (line) => line === `/* End ${after} section */`,
-    );
-    if (end === -1) {
-      throw new Error(`The project template has no ${after} section.`);
-    }
-    lines.splice(
-      end + 1,
-      0,
-      '',
-      `/* Begin ${name} section */`,
-      ...objects,
-      `/* End ${name} section */`,
-    );
-  };
-  /**
-   * Adds objects at the end of a section the template has.
-   */
-  const intoSection = (name: string, objects: readonly string[]) => {
-    const end = lines.findIndex(
-      (line) => line.trim() === `/* End ${name} section */`,
-    );
-    if (end === -1) {
-      throw new Error(`The project template has no ${name} section.`);
-    }
-    lines.splice(end, 0, ...objects);
-  };
-  type Extension = (typeof extensions)[number];
-  const settings = (
-    { ids, name, bundleId, dir, entitlements }: Extension,
-    configuration: 'Debug' | 'Release',
-  ) => [
-    `\t\t${ids[configuration === 'Debug' ? 'debug' : 'release']} /* ${configuration} */ = {`,
-    '\t\t\tisa = XCBuildConfiguration;',
-    `\t\t\tbaseConfigurationReference = ${TEMPLATE_IDS.xcconfig} /* Config/App.xcconfig */;`,
-    '\t\t\tbuildSettings = {',
-    '\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;',
-    ...(entitlements
-      ? [`\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${entitlements};`]
-      : []),
-    '\t\t\t\tCODE_SIGN_STYLE = Automatic;',
-    '\t\t\t\tGENERATE_INFOPLIST_FILE = NO;',
-    `\t\t\t\tINFOPLIST_FILE = ${dir}/Info.plist;`,
-    '\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (',
-    '\t\t\t\t\t"$(inherited)",',
-    '\t\t\t\t\t"@executable_path/Frameworks",',
-    '\t\t\t\t\t"@executable_path/../../Frameworks",',
-    '\t\t\t\t);',
-    `\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = "${bundleId}";`,
-    `\t\t\t\tPRODUCT_NAME = ${name};`,
-    '\t\t\t\tSKIP_INSTALL = YES;',
-    '\t\t\t\tTARGETED_DEVICE_FAMILY = 1;',
-    '\t\t\t};',
-    `\t\t\tname = ${configuration};`,
-    '\t\t};',
-  ];
-  const exceptions = (id: string, target: Extension, files: string[]) => [
-    `\t\t${id} /* ${EXCEPTIONS} */ = {`,
-    `\t\t\tisa = ${EXCEPTIONS};`,
-    '\t\t\tmembershipExceptions = (',
-    ...files.map((file) => `\t\t\t\t${projectString(file)},`),
-    '\t\t\t);',
-    `\t\t\ttarget = ${target.ids.target} /* ${target.name} */;`,
-    '\t\t};',
-  ];
-
-  intoSection(
-    'PBXBuildFile',
-    extensions.map(
-      ({ ids, name }) =>
-        `\t\t${ids.embedFile} /* ${name}.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ${ids.product} /* ${name}.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };`,
-    ),
-  );
-  section(
-    'PBXBuildFile',
-    'PBXContainerItemProxy',
-    extensions.flatMap(({ ids, name }) => [
-      `\t\t${ids.proxy} /* PBXContainerItemProxy */ = {`,
-      '\t\t\tisa = PBXContainerItemProxy;',
-      `\t\t\tcontainerPortal = ${TEMPLATE_IDS.project} /* Project object */;`,
-      '\t\t\tproxyType = 1;',
-      `\t\t\tremoteGlobalIDString = ${ids.target};`,
-      `\t\t\tremoteInfo = ${name};`,
-      '\t\t};',
-    ]),
-  );
-  intoSection('PBXCopyFilesBuildPhase', [
-    `\t\t${EMBED_PHASE} /* Embed Foundation Extensions */ = {`,
-    '\t\t\tisa = PBXCopyFilesBuildPhase;',
-    '\t\t\tbuildActionMask = 2147483647;',
-    '\t\t\tdstPath = "";',
-    '\t\t\tdstSubfolderSpec = 13;',
-    '\t\t\tfiles = (',
-    ...extensions.map(
-      ({ ids, name }) =>
-        `\t\t\t\t${ids.embedFile} /* ${name}.appex in Embed Foundation Extensions */,`,
-    ),
-    '\t\t\t);',
-    '\t\t\tname = "Embed Foundation Extensions";',
-    '\t\t\trunOnlyForDeploymentPostprocessing = 0;',
-    '\t\t};',
-  ]);
-  intoSection(
-    'PBXFileReference',
-    extensions.map(
-      ({ ids, name }) =>
-        `\t\t${ids.product} /* ${name}.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ${name}.appex; sourceTree = BUILT_PRODUCTS_DIR; };`,
-    ),
-  );
-  // What a target leaves out of a folder it's built from, and what it takes
-  // from one it isn't.
-  intoSection(
-    EXCEPTIONS,
-    extensions.flatMap((extension) => [
-      ...exceptions(extension.ids.exceptions, extension, [
-        'Info.plist',
-        ...(extension.excludes ?? []),
-      ]),
-      ...(extension.appSources
-        ? exceptions(extension.ids.appExceptions, extension, [
-            ...extension.appSources,
-          ])
-        : []),
-    ]),
-  );
-  intoSection(
-    'PBXFileSystemSynchronizedRootGroup',
-    dirs.flatMap((dir) => [
-      `\t\t${DIR_IDS[dir]} /* ${dir} */ = {`,
-      '\t\t\tisa = PBXFileSystemSynchronizedRootGroup;',
-      '\t\t\texceptions = (',
-      ...extensions
-        .filter((extension) => extension.dir === dir)
-        .map(({ ids }) => `\t\t\t\t${ids.exceptions} /* ${EXCEPTIONS} */,`),
-      '\t\t\t);',
-      `\t\t\tpath = ${dir};`,
-      '\t\t\tsourceTree = "<group>";',
-      '\t\t};',
-    ]),
-  );
-  const phase = (id: string, isa: string, name: string) => [
-    `\t\t${id} /* ${name} */ = {`,
-    `\t\t\tisa = ${isa};`,
-    '\t\t\tbuildActionMask = 2147483647;',
-    '\t\t\tfiles = (',
-    '\t\t\t);',
-    '\t\t\trunOnlyForDeploymentPostprocessing = 0;',
-    '\t\t};',
-  ];
-  intoSection(
-    'PBXFrameworksBuildPhase',
-    extensions.flatMap(({ ids }) =>
-      phase(ids.frameworks, 'PBXFrameworksBuildPhase', 'Frameworks'),
-    ),
-  );
-  intoSection(
-    'PBXNativeTarget',
-    extensions.flatMap(({ ids, name, dir }) => [
-      `\t\t${ids.target} /* ${name} */ = {`,
-      '\t\t\tisa = PBXNativeTarget;',
-      `\t\t\tbuildConfigurationList = ${ids.configurations} /* Build configuration list for PBXNativeTarget "${name}" */;`,
-      '\t\t\tbuildPhases = (',
-      `\t\t\t\t${ids.sources} /* Sources */,`,
-      `\t\t\t\t${ids.frameworks} /* Frameworks */,`,
-      `\t\t\t\t${ids.resources} /* Resources */,`,
-      '\t\t\t);',
-      '\t\t\tbuildRules = (',
-      '\t\t\t);',
-      '\t\t\tdependencies = (',
-      '\t\t\t);',
-      '\t\t\tfileSystemSynchronizedGroups = (',
-      `\t\t\t\t${DIR_IDS[dir]} /* ${dir} */,`,
-      '\t\t\t);',
-      `\t\t\tname = ${name};`,
-      `\t\t\tproductName = ${name};`,
-      `\t\t\tproductReference = ${ids.product} /* ${name}.appex */;`,
-      '\t\t\tproductType = "com.apple.product-type.app-extension";',
-      '\t\t};',
-    ]),
-  );
-  intoSection(
-    'PBXResourcesBuildPhase',
-    extensions.flatMap(({ ids }) =>
-      phase(ids.resources, 'PBXResourcesBuildPhase', 'Resources'),
-    ),
-  );
-  intoSection(
-    'PBXSourcesBuildPhase',
-    extensions.flatMap(({ ids }) =>
-      phase(ids.sources, 'PBXSourcesBuildPhase', 'Sources'),
-    ),
-  );
-  section(
-    'PBXSourcesBuildPhase',
-    'PBXTargetDependency',
-    extensions.flatMap(({ ids, name }) => [
-      `\t\t${ids.dependency} /* PBXTargetDependency */ = {`,
-      '\t\t\tisa = PBXTargetDependency;',
-      `\t\t\ttarget = ${ids.target} /* ${name} */;`,
-      `\t\t\ttargetProxy = ${ids.proxy} /* PBXContainerItemProxy */;`,
-      '\t\t};',
-    ]),
-  );
-  intoSection(
-    'XCBuildConfiguration',
-    extensions.flatMap((extension) => [
-      ...settings(extension, 'Debug'),
-      ...settings(extension, 'Release'),
-    ]),
-  );
-  intoSection(
-    'XCConfigurationList',
-    extensions.flatMap(({ ids, name }) => [
-      `\t\t${ids.configurations} /* Build configuration list for PBXNativeTarget "${name}" */ = {`,
-      '\t\t\tisa = XCConfigurationList;',
-      '\t\t\tbuildConfigurations = (',
-      `\t\t\t\t${ids.debug} /* Debug */,`,
-      `\t\t\t\t${ids.release} /* Release */,`,
-      '\t\t\t);',
-      '\t\t\tdefaultConfigurationIsVisible = 0;',
-      '\t\t\tdefaultConfigurationName = Release;',
-      '\t\t};',
-    ]),
-  );
-
-  // The lists that name the new objects.
-  const withAppSources = extensions.filter(({ appSources }) => appSources);
-  if (withAppSources.length > 0) {
-    insertAfter(
-      `492CA924B750B91F77A6FE8B /* ${EXCEPTIONS} */,`,
-      withAppSources.map(
-        ({ ids }) => `${ids.appExceptions} /* ${EXCEPTIONS} */,`,
-      ),
-    );
-  }
-  insertAfter(
-    'D84EC48E5D673EC745AF0F7D /* LynxBundle */,',
-    dirs.map((dir) => `${DIR_IDS[dir]} /* ${dir} */,`),
-  );
-  insertAfter(
-    '15B4BAB9D017652EC88BA5A1 /* App.app */,',
-    extensions.map(({ ids, name }) => `${ids.product} /* ${name}.appex */,`),
-  );
-  // The app embeds the extensions after its frameworks, and builds them first.
-  insertAfter('60782C70CAE3611E1ABED20A /* Embed Frameworks */,', [
-    `${EMBED_PHASE} /* Embed Foundation Extensions */,`,
-  ]);
-  const appTarget = lines.findIndex((line) =>
-    line.trim().startsWith(`${TEMPLATE_IDS.appTarget} /* App */ = {`),
-  );
-  const dependencies = lines.findIndex(
-    (line, index) => index > appTarget && line.trim() === 'dependencies = (',
-  );
-  if (appTarget === -1 || dependencies === -1) {
-    throw new Error("The project template's App target has no dependencies.");
-  }
-  const indent = /^\s*/.exec(lines[dependencies]!)![0];
-  lines.splice(
-    dependencies + 1,
-    0,
-    ...extensions.map(
-      ({ ids }) => `${indent}\t${ids.dependency} /* PBXTargetDependency */,`,
-    ),
-  );
-  insertAfter(
-    `${TEMPLATE_IDS.appTarget} /* App */,`,
-    extensions.map(({ ids, name }) => `${ids.target} /* ${name} */,`),
-  );
-  insertAfter(
-    'TargetAttributes = {',
-    extensions.flatMap(({ ids }) => [
-      `\t${ids.target} = {`,
-      '\t\tCreatedOnToolsVersion = 27.0;',
-      '\t};',
-    ]),
-  );
-  return lines.join('\n');
+const EMBED_EXTENSIONS: EmbedPhase = {
+  id: '7AAA86580D6ADC71A7F9AEF7',
+  name: 'Embed Foundation Extensions',
+  path: '',
+  subfolder: 13,
 };
+
+/**
+ * The target of an extension. It reads App.xcconfig, as the app's does, and
+ * has settings of its own for the bundle ID (the app's and then the
+ * extension's name, as Apple requires), the Info.plist and the entitlements.
+ * It links none of Lynx's frameworks: an extension can't run Lynx.
+ */
+export const appExtensionTarget = ({
+  name,
+  bundleId,
+  dir,
+  entitlements,
+  excludes = [],
+  appSources,
+}: AppExtension): AddedTarget => ({
+  name,
+  ids: EXTENSION_IDS[name],
+  dir: { path: dir, id: DIR_IDS[dir]! },
+  product: {
+    type: 'com.apple.product-type.app-extension',
+    fileType: 'wrapper.app-extension',
+    extension: 'appex',
+  },
+  embed: EMBED_EXTENSIONS,
+  settings: [
+    'APPLICATION_EXTENSION_API_ONLY = YES;',
+    ...(entitlements ? [`CODE_SIGN_ENTITLEMENTS = ${entitlements};`] : []),
+    'CODE_SIGN_STYLE = Automatic;',
+    'GENERATE_INFOPLIST_FILE = NO;',
+    `INFOPLIST_FILE = ${dir}/Info.plist;`,
+    'LD_RUNPATH_SEARCH_PATHS = (',
+    '\t"$(inherited)",',
+    '\t"@executable_path/Frameworks",',
+    '\t"@executable_path/../../Frameworks",',
+    ');',
+    `PRODUCT_BUNDLE_IDENTIFIER = "${bundleId}";`,
+    `PRODUCT_NAME = ${name};`,
+    'SKIP_INSTALL = YES;',
+    'TARGETED_DEVICE_FAMILY = 1;',
+  ],
+  excludes: ['Info.plist', ...excludes],
+  ...(appSources && { appSources }),
+});

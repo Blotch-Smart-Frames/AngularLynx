@@ -167,7 +167,11 @@ const callModule = async (
 const toFiles = async (
   given: Blob | readonly Blob[],
 ): Promise<readonly string[]> => {
-  const blobs = Array.isArray(given) ? given : [given as Blob];
+  // A copy: the app can change its list while the files are read below, and
+  // what's read must be what was measured.
+  const blobs: readonly Blob[] = Array.isArray(given)
+    ? [...given]
+    : [given as Blob];
   if (
     blobs.length === 0 ||
     blobs.some((blob) => typeof blob?.arrayBuffer !== 'function')

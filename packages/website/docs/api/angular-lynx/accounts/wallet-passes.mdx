@@ -175,7 +175,7 @@ It rejects with whatever your source threw, such as a server that couldn't be re
 | `code`        | When                                                                                                                                                         |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `unavailable` | This phone can't add passes, as when `canAdd()` is false                                                                                                     |
-| `busy`        | Another `add()` hasn't ended                                                                                                                                 |
+| `busy`        | Another `add()` hasn't ended, or its sheet is still open                                                                                                     |
 | `invalid`     | What your server gave isn't a pass: a file iOS can't read or whose signature is wrong, text that isn't a signed token, or something too big. No sheet opened |
 | `failed`      | The sheet couldn't open, or the wallet refused the pass                                                                                                      |
 

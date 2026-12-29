@@ -98,6 +98,14 @@ internal class SheetAnswers {
 }
 
 /**
+ * What the app is told when Google's sheet couldn't open. [error] is named and
+ * not quoted: Android's own say what they were asked to open, which could be a
+ * link with the token in it, in a form [withoutToken] wouldn't find.
+ */
+internal fun couldNotOpen(error: RuntimeException): String =
+    "Google Wallet couldn't open (${error.javaClass.simpleName})."
+
+/**
  * [message] without [token], or any of its three parts: they hold what's on
  * the person's pass, and an app's logs are no place for that.
  */
@@ -193,11 +201,7 @@ class WalletPassesModule(context: Context, param: Any?) : LynxModule(context, pa
                 }
             } catch (error: RuntimeException) {
                 callback.invoke(
-                    answer(
-                        "error" to "failed",
-                        "message" to "Google Wallet couldn't open: " +
-                            withoutToken(error.message ?: "no reason given", token),
-                    ),
+                    answer("error" to "failed", "message" to couldNotOpen(error)),
                 )
             }
         }

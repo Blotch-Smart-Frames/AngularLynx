@@ -191,6 +191,28 @@ describe('LynxWalletPasses', () => {
       expect(module.add).not.toHaveBeenCalled();
     });
 
+    // Its size was never counted, so it could be of any.
+    it('leaves out a file the app adds to its list while the others are read', async () => {
+      const module = stubModule({
+        availability: APPLE,
+        add: { result: 'added' },
+      });
+      const files: Blob[] = [];
+      const first = {
+        size: 1,
+        arrayBuffer: async () => {
+          files.push(new Blob(['late']));
+          return new Uint8Array([1]).buffer;
+        },
+      };
+      files.push(first as unknown as Blob);
+      await createPasses().add(sources({ ios: () => files }));
+      expect(module.add).toHaveBeenCalledWith(
+        { files: ['AQ=='] },
+        expect.any(Function),
+      );
+    });
+
     // Found on the first phone it's run on, whichever that is.
     it.each([
       undefined,
@@ -200,7 +222,7 @@ describe('LynxWalletPasses', () => {
     ])('throws a TypeError for %j as the sources', async (given) => {
       stubModule({ availability: APPLE });
       await expect(
-        createPasses().add(given as WalletPassSources),
+        createPasses().add(given as unknown as WalletPassSources),
       ).rejects.toThrow(TypeError);
     });
   });

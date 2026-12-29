@@ -21,9 +21,7 @@ import UIKit
 /// angular.json sets `walletPasses`. LynxViewController registers the module
 /// by its Objective-C name only when it's there, hence the `@objc` name.
 @objc(AngularLynxWalletPassesModule)
-final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerDelegate,
-  UIAdaptivePresentationControllerDelegate
-{
+final class WalletPassesModule: NSObject, LynxModule {
   static var name: String { "AngularLynxWalletPasses" }
 
   static var methodLookup: [String: String] {
@@ -34,13 +32,12 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
     ]
   }
 
-  /// The open sheet's passes, and who to tell how it closed. The sheet keeps
-  /// its delegate weakly, and Lynx keeps the module, so the module is the
-  /// delegate. Main thread only.
-  private var open: (passes: [PKPass], callback: LynxCallbackBlock)?
+  /// Closes the sheet this page opened last, and answers the page. Main thread
+  /// only, as is `ended`.
+  private weak var closer: PassSheetCloser?
 
-  /// PassKit allows one thread for a library, which is the main one here.
-  private lazy var library = PKPassLibrary()
+  /// Whether the page has gone.
+  private var ended = false
 
   override init() {
     super.init()
@@ -51,6 +48,17 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
   // ignores it.
   init(param: Any) {
     super.init()
+  }
+
+  /// The page has gone, as when the app starts it again. A sheet it left open
+  /// stays, with its closer: the person may be about to add their ticket, and
+  /// Apple's sheet has all it needs for that. Only the answer is dropped, as
+  /// nobody waits for it.
+  func destroy() {
+    DispatchQueue.main.async {
+      self.ended = true
+      self.closer?.callback = nil
+    }
   }
 
   /// Returns `{ available: true }`: the shell registers
@@ -100,7 +108,11 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
   }
 
   private func present(_ passes: [PKPass], _ callback: @escaping LynxCallbackBlock) {
-    guard open == nil else {
+    // The page went while the files were being read.
+    guard !ended else { return }
+    let screens = presentedScreens()
+    // Also one that a page before this one left open.
+    guard !screens.contains(where: { $0 is PKAddPassesViewController }) else {
       callback(["error": "busy", "message": "Another pass is still open."])
       return
     }
@@ -110,9 +122,8 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
     }
     // UIKit refuses to present over a controller that's still coming or going,
     // and then never calls the sheet's delegate, which would leave this
-    // request unanswered and every later one "still open".
-    guard let presenter = topViewController(),
-      !presenter.isBeingPresented, !presenter.isBeingDismissed
+    // request unanswered.
+    guard let presenter = screens.last, !presenter.isBeingPresented, !presenter.isBeingDismissed
     else {
       callback([
         "error": "failed",
@@ -124,15 +135,60 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
       callback(["error": "failed", "message": "Apple Wallet couldn't open for the pass."])
       return
     }
-    open = (passes, callback)
-    sheet.delegate = self
+    let closer = PassSheetCloser(passes: passes, callback: callback)
+    closer.attach(to: sheet)
+    self.closer = closer
     presenter.present(sheet, animated: true)
     // Swiping the sheet down may close it without the delegate's answer.
-    sheet.presentationController?.delegate = self
+    sheet.presentationController?.delegate = closer
+  }
+
+  /// The app's first screen, and those presented over it, the top one last.
+  private func presentedScreens() -> [UIViewController] {
+    let window = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+      .first(where: \.isKeyWindow)
+    var screens: [UIViewController] = []
+    var next = window?.rootViewController
+    while let screen = next {
+      screens.append(screen)
+      next = screen.presentedViewController
+    }
+    return screens
+  }
+}
+
+/// Takes Apple's sheet away once the person is done with it, which Apple
+/// leaves to the sheet's delegate, and then says how it went.
+///
+/// The sheet keeps its delegate weakly, so something else must keep it. The
+/// module can't be the delegate: it ends with its page, and the page can start
+/// again behind the sheet, whose buttons would then have nobody to close it.
+/// So the sheet itself keeps this, for as long as the sheet is there.
+private final class PassSheetCloser: NSObject, PKAddPassesViewControllerDelegate,
+  UIAdaptivePresentationControllerDelegate
+{
+  private static var key: UInt8 = 0
+
+  private let passes: [PKPass]
+
+  /// Who to tell how the sheet closed, or nil once they've been told, or their
+  /// page has gone.
+  var callback: LynxCallbackBlock?
+
+  init(passes: [PKPass], callback: @escaping LynxCallbackBlock) {
+    self.passes = passes
+    self.callback = callback
+  }
+
+  func attach(to sheet: PKAddPassesViewController) {
+    sheet.delegate = self
+    objc_setAssociatedObject(sheet, &Self.key, self, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
   }
 
   /// The person added the passes, or closed the sheet. Apple doesn't say
-  /// which, and leaves it to the app to take the sheet away.
+  /// which.
   func addPassesViewControllerDidFinish(_ controller: PKAddPassesViewController) {
     // Answered once the sheet has gone, so the app can present again.
     guard controller.presentingViewController != nil else {
@@ -149,24 +205,14 @@ final class WalletPassesModule: NSObject, LynxModule, PKAddPassesViewControllerD
     finish()
   }
 
-  /// Calls back once, however the sheet closed, with what the library says:
-  /// it answers for a pass the app holds without an entitlement.
+  /// Answers once, however the sheet closed, with what the library says: it
+  /// answers for a pass the app holds without an entitlement.
   private func finish() {
-    guard let (passes, callback) = open else { return }
-    open = nil
+    guard let callback else { return }
+    self.callback = nil
+    // PassKit allows one thread for a library, which is the main one here.
+    let library = PKPassLibrary()
     let added = passes.allSatisfy(library.containsPass)
     callback(["result": added ? "added" : "canceled"])
-  }
-
-  private func topViewController() -> UIViewController? {
-    let window = UIApplication.shared.connectedScenes
-      .compactMap { $0 as? UIWindowScene }
-      .flatMap(\.windows)
-      .first(where: \.isKeyWindow)
-    var top = window?.rootViewController
-    while let presented = top?.presentedViewController {
-      top = presented
-    }
-    return top
   }
 }

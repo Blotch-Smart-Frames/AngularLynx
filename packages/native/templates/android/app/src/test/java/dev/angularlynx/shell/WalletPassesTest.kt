@@ -52,6 +52,13 @@ class WalletPassesTest {
         assertEquals("Class not found", withoutToken("Class not found", ""))
     }
 
+    // As an ActivityNotFoundException does with the link it was to open.
+    @Test
+    fun anExceptionIsNamedAndNotQuoted() {
+        val error = IllegalStateException("No Activity found to handle { dat=https://pay.google.com/gp/v/save/a.b.c }")
+        assertEquals("Google Wallet couldn't open (IllegalStateException).", couldNotOpen(error))
+    }
+
     @Test
     fun aSheetsAnswerIsHeardOnce() {
         val answers = SheetAnswers()

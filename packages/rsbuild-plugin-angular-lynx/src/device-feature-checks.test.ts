@@ -505,6 +505,25 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  it('takes either form of games', () => {
+    const uses = [usage('LynxGames')];
+    expect(deviceFeatureCheckMessages(uses, {}, '/app')).toEqual([
+      expect.stringContaining(
+        'add "games": { "android": { "projectId": "…" } } to the build options',
+      ),
+    ]);
+    expect(deviceFeatureCheckMessages(uses, { games: true }, '/app')).toEqual(
+      [],
+    );
+    expect(
+      deviceFeatureCheckMessages(
+        uses,
+        { games: { android: { projectId: '123456789012' } } },
+        '/app',
+      ),
+    ).toEqual([]);
+  });
+
   it("reads what Angular CLI fills in for options angular.json doesn't set as left out", () => {
     // The schema declares `reason` and `required` for the permissions that
     // take an object, and Angular CLI gives each such option one with both

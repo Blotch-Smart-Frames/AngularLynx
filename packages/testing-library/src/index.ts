@@ -120,6 +120,23 @@ export type {
   FakePurchaseOutcome,
 } from './purchases.js';
 export {
+  openedGameScreens,
+  reportedAchievements,
+  reportedScores,
+  setBestScore,
+  setGamePlayer,
+  setGames,
+  setGamesError,
+  setGameSignInAnswer,
+  setGamesStatus,
+} from './games.js';
+export type {
+  FakeGames,
+  OpenedGameScreen,
+  ReportedAchievement,
+  ReportedScore,
+} from './games.js';
+export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,
   setTrackingAnswer,

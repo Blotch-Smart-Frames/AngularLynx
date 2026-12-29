@@ -2522,6 +2522,7 @@ describe('unit-test builder', () => {
       'signInWithApple',
       'googleSignIn',
       'inAppPurchases',
+      'games',
       'shareTarget',
       'wifi',
       'motion',

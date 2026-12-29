@@ -19,7 +19,9 @@ import {
 } from '../features.ts';
 import type { PlatformGenerator } from '../generate.ts';
 import {
+  androidGames,
   type Orientation,
+  type PlatformGames,
   type ResolvedApp,
   type ResolvedNotificationChannel,
   NativeConfigError,
@@ -85,7 +87,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the Google sign-in module and Credential Manager only
+ * with `inAppPurchases`, the games module and Google's games library only in
+ * one with `games`, the Google sign-in module and Credential Manager only
  * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
@@ -153,6 +156,7 @@ export const androidGenerator: PlatformGenerator = {
       'push-notifications',
       pushNotificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'games', gamesEntries(app));
     manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -254,6 +258,16 @@ export const androidGenerator: PlatformGenerator = {
         path.join(dir, GOOGLE_SIGN_IN_STRINGS),
         googleSignInStringsXml(app.googleSignIn.webClientId),
       );
+    }
+
+    // The game's project ID, which Google's library reads through the
+    // manifest, and the IDs Play Console gave its achievements and
+    // leaderboards, for GamesModule. leaveOut deletes both files without
+    // `games`.
+    const games = androidGames(app);
+    if (games) {
+      writeFileSync(path.join(dir, GAMES_VALUES), gamesXml(games.projectId));
+      writeFileSync(path.join(dir, GAMES_IDS), gamesJson(games));
     }
 
     // The statements asset_statements names. Written only with
@@ -389,6 +403,15 @@ export const androidGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [ANDROID_PURCHASES_SOURCE]);
       for (const file of ANDROID_PURCHASES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'in-app-purchases');
+      }
+    }
+    // As on iOS, an app without `games` leaves out the module, the lines that
+    // register it, and Google's games library (`// angular-lynx:games`),
+    // which signs the person in as the app starts, with what it reads.
+    if (!app.games) {
+      removeTemplateFiles(dir, [ANDROID_GAMES_SOURCE, GAMES_VALUES, GAMES_IDS]);
+      for (const file of ANDROID_GAMES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'games');
       }
     }
     // An app that doesn't add events to the calendar (angular.json's
@@ -905,6 +928,23 @@ export const ANDROID_PURCHASES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
+
+/** The module behind `LynxGames`, which only `games` keeps. */
+export const ANDROID_GAMES_SOURCE = `${SHELL_SOURCES}/GamesModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:games` markers register the
+ * games module and pull in Google's games library, which only `games` keeps.
+ */
+export const ANDROID_GAMES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/** res/values/games.xml, the game's project ID. */
+const GAMES_VALUES = 'app/src/main/res/values/games.xml';
+/** The achievements' and leaderboards' IDs, which GamesModule reads. */
+const GAMES_IDS = 'app/src/main/res/raw/angular_lynx_games.json';
 
 const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
@@ -1644,6 +1684,43 @@ export const googleSignInStringsXml = (webClientId: string): string =>
     '</resources>',
     '',
   ].join('\n');
+
+/**
+ * angular.json's `games`: the game's project ID, which Google's library reads
+ * as the app starts. Through a string resource, as Google's guide has it:
+ * Android can read digits written in the manifest itself as a number, and one
+ * this long would lose its last digits.
+ */
+export const gamesEntries = (app: ResolvedApp): string =>
+  app.games
+    ? [
+        '<meta-data',
+        '    android:name="com.google.android.gms.games.APP_ID"',
+        '    android:value="@string/game_services_project_id" />',
+      ].join('\n')
+    : '';
+
+/** res/values/games.xml: the project ID {@link gamesEntries} names. */
+export const gamesXml = (projectId: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from games in angular.json. -->',
+    '<resources>',
+    `    <string name="game_services_project_id" translatable="false">${projectId}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
+
+/**
+ * res/raw/angular_lynx_games.json: the app's names for its achievements and
+ * leaderboards, with the IDs they have in Play Console. JSON rather than a
+ * string resource, whose quotes, `@` and `?` Android gives a meaning.
+ */
+export const gamesJson = ({
+  achievements,
+  leaderboards,
+}: PlatformGames): string =>
+  `${JSON.stringify({ achievements, leaderboards }, undefined, 2)}\n`;
 
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>

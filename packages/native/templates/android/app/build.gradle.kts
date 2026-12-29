@@ -235,6 +235,14 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
+    // Google's Play Games Services library, which GamesModule reports the
+    // achievements and scores with. It signs the person in by itself as the
+    // app's first activity starts, from the project ID in the manifest. Only
+    // an app whose angular.json sets games keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:games
+    implementation("com.google.android.gms:play-services-games-v2:22.1.0")
+    // /angular-lynx:games
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose

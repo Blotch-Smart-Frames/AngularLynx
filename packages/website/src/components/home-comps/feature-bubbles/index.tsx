@@ -138,6 +138,11 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   {
+    label: 'Achievements',
+    link: '/api/angular-lynx/accounts/games',
+    size: 'medium',
+  },
+  {
     label: 'Sign in with Apple',
     link: '/api/angular-lynx/accounts/apple-sign-in',
     size: 'medium',

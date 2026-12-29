@@ -447,6 +447,13 @@ export type {
   PurchaseResult,
   SubscriptionPeriod,
 } from './lib/purchases';
+export { GamesError, LynxGames } from './lib/games';
+export type {
+  GamePlayer,
+  GameScore,
+  GamesErrorCode,
+  GamesStatus,
+} from './lib/games';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';

@@ -662,6 +662,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // module, these lines and Play's Billing Library.
             registerModule(PurchasesModule.NAME, PurchasesModule::class.java, this@MainActivity)
             // /angular-lynx:in-app-purchases
+            // angular-lynx:games
+            // Play Games Services behind LynxGames (GamesModule.kt), whose
+            // screens open over this activity. An app whose angular.json
+            // doesn't set games is built without the module, these lines and
+            // Google's games library.
+            registerModule(GamesModule.NAME, GamesModule::class.java, this@MainActivity)
+            // /angular-lynx:games
             // angular-lynx:calendar
             // The calendar app's editor behind LynxCalendar (CalendarModule.kt),
             // which this activity opens. An app whose angular.json doesn't set

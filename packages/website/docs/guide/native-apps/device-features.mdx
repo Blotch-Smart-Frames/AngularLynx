@@ -55,6 +55,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [NFC tags](/api/angular-lynx/hardware/nfc#turn-it-on) (`LynxNfc`)                                                                             | `permissions.nfc`                                                                              | Yes              | iOS, Android     |
 | [Notifications](/api/angular-lynx/device/notifications#turn-it-on) (`LynxNotifications`), with Android's channels and icon in `notifications` | `permissions.notifications`                                                                    | No               | iOS, Android     |
 | [In-app purchases](/api/angular-lynx/accounts/purchases#turn-it-on) (`LynxPurchases`)                                                         | `"inAppPurchases": true`                                                                       | No               | iOS, Android     |
+| [Achievements and leaderboards](/api/angular-lynx/accounts/games#turn-it-on) (`LynxGames`)                                                    | `"games": { "android": { "projectId": "…" } }`                                                 | Yes              | iOS, Android     |
 | [Push notifications](/api/angular-lynx/device/push-notifications#turn-it-on) (`LynxPushNotifications`), with APNs and Firebase                | `"pushNotifications": true`, `permissions.notifications`                                       | Yes              | iOS, Android     |
 | [Save to the photo library](/api/angular-lynx/media/photo-library#turn-it-on) (`LynxPhotoLibrary`)                                            | `permissions.savePhotos`                                                                       | No               | iOS, Android     |
 | [Share target](/api/angular-lynx/sharing/share-target#turn-it-on) (`LynxShareTarget`)                                                         | `"shareTarget": { "mimeTypes": [...] }`                                                        | Yes              | iOS, Android     |
@@ -106,7 +107,7 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **`backgroundRecording` leaves out only what it adds.** With `permissions.microphone` alone, `LynxAudioRecorder` records while the app is on the screen, and pauses when it leaves.
 - **`backgroundLocation` and `permissions.locationAlways` leave out only what they add.** With `permissions.location` alone, `LynxGeolocation` finds the phone while the app is in use; a background watch, `requestPermission({ always: true })` and `watchRegion()` reject with `unavailable`.
 
-Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
+Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, `games` Google's Play Games Services library, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
 
 Leaving code out is on purpose. App Store Connect flags an app whose code uses the camera, the location or Bluetooth without saying why. See [Permissions](/guide/native-apps/permissions#where-ios-shows-it).
 
@@ -143,6 +144,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 | `wifi.readCurrentNetwork` | Access WiFi Information |
 | `appLinkDomains`          | Associated Domains      |
 | `webCredentialDomains`    | Associated Domains      |
+| `games`                   | Game Center             |
 
 A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run the app on an iPhone, set `ios.teamId` to a team in the paid [Apple Developer Program](https://developer.apple.com/programs/). Otherwise the build stops and names the option it can't sign.
 
@@ -150,7 +152,7 @@ A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run th
 - **The iOS Simulator needs no team.** It has no NFC reader, though.
 - **Or leave the feature out** of the [configuration](/guide/native-apps/app-identity#per-environment-values) you build for that iPhone.
 - **`shareTarget` adds a [Share Extension](/guide/glossary#share-extension)** to the iOS app. It hands each share to the app through an [App Group](/guide/glossary#app-group), the capability that needs the paid team.
-- **Android has no entitlements.** These features need no paid account there.
+- **Android has no entitlements.** These features need no paid account there, except `games`, which you set up in the Play Console.
 
 ## Lynx Explorer and the web preview
 

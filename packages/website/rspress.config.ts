@@ -556,7 +556,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Purchases, Reviews and Ads',
+          text: 'Sign-in, Purchases, Games, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -574,6 +574,10 @@ export default defineConfig({
             {
               text: 'LynxPurchases',
               link: '/api/angular-lynx/accounts/purchases',
+            },
+            {
+              text: 'LynxGames',
+              link: '/api/angular-lynx/accounts/games',
             },
             {
               text: 'LynxStoreReview',
@@ -720,6 +724,10 @@ export default defineConfig({
                 {
                   text: 'Sign-in, Purchases, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
+                },
+                {
+                  text: 'Game Services',
+                  link: '/api/testing-library/fakes/games',
                 },
               ],
             },

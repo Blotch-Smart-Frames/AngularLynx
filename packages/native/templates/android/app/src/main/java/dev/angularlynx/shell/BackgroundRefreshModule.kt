@@ -11,6 +11,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.View
 import androidx.core.os.ConfigurationCompat
 import com.lynx.jsbridge.LynxContextModule
@@ -48,6 +49,17 @@ internal object BackgroundRefresh {
      */
     private const val JOB_ID = -0x414C
 
+    private const val TAG = "AngularLynxRefresh"
+
+    /**
+     * How long the app asked to leave between refreshes, in milliseconds, and
+     * nothing while they're off. Written before the app hears that they're on
+     * or off, since its process may end at any time, also during a refresh,
+     * when the job can't be changed yet.
+     */
+    private const val PREFERENCES = "angular-lynx-background-refresh"
+    private const val INTERVAL = "interval"
+
     /**
      * The modules that need no activity, and their classes in the shell's
      * package, which the generator leaves some of out of the app.
@@ -71,7 +83,7 @@ internal object BackgroundRefresh {
     var page: Page? = null
 
     /** A refresh Android has asked for, until it ends. */
-    private class Run(val id: Int, val ended: () -> Unit) {
+    private class Run(val id: Int, val interval: Long, val ended: () -> Unit) {
         /** The app's own page, which Lynx had paused. */
         var resumed: Page? = null
 
@@ -83,54 +95,76 @@ internal object BackgroundRefresh {
     private var run: Run? = null
     private var lastId = 0
 
-    /** Whether the app turned the refreshes off during this one. */
-    private var canceled = false
-
     fun status(context: Context): String {
         val restricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
         return if (restricted) "denied" else "available"
     }
 
-    /**
-     * Has Android run the job every so many [minutes], also after the phone
-     * restarts. The job it already has is left as it is, since a new one
-     * would start its wait again.
-     */
+    /** Turns the refreshes on, every so many [minutes], also after the phone restarts. */
     fun start(context: Context, minutes: Double) {
-        // Turned on again during the refresh it was turned off in.
-        canceled = false
+        preferences(context).edit().putLong(INTERVAL, (minutes * 60_000).toLong()).commit()
+        update(context)
+    }
+
+    /** Turns the refreshes off. One that's running goes on to its end. */
+    fun stop(context: Context) {
+        preferences(context).edit().remove(INTERVAL).commit()
+        update(context)
+    }
+
+    private fun preferences(context: Context) =
+        context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+
+    /** What the app asked for, or 0 while the refreshes are off. */
+    private fun interval(context: Context) = preferences(context).getLong(INTERVAL, 0)
+
+    /**
+     * Has Android run the job as the app asked. Android stops a job that's
+     * running as it's replaced or canceled, and with it the refresh, so
+     * during one this waits for its end.
+     */
+    private fun update(context: Context) {
+        if (run != null) return
         val scheduler = context.getSystemService(JobScheduler::class.java)
-        val interval = (minutes * 60_000).toLong()
+        val interval = interval(context)
+        if (interval == 0L) return scheduler.cancel(JOB_ID)
+        // The job it already has is left as it is, since a new one would start
+        // its wait again.
         if (scheduler.getPendingJob(JOB_ID)?.intervalMillis == interval) return
-        scheduler.schedule(
+        val answer = scheduler.schedule(
             JobInfo.Builder(JOB_ID, ComponentName(context, BackgroundRefreshService::class.java))
                 .setPeriodic(interval)
                 .setPersisted(true)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
                 .build(),
         )
+        // As on iOS, which refuses later. The next start() asks again.
+        if (answer != JobScheduler.RESULT_SUCCESS) Log.w(TAG, "Android refused the background refresh")
     }
 
-    fun stop(context: Context) {
-        val scheduler = context.getSystemService(JobScheduler::class.java)
-        // Canceling a job that's running stops it, and with it the refresh.
-        // This one goes on to its end, and is canceled then.
-        if (run == null) scheduler.cancel(JOB_ID) else canceled = true
-    }
-
-    /** Runs a refresh, and calls [ended] once it's over. */
-    fun begin(context: Context, ended: () -> Unit) {
+    /**
+     * Runs a refresh, and calls [ended] once it's over. False when the app has
+     * turned them off, and there's nothing to run.
+     */
+    fun begin(context: Context, ended: () -> Unit): Boolean {
+        // Turned off during a refresh whose process ended before the job could
+        // be canceled.
+        val interval = interval(context)
+        if (interval == 0L) {
+            update(context)
+            return false
+        }
         // Android runs one at a time. Should it ever start another, the first
         // is over.
         run?.let { finish(context, it.id) }
-        val started = Run(++lastId, ended)
+        val started = Run(++lastId, interval, ended)
         run = started
         val open = page
         if (open == null) {
             // The runtime takes the refresh as it starts.
             started.headless = headless(context.applicationContext)
-            return
+            return true
         }
         // Lynx paused the app's timers when it left the screen, and Angular
         // draws, and runs its effects, from one.
@@ -139,6 +173,7 @@ internal object BackgroundRefresh {
             started.resumed = open
         }
         open.lynxView.sendGlobalEvent(EVENT, JavaOnlyArray())
+        return true
     }
 
     /** Hands the waiting refresh to whoever asks first. */
@@ -157,10 +192,10 @@ internal object BackgroundRefresh {
         over.resumed?.let { if (it === page && !it.isOnScreen()) it.lynxView.onEnterBackground() }
         over.headless?.destroy()
         over.ended()
-        if (canceled) {
-            canceled = false
-            stop(context)
-        }
+        // Only for another interval than it began with. An app calls start()
+        // each time it starts, also for a refresh, and a new job for the same
+        // one could run at once, and start the app again, without end.
+        if (interval(context) != over.interval) update(context)
     }
 
     /** The module class called [name], or null when the generator left it out. */
@@ -216,10 +251,8 @@ internal object BackgroundRefresh {
 
 /** What Android starts for the job. It calls it on the main thread. */
 class BackgroundRefreshService : JobService() {
-    override fun onStartJob(params: JobParameters): Boolean {
+    override fun onStartJob(params: JobParameters): Boolean =
         BackgroundRefresh.begin(this) { jobFinished(params, false) }
-        return true
-    }
 
     // Its time is up, or the phone lost its connection. The next one comes in
     // its turn.

@@ -3,8 +3,10 @@ import { RouterLink } from '@angular/router';
 import {
   LYNX_ELEMENTS,
   LynxGeolocation,
+  LynxNowPlaying,
   type GeolocationError,
   type GeolocationWatch,
+  NowPlayingError,
 } from '@blotch/angular-lynx';
 
 /**
@@ -32,6 +34,13 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
  * Each shows the error's code instead when it fails: `unavailable` in Lynx
  * Explorer, which has no module. "Stop places" stops both.
  *
+ * "Playing", which native/now-playing.yaml checks, asks with LynxNowPlaying to
+ * read what's playing, then reads it and its artwork, which the app can because
+ * the harness sets angular.json's `permissions.nowPlaying`. It shows what each
+ * found, the permission when that isn't `granted`, or the NowPlayingError's
+ * code. It has nothing to do with places: the pages with the other data have
+ * no room for one more line on Android.
+ *
  * A page of its own, opened from the audio page's "Open places": the pages
  * under the counter page fill CI's 320x640 Android emulator screen.
  * "Open fonts" and "Open refresh", beside "Stop places", open fonts.ts and
@@ -56,6 +65,9 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
         >Open refresh</text
       >
     </view>
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readPlaying()"
+      >Playing: {{ playing() }}</text
+    >
   `,
 })
 export class PlacesRoute {
@@ -65,6 +77,8 @@ export class PlacesRoute {
   readonly #injector = inject(Injector);
   readonly run = signal('tap');
   readonly area = signal('tap');
+  readonly #nowPlaying = inject(LynxNowPlaying);
+  readonly playing = signal('tap');
   readonly #watches: GeolocationWatch[] = [];
 
   startRun(): void {
@@ -93,6 +107,29 @@ export class PlacesRoute {
         },
         (error: GeolocationError) => this.run.set(error.code),
       );
+  }
+
+  async readPlaying(): Promise<void> {
+    this.playing.set('…');
+    let step = 'asking';
+    try {
+      const permission = await this.#nowPlaying.requestPermission();
+      if (permission !== 'granted') {
+        this.playing.set(permission);
+        return;
+      }
+      step = 'current';
+      const item = await this.#nowPlaying.current();
+      step = 'artwork';
+      const artwork = await this.#nowPlaying.artwork(item?.id ?? '1');
+      this.playing.set(
+        `${permission}, ${item ? `${item.title} in ${item.app.id}` : 'nothing playing'}, ${artwork ? 'artwork' : 'no artwork'}`,
+      );
+    } catch (error) {
+      this.playing.set(
+        `${step}: ${error instanceof NowPlayingError ? `${error.code}, ${error.message}` : String(error)}`,
+      );
+    }
   }
 
   watchArea(): void {

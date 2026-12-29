@@ -99,8 +99,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.locationAlways`, and its foreground service only in one
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
- * `permissions.contacts`, the photo albums module only in one with
- * `permissions.photos.android`, the motion module only in one with `motion` (its
+ * `permissions.contacts`, the module that says what's playing and its
+ * notification listener only in one with `permissions.nowPlaying`, the photo
+ * albums module only in one with `permissions.photos.android`, the motion
+ * module only in one with `motion` (its
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the audio
  * player's background service only in one with `backgroundAudio`, and
@@ -150,6 +152,7 @@ export const androidGenerator: PlatformGenerator = {
       'notifications',
       notificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'now-playing', nowPlayingEntries(app));
     manifest = replaceMarker(
       manifest,
       'push-notifications',
@@ -292,6 +295,16 @@ export const androidGenerator: PlatformGenerator = {
       writeFileSync(
         path.join(dir, STEP_HISTORY_STRINGS),
         stepHistoryStringsXml(stepHistory),
+      );
+    }
+
+    // Why the app reads what's playing, which Settings shows beside the
+    // switch for it. leaveOut deletes the file without it.
+    const nowPlaying = app.permissions.nowPlaying;
+    if (nowPlaying) {
+      writeFileSync(
+        path.join(dir, NOW_PLAYING_STRINGS),
+        nowPlayingStringsXml(nowPlaying),
       );
     }
   },
@@ -484,6 +497,19 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'contacts',
+      );
+    }
+    // What the other apps play is only for an app that says why it reads it
+    // (`permissions.nowPlaying`, which also declares the notification
+    // listener): the module, its reason and MainActivity's lines that register
+    // it (`// angular-lynx:now-playing`). `permissions.appleMusic`, whose iOS
+    // module this is, doesn't keep it: notification access lets an app read
+    // every notification, so no app gets it without asking for it by name.
+    if (!app.permissions.nowPlaying) {
+      removeTemplateFiles(dir, ANDROID_NOW_PLAYING_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'now-playing',
       );
     }
     // Reading the photo library is only for an app that asks for it on
@@ -728,6 +754,67 @@ export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModu
  * keeps. `ContactPickerModule.kt`, behind `pick()`, is in every app.
  */
 export const ANDROID_CONTACTS_SOURCE = `${SHELL_SOURCES}/ContactsModule.kt`;
+
+/**
+ * What's behind `LynxNowPlaying`, which only `permissions.nowPlaying` keeps:
+ * the module with its notification listener, what it picks and reads, and the
+ * reason Settings shows.
+ */
+export const ANDROID_NOW_PLAYING_SOURCES = [
+  `${SHELL_SOURCES}/NowPlayingModule.kt`,
+  `${SHELL_SOURCES}/NowPlayingArtwork.kt`,
+  `${SHELL_SOURCES}/PlayingSession.kt`,
+  'app/src/main/res/values/now_playing.xml',
+] as const;
+
+/** `permissions.nowPlaying`, which Settings shows. */
+const NOW_PLAYING_STRINGS = `${RESOURCES}/values/now_playing.xml`;
+
+/**
+ * res/values/now_playing.xml: why the app reads what's playing, angular.json's
+ * `permissions.nowPlaying`.
+ */
+export const nowPlayingStringsXml = (reason: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- Written from angular.json's permissions.nowPlaying on every build. -->",
+    '<resources>',
+    `    <string name="angular_lynx_now_playing_reason" formatted="false">${stringResource(reason)}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
+
+/**
+ * `permissions.nowPlaying`: the notification listener the person turns on in
+ * Settings, which is what lets an app hear about the other apps' media
+ * sessions. Its label is the reason, which Settings shows under the app's
+ * name. Only Android itself may start the service (its permission).
+ *
+ * The two entries keep every notification from it. From Android 14 the system
+ * never starts it (`default_autobind_listenerservice`), and from Android 12
+ * Settings shows each kind of notification as off, with no way to turn it on
+ * (`disabled_filter_types`). Media sessions need neither.
+ */
+export const nowPlayingEntries = (app: ResolvedApp): string =>
+  app.permissions.nowPlaying
+    ? [
+        '<service',
+        '    android:name=".NowPlayingListenerService"',
+        '    android:exported="false"',
+        '    android:label="@string/angular_lynx_now_playing_reason"',
+        '    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">',
+        '    <intent-filter>',
+        '        <action android:name="android.service.notification.NotificationListenerService" />',
+        '    </intent-filter>',
+        '    <meta-data',
+        '        android:name="android.service.notification.default_autobind_listenerservice"',
+        '        android:value="false" />',
+        '    <meta-data',
+        '        android:name="android.service.notification.disabled_filter_types"',
+        '        android:value="conversations|alerting|ongoing|silent" />',
+        '</service>',
+      ].join('\n')
+    : '';
 
 /**
  * The module behind `LynxPhotoAlbums` and what it reads the photos with,
@@ -1699,11 +1786,22 @@ const VIEW_INTENT = [
 ];
 
 /**
+ * The services an app that plays media offers to others, such as a car or a
+ * watch: Android's own, and the two of AndroidX Media3.
+ */
+const MEDIA_SERVICES = [
+  'android.media.browse.MediaBrowserService',
+  'androidx.media3.session.MediaSessionService',
+  'androidx.media3.session.MediaLibraryService',
+] as const;
+
+/**
  * The apps LinkingModule's canOpenURL can see from Android 11: those that
  * open a URL with one of the schemes. resolveActivity() finds no other app,
  * though startActivity() still opens one. With `permissions.stepHistory`,
  * Health Connect's app too, which Health Connect's client library looks for
- * on Android 9 to 13.
+ * on Android 9 to 13, and with `permissions.nowPlaying` the apps that play
+ * media, so LynxNowPlaying can name the one that's playing.
  */
 export const queriesEntries = (app: ResolvedApp): string =>
   [
@@ -1716,6 +1814,13 @@ export const queriesEntries = (app: ResolvedApp): string =>
     ]),
     ...(app.permissions.stepHistory
       ? [`    <package android:name="${HEALTH_CONNECT_PACKAGE}" />`]
+      : []),
+    ...(app.permissions.nowPlaying
+      ? MEDIA_SERVICES.flatMap((action) => [
+          '    <intent>',
+          `        <action android:name="${action}" />`,
+          '    </intent>',
+        ])
       : []),
     '</queries>',
   ].join('\n');

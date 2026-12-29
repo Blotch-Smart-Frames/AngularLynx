@@ -288,12 +288,15 @@ describe('LynxMotion.requestPermission', () => {
     expect(motion.permission()).toBe('undetermined');
   });
 
-  it('takes a failure as unsupported', async () => {
+  it('rejects failed when the prompt closed unanswered, and stays undetermined', async () => {
     stubPedometer({
-      answers: { requestPermission: { error: 'failed', message: 'Nope' } },
+      answers: { requestPermission: { error: 'failed', message: 'Closed.' } },
     });
     const motion = await createMotion();
-    await expect(motion.requestPermission()).resolves.toBe('unsupported');
+    const error = await rejection(motion.requestPermission());
+    expect([error.code, error.message]).toEqual(['failed', 'Closed.']);
+    await settle();
+    expect(motion.permission()).toBe('undetermined');
   });
 });
 

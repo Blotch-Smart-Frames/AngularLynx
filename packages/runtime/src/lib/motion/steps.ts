@@ -331,9 +331,9 @@ export class StepCounter {
       const answer = await callModule('requestPermission', []);
       this.#decide(toPermission(answer.permission));
     } catch (error) {
-      // Another prompt being open refuses nothing: the permission is what it
+      // A prompt nobody answered refuses nothing: the permission is what it
       // was, which a fresh read finds.
-      if ((error as MotionError).code === 'busy') {
+      if ((error as MotionError).code !== 'unavailable') {
         void this.refreshPermission();
         throw error;
       }

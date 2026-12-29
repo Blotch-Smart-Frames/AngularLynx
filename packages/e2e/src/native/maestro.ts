@@ -290,6 +290,13 @@ const CONTACTS_PICKER: SystemUi = {
  * it doesn't help: the app asks for the process once, and every sheet it opens
  * waits for that one.
  *
+ * The simulator creates the process as soon as it's asked, and the launch
+ * call returns late, for every process it's starting at the time: on a PR's
+ * run of 2026-12-29, the contact picker's took 62s twice, and a daemon's,
+ * created just before it, came back in the same second. Maestro looking at
+ * the screen isn't the cause, as the simulator starts other processes on time
+ * while it looks as often.
+ *
  * Only each app process's first request counts, up to its first start: the
  * event editor's later requests come once its process is up. The process may
  * still be starting when the session ends, or when a later flow's launchApp
@@ -378,7 +385,7 @@ const CONTACTS_PICKER_LATE_GAP_MS = (CONTACTS_PICKER_LATE_SECONDS + 1) * 1000;
  * PlugInKit has its pid, and the simulator can stall after that too. On a
  * PR's run of 2026-12-04 it took 23s to get the pid, 8s more until the
  * process was ready for the app, and the picker appeared about 41s after the
- * app showed it, past contacts.yaml's 30s wait for it. ContactsUI logged
+ * app showed it, past the 30s contacts.yaml waited then. ContactsUI logged
  * that it was late at 10, 20 and 30s. On passing runs it appears in 15s or
  * less, so ContactsUI logs it once at most.
  *
@@ -1232,6 +1239,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'now-playing.yaml',
+    seconds: 45,
+    description:
+      "asks to read what's playing with LynxNowPlaying, in Android's Settings (the harness grants it on iOS), and reads it",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'photo-albums.yaml',
     seconds: 20,
     description:
@@ -1726,6 +1741,12 @@ export type FlowRunOptions = {
    */
   readonly recover?: () => Promise<void>;
   /**
+   * Puts back what a flow changes on the device outside the app, before every
+   * Maestro session: the first, and each that runs flows again. Unlike
+   * {@link recover}, that's also after a session that hung.
+   */
+  readonly beforeSession?: () => Promise<void>;
+  /**
    * Whether the device has shut down, asked after a session that didn't pass
    * every flow (see {@link SIMULATOR_OFF_RETRIES}). The iOS Simulator also
    * saves CoreSimulator's log when it finds itself off, since why it shut
@@ -1780,9 +1801,10 @@ const DRIVER_STARTUP_TIMEOUT_MS = Number(
  * The longest one flow may take. The slowest to pass in ten iOS and Android
  * CI jobs' logs took 97s. One that fails stops at the wait it failed on, the
  * longest of which are webview.yaml's 120s for WebKit's processes to start
- * (issue #633), after about 15s of opening the app and its pages, and
+ * (issue #633), after about 15s of opening the app and its pages,
  * photo.yaml's 120s for Maestro's driver to give up on the closed picker's
- * process, after about 50s.
+ * process, after about 50s, and contacts.yaml's 150s for the contact picker's
+ * process, after 12 to 27s.
  * open-app.yaml's for Explorer is 60s, tried twice, which with starting
  * Explorer each time comes to about as long.
  */
@@ -2642,6 +2664,7 @@ export const runFlows = async (
     // logged would otherwise rerun a flow that failed this time with WebKit
     // starting normally.
     const appLogStart = options.appLog?.().length ?? 0;
+    await options.beforeSession?.();
     const result = await runMaestro(
       pending,
       options,

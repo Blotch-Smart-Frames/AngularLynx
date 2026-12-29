@@ -79,6 +79,7 @@ export class DeliveryTracker {
 
 - **Start it while the app is on the screen.** From the background, `start()` rejects with `background`.
 - **Start one the person asked for,** such as with a tap. Both phones let the person turn an app's live activities off.
+- **Not for ads, promotions or chat messages.** [Google](https://developer.android.com/develop/ui/views/notifications/live-update) lists those as wrong uses, and [Apple's guideline 4.5.3](https://developer.apple.com/app-store/review/guidelines/#4.5.3) forbids messages nobody asked for.
 - **Check `status()` first.** `start()` never asks for permission.
 
 ### Change it
@@ -275,7 +276,7 @@ The content and the `route` take 4 KB together at most.
 What `start()` and `running()` give, with its own `id`, its `kind` and its `route`.
 
 - **`update(content): Promise<boolean>`** shows other [content](#liveactivitycontent), and resolves with whether it's still there.
-- **`end(content?): Promise<void>`** ends it, with `content` as the last thing it shows. Without content, it keeps what it had. It resolves too when the activity was already gone.
+- **`end(content?): Promise<void>`** ends it, with `content`, a `LiveActivityEnding`, as the last thing it shows. Without content, it keeps what it had. It resolves too when the activity was already gone.
 
 `end()` also takes `remove`, for when the phone takes it off the screen:
 
@@ -287,7 +288,7 @@ What `start()` and `running()` give, with its own `id`, its `kind` and its `rout
 
 ### `LiveActivityError`
 
-What a call rejects with. Its `code` is:
+What a call rejects with. Its `code`, a `LiveActivityErrorCode`, is:
 
 | Code             | Meaning                                                                                |
 | ---------------- | -------------------------------------------------------------------------------------- |

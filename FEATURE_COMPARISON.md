@@ -96,6 +96,7 @@
 | Weather                       |              ✅ (`LynxWeather`)              |           ❌            |    ❌    |
 | Map                           |              ✅ (`<map-view>`)               |           ❌            |    ❌    |
 | Home Screen widgets           |              ✅ (`LynxWidgets`)              |           ❌            |    ❌    |
+| Live Activities, Live Updates |          ✅ (`LynxLiveActivities`)           |           ❌            |    ❌    |
 | Apple Watch and Wear OS app   |             ✅ (`LynxWatchApp`)              |           ❌            |    ❌    |
 | Achievements and leaderboards |               ✅ (`LynxGames`)               |           ❌            |    ❌    |
 | Apple Pay and Google Pay      |                ✅ (`LynxPay`)                |           ❌            |    ❌    |

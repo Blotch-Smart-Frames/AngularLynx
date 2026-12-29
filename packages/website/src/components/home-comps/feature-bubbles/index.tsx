@@ -129,6 +129,11 @@ const groups: { title: string; features: Feature[] }[] = [
       },
       { label: 'Maps', link: '/api/elements/map-view', size: 'medium' },
       {
+        label: 'Live activities',
+        link: '/api/angular-lynx/device/live-activities',
+        size: 'large',
+      },
+      {
         label: 'Motion & steps',
         link: '/api/angular-lynx/hardware/motion',
         size: 'small',

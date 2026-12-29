@@ -77,7 +77,7 @@ export class Rooms {
 ```
 
 - **Ask only for what you show.** Each state is a question to the accessory over the person's network. `states: ['temperature']` answers sooner than everything.
-- **Some accessories don't answer.** One that's asleep or unplugged can take long, so `accessories()` resolves after ten seconds at most, without the states it's missing.
+- **Some accessories don't answer.** One that's asleep or unplugged can take long, so `accessories()` gives them ten seconds to answer, then resolves without the states it's missing. The ten seconds start once the person has answered and the home has loaded.
 - **To let the person choose,** list the accessories with `states: []`, which asks them nothing, and keep the `id` of the one they pick.
 
 ## API

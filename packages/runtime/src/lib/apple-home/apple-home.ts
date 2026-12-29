@@ -311,9 +311,10 @@ export class LynxAppleHome {
 
   /**
    * Reads the accessories, asking each what it says of itself now. That goes
-   * over the person's network, and one that's slow or asleep can take
-   * seconds: after ten the call resolves without what's missing. Asks for
-   * permission first if the person hasn't been asked.
+   * over the person's network, and one that's slow or asleep can take long, so
+   * they have ten seconds to answer: the call then resolves without what's
+   * missing. Those start once the person has answered and the home has loaded.
+   * Asks for permission first if the person hasn't been asked.
    *
    * Rejects with an {@link AppleHomeError}, as {@link homes} does.
    */

@@ -29,6 +29,7 @@ import {
   PAY_CONFIG,
   ANDROID_WALLET_PASSES_MARKED,
   ANDROID_WALLET_PASSES_SOURCES,
+  ANDROID_TAKES_TOUCHES_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
   ANDROID_GOOGLE_TASKS_MARKED,
@@ -1406,6 +1407,38 @@ describe('androidGenerator', () => {
         'utf8',
       ),
     ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+      },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, ANDROID_TAKES_TOUCHES_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
   });
 
   it('refuses to build for Android with pay but no Google Pay settings', () => {

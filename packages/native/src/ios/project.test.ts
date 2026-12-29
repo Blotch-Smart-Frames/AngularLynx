@@ -23,6 +23,7 @@ import {
   GOOGLE_SIGN_IN_PACKAGE,
   IOS_GOOGLE_SIGN_IN_SOURCE,
   IOS_PAY_SOURCES,
+  IOS_TAKES_TOUCH_SOURCE,
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
@@ -1294,7 +1295,7 @@ describe('iosGenerator', () => {
       '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
     ]);
     expect(swift).toMatch(
-      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(at: middle\), /s,
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
     );
   });
 
@@ -1628,8 +1629,37 @@ describe('iosGenerator', () => {
       '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
     ]);
     expect(swift).toMatch(
-      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(at: middle\), /s,
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
     );
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, IOS_TAKES_TOUCH_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
   });
 
   it('refuses to build for iOS with pay but no merchant ID', () => {

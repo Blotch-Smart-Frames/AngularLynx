@@ -20,7 +20,6 @@ import com.lynx.react.bridge.ReadableType
 import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.LynxProp
-import com.lynx.tasm.behavior.ui.LynxBaseUI
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.event.LynxTouchEvent
 import kotlin.math.roundToInt
@@ -214,19 +213,6 @@ internal fun logoButton(context: Context, theme: Int, corners: Int?): View {
         corners?.let { (background.mutate() as? GradientDrawable)?.cornerRadius = it.toFloat() }
     }
 }
-
-/**
- * Whether Lynx would give the element a touch: neither it nor an element around
- * it has `user-interaction-enabled` off. Only Lynx knows of that attribute, so
- * TalkBack and a keyboard press a native button in it all the same.
- *
- * What's shown apart from the page gets its touches without asking the elements
- * around it, and `<overlay>` always says that it takes none.
- */
-internal fun LynxBaseUI.takesTouches(): Boolean =
-    generateSequence(this) { it.parentBaseUI }
-        .takeWhile { !it.isOverlay && (it as? HostElementUI)?.isShowingChildrenElsewhere != true }
-        .all { it.isUserInteractionEnabled }
 
 /** Whether a touch presses a button of this size: a finger is down, and still on it. */
 internal fun isPressing(action: Int, x: Float, y: Float, width: Int, height: Int): Boolean =

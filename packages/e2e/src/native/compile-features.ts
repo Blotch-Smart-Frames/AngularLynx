@@ -300,14 +300,17 @@ const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
 /**
  * The payment module, which the variants build without, as most apps are:
  * the E2E app sets angular.json's `pay`. With it go `<pay-button>`, iOS's
- * Apple Pay entitlement, and Google Pay's library on Android.
+ * Apple Pay entitlement, and Google Pay's library on Android. The check it
+ * shares with `<add-to-wallet-button>` goes as well, since the variants have
+ * neither.
  */
 const PAY_PROBES: Record<Platform, readonly string[]> = {
-  ios: ['App/PayModule.swift', 'App/PayButton.swift'],
+  ios: ['App/PayModule.swift', 'App/PayButton.swift', 'App/TakesTouch.swift'],
   android: [
     'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
     'app/src/main/java/dev/angularlynx/shell/PayRequests.kt',
     'app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+    'app/src/main/java/dev/angularlynx/shell/TakesTouches.kt',
     'app/src/main/res/raw/angular_lynx_pay.json',
   ],
 };

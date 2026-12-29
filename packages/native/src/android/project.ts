@@ -460,6 +460,11 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'wallet-passes');
       }
     }
+    // Both of those buttons send a tap of their own, so either keeps the
+    // check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [ANDROID_TAKES_TOUCHES_SOURCE]);
+    }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
     // module, its types and MainActivity's lines that hand it the intents
@@ -775,6 +780,12 @@ export const ANDROID_WALLET_PASSES_MARKED = [
   'app/build.gradle.kts',
   'build.gradle.kts',
 ] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const ANDROID_TAKES_TOUCHES_SOURCE = `${SHELL_SOURCES}/TakesTouches.kt`;
 
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`

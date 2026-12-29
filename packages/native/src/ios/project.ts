@@ -337,6 +337,11 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.pay) {
       removeTemplateFiles(dir, IOS_PAY_SOURCES);
     }
+    // Apple Pay's button and Apple Wallet's both send a tap of their own, so
+    // either keeps the check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [IOS_TAKES_TOUCH_SOURCE]);
+    }
     // Google's sign-in goes with its SDK, which only `googleSignIn` adds
     // (withShellPackages): the module imports it, so an app without the
     // option has neither, and LynxViewController registers the module by
@@ -839,6 +844,12 @@ export const IOS_PAY_SOURCES = [
   'App/PayModule.swift',
   'App/PayButton.swift',
 ] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const IOS_TAKES_TOUCH_SOURCE = 'App/TakesTouch.swift';
 
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`

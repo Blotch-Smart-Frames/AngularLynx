@@ -195,8 +195,16 @@ internal class HealthReader(
 
     // What the person is asked.
 
-    /** The permissions the app has, noting since when it has had one. */
-    private suspend fun granted(): Set<String> = store.granted().also(since::note)
+    /**
+     * The permissions the app has, noting since when it has had one. The
+     * person has answered about each, though not always to this module: they
+     * may have allowed it to `LynxMotion.stepsBetween()`, or in Health
+     * Connect's settings. If they take it back, that's a refusal.
+     */
+    private suspend fun granted(): Set<String> = store.granted().also {
+        since.note(it)
+        asked.add(it)
+    }
 
     /** The permissions of those of [data] the app can read on this phone. */
     private fun readable(data: List<String>): Set<String> {

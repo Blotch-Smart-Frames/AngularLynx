@@ -689,6 +689,24 @@ class HealthReaderTest {
     }
 
     @Test
+    fun whatWasAllowedElsewhereAndTakenBackWasAnswered() = test {
+        // By LynxMotion.stepsBetween(), or in Health Connect's settings.
+        // Android doesn't say that it would ask again: before 14 it never does.
+        store.granted += STEPS
+        reader.watch(7, listOf("steps"))
+        advanceTimeBy(HealthReader.CHECK_EVERY_MS)
+        assertEquals("asked", permission("steps"))
+
+        store.granted -= STEPS
+        advanceTimeBy(2 * HealthReader.CHECK_EVERY_MS)
+        assertEquals(listOf(7), told)
+        assertEquals("asked", permission("steps"))
+        assertEquals(listOf("steps"), refused("steps"))
+        assertEquals(0, readSteps("2026-06-01T00:00").getArray("readings").size())
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
     fun aWatchHearsOfWhatThePersonAllowsLater() = test {
         store.asked(STEPS)
         reader.watch(7, listOf("steps"))

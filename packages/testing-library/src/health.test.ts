@@ -90,8 +90,15 @@ class Today {
 
   async loadNoTime(): Promise<void> {
     const noon = new Date(2026, 11, 24, 12);
-    const rings = await this.#health.activityRings({ start: noon, end: noon });
-    this.status.set(`${rings.length} days of rings`);
+    try {
+      const rings = await this.#health.activityRings({
+        start: noon,
+        end: noon,
+      });
+      this.status.set(`${rings.length} days of rings`);
+    } catch (error) {
+      this.status.set(`No rings: ${(error as HealthError).code}`);
+    }
   }
 
   async load(): Promise<void> {
@@ -186,7 +193,7 @@ describe('LynxHealth under the testing library', () => {
     expect(screen.getByText('both asked')).toBeInTheDocument();
   });
 
-  it('reads no rings for an empty range', async () => {
+  it('reads no rings for an empty range, and still says when the phone is locked', async () => {
     setActivityRings([
       { date: new Date(2026, 11, 24), move: { value: 412, goal: 500 } },
     ]);
@@ -194,6 +201,10 @@ describe('LynxHealth under the testing library', () => {
     fireEvent.tap(screen.getByText('Load no time'));
     await settle();
     expect(screen.getByText('0 days of rings')).toBeInTheDocument();
+    setHealthLocked(true);
+    fireEvent.tap(screen.getByText('Load no time'));
+    await settle();
+    expect(screen.getByText('No rings: locked')).toBeInTheDocument();
   });
 
   it('refuses every read while the phone is locked, and without Health data', async () => {

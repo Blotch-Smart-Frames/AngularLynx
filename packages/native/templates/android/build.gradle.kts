@@ -6,6 +6,6 @@ plugins {
     // version of the Kotlin that the Android plugin above brings. Only an app
     // whose angular.json sets walletPasses keeps it.
     // angular-lynx:wallet-passes
-    id("org.jetbrains.kotlin.plugin.compose") version "2.2.10" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
     // /angular-lynx:wallet-passes
 }

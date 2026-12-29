@@ -70,7 +70,7 @@ The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](re
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
+[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
 
 ## Running it
 
@@ -836,7 +836,7 @@ system's touch down for the app's window to the next swipe's, so a stall
 inside a swipe stays in it. Android's own scroll views (React Native's,
 Angular Native's and NativeScript's lists) fade their scroll bar out 300 ms
 after the list stops, about 16 more frames, which are left out: counted, they
-made a stall of every swipe's end; a run whose swipes and motions don't pair up
+made a stall of every swipe's end. A run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its
 duration (`scroll_ms`), frames per second over it (`fps`), frames per
 second over the 400 ms from its first frame (`fast_fps`, while the list
@@ -852,9 +852,11 @@ row. It reads the trace with Perfetto's `trace_processor_shell`
 downloads), and deletes it once read unless `--keep-traces` names a folder.
 There's no CPU column yet.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds
-the first phone's session, with its README. A Pixel 9 Pro Fold is a
-high-end phone; a budget one is still to be measured (#842).
+[`results/android-pixel-9`](results/android-pixel-9) holds the session with
+all eight apps, and
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) an
+earlier one with the two Lynx apps, each with its README. Both are high-end
+phones, so neither says how the apps compare on a budget one.
 
 ## The main thread's JavaScript, without a device
 

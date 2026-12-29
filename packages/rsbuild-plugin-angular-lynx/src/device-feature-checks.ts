@@ -104,9 +104,12 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.health` as iOS needs it: the reason alone. */
+const HEALTH_ON_IOS = permission('health', 'Shows your steps and your sleep');
+
 /** `permissions.health`, with the `data` that Android needs beside a reason. */
 const HEALTH: Setting = {
-  ...permission('health', ''),
+  ...HEALTH_ON_IOS,
   add: '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }',
 };
 
@@ -125,6 +128,9 @@ const HEALTH_DATA: Setting = {
     return isRecord(health) && health['data'] !== undefined;
   },
 };
+
+const HEALTH_EFFECT =
+  'permission() is unsupported and its reads reject with unavailable';
 
 /** `permissions.photos` as iOS needs it: the reason alone. */
 const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
@@ -386,13 +392,14 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   {
     service: 'LynxHealth',
     needs: [HEALTH],
-    effect: 'permission() is unsupported and its reads reject with unavailable',
+    effect: HEALTH_EFFECT,
+    iosAlone: { add: HEALTH_ON_IOS.add, effect: HEALTH_EFFECT },
   },
   {
     service: 'LynxHealth',
     needs: [HEALTH_DATA],
     platforms: ['android'],
-    effect: 'permission() is unsupported and its reads reject with unavailable',
+    effect: HEALTH_EFFECT,
   },
   {
     service: 'LynxAppleMusic',

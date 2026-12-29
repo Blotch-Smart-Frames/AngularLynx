@@ -647,8 +647,13 @@ export const uses = ${name};`,
         ? [{ rule: index, label: 'LynxHealth', files: ['/app/src/app/app.ts'] }]
         : [],
     );
-    const messages = (health?: unknown) =>
-      deviceFeatureCheckMessages(usages, { permissions: { health } }, '/app');
+    const messages = (health?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { health } },
+        '/app',
+        apps,
+      );
     const fix =
       '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }';
 
@@ -669,6 +674,17 @@ export const uses = ${name};`,
     // Android has no rings. The app says that they're all it reads, so it's
     // missing nothing, and more data would be more than it uses.
     expect(messages({ reason: 'Rings', data: ['activityRings'] })).toEqual([]);
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask to read the data too.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.health, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "health": "Shows your steps and your sleep" } to',
+    );
+    expect(onIos).not.toContain('"data"');
+    expect(messages('Steps', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says what Android needs beside the reason to read the photos, until the app decides', () => {

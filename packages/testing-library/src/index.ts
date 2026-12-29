@@ -183,6 +183,11 @@ export type {
   FakePlayedTrack,
   NowPlayingOptions,
 } from './apple-music.js';
+export { setNowPlayingItem, setNowPlayingPermission } from './now-playing.js';
+export type {
+  FakeNowPlayingItem,
+  FakeNowPlayingPermission,
+} from './now-playing.js';
 export { setPhotoAlbums, setPhotoAlbumsPermission } from './photo-albums.js';
 export type {
   FakeAlbumPhoto,

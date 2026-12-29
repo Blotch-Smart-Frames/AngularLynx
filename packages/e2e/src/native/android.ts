@@ -123,6 +123,15 @@ export const runOnAndroidEmulator = async ({
     ]) {
       await adb(['shell', 'pm', 'revoke', appId, permission]);
     }
+    // Notification access isn't a permission `pm` knows. now-playing.yaml
+    // turns it on in Settings, and first comes back without it.
+    await adb([
+      'shell',
+      'cmd',
+      'notification',
+      'disallow_listener',
+      `${appId}/dev.angularlynx.shell.NowPlayingListenerService`,
+    ]);
   }
   await addSampleContact(adb);
   await addSampleCalendar(adb);

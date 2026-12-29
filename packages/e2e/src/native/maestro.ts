@@ -1232,6 +1232,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'now-playing.yaml',
+    seconds: 45,
+    description:
+      "asks to read what's playing with LynxNowPlaying, in Android's Settings (the harness grants it on iOS), and reads it",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'photo-albums.yaml',
     seconds: 20,
     description:

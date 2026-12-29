@@ -80,8 +80,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * with `permissions.contacts`, the reminders module only in one with
  * `permissions.reminders`, the photo albums module only in one with
  * `permissions.photos`, the Apple Music module only in one with
- * `permissions.appleMusic`, the health module only in one with
- * `permissions.health`, the home module only in one with
+ * `permissions.appleMusic` or `permissions.nowPlaying`, the health module
+ * only in one with `permissions.health`, the home module only in one with
  * `permissions.appleHome`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
@@ -388,8 +388,8 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [IOS_PHOTO_ALBUMS_SOURCE]);
     }
     // And for the Apple Music module and NSAppleMusicUsageDescription, which
-    // only `permissions.appleMusic` writes.
-    if (!app.permissions.appleMusic) {
+    // only `permissions.appleMusic` and `permissions.nowPlaying` write.
+    if (!app.permissions.appleMusic && !app.permissions.nowPlaying) {
       removeTemplateFiles(dir, [IOS_APPLE_MUSIC_SOURCE]);
     }
     // HealthKit goes with its usage descriptions and entitlement, which only
@@ -825,7 +825,10 @@ export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
 /** The module behind `LynxPhotoAlbums`, which only `permissions.photos` keeps. */
 export const IOS_PHOTO_ALBUMS_SOURCE = 'App/PhotoAlbumsModule.swift';
 
-/** The module behind `LynxAppleMusic`, which only `permissions.appleMusic` keeps. */
+/**
+ * The module behind `LynxAppleMusic` and `LynxNowPlaying`, which only
+ * `permissions.appleMusic` and `permissions.nowPlaying` keep.
+ */
 export const IOS_APPLE_MUSIC_SOURCE = 'App/AppleMusicModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
@@ -1669,14 +1672,19 @@ export const infoPlistEntries = (
   // Two permissions can share a key (both of the calendar's write
   // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
   // plist with a key twice is malformed. `calendar`'s reason stands, which
-  // asks for the more: iOS 16 has only full access to ask for. angular.json
-  // may list `calendarWriteOnly` first, so it can't simply be the first
-  // permission's.
+  // asks for the more: iOS 16 has only full access to ask for. So does
+  // `appleMusic`'s over `nowPlaying`'s, since it also reads what was played
+  // before. angular.json may list either of a pair first, so it can't simply
+  // be the first permission's.
   const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      if (!reasons.has(key) || permission === 'calendar') {
+      if (
+        !reasons.has(key) ||
+        permission === 'calendar' ||
+        permission === 'appleMusic'
+      ) {
         reasons.set(key, reason!);
       }
     }

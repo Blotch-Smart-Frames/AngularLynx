@@ -147,6 +147,12 @@ type Rule = {
    * Health Connect keeps apart.
    */
   readonly platforms?: readonly App[];
+  /**
+   * A setting that turns it on in one app only, where `needs` does in each:
+   * iOS reads the Music app with the same code for two services, and Android
+   * for one of them.
+   */
+  readonly orIn?: Readonly<Partial<Record<App, Setting>>>;
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
 };
@@ -166,6 +172,8 @@ const LOCATION_ALWAYS = permission(
 const CALENDAR = permission('calendar', 'Shows your free times');
 const MOTION = permission('motion', 'Counts your steps');
 const BIOMETRICS = permission('biometrics', 'Unlocks your account');
+const APPLE_MUSIC = permission('appleMusic', 'Shows the song you are playing');
+const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
 
 /**
  * Every device API an angular.json setting turns on, from the API pages'
@@ -334,8 +342,16 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxAppleMusic',
-    needs: [permission('appleMusic', 'Shows the song you are playing')],
+    needs: [APPLE_MUSIC],
     platforms: ['ios'],
+    orIn: { ios: NOW_PLAYING },
+    effect:
+      'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxNowPlaying',
+    needs: [NOW_PLAYING],
+    orIn: { ios: APPLE_MUSIC },
     effect:
       'its permission is unsupported and its reads reject with unavailable',
   },
@@ -969,8 +985,8 @@ export const deviceFeatureCheckMessages = (
   const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
   return usage.flatMap((use) => {
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
-    const affected = (rule.platforms ?? BOTH_APPS).filter((app) =>
-      apps.includes(app),
+    const affected = (rule.platforms ?? BOTH_APPS).filter(
+      (app) => apps.includes(app) && !rule.orIn?.[app]?.on(options),
     );
     if (affected.length === 0) return [];
     if (rule.needs.some((setting) => setting.on(options))) return [];

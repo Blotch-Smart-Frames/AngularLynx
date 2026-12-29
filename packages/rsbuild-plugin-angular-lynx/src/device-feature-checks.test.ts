@@ -583,6 +583,32 @@ export const uses = ${name};`,
     );
   });
 
+  it('knows a setting that turns the native code on in one app only', () => {
+    const messages = (service: string, ...permissions: string[]) =>
+      deviceFeatureCheckMessages(
+        [usage(service)],
+        {
+          permissions: Object.fromEntries(
+            permissions.map((name) => [name, 'Shows your song']),
+          ),
+        },
+        '/app',
+      );
+    const fix =
+      'add "permissions": { "nowPlaying": "Shows the song you are playing" } to';
+    const [neither] = messages('LynxNowPlaying');
+    expect(neither).toContain('so the iOS and Android apps leave out');
+    expect(neither).toContain(fix);
+    // iOS reads the Music app with the same code for either service. Android
+    // needs notification access, which only nowPlaying asks for.
+    const [onlyMusic, ...more] = messages('LynxNowPlaying', 'appleMusic');
+    expect(onlyMusic).toContain('so the Android app leaves out');
+    expect(onlyMusic).toContain(fix);
+    expect(more).toEqual([]);
+    expect(messages('LynxNowPlaying', 'nowPlaying')).toEqual([]);
+    expect(messages('LynxAppleMusic', 'nowPlaying')).toEqual([]);
+  });
+
   it('names the one app a setting changes', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],

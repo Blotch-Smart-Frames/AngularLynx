@@ -11,7 +11,8 @@ import UIKit
 /// - `requestPermission` asks if the person hasn't answered, and answers
 ///   `{ permission }`.
 /// - `nowPlaying` asks if it needs to, and answers `{ permission, track?,
-///   playing, position }`, without a track when nothing is playing or paused.
+///   playing, position, app }`, without a track when nothing is playing or
+///   paused.
 /// - `recentlyPlayed` takes `{ limit }`, asks if it needs to, and answers
 ///   `{ permission, tracks }`, the latest first, each a track with
 ///   `lastPlayed`, in milliseconds since 1970, and `playCount`.
@@ -24,14 +25,15 @@ import UIKit
 /// A track is `{ id, title, artist?, album?, duration, storeId? }`. `nowPlaying`,
 /// `recentlyPlayed` and `artwork` answer `{ error, message }` instead when they can't read.
 ///
-/// The generator leaves this file out of an app whose angular.json doesn't
-/// set `permissions.appleMusic`: iOS ends an app that reads the music without
-/// NSAppleMusicUsageDescription. LynxViewController registers the module by
-/// its Objective-C name only when it's there, hence the `@objc` name. The
-/// app's own audio is AudioPlayerModule's.
+/// The generator leaves this file out of an app whose angular.json sets
+/// neither `permissions.appleMusic` nor `permissions.nowPlaying`: iOS ends an
+/// app that reads the music without NSAppleMusicUsageDescription.
+/// LynxViewController registers the module by its Objective-C name only when
+/// it's there, hence the `@objc` name. The app's own audio is
+/// AudioPlayerModule's.
 @objc(AngularLynxAppleMusicModule)
-final class AppleMusicModule: NSObject, LynxContextModule {
-  static var name: String { "AngularLynxAppleMusic" }
+class AppleMusicModule: NSObject, LynxContextModule {
+  class var name: String { "AngularLynxAppleMusic" }
 
   static var methodLookup: [String: String] {
     [
@@ -52,23 +54,24 @@ final class AppleMusicModule: NSObject, LynxContextModule {
   private let watches: DataWatches
 
   // Swift can't import an optional initializer as optional, so all of Lynx's
-  // are required here. Registered without a param, the module ignores it.
-  override init() {
+  // are here, and `required`, for NowPlayingModule to have them too.
+  // Registered without a param, the module ignores it.
+  required override init() {
     watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  init(param: Any) {
+  required init(param: Any) {
     watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  init(lynxContext context: LynxContext) {
+  required init(lynxContext context: LynxContext) {
     watches = DataWatches(module: Self.name, context: context)
     super.init()
   }
 
-  init(lynxContext context: LynxContext, withParam param: Any) {
+  required init(lynxContext context: LynxContext, withParam param: Any) {
     watches = DataWatches(module: Self.name, context: context)
     super.init()
   }
@@ -131,6 +134,8 @@ final class AppleMusicModule: NSObject, LynxContextModule {
         "playing": player.playbackState == .playing,
         // Not a number while a song loads.
         "position": time.isFinite ? max(0, time) : 0,
+        // For LynxNowPlaying, which on Android hears of every app.
+        "app": ["id": "com.apple.Music", "name": "Apple Music"],
       ]
       if let item = player.nowPlayingItem, player.playbackState != .stopped {
         answer["track"] = Self.answer(for: item)
@@ -227,4 +232,13 @@ final class AppleMusicModule: NSObject, LynxContextModule {
         value: NSNumber(value: number), forProperty: MPMediaItemPropertyPersistentID))
     return query.items?.first
   }
+}
+
+/// The same module under the name the runtime's `LynxNowPlaying` calls, which
+/// Android has too (`NowPlayingModule.kt`). iOS tells an app about the Music
+/// app's player and no other app's, so what it reads is the same.
+/// `DataWatches` sends its event under this name.
+@objc(AngularLynxNowPlayingModule)
+final class NowPlayingModule: AppleMusicModule {
+  override class var name: String { "AngularLynxNowPlaying" }
 }

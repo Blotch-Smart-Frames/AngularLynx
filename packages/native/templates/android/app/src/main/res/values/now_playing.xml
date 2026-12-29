@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Why the app reads what's playing, which Settings shows under the app's name,
+  beside the switch LynxNowPlaying needs. The generator writes angular.json's
+  permissions.nowPlaying here, or deletes this file with NowPlayingModule.kt
+  from an app without it.
+-->
+<resources>
+    <string name="angular_lynx_now_playing_reason">Shows the song you are playing</string>
+</resources>

@@ -31,6 +31,7 @@ import {
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_NOW_PLAYING_SOURCES,
   ANDROID_IMAGE_PICKER_CAMERA_MARKED,
   ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_CONTACTS_SOURCE,
@@ -65,6 +66,7 @@ import {
   locationRegionEntries,
   notificationChannelsXml,
   notificationsEntries,
+  nowPlayingStringsXml,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_BACKGROUND_REFRESH_SOURCE,
   ANDROID_LOCATION_SERVICE_SOURCES,
@@ -1207,6 +1209,82 @@ describe('androidGenerator', () => {
     expect(existsSync(module)).toBe(false);
     expect(readFileSync(activity, 'utf8')).not.toContain('health');
     expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
+  });
+
+  it('keeps the now-playing module and its notification listener only in an app with permissions.nowPlaying', () => {
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (permissions: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app({ permissions });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return readFileSync(
+        path.join(dir, 'app/src/main/AndroidManifest.xml'),
+        'utf8',
+      );
+    };
+
+    const manifest = generate({ nowPlaying: "Shows what's on" });
+    for (const file of ANDROID_NOW_PLAYING_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(NowPlayingModule.NAME',
+    );
+    // The person reads the reason beside the switch in Settings.
+    expect(manifest).toContain(
+      'android:label="@string/angular_lynx_now_playing_reason"',
+    );
+    expect(
+      readFileSync(
+        path.join(dir, 'app/src/main/res/values/now_playing.xml'),
+        'utf8',
+      ),
+    ).toBe(nowPlayingStringsXml("Shows what's on"));
+    expect(nowPlayingStringsXml("Shows what's on")).toContain(
+      `<string name="angular_lynx_now_playing_reason" formatted="false">Shows what\\'s on</string>`,
+    );
+    // Only the system may start the listener, and it gives it no kind of
+    // notification.
+    expect(manifest).toMatch(
+      /android:name="\.NowPlayingListenerService"\s+android:exported="false"/,
+    );
+    expect(manifest).toContain(
+      'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
+    );
+    expect(manifest).toMatch(
+      /default_autobind_listenerservice"\s+android:value="false"/,
+    );
+    expect(manifest).toMatch(
+      /disabled_filter_types"\s+android:value="conversations\|alerting\|ongoing\|silent"/,
+    );
+    // So the app can name the one that's playing.
+    expect(manifest).toContain(
+      '<action android:name="android.media.browse.MediaBrowserService" />',
+    );
+
+    // Notification access never comes with the Music app's permission, which
+    // apps had before there was a listener.
+    for (const permissions of [{}, { appleMusic: 'Shows your song' }]) {
+      const plain = generate(permissions);
+      for (const file of ANDROID_NOW_PLAYING_SOURCES) {
+        expect(existsSync(path.join(dir, file))).toBe(false);
+      }
+      expect(readFileSync(activity, 'utf8')).not.toMatch(
+        /NowPlaying|angular-lynx:now-playing/,
+      );
+      expect(plain).not.toContain('.NowPlayingListenerService"');
+      expect(plain).not.toContain('BIND_NOTIFICATION_LISTENER_SERVICE');
+      expect(plain).not.toContain('MediaBrowserService');
+    }
   });
 
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
@@ -2892,6 +2970,7 @@ describe('androidGenerator.leaveOut', () => {
       savePhotos: 'Save',
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
+      nowPlaying: 'Shows your song',
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',

@@ -1,0 +1,65 @@
+# Layer 6, the app's own builds only: LynxNowPlaying. The harness asks for
+# angular.json's `permissions.nowPlaying` (addNowPlaying in src/scaffold.ts),
+# which keeps the modules that read what's playing in the shells. The places
+# page's "Playing" line (fixtures/places.ts) asks for the access, then reads
+# what's playing and the artwork of something that isn't.
+#
+# On Android asking opens the app's notification access in Settings, and answers
+# once the person is back. The flow comes back without it first, which has to
+# read "denied", then asks again and turns it on. The harness takes it away
+# before each run (src/native/android.ts). Its switch and its dialog are Android
+# 14's Settings, which CI's emulator has. On iOS the harness grants the access
+# to the Music app before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS
+# shows no prompt.
+#
+# Neither a simulator nor CI's emulator plays anything: "granted, nothing
+# playing" proves that the shell registered the module, since without it the line
+# shows "unsupported", and that the phone let it read, which without the access
+# is "current: permission-denied".
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: 'Playing: tap'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Allow notification access'
+          timeout: 60000
+          label: Settings shows the app's own notification access
+      - takeScreenshot: now-playing-settings
+      - back
+      - extendedWaitUntil:
+          visible: 'Playing: (denied|undetermined|unsupported|granted, .+|.+: .+)'
+          timeout: 20000
+          label: Wait for the app to hear the person is back
+      - assertVisible:
+          text: 'Playing: denied'
+          label: Coming back without turning it on is a refusal
+      - tapOn: 'Playing: denied'
+      - extendedWaitUntil:
+          visible: 'Allow notification access'
+          timeout: 60000
+      - tapOn: 'Allow notification access'
+      # The dialog that says what the access is, whose title is longer.
+      - extendedWaitUntil:
+          visible: 'Allow'
+          timeout: 60000
+      - tapOn: 'Allow'
+      - extendedWaitUntil:
+          notVisible: 'Allow'
+          timeout: 20000
+      - takeScreenshot: now-playing-allowed
+      - back
+- extendedWaitUntil:
+    visible: 'Playing: (denied|undetermined|unsupported|granted, .+|.+: .+)'
+    timeout: 20000
+    label: Wait for the reads to answer
+- assertVisible:
+    text: 'Playing: granted, nothing playing, no artwork'
+    label: 'current() and artwork() read the phone (on failure the "Playing:" line in the screenshot says which call failed, and why)'
+- takeScreenshot: now-playing

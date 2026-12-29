@@ -266,7 +266,15 @@ export const installHealthModule = (threadGlobals: {
     },
     workouts(range, done) {
       if (!readable(this, 'workouts', range, done)) return;
-      done({ workouts: within(this, 'workouts', this.workoutList, range) });
+      const workouts = within(this, 'workouts', this.workoutList, range);
+      done({
+        workouts: workouts.map(({ energy, distance, ...workout }) => ({
+          ...workout,
+          // Android has a permission of their own for each.
+          ...(!this.refusedData?.has('activeEnergy') && { energy }),
+          ...(!this.refusedData?.has('distance') && { distance }),
+        })),
+      });
     },
   };
   threadGlobals.NativeModules = {
@@ -319,9 +327,11 @@ export const setHealthPermission = (permission: FakeHealthPermission): void => {
 /**
  * Has the person refuse `data`, and allow the rest, on a phone that says so,
  * as Android does: `LynxHealth.refused()` names it, and it reads as data they
- * don't have. Each test starts as on iOS, where `refused()` resolves with
- * `undefined`, and so does `setHealthRefused(undefined)`. Call it again for
- * someone who changes their mind, and `changes()` emits, as on Android.
+ * don't have. A workout goes without its `energy` when they refuse
+ * `activeEnergy`, and without its `distance` when they refuse that. Each test
+ * starts as on iOS, where `refused()` resolves with `undefined`, and so does
+ * `setHealthRefused(undefined)`. Call it again for someone who changes their
+ * mind, and `changes()` emits, as on Android.
  *
  * @example
  * ```ts

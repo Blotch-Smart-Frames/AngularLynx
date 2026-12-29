@@ -51,6 +51,7 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
     <view (click)="listRefused()"><text>List refused</text></view>
     <view (click)="loadVariability()"><text>Load variability</text></view>
     <view (click)="loadWhatItCan()"><text>Load what it can</text></view>
+    <view (click)="loadWorkout()"><text>Load workout</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -119,6 +120,13 @@ class Today {
       const rest = readableFrom && (await values(readableFrom));
       this.status.set(`${code}, from ${readableFrom?.getHours()}: ${rest}`);
     }
+  }
+
+  async loadWorkout(): Promise<void> {
+    const [workout] = await this.#health.workouts(DAY);
+    this.status.set(
+      `${workout?.activity}, ${workout?.energy} kcal, ${workout?.distance} m`,
+    );
   }
 
   async loadNoTime(): Promise<void> {
@@ -291,6 +299,24 @@ describe('LynxHealth under the testing library', () => {
     fireEvent.tap(screen.getByText('List refused'));
     await settle();
     expect(screen.getByText('refused undefined')).toBeInTheDocument();
+  });
+
+  it("leaves out a workout's energy and distance where the person refused those", async () => {
+    setWorkouts([{ ...DAY, activity: 'running', energy: 310, distance: 5012 }]);
+    await render(Today);
+    for (const [refused, shown] of [
+      [undefined, 'running, 310 kcal, 5012 m'],
+      [['steps'], 'running, 310 kcal, 5012 m'],
+      [['activeEnergy'], 'running, undefined kcal, 5012 m'],
+      [['distance'], 'running, 310 kcal, undefined m'],
+      [['activeEnergy', 'distance'], 'running, undefined kcal, undefined m'],
+      [[], 'running, 310 kcal, 5012 m'],
+    ] as const) {
+      setHealthRefused(refused);
+      fireEvent.tap(screen.getByText('Load workout'));
+      await settle();
+      expect(screen.getByText(shown)).toBeInTheDocument();
+    }
   });
 
   it('has been asked about what the person refused, also once they allow it', async () => {

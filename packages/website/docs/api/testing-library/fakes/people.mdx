@@ -363,7 +363,7 @@ Sets whether the person has been asked about all their health data: `undetermine
 function setHealthRefused(data: readonly FakeHealthData[] | undefined): void;
 ```
 
-Has the person refuse `data`, on a phone that says so, as Android does. `refused()` names it, and it reads as data they don't have. Each test starts as on iOS, where `refused()` resolves with `undefined`. Call it again for someone who changes their mind, and `changes()` emits.
+Has the person refuse `data`, on a phone that says so, as Android does. `refused()` names it, and it reads as data they don't have. A workout goes without its `energy` when they refuse `activeEnergy`, and without its `distance` when they refuse that. Each test starts as on iOS, where `refused()` resolves with `undefined`. Call it again for someone who changes their mind, and `changes()` emits.
 
 ```typescript
 setHealthRefused(['sleep']);

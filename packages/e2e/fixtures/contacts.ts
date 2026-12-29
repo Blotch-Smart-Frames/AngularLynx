@@ -11,6 +11,7 @@ import {
   LynxCalendar,
   LynxContacts,
   LynxHealth,
+  LynxNativeModule,
   LynxPhotoAlbums,
   LynxReminders,
   HealthError,
@@ -72,7 +73,10 @@ import {
  *
  * "Home", which native/apple-home.yaml checks on iOS, shows
  * LynxAppleHome.permission(), which the app has because the harness sets
- * angular.json's `permissions.appleHome`. It doesn't ask the person.
+ * angular.json's `permissions.appleHome`. It doesn't ask the person. The
+ * permission starts `undetermined`, before the phone has answered, so
+ * "module" shows what the native module itself answers: `missing` in a shell
+ * without it.
  *
  * "Health", which native/health.yaml checks on iOS, shows what
  * LynxHealth.permission() resolves with, or the HealthError, which the app can
@@ -113,7 +117,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readAlbums()"
       >Albums: {{ albums() }}</text
     >
-    <text style="margin-top: 8px;">Home: {{ home.permission() }}</text>
+    <text style="margin-top: 8px;"
+      >Home: {{ home.permission() }}, module {{ homeModule() }}</text
+    >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
       >Health: {{ health() }}</text
     >
@@ -130,9 +136,25 @@ export class ContactsRoute {
   readonly #albums = inject(LynxPhotoAlbums);
   readonly albums = signal('tap');
   readonly home = inject(LynxAppleHome);
+  readonly homeModule = signal('…');
   readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
   readonly health = signal('tap');
+
+  constructor() {
+    const module = inject(LynxNativeModule).getNativeModule(
+      'AngularLynxAppleHome',
+    ) as
+      | {
+          permission(
+            done: (answer: { permission: string }) => void,
+          ): Promise<unknown>;
+        }
+      | undefined;
+    module
+      ?.permission(({ permission }) => this.homeModule.set(permission))
+      .catch(() => this.homeModule.set('missing'));
+  }
 
   pick(select: ContactSelection): void {
     this.contacts.set('…');

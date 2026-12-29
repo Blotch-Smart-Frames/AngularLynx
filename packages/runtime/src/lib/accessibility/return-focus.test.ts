@@ -1,5 +1,10 @@
 import '@angular/compiler';
-import { ElementRef, Injector, runInInjectionContext } from '@angular/core';
+import {
+  ApplicationRef,
+  ElementRef,
+  Injector,
+  runInInjectionContext,
+} from '@angular/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LynxElement } from '../lynx-element';
 import { MainThreadElement } from '../main-thread/main-thread-element';
@@ -30,6 +35,8 @@ let lateAnswers: (() => void)[] | undefined;
 let noUi: Native | undefined;
 /** The router's page. */
 let route: object;
+/** The app the modals are in. */
+let app: { destroyed: boolean };
 
 const native = (
   tag: string,
@@ -100,7 +107,15 @@ const modal = (target?: () => string | null | undefined, parent = page) => {
   const injector = Injector.create({
     providers: [
       { provide: ElementRef, useValue: new ElementRef(wrap(host)) },
-      { provide: CURRENT_PAGE, useValue: () => route },
+      {
+        provide: CURRENT_PAGE,
+        useValue: () => {
+          // As the router can't be had from an injector that's gone.
+          if (app.destroyed) throw new Error('NG0205');
+          return route;
+        },
+      },
+      { provide: ApplicationRef, useValue: app },
     ],
   });
   const focus = runInInjectionContext(injector, () =>
@@ -155,6 +170,7 @@ describe('injectReturnFocus', () => {
     lateAnswers = undefined;
     noUi = undefined;
     route = {};
+    app = { destroyed: false };
     page = native('page');
     const natives = {
       __GetPageElement: () => page,
@@ -896,6 +912,68 @@ describe('injectReturnFocus', () => {
       dialog.open();
       dialog.close();
       // An unhandled rejection would fail the run.
+      await nextFrame();
+      expect(sentTo).toEqual([opener]);
+    });
+  });
+
+  describe('when the app is destroyed', () => {
+    /**
+     * Destroys the app, which takes its page with it.
+     */
+    const destroyApp = () => {
+      app.destroyed = true;
+      vi.stubGlobal('__GetPageElement', () => undefined);
+    };
+
+    // An unhandled rejection would fail the run in each.
+    it('goes nowhere, with the modal still open or just closed', async () => {
+      const opener = button();
+      const dialog = modal();
+      const beneath = modal();
+      activate(opener);
+      beneath.open();
+      activate(beneath.cancel);
+      dialog.open();
+      dialog.close();
+      beneath.destroy();
+      destroyApp();
+      await nextFrame();
+      expect(sentTo).toEqual([]);
+    });
+
+    it('goes nowhere when that comes before native answered', async () => {
+      const opener = button();
+      const elsewhere = button();
+      const dialog = modal();
+      activate(opener);
+      dialog.open();
+      noUi = elsewhere;
+      lateAnswers = [];
+      wrap(elsewhere).invoke('requestAccessibilityFocus');
+      dialog.close();
+      await nextFrame();
+      destroyApp();
+      for (const answer of lateAnswers.splice(0)) answer();
+      await nextFrame();
+      expect(sentTo).toEqual([elsewhere]);
+    });
+
+    it('leaves the next app free of its modals', async () => {
+      const old = modal();
+      activate(button());
+      old.open();
+      old.destroy();
+      destroyApp();
+      await nextFrame();
+
+      app = { destroyed: false };
+      vi.stubGlobal('__GetPageElement', () => page);
+      const opener = button();
+      const dialog = modal();
+      activate(opener);
+      dialog.open();
+      dialog.close();
       await nextFrame();
       expect(sentTo).toEqual([opener]);
     });

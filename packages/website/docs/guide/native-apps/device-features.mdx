@@ -65,7 +65,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 - **Some settings turn on two features.** `permissions.camera` turns on both the barcode scanner and the image picker's camera.
 - **Picking needs no setting.** Every app has `LynxContacts.pick()` and the image picker's photo library.
 - **Every other device API is in every app** `--platform` builds, such as `LynxHaptics`, `LynxClipboard` and `LynxShare`.
-- **Two `permissions` keys turn on no feature:** `photos` and `localNetwork` only declare a permission. See [Permissions](/guide/native-apps/permissions#every-key).
+- **One `permissions` key turns on no feature:** `localNetwork` only declares a permission. See [Permissions](/guide/native-apps/permissions#every-key).
 - **A tracking app lists the domains it tracks with** in `trackingDomains`, beside `permissions.tracking`, so the iOS app's privacy manifest declares them. See [`LynxTracking`](/api/angular-lynx/accounts/tracking#turn-it-on).
 - **Sign in with Apple on Android** uses Apple's [web flow](/guide/web-sign-in) instead.
 - **Push notifications need a service of each platform's too:** an APNs key and a Firebase project. See [Set up iOS](/api/angular-lynx/device/push-notifications#set-up-ios).

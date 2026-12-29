@@ -75,6 +75,28 @@ describe('FLOWS', () => {
     ).toEqual([]);
   });
 
+  // Under other names the shell reads nothing, and the flow would pass whatever
+  // the shell does with them.
+  it('starts first-page.yaml with the extras the shell reads', () => {
+    const shell = path.join(
+      import.meta.dirname,
+      '../../../native/templates/android/app/src/main/java/dev/angularlynx/shell',
+    );
+    const flow = readFileSync(
+      path.join(import.meta.dirname, '../../native/first-page.yaml'),
+      'utf8',
+    );
+    for (const [file, name, value] of [
+      ['ShortcutsModule.kt', 'EXTRA_ID', 'open-counter'],
+      ['ShortcutsModule.kt', 'EXTRA_ROUTE', '/opened?by=launch'],
+      ['PushModule.kt', 'MESSAGE_ID', 'launch'],
+    ] as const) {
+      const module = readFileSync(path.join(shell, file), 'utf8');
+      const extra = new RegExp(`${name} = "([\\w.]+)"`).exec(module)![1];
+      expect(flow).toContain(`      ${extra}: ${value}\n`);
+    }
+  });
+
   it('gives each time as a positive whole number of seconds', () => {
     for (const { file, seconds } of FLOWS) {
       if (seconds !== undefined) {

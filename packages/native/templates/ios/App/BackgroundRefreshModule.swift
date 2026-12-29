@@ -37,8 +37,8 @@ final class BackgroundRefresh {
   private final class Run {
     let id: Int
     let task: BGTask
-    /// The app's own LynxView, which Lynx had paused.
-    weak var resumed: LynxView?
+    /// Whether it runs in the app's own page (BackgroundPage).
+    var usesPage = false
     /// The app without a screen, when it wasn't running.
     var headless: LynxViewController?
     var isTaken = false
@@ -108,11 +108,7 @@ final class BackgroundRefresh {
   func finish(_ id: Int, succeeded: Bool) {
     guard let run, run.id == id else { return }
     self.run = nil
-    // Paused again, as Lynx had it, unless the person opened the app
-    // meanwhile.
-    if UIApplication.shared.applicationState == .background {
-      run.resumed?.onEnterBackground()
-    }
+    if run.usesPage { BackgroundPage.shared.leave() }
     run.headless = nil
     run.task.setTaskCompleted(success: succeeded)
   }
@@ -160,13 +156,8 @@ final class BackgroundRefresh {
     task.expirationHandler = { [weak self] in
       DispatchQueue.main.async { self?.finish(id, succeeded: false) }
     }
-    if let lynxView = LinkCenter.shared.lynxView {
-      // Lynx paused the app's timers when it left the screen, and Angular
-      // draws, and runs its effects, from one.
-      if UIApplication.shared.applicationState == .background {
-        lynxView.onEnterForeground()
-        run.resumed = lynxView
-      }
+    if let lynxView = BackgroundPage.shared.use() {
+      run.usesPage = true
       lynxView.sendGlobalEvent(Self.event, withParams: [])
     } else {
       // The runtime takes the refresh as it starts.

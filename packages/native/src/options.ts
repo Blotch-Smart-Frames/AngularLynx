@@ -1,4 +1,8 @@
-import { PERMISSION_MAP } from './permissions.ts';
+import {
+  HEALTH_CONNECT_PERMISSIONS,
+  type HealthData,
+  PERMISSION_MAP,
+} from './permissions.ts';
 
 /**
  * The app identity and native settings a project declares in angular.json, as
@@ -174,6 +178,18 @@ export type NativeAppOptions = {
    */
   readonly pay?: PayOptions | false;
   /**
+   * Turns on the phone's game service with the runtime's `LynxGames`: Game
+   * Center on iOS, and Play Games Services on Android. An object of the app's
+   * achievements and leaderboards, and what Android needs to know the game by
+   * (see {@link GamesOptions}). `true` is enough to sign in on iOS alone.
+   *
+   * Off by default, which leaves the games module out of both apps, the
+   * `com.apple.developer.game-center` entitlement out of the iOS one (a free
+   * Personal Team can't sign it), and Google's games library out of the
+   * Android one, which would sign the person in as the app starts.
+   */
+  readonly games?: boolean | GamesOptions;
+  /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
    * runtime's `LynxShareTarget` receives what the person shares to it: an
@@ -251,6 +267,27 @@ export type NativeAppOptions = {
    * apps.
    */
   readonly backgroundRefresh?: boolean;
+  /**
+   * Whether the app talks to its own watch app with the runtime's
+   * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
+   * Data Layer on Android, with Google's library, which asks for no
+   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
+   * by default, which leaves the native code out of both apps.
+   *
+   * Not `watch`, which is the builder's own option for building again as
+   * files change.
+   */
+  readonly watchApp?: boolean;
+  /**
+   * Whether the iOS app reads the weather with Apple's WeatherKit framework,
+   * for the runtime's `LynxWeather`: its module, and the
+   * `com.apple.developer.weatherkit` entitlement, for which WeatherKit has to
+   * be turned on for the App ID, in a paid Apple Developer account. Off by
+   * default, which leaves both out. The Android app has no native code for it
+   * either way: it asks Apple's web API, with the token the app gives
+   * `provideWeatherToken()`.
+   */
+  readonly weather?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -544,6 +581,7 @@ export type Permission =
   | 'calendarWriteOnly'
   | 'reminders'
   | 'appleMusic'
+  | 'nowPlaying'
   | 'health'
   | 'appleHome'
   | 'notifications'
@@ -567,6 +605,37 @@ export type Permission =
 export type PermissionOption =
   | string
   | { readonly reason: string; readonly required?: boolean };
+
+/**
+ * `permissions.health` with what the app reads, which Android needs: Health
+ * Connect has a permission for each kind of data, the app declares each one
+ * in its manifest, and Google Play has it justify each one it declares. So
+ * the app names them, rather than getting them all. iOS has one entitlement
+ * for all of them, and its reason alone.
+ */
+export type HealthOptions = {
+  /** Why the app reads the data: iOS's sheet shows it, and Android's screen. */
+  readonly reason: string;
+  /**
+   * What the app reads on Android, by the names `LynxHealth` takes. Without
+   * it, the Android app has no health module, and `LynxHealth` is
+   * `unsupported` there. Android has no `activityRings`, `standTime` or
+   * `timeInDaylight`, so those declare nothing. iOS doesn't need it.
+   */
+  readonly data?: readonly HealthData[];
+  /**
+   * Whether the Android app asks to read data from more than 30 days before
+   * the person first allowed it to read any. Off by default, and a read that
+   * starts earlier is then refused. iOS reads it without asking.
+   */
+  readonly history?: boolean;
+  /**
+   * Whether the Android app asks to read while it's in the background, as
+   * `provideBackgroundRefresh()` does. Off by default. iOS reads there
+   * without asking, while the phone is unlocked.
+   */
+  readonly background?: boolean;
+};
 
 /**
  * `permissions.photos` with more than its reason. The reason alone gives the
@@ -600,17 +669,22 @@ export type RemindersOptions = {
 /**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
  * {@link PermissionOption}), `photos` with whether Android reads them too
- * (see {@link PhotosOptions}), `reminders` with where Android reads them from
- * (see {@link RemindersOptions}), and `preciseLocation`'s reasons for asking
- * iOS for the precise location once (`LynxGeolocation.requestPermission({
+ * (see {@link PhotosOptions}), `health` with what the app reads (see
+ * {@link HealthOptions}), `reminders` with where Android reads them from (see
+ * {@link RemindersOptions}), and `preciseLocation`'s reasons for asking iOS
+ * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Exclude<Permission, 'photos' | 'reminders'>, PermissionOption>
+  Record<
+    Exclude<Permission, 'photos' | 'health' | 'reminders'>,
+    PermissionOption
+  >
 > & {
   readonly photos?: string | PhotosOptions;
+  readonly health?: string | HealthOptions;
   readonly reminders?: string | RemindersOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
@@ -947,6 +1021,70 @@ export type ResolvedPay = {
   };
 };
 
+/**
+ * angular.json's `games` as an object. The keys of `achievements` and
+ * `leaderboards` are the app's own names for them, which `LynxGames` takes,
+ * so the app's code has neither store's IDs in it.
+ */
+export type GamesOptions = {
+  readonly android?: {
+    /**
+     * The number Play Console shows as the project ID on the game's Play
+     * Games Services configuration page. Only Android builds need it. A
+     * string, since a number this long could lose its last digits.
+     */
+    readonly projectId?: string;
+  };
+  readonly achievements?: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards?: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** An achievement's IDs, of which a build needs its own platform's. */
+export type GameAchievementOptions = {
+  /** The achievement ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the achievement. */
+  readonly android?: string;
+  /**
+   * How many steps earn it, for one earned bit by bit: from 2 to 10,000, and
+   * the same number as Play Console has for it. Leave it out for one that's
+   * earned at once.
+   */
+  readonly steps?: number;
+};
+
+/** A leaderboard's IDs, of which a build needs its own platform's. */
+export type GameLeaderboardOptions = {
+  /** The leaderboard ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the leaderboard. */
+  readonly android?: string;
+  /**
+   * What the scores are: a `number`, by default, or a `time` in
+   * milliseconds, which the shells send as each store wants it.
+   */
+  readonly score?: GameScoreKind;
+};
+
+export type GameScoreKind = 'number' | 'time';
+
+/** {@link GamesOptions}, checked, with every part there. */
+export type ResolvedGames = {
+  readonly projectId?: string;
+  readonly achievements: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** The `games` one platform's app has in it: that store's IDs alone. */
+export type PlatformGames = {
+  readonly achievements: Readonly<
+    Record<string, { readonly id: string; readonly steps?: number }>
+  >;
+  readonly leaderboards: Readonly<
+    Record<string, { readonly id: string; readonly score: GameScoreKind }>
+  >;
+};
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -1045,6 +1183,11 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * The Health Connect permissions `permissions.health` declares on Android.
+   * None leaves Android's health module out.
+   */
+  readonly healthConnectPermissions: readonly string[];
+  /**
    * Whether the Android app reads the phone's photos too
    * (`permissions.photos.android`).
    */
@@ -1098,6 +1241,12 @@ export type ResolvedApp = {
    * the payment module and button out of both apps.
    */
   readonly pay: ResolvedPay | undefined;
+  /**
+   * {@link NativeAppOptions.games}, or undefined when it's off, which leaves
+   * the games module out of both apps. {@link iosGames} and
+   * {@link androidGames} check it has what each needs.
+   */
+  readonly games: ResolvedGames | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -1106,6 +1255,8 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly watchApp: boolean;
+  readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1221,6 +1372,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendarWriteOnly',
   'reminders',
   'appleMusic',
+  'nowPlaying',
   'health',
   'appleHome',
   'notifications',
@@ -1292,15 +1444,23 @@ export const resolveAppOptions = (
 
   const {
     preciseLocation: rawPreciseLocation,
+    health: rawHealth,
     reminders: rawReminders,
     ...otherPermissions
   } = options.permissions ?? {};
   // Read from the options as given: compact() drops an empty object, so a
-  // `googleTasks` of `{}` would read as left out rather than be rejected.
+  // `data` or a `googleTasks` of `{}` would read as left out rather than be
+  // rejected.
+  const healthConnectPermissions = resolveHealthConnect(
+    rawOptions.permissions?.health,
+  );
   const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
-  // Its reason is checked with the others'.
+  // Their reasons are checked with the others'.
   const rawPermissions: Record<string, PermissionOption | undefined> = {
     ...otherPermissions,
+    ...(rawHealth !== undefined && {
+      health: isObject(rawHealth) ? rawHealth.reason : rawHealth,
+    }),
     ...(rawReminders !== undefined && {
       reminders: isObject(rawReminders) ? rawReminders.reason : rawReminders,
     }),
@@ -1420,6 +1580,10 @@ export const resolveAppOptions = (
   // As googleSignIn: an empty object is a mistake to report, not off.
   const pay = resolvePay(rawOptions.pay, name);
 
+  // Read from the options as given, for the same reason: `{}`, or an empty
+  // `achievements`, would read as left out.
+  const games = resolveGames(rawOptions.games);
+
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
   const motion = resolveSwitch(
@@ -1467,6 +1631,17 @@ export const resolveAppOptions = (
     'backgroundRefresh',
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
+  );
+  const watchApp = resolveSwitch(
+    'watchApp',
+    rawOptions.watchApp,
+    "to talk to the app's own watch app with LynxWatchApp",
+  );
+  // An entitlement too, as signInWithApple is.
+  const weather = resolveSwitch(
+    'weather',
+    rawOptions.weather,
+    "to read the weather with LynxWeather, through Apple's WeatherKit on iOS",
   );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
@@ -1689,6 +1864,7 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    healthConnectPermissions,
     photosOnAndroid,
     googleTasks,
     preciseLocation,
@@ -1705,6 +1881,7 @@ export const resolveAppOptions = (
     map,
     inAppPurchases,
     pay,
+    games,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -1712,6 +1889,8 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    watchApp,
+    weather,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,
@@ -2031,6 +2210,68 @@ const resolvePushNotifications = (
  */
 const isObject = <T>(value: T): value is Extract<T, object> =>
   typeof value === 'object' && value !== null;
+
+const HEALTH_OPTIONS = ['reason', 'data', 'history', 'background'];
+
+const HEALTH_DATA = Object.keys(HEALTH_CONNECT_PERMISSIONS);
+
+/**
+ * The Health Connect permissions the app declares for `permissions.health`:
+ * one for each kind of data it names, and one each for `history` and
+ * `background`. None for the reason alone, or when Android has none of the
+ * data.
+ */
+const resolveHealthConnect = (value: unknown): readonly string[] => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return [];
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !HEALTH_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health option "${key}". Supported: ${HEALTH_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  const { data, history, background } = value as Readonly<
+    Record<string, unknown>
+  >;
+  const extras = [
+    resolveSwitch(
+      'permissions.health.history',
+      history,
+      'to read data from more than 30 days before the person allowed it on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_HISTORY',
+    resolveSwitch(
+      'permissions.health.background',
+      background,
+      'to read in the background on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+  ].filter((permission) => permission !== false);
+  if (data === undefined) {
+    if (extras.length > 0) {
+      throw new NativeConfigError(
+        'permissions.health.history and permissions.health.background need permissions.health.data too: they widen what the app reads on Android, which that names, e.g. "data": ["steps", "sleep"].',
+      );
+    }
+    return [];
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new NativeConfigError(
+      'permissions.health.data must list what the app reads on Android, e.g. ["steps", "sleep"].',
+    );
+  }
+  const permissions = (data as unknown[]).map((name) => {
+    if (!HEALTH_DATA.includes(name as string)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health.data ${JSON.stringify(name)}. Supported: ${HEALTH_DATA.join(', ')}.`,
+      );
+    }
+    return HEALTH_CONNECT_PERMISSIONS[name as HealthData];
+  });
+  // `exerciseTime` and `workouts` are both the exercise sessions'.
+  const reads = [...new Set(permissions)].filter((name) => name !== undefined);
+  return reads.length > 0 ? [...reads, ...extras] : [];
+};
 
 const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
 
@@ -2443,6 +2684,239 @@ const resolvePay = (
     ...(ios && { ios }),
     ...(android && { android }),
   };
+};
+
+const GAMES_EXAMPLE =
+  '{ "android": { "projectId": "123456789012" }, "achievements": { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } } }';
+
+/** The most characters App Store Connect takes for an ID. */
+const MAX_APPLE_GAME_ID = 100;
+/** The fewest and most steps Play Console takes for an achievement. */
+const LEAST_GAME_STEPS = 2;
+const MOST_GAME_STEPS = 10_000;
+
+/**
+ * Checks an object of `games` and its keys. One with nothing in it is a
+ * mistake rather than a way to turn something off, and Angular CLI hands an
+ * empty one over with its keys set to undefined, so those are no entries.
+ */
+const gameEntries = (
+  name: string,
+  value: unknown,
+  { keys, use }: { readonly keys?: readonly string[]; readonly use: string },
+): (readonly [string, unknown])[] => {
+  const entries =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.entries(value).filter(([, entry]) => entry !== undefined)
+      : [];
+  if (entries.length === 0) {
+    throw new NativeConfigError(
+      `${name} ${JSON.stringify(value)} is not valid. ${use}`,
+    );
+  }
+  for (const [key] of entries) {
+    if (keys && !keys.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${name} option "${key}". Supported: ${keys.join(', ')}.`,
+      );
+    }
+    if (!key.trim()) {
+      throw new NativeConfigError(
+        `${name} has an entry without a name. Give it the name the app's code uses, such as "first-win".`,
+      );
+    }
+  }
+  return entries;
+};
+
+/**
+ * Checks the store IDs the achievements, or the leaderboards, have.
+ */
+const checkGameIds = (
+  name: string,
+  entries: readonly (readonly [string, Readonly<Record<string, unknown>>])[],
+): void => {
+  for (const store of ['ios', 'android'] as const) {
+    const names = new Map<unknown, string>();
+    for (const [key, entry] of entries) {
+      const id = entry[store];
+      if (id === undefined) continue;
+      const option = `${name}.${key}.${store}`;
+      if (typeof id !== 'string' || !/^\S+$/.test(id)) {
+        throw new NativeConfigError(
+          `${option} ${JSON.stringify(id)} is not an ID. Copy it from ${store === 'ios' ? 'App Store Connect' : 'Play Console'}.`,
+        );
+      }
+      if (store === 'ios' && id.length > MAX_APPLE_GAME_ID) {
+        throw new NativeConfigError(
+          `${option} has ${id.length} characters. App Store Connect's IDs have at most ${MAX_APPLE_GAME_ID}.`,
+        );
+      }
+      const other = names.get(id);
+      if (other !== undefined) {
+        throw new NativeConfigError(
+          `${name}.${other} and ${name}.${key} have the same ${store} ID, ${JSON.stringify(id)}. Each needs its own.`,
+        );
+      }
+      names.set(id, key);
+    }
+  }
+};
+
+const resolveAchievements = (value: unknown): ResolvedGames['achievements'] => {
+  if (value === undefined) return {};
+  const name = 'games.achievements';
+  const achievements = gameEntries(name, value, {
+    use: 'Give each achievement a name of your own and its ID in each store, e.g. { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } }, or leave achievements out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'steps'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "first_win", "android": "CgkI…AQ" }.',
+      }),
+    );
+    const { steps } = entry;
+    if (
+      steps !== undefined &&
+      (!Number.isInteger(steps) ||
+        (steps as number) < LEAST_GAME_STEPS ||
+        (steps as number) > MOST_GAME_STEPS)
+    ) {
+      throw new NativeConfigError(
+        `${name}.${key}.steps ${JSON.stringify(steps)} is not valid. Use a whole number from ${LEAST_GAME_STEPS} to ${MOST_GAME_STEPS}, the same as Play Console has for it, or leave it out for an achievement that's earned at once.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, achievements);
+  return Object.fromEntries(achievements);
+};
+
+const resolveLeaderboards = (value: unknown): ResolvedGames['leaderboards'] => {
+  if (value === undefined) return {};
+  const name = 'games.leaderboards';
+  const leaderboards = gameEntries(name, value, {
+    use: 'Give each leaderboard a name of your own and its ID in each store, e.g. { "high-score": { "ios": "high_score", "android": "CgkI…Aw" } }, or leave leaderboards out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'score'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "high_score", "android": "CgkI…Aw" }.',
+      }),
+    );
+    const { score } = entry;
+    if (score !== undefined && score !== 'number' && score !== 'time') {
+      throw new NativeConfigError(
+        `${name}.${key}.score ${JSON.stringify(score)} is not valid. Use "number", or "time" for scores in milliseconds.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, leaderboards);
+  return Object.fromEntries(leaderboards);
+};
+
+/**
+ * Checks `games`: off for `false` or nothing, on for `true` or an object. An
+ * ID that's there is checked whatever is being built, and one that's missing
+ * only by the platform that needs it ({@link iosGames},
+ * {@link androidGames}), so an app built for one store needs nothing from the
+ * other.
+ */
+const resolveGames = (value: unknown): ResolvedGames | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { achievements: {}, leaderboards: {} };
+  const { android, achievements, leaderboards } = Object.fromEntries(
+    gameEntries('games', value, {
+      keys: ['android', 'achievements', 'leaderboards'],
+      use: `Use an object, e.g. ${GAMES_EXAMPLE}, true to sign in with Game Center on iOS alone, or false.`,
+    }),
+  );
+  let projectId: unknown;
+  if (android !== undefined) {
+    ({ projectId } = Object.fromEntries(
+      gameEntries('games.android', android, {
+        keys: ['projectId'],
+        use: 'Use { "projectId": "123456789012" }, or leave android out of an app that is built for iOS alone.',
+      }),
+    ));
+    if (typeof projectId !== 'string' || !/^\d+$/.test(projectId)) {
+      throw new NativeConfigError(
+        `games.android.projectId ${JSON.stringify(projectId)} is not valid. Use the number Play Console shows as the project ID on the game's Play Games Services configuration page, in quotes, e.g. "123456789012".`,
+      );
+    }
+  }
+  return {
+    ...(projectId !== undefined && { projectId: projectId as string }),
+    achievements: resolveAchievements(achievements),
+    leaderboards: resolveLeaderboards(leaderboards),
+  };
+};
+
+/**
+ * The achievements and leaderboards with one store's IDs, all of them there.
+ */
+const storeGames = (
+  games: ResolvedGames,
+  store: 'ios' | 'android',
+): PlatformGames => {
+  const id = (option: string, entry: { ios?: string; android?: string }) => {
+    const given = entry[store];
+    if (given === undefined) {
+      throw new NativeConfigError(
+        `${option} needs ${store} to build for ${store === 'ios' ? 'iOS: the ID it has in App Store Connect' : 'Android: the ID Play Console gave it'}.`,
+      );
+    }
+    return given;
+  };
+  return {
+    achievements: Object.fromEntries(
+      Object.entries(games.achievements).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.achievements.${name}`, entry),
+          ...(entry.steps !== undefined && { steps: entry.steps }),
+        },
+      ]),
+    ),
+    leaderboards: Object.fromEntries(
+      Object.entries(games.leaderboards).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.leaderboards.${name}`, entry),
+          score: entry.score ?? 'number',
+        },
+      ]),
+    ),
+  };
+};
+
+/**
+ * What the iOS app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError naming the achievement or leaderboard that has no
+ * ID in App Store Connect.
+ */
+export const iosGames = (app: ResolvedApp): PlatformGames | undefined =>
+  app.games && storeGames(app.games, 'ios');
+
+/**
+ * What the Android app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError for a missing project ID, without which Google
+ * can't tell which game is asking, or a missing Play Console ID.
+ */
+export const androidGames = (
+  app: ResolvedApp,
+): (PlatformGames & { readonly projectId: string }) | undefined => {
+  if (!app.games) return undefined;
+  const { projectId } = app.games;
+  if (projectId === undefined) {
+    throw new NativeConfigError(
+      `games needs android.projectId to build for Android: the number Play Console shows as the project ID on the game's Play Games Services configuration page, e.g. "games": ${GAMES_EXAMPLE}.`,
+    );
+  }
+  return { projectId, ...storeGames(app.games, 'android') };
 };
 
 /**

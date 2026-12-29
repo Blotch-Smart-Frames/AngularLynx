@@ -290,6 +290,13 @@ const CONTACTS_PICKER: SystemUi = {
  * it doesn't help: the app asks for the process once, and every sheet it opens
  * waits for that one.
  *
+ * The simulator creates the process as soon as it's asked, and the launch
+ * call returns late, for every process it's starting at the time: on a PR's
+ * run of 2026-12-29, the contact picker's took 62s twice, and a daemon's,
+ * created just before it, came back in the same second. Maestro looking at
+ * the screen isn't the cause, as the simulator starts other processes on time
+ * while it looks as often.
+ *
  * Only each app process's first request counts, up to its first start: the
  * event editor's later requests come once its process is up. The process may
  * still be starting when the session ends, or when a later flow's launchApp
@@ -378,7 +385,7 @@ const CONTACTS_PICKER_LATE_GAP_MS = (CONTACTS_PICKER_LATE_SECONDS + 1) * 1000;
  * PlugInKit has its pid, and the simulator can stall after that too. On a
  * PR's run of 2026-12-04 it took 23s to get the pid, 8s more until the
  * process was ready for the app, and the picker appeared about 41s after the
- * app showed it, past contacts.yaml's 30s wait for it. ContactsUI logged
+ * app showed it, past the 30s contacts.yaml waited then. ContactsUI logged
  * that it was late at 10, 20 and 30s. On passing runs it appears in 15s or
  * less, so ContactsUI logs it once at most.
  *
@@ -1279,6 +1286,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'now-playing.yaml',
+    seconds: 45,
+    description:
+      "asks to read what's playing with LynxNowPlaying, in Android's Settings (the harness grants it on iOS), and reads it",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'photo-albums.yaml',
     seconds: 20,
     description:
@@ -1296,6 +1311,14 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'first-page.yaml',
+    // A guess, until it has run in CI: a start of the app and two steps.
+    seconds: 12,
+    description: 'starts the app at its first page, as nobody tapped anything',
+    // Explorer opens a page of its own first.
+    only: { host: 'shell' },
+  },
+  {
     file: 'background-refresh.yaml',
     seconds: 16,
     description:
@@ -1303,6 +1326,23 @@ export const FLOWS: readonly Flow[] = [
     // On Android the harness runs them too (background-refresh.ts). Lynx
     // Explorer has no module.
     only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'watch-app.yaml',
+    seconds: 18,
+    description:
+      'says with LynxWatchApp that no watch app is there, and refuses to send to it',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'weather.yaml',
+    seconds: 27,
+    description:
+      "asks for a forecast with LynxWeather, which answers with one of its codes, and shows the service's name",
+    // Only the app's own builds send the phone's time zone, and only iOS's has
+    // the module, with angular.json's weather, which the harness sets.
+    only: { host: 'shell' },
   },
   {
     file: 'apple-home.yaml',
@@ -1314,11 +1354,14 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'health.yaml',
-    seconds: 16,
+    // A guess for Android until it has run in CI: Health Connect's screen
+    // takes a few taps more than iOS's 16 seconds.
+    seconds: 24,
     description:
-      "asks HealthKit with LynxHealth whether it would still ask about the person's data",
-    // Android's shell has no module, and neither has Lynx Explorer.
-    only: { platform: 'ios', host: 'shell' },
+      'asks with LynxHealth whether the person was asked about their data, and on Android asks for it and reads it from Health Connect',
+    // Only the app's own builds have the module, and only with angular.json's
+    // permissions.health, which the harness sets. Lynx Explorer has none.
+    only: { host: 'shell' },
   },
   {
     file: 'record-audio.yaml',
@@ -1521,10 +1564,11 @@ export const DEFAULT_FLOW_SECONDS = 30;
 /**
  * The time iOS shard 1 spends on its own after the flows: e2e.yml's "the iOS
  * shell with code left out" step, which builds two more shells (a median of
- * 80s on the PR runs of 2026-11-29). The split counts it as shard 1's head
- * start, so that shard takes fewer flows.
+ * 80s on the PR runs of 2026-11-29), and its "the iOS app with games" step,
+ * which opens one of them once (40s, an estimate). The split counts it as
+ * shard 1's head start, so that shard takes fewer flows.
  */
-export const IOS_FIRST_SHARD_SECONDS = 80;
+export const IOS_FIRST_SHARD_SECONDS = 120;
 
 /**
  * Splits `flows` between `count` shards so they take about as long: each
@@ -1791,6 +1835,12 @@ export type FlowRunOptions = {
    */
   readonly recover?: () => Promise<void>;
   /**
+   * Puts back what a flow changes on the device outside the app, before every
+   * Maestro session: the first, and each that runs flows again. Unlike
+   * {@link recover}, that's also after a session that hung.
+   */
+  readonly beforeSession?: () => Promise<void>;
+  /**
    * Whether the device has shut down, asked after a session that didn't pass
    * every flow (see {@link SIMULATOR_OFF_RETRIES}). The iOS Simulator also
    * saves CoreSimulator's log when it finds itself off, since why it shut
@@ -1845,9 +1895,10 @@ const DRIVER_STARTUP_TIMEOUT_MS = Number(
  * The longest one flow may take. The slowest to pass in ten iOS and Android
  * CI jobs' logs took 97s. One that fails stops at the wait it failed on, the
  * longest of which are webview.yaml's 120s for WebKit's processes to start
- * (issue #633), after about 15s of opening the app and its pages, and
+ * (issue #633), after about 15s of opening the app and its pages,
  * photo.yaml's 120s for Maestro's driver to give up on the closed picker's
- * process, after about 50s.
+ * process, after about 50s, and contacts.yaml's 150s for the contact picker's
+ * process, after 12 to 27s.
  * open-app.yaml's for Explorer is 60s, tried twice, which with starting
  * Explorer each time comes to about as long.
  */
@@ -2707,6 +2758,7 @@ export const runFlows = async (
     // logged would otherwise rerun a flow that failed this time with WebKit
     // starting normally.
     const appLogStart = options.appLog?.().length ?? 0;
+    await options.beforeSession?.();
     const result = await runMaestro(
       pending,
       options,

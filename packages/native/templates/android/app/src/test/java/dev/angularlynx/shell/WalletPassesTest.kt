@@ -95,4 +95,11 @@ class WalletPassesTest {
         assertEquals(codes.size, codes.toSet().size)
         assertTrue(codes.all { it in 1..65535 })
     }
+
+    // Both answers come to MainActivity's onActivityResult(), so with the same
+    // code a closed leaderboard would say how the sheet ended.
+    @Test
+    fun noSheetsCodeIsTheGameScreens() {
+        assertFalse(GamesModule.REQUEST in SheetAnswers.CODES)
+    }
 }

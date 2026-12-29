@@ -1,0 +1,38 @@
+# Layer 6, the app's own builds only: LynxWatchApp. The harness sets
+# angular.json's `watchApp` (addWatchApp in src/scaffold.ts), which keeps the
+# module in both shells, and the lines that start it. The watch page
+# (fixtures/watch.ts) sends a message as it opens.
+#
+# CI's devices have no watch, so this shows that the module is there and says
+# so, with the same reason from send(). It doesn't show that anything reaches a
+# watch: that takes a phone and a watch. What's kept, deleted and answered is
+# tested in WatchLinkTest.kt for Android.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open refresh
+- tapOn: Open watch
+- extendedWaitUntil:
+    visible: 'Watch module: there'
+    timeout: 20000
+    label: 'The shell has the module, and it answers (missing: the app was built without it)'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          # `no-app` is a Simulator that Xcode paired with a watch's.
+          visible: 'Watch: (no-watch, sent: no-watch|no-app, sent: no-app)'
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          # `unavailable` is Google Play services without the Wear OS app.
+          visible: 'Watch: (no-watch, sent: no-watch|unavailable, sent: unavailable)'
+          timeout: 20000
+- takeScreenshot: watch-app

@@ -1,0 +1,28 @@
+# Layer 6, the app's own builds only: the app starts at its first page, unless
+# the person tapped something of its own that opens another.
+#
+# It starts with what a shortcut and a push carry, and with nobody having
+# tapped either. On Android these are the extras of the intent that the app's
+# icon sends (src/native/private-taps.ts sends the taps themselves). On iOS
+# they're launch arguments, which nothing reads.
+appId: ${APP_ID}
+---
+# open-app.yaml's launch and wait, for the reasons it gives.
+- launchApp:
+    permissions:
+      camera: allow
+    arguments:
+      angularLynxShortcutId: open-counter
+      angularLynxShortcutRoute: /opened?by=launch
+      google.message_id: launch
+      route: /opened?by=launch
+- extendedWaitUntil:
+    visible: 'Count: 0'
+    timeout: 60000
+# The counter is drawn whichever page is open, and the page a tap opens covers
+# it. So the button has to work, and by then that page has had time to open.
+- tapOn: Increment
+- assertVisible: 'Count: 1'
+- assertNotVisible:
+    text: 'Opened:.*'
+    label: The app started at its first page

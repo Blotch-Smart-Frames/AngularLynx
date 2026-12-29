@@ -12,6 +12,7 @@ import {
   LynxCalendar,
   LynxContacts,
   LynxHealth,
+  LynxNowPlaying,
   LynxPhotoAlbums,
   LynxReminders,
 } from '@blotch/angular-lynx';
@@ -29,9 +30,12 @@ import {
   setContactsPermission,
   setHealthPermission,
   setHealthReadings,
+  setHealthRefused,
   setHomeAccessories,
   setHomes,
   setNowPlaying,
+  setNowPlayingItem,
+  setNowPlayingPermission,
   setPhotoAlbums,
   setPhotoAlbumsPermission,
   setReminderLists,
@@ -54,6 +58,7 @@ class Life {
   readonly contacts = inject(LynxContacts);
   readonly photos = inject(LynxPhotoAlbums);
   readonly music = inject(LynxAppleMusic);
+  readonly nowPlaying = inject(LynxNowPlaying);
   readonly home = inject(LynxAppleHome);
   readonly health = inject(LynxHealth);
 
@@ -114,6 +119,15 @@ describe('changes in specs', () => {
       [
         () => setNowPlaying({ title: 'Clair de Lune' }),
         () => setNowPlaying(null),
+      ],
+    ],
+    [
+      'LynxNowPlaying',
+      () => setNowPlayingPermission('granted'),
+      (life) => life.nowPlaying.changes,
+      [
+        () => setNowPlayingItem({ title: 'Clair de Lune' }),
+        () => setNowPlayingItem(null),
       ],
     ],
     [
@@ -190,5 +204,35 @@ describe('changes in specs', () => {
     setHealthReadings('steps', [{ ...DAY, value: 2 }]);
     await settle();
     expect(next).toHaveBeenCalledOnce();
+  });
+
+  it('LynxHealth emits when the person refuses what they allowed, or allows it after all', async () => {
+    await render(Life);
+    await settle();
+    const { health } = Life.last;
+    const next = vi.fn();
+    health.changes(['steps', 'sleep']).subscribe(next);
+    // The watch reaches the phone.
+    await settle();
+    // Their first answer, which the app asked for.
+    setHealthRefused(['steps', 'sleep']);
+    await settle();
+    expect(next).not.toHaveBeenCalled();
+
+    setHealthRefused(['steps']);
+    await settle();
+    expect(next).toHaveBeenCalledOnce();
+    // Nothing it watches changed.
+    setHealthRefused(['steps', 'weight']);
+    await settle();
+    expect(next).toHaveBeenCalledOnce();
+    setHealthRefused([]);
+    await settle();
+    expect(next).toHaveBeenCalledTimes(2);
+    setHealthRefused(['sleep']);
+    await settle();
+    expect(next).toHaveBeenCalledTimes(3);
+    // They've still been asked about it.
+    await expect(health.permission(['steps'])).resolves.toBe('asked');
   });
 });

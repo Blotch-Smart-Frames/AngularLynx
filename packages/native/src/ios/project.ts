@@ -20,9 +20,11 @@ import { ANGLE_IOS_FRAMEWORKS } from './frameworks.ts';
 import { readPngSize } from '../png.ts';
 import {
   APP_NAME_PLACEHOLDER,
+  iosGames,
   NativeConfigError,
   type Orientation,
   PAY_IOS_EXAMPLE,
+  type PlatformGames,
   type ResolvedApp,
   reversedGoogleClientId,
   shortcutIdentifier,
@@ -74,7 +76,7 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
  * configuration file the scheme's Run applies), the payment module and its
- * button only in one with `pay`, the
+ * button only in one with `pay`, the games module only in one with `games`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -84,10 +86,12 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * with `permissions.contacts`, the reminders module only in one with
  * `permissions.reminders`, the photo albums module only in one with
  * `permissions.photos`, the Apple Music module only in one with
- * `permissions.appleMusic`, the health module only in one with
- * `permissions.health`, the home module only in one with
+ * `permissions.appleMusic` or `permissions.nowPlaying`, the health module
+ * only in one with `permissions.health`, the home module only in one with
  * `permissions.appleHome`, the motion module only in one with `motion`
- * (and its step counter only in one with `permissions.motion`),
+ * (and its step counter only in one with `permissions.motion`), the weather
+ * module only in one with `weather`, the watch app module and the code that
+ * starts its session only in one with `watchApp`,
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
@@ -302,6 +306,14 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.inAppPurchases) {
       removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
     }
+    // Game Center goes with its entitlement (see IOS_ENTITLEMENTS), which
+    // only `games` adds: the module, and SplashScreen's lines that sign the
+    // person in once the app is on screen (`// angular-lynx:games`).
+    // LynxViewController registers the module by name.
+    if (!app.games) {
+      removeTemplateFiles(dir, [IOS_GAMES_SOURCE]);
+      removeMarkedLines(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'games');
+    }
     // Refreshes in the background are only for an app that turns them on
     // (`backgroundRefresh`), with the background mode and the identifier they
     // need (infoPlistEntries): the module, and AppDelegate's line that tells
@@ -313,6 +325,24 @@ export const iosGenerator: PlatformGenerator = {
         path.join(dir, 'App/AppDelegate.swift'),
         'background-refresh',
       );
+    }
+    // Talking to the watch is only for an app with a watch app of its own
+    // (`watchApp`): the module, and AppDelegate's line that starts the session
+    // (`// angular-lynx:watch-app`). LynxViewController registers the module
+    // by name.
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, [IOS_WATCH_APP_SOURCE]);
+      removeMarkedLines(path.join(dir, 'App/AppDelegate.swift'), 'watch-app');
+    }
+    // What both run the page with while it's off the screen.
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [IOS_BACKGROUND_PAGE_SOURCE]);
+    }
+    // WeatherKit goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `weather` writes: without it Apple refuses every request.
+    // LynxViewController registers the module by name.
+    if (!app.weather) {
+      removeTemplateFiles(dir, [IOS_WEATHER_SOURCE]);
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -419,8 +449,8 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [IOS_PHOTO_ALBUMS_SOURCE]);
     }
     // And for the Apple Music module and NSAppleMusicUsageDescription, which
-    // only `permissions.appleMusic` writes.
-    if (!app.permissions.appleMusic) {
+    // only `permissions.appleMusic` and `permissions.nowPlaying` write.
+    if (!app.permissions.appleMusic && !app.permissions.nowPlaying) {
       removeTemplateFiles(dir, [IOS_APPLE_MUSIC_SOURCE]);
     }
     // HealthKit goes with its usage descriptions and entitlement, which only
@@ -717,6 +747,12 @@ export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const IOS_PURCHASES_SOURCE = 'App/PurchasesModule.swift';
 
+/** The module behind `LynxGames`, which only `games` keeps. */
+export const IOS_GAMES_SOURCE = 'App/GamesModule.swift';
+
+/** Whose lines between `// angular-lynx:games` markers start Game Center. */
+export const IOS_SPLASH_SCREEN_SOURCE = 'App/SplashScreen.swift';
+
 /** The shared scheme `xcodebuild` builds and Xcode runs. */
 export const IOS_SCHEME = 'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
 
@@ -744,6 +780,54 @@ export const withStoreKitConfig = (scheme: string, file: string): string => {
   );
 };
 
+/**
+ * Info.plist's `AngularLynxGames` dictionary.
+ */
+const gamesPlist = ({
+  achievements,
+  leaderboards,
+}: PlatformGames): readonly string[] => {
+  const dict = (key: string, entries: readonly string[]) => [
+    `\t<key>${key}</key>`,
+    '\t<dict>',
+    ...entries.map((line) => `\t\t${line}`),
+    '\t</dict>',
+  ];
+  const entry = (name: string, values: readonly string[]) => [
+    `<key>${escapeXml(name)}</key>`,
+    '<dict>',
+    ...values.map((line) => `\t${line}`),
+    '</dict>',
+  ];
+  return [
+    '<dict>',
+    ...dict(
+      'achievements',
+      Object.entries(achievements).flatMap(([name, { id, steps }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          ...(steps === undefined
+            ? []
+            : ['<key>steps</key>', `<integer>${steps}</integer>`]),
+        ]),
+      ),
+    ),
+    ...dict(
+      'leaderboards',
+      Object.entries(leaderboards).flatMap(([name, { id, score }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          '<key>score</key>',
+          `<string>${score}</string>`,
+        ]),
+      ),
+    ),
+    '</dict>',
+  ];
+};
+
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
 
@@ -768,6 +852,18 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxWatchApp`, which only `watchApp` keeps. */
+export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const IOS_BACKGROUND_PAGE_SOURCE = 'App/BackgroundPage.swift';
+
+/** The module behind `LynxWeather`, which only `weather` keeps. */
+export const IOS_WEATHER_SOURCE = 'App/WeatherModule.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`
@@ -887,7 +983,10 @@ export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
 /** The module behind `LynxPhotoAlbums`, which only `permissions.photos` keeps. */
 export const IOS_PHOTO_ALBUMS_SOURCE = 'App/PhotoAlbumsModule.swift';
 
-/** The module behind `LynxAppleMusic`, which only `permissions.appleMusic` keeps. */
+/**
+ * The module behind `LynxAppleMusic` and `LynxNowPlaying`, which only
+ * `permissions.appleMusic` and `permissions.nowPlaying` keep.
+ */
 export const IOS_APPLE_MUSIC_SOURCE = 'App/AppleMusicModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
@@ -1481,6 +1580,13 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // GameKit signs nobody in without it, behind LynxGames.
+    option: 'games',
+    capability: 'Game Center',
+    entitlements: (app): Entitlements =>
+      app.games ? { 'com.apple.developer.game-center': true } : {},
+  },
+  {
     // The container the Share Extension leaves each share in for the app
     // (ShareTargetModule). The extension has the same group in its own
     // entitlements (shareExtensionEntitlementsPlist).
@@ -1516,6 +1622,13 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HomeKit',
     entitlements: (app): Entitlements =>
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
+  },
+  {
+    // Apple refuses the app's requests without it, behind LynxWeather.
+    option: 'weather',
+    capability: 'WeatherKit',
+    entitlements: (app): Entitlements =>
+      app.weather ? { 'com.apple.developer.weatherkit': true } : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind
@@ -1741,14 +1854,19 @@ export const infoPlistEntries = (
   // Two permissions can share a key (both of the calendar's write
   // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
   // plist with a key twice is malformed. `calendar`'s reason stands, which
-  // asks for the more: iOS 16 has only full access to ask for. angular.json
-  // may list `calendarWriteOnly` first, so it can't simply be the first
-  // permission's.
+  // asks for the more: iOS 16 has only full access to ask for. So does
+  // `appleMusic`'s over `nowPlaying`'s, since it also reads what was played
+  // before. angular.json may list either of a pair first, so it can't simply
+  // be the first permission's.
   const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      if (!reasons.has(key) || permission === 'calendar') {
+      if (
+        !reasons.has(key) ||
+        permission === 'calendar' ||
+        permission === 'appleMusic'
+      ) {
         reasons.set(key, reason!);
       }
     }
@@ -1894,6 +2012,13 @@ export const infoPlistEntries = (
       '\t</array>',
       '</dict>',
     );
+  }
+
+  // The app's names for its achievements and leaderboards, with the IDs they
+  // have in App Store Connect, which GamesModule reads.
+  const games = iosGames(app);
+  if (games) {
+    lines.push('<key>AngularLynxGames</key>', ...gamesPlist(games));
   }
 
   // The Share Extension opens the app with a scheme of its own, which

@@ -56,6 +56,8 @@ export type WifiJoinOptions = {
  *   switch (`join`, `readCurrentNetwork`), and Android only from Android 10
  *   for `join()`. The web preview and Lynx Explorer can't.
  * - `failed`: the platform refused for another reason, given in the message.
+ *   On Android, also a location prompt nobody answered: it closed first, or
+ *   another permission prompt was open. Ask again.
  */
 export type WifiErrorCode =
   | 'denied'

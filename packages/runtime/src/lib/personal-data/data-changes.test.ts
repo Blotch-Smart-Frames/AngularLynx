@@ -95,29 +95,50 @@ describe('DataChanges', () => {
     const one = changes.watch({ data: ['steps'] }).subscribe(first);
     changes.watch().subscribe(second);
     await settle();
-    expect(
-      module.watch.mock.calls.map(([id, options]) => [id, options]),
-    ).toEqual([
-      [1, { data: ['steps'] }],
-      [2, {}],
+    expect(module.watch.mock.calls.map(([, options]) => options)).toEqual([
+      { data: ['steps'] },
+      {},
     ]);
+    const [id, other] = module.watch.mock.calls.map(([id]) => id);
+    expect(id).not.toBe(other);
     expect(emitter.addListener).toHaveBeenCalledTimes(1);
     expect(emitter.addListener.mock.calls[0]![0]).toBe('angularLynxDataChange');
 
-    emit({ module: 'TheModule', id: 1 });
+    emit({ module: 'TheModule', id });
     expect(first).toHaveBeenCalledTimes(1);
     expect(second).not.toHaveBeenCalled();
     // Another module's, one for no watch, and one that says nothing.
-    emit({ module: 'Other', id: 1 });
-    emit({ module: 'TheModule', id: 9 });
+    emit({ module: 'Other', id });
+    emit({ module: 'TheModule', id: -1 });
     emit();
     expect(first).toHaveBeenCalledTimes(1);
 
     one.unsubscribe();
     await settle();
-    expect(module.unwatch.mock.calls.map(([id]) => id)).toEqual([1]);
-    emit({ module: 'TheModule', id: 1 });
+    expect(module.unwatch.mock.calls.map(([id]) => id)).toEqual([id]);
+    emit({ module: 'TheModule', id });
     expect(first).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps its watches apart from those of another instance for the module', async () => {
+    const { module, changes, emit } = setup();
+    // As a service that an environment injector of its own provides again.
+    const again = runInInjectionContext(
+      TestBed.inject(Injector),
+      () => new DataChanges('TheModule'),
+    );
+    const [first, second] = [vi.fn(), vi.fn()];
+    changes.watch().subscribe(first);
+    const scoped = again.watch().subscribe(second);
+    await settle();
+    const [id, other] = module.watch.mock.calls.map(([id]) => id);
+    emit({ module: 'TheModule', id });
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(second).not.toHaveBeenCalled();
+    scoped.unsubscribe();
+    await settle();
+    expect(module.unwatch.mock.calls.map(([id]) => id)).toEqual([other]);
+    expect(other).not.toBe(id);
   });
 
   it('waits for the permission, and stops while the person takes it back', async () => {
@@ -146,14 +167,15 @@ describe('DataChanges', () => {
     watch.subscribe({ next, complete });
     await settle();
     const [listener] = Array.from(listeners);
+    const id = module.watch.mock.calls[0]![0];
     TestBed.resetTestingModule();
     expect(complete).toHaveBeenCalledTimes(1);
     await new Promise((resolve) => setTimeout(resolve));
     expect(module.unwatch).toHaveBeenCalledTimes(1);
     expect(listeners.size).toBe(0);
     // The relay keeps the function it was sent.
-    listener!({ module: 'TheModule', id: 1 });
-    emit({ module: 'TheModule', id: 1 });
+    listener!({ module: 'TheModule', id });
+    emit({ module: 'TheModule', id });
     expect(next).not.toHaveBeenCalled();
     const late = vi.fn();
     watch.subscribe({ complete: late });

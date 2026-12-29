@@ -23,6 +23,13 @@ const CHANGE_EVENT = 'angularLynxDataChange';
 /** What the event says: which of a module's watches it's for. */
 type DataChange = { readonly module?: unknown; readonly id?: unknown };
 
+/**
+ * The last id a watch was given. Every instance counts on from it: a module
+ * knows a watch by its id alone, and a service that another injector provides
+ * again calls the same module.
+ */
+let lastId = 0;
+
 type ChangeListener = (change?: DataChange) => void;
 
 type GlobalEventEmitter = {
@@ -53,7 +60,6 @@ export class DataChanges {
   >();
   /** The ids the module is watching for. */
   readonly #watching = new Set<number>();
-  #lastId = 0;
   #destroyed = false;
   /** Takes the listener out again, once there's one. */
   #stopListening: (() => void) | undefined;
@@ -99,7 +105,7 @@ export class DataChanges {
         return;
       }
       if (pageWindow()) return;
-      const id = ++this.#lastId;
+      const id = ++lastId;
       this.#subscribers.set(id, { subscriber, options });
       this.#update(id);
       return () => {

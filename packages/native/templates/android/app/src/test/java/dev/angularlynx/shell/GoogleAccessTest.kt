@@ -161,7 +161,6 @@ class GoogleAccessTest {
         try {
             val first = threads.submit<String> { access.token() }
             assertTrue(opened.await(5, TimeUnit.SECONDS))
-            assertTrue(access.isAsking)
             val second = threads.submit<String> { access.token() }
             val third = threads.submit<String> { access.request() }
             // Both wait for the person. A call that only starts once they've
@@ -175,7 +174,6 @@ class GoogleAccessTest {
             assertEquals("token", second.get(5, TimeUnit.SECONDS))
             assertEquals("granted", third.get(5, TimeUnit.SECONDS))
             assertEquals(1, google.asked)
-            assertFalse(access.isAsking)
         } finally {
             answered.countDown()
             threads.shutdownNow()

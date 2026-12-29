@@ -146,13 +146,14 @@ class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(con
      * to come back to.
      */
     private fun watchReturns(changed: () -> Unit): (() -> Unit)? {
-        val lifecycle = consent?.activity?.lifecycle ?: return null
+        val consent = consent ?: return null
+        val lifecycle = consent.activity.lifecycle
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // Google's screen covers the app too, and nobody leaves the
                 // app for it.
-                Lifecycle.Event.ON_STOP -> away = !access.isAsking
+                Lifecycle.Event.ON_STOP -> away = !consent.isOpen
                 Lifecycle.Event.ON_START -> {
                     if (away) changed()
                     away = false

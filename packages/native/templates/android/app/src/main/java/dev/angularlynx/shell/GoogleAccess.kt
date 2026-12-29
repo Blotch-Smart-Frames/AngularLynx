@@ -96,9 +96,6 @@ internal class GoogleAccess(
     // for the same answer rather than opening another.
     private var asking: FutureTask<String?>? = null
 
-    /** Whether Google's screen is open. */
-    val isAsking: Boolean get() = synchronized(GoogleAccess) { asking != null }
-
     /** The runtime's `DataPermission`. Never asks. */
     fun permission(): String = try {
         settled { grant ->
@@ -296,20 +293,18 @@ internal class PlayServicesAuthorization(
             )
         }
         val closed = CompletableFuture<ActivityResult>()
-        main.post {
-            try {
-                consent.show(screen) { closed.complete(it) }
-            } catch (error: IllegalStateException) {
-                // The activity is going, and its launcher with it.
-                closed.completeExceptionally(error)
-            }
-        }
+        main.post { consent.show(screen, closed) }
         val answer = try {
             // However long the person takes. The module's destroy()
             // interrupts it.
             closed.get()
         } catch (_: ExecutionException) {
+            // The activity is going, and its launcher with it.
             throw GoogleFailure(GoogleFailure.FAILED, "The app closed before Google could ask the person.")
+        } catch (ended: InterruptedException) {
+            // A screen still waiting for another must not open for nobody.
+            closed.cancel(false)
+            throw ended
         }
         // They closed the screen.
         val data = answer.data ?: return null
@@ -374,28 +369,65 @@ internal fun playServicesFailure(error: Throwable?, service: GoogleService, app:
 }
 
 /**
- * Google's screen over [activity], which MainActivity makes as it's created:
+ * Google's screens over [activity], which MainActivity makes as it's created:
  * an activity can't register for a result later. It belongs to the main
  * thread.
  */
 internal class GoogleConsent(val activity: ComponentActivity) {
-    private var closed: ((ActivityResult) -> Unit)? = null
-
-    private val launcher = activity.registerForActivityResult(StartIntentSenderForResult()) { result ->
-        // Nobody is waiting when Android made the activity again meanwhile:
-        // the page that asked went with the old one.
-        val done = closed
-        closed = null
-        done?.invoke(result)
+    private val launcher = activity.registerForActivityResult(StartIntentSenderForResult()) { screens.close(it) }
+    private val screens: GoogleScreens<PendingIntent, ActivityResult> = GoogleScreens { screen ->
+        launcher.launch(IntentSenderRequest.Builder(screen.intentSender).build())
     }
 
-    /**
-     * Opens [screen], and calls [done] once with how it closed. GoogleAccess
-     * has one open at a time. Throws an IllegalStateException once the
-     * activity is going.
-     */
-    fun show(screen: PendingIntent, done: (ActivityResult) -> Unit) {
-        launcher.launch(IntentSenderRequest.Builder(screen.intentSender).build())
-        closed = done
+    /** Whether one of Google's screens is open. */
+    val isOpen: Boolean get() = screens.isOpen
+
+    /** Opens [screen] once no other is open, and completes [closed] with how it closed. */
+    fun show(screen: PendingIntent, closed: CompletableFuture<ActivityResult>) = screens.show(screen, closed)
+}
+
+/**
+ * The screens that wait for each other: each of Google's services asks the
+ * person on its own, and an activity hears only of the last one it opened, so
+ * a call whose screen was open would wait forever.
+ *
+ * [open] opens one, and throws an IllegalStateException once the activity is
+ * going. Like [GoogleConsent], it belongs to one thread.
+ */
+internal class GoogleScreens<Screen, Result>(private val open: (Screen) -> Unit) {
+    private inner class Waiting(val screen: Screen, val closed: CompletableFuture<Result>)
+
+    // The first is the one that's open.
+    private val waiting = ArrayDeque<Waiting>()
+
+    val isOpen: Boolean get() = waiting.isNotEmpty()
+
+    fun show(screen: Screen, closed: CompletableFuture<Result>) {
+        waiting += Waiting(screen, closed)
+        if (waiting.size == 1) openFirst()
+    }
+
+    /** The open screen closed with [result]. */
+    fun close(result: Result) {
+        // Nobody is waiting when Android made the activity again meanwhile:
+        // the page that asked went with the old one.
+        waiting.removeFirstOrNull()?.closed?.complete(result)
+        openFirst()
+    }
+
+    private fun openFirst() {
+        while (waiting.isNotEmpty()) {
+            val (screen, closed) = waiting.first().let { it.screen to it.closed }
+            // Not for a call that has ended, with its page.
+            if (!closed.isDone) {
+                try {
+                    open(screen)
+                    return
+                } catch (error: IllegalStateException) {
+                    closed.completeExceptionally(error)
+                }
+            }
+            waiting.removeFirst()
+        }
     }
 }

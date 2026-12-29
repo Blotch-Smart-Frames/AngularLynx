@@ -342,7 +342,7 @@ type LynxMotionPermission =
 - **`undetermined`:** the person hasn't been asked yet.
 - **`unsupported`:** the app has no `permissions.motion`, or runs in Lynx Explorer or the web preview.
 
-`requestPermission()` asks, if the person hasn't been asked, and resolves with the answer. `steps()` and `stepsBetween()` ask by themselves. Call it to ask at a moment you choose, such as after a screen that says what the app does with the steps.
+`requestPermission()` asks, if the person hasn't been asked, and resolves with the answer. `steps()` and `stepsBetween()` ask by themselves. Call it to ask at a moment you choose, such as after a screen that says what the app does with the steps. When Android closes the prompt before the person answers, it rejects with `failed`: ask again.
 
 The other sensors need no permission.
 

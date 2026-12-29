@@ -782,9 +782,9 @@ export class LynxMotion {
    * {@link stepsBetween} asks for as it first reads the history.
    * {@link steps} and {@link stepsBetween} ask by themselves: call this
    * first to ask at a moment of the app's choosing, such as after a screen
-   * that says what the app does with the steps. Rejects with a
-   * {@link MotionError} `busy` while another of Android's permission
-   * prompts is open.
+   * that says what the app does with the steps. On Android it rejects with
+   * a {@link MotionError} when nobody answered the prompt: `busy` while
+   * another one is open, and `failed` when it closed first. Ask again.
    */
   requestPermission(): Promise<LynxMotionPermission> {
     return this.#steps.requestPermission();

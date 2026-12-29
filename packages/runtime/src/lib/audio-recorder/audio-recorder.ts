@@ -560,12 +560,22 @@ export class LynxAudioRecorder {
    * {@link start} asks by itself. Call this first to ask at a moment of the
    * app's choosing, such as after a screen that says what the microphone is
    * for.
+   *
+   * On Android it rejects with an {@link AudioRecorderError} when nobody
+   * answered the prompt: `busy` while another one is open, and `failed` when
+   * it closed first. Ask again.
    */
   async requestPermission(): Promise<MicrophonePermission> {
     this.#asked++;
     try {
       this.#decide(await this.#host.requestPermission());
-    } catch {
+    } catch (error) {
+      if ((error as AudioRecorderError).code !== 'unavailable') {
+        // A prompt nobody answered refuses nothing: the permission is what
+        // it was, which a fresh read finds.
+        await this.#refreshPermission();
+        throw error;
+      }
       this.#decide('unsupported');
     }
     return this.#permission();

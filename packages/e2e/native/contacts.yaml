@@ -15,20 +15,36 @@ appId: ${APP_ID}
 - runFlow: open-app.yaml
 - tapOn: Open contacts
 - tapOn: Pick contact
-# On CI's iOS simulators, the picker sometimes doesn't appear at all for
-# over 30 seconds: the simulator stalls starting its process (35 seconds on
-# a PR's run of 2026-12-01, issue #1115). In one of six passing PR runs in
-# December 2026 it took 19 of the 30 seconds this wait had then, so it waits
-# a minute. Reopening it doesn't help, as the app asks for that process once
-# and every picker waits for it, so when the app's log shows it took over 30
-# seconds to start, or that the picker still hadn't appeared 30 seconds
-# after the app showed it (41 seconds on a PR's run of 2026-12-04, whose
-# process took 23), and the flow failed, the harness runs it once more in a
-# new session (slowContactsPickerLaunch and lateContactsPicker in
-# src/native/maestro.ts).
-- extendedWaitUntil:
-    visible: Kate Bell
-    timeout: 60000
+# On CI's iOS simulators, the picker sometimes doesn't appear for a minute or
+# two: the simulator creates its process at once, but the call that launches
+# it returns late (after 35 seconds on issue #1115, and 62 seconds twice in a
+# row on a PR's run of 2026-12-29), and other processes starting then wait
+# too. WebKit's have waited 125 seconds (issue #1252). Reopening the picker
+# doesn't help, as the app asks for its process once.
+#
+# So this waits two and a half minutes, in four tries, and stops looking at
+# the screen for 10 seconds between them. Looking doesn't cause the stall: a
+# 96-second one ended with Maestro looking 4 times a second (#1252). It may
+# prolong one, though: the five that outlasted their flow's wait, and whose
+# end was logged, ended within 5 seconds of Maestro's last look.
+# extendedWaitUntil never pauses between looks, and no Maestro command only
+# waits, so the script asks the harness's server for an answer that takes 10
+# seconds (answerLater in src/static-server.ts). ios-requests.log lists each
+# pause, on a run that passed too. A picker that comes up in 30 seconds, as
+# it does without a stall, costs no pause, and one that never comes up fails
+# the flow.
+#
+# When this fails, and the app's log shows the process took over 30 seconds
+# to start, or the picker hadn't appeared 30 seconds after the app showed it,
+# the harness runs the flow once more in a new session
+# (slowContactsPickerLaunch and lateContactsPicker in src/native/maestro.ts).
+- retry:
+    maxRetries: 3
+    commands:
+      - evalScript: "${output.looked ? http.get('http://127.0.0.1:3210/e2e-pause?seconds=10') : (output.looked = true)}"
+      - extendedWaitUntil:
+          visible: Kate Bell
+          timeout: 30000
 - takeScreenshot: contacts-picker
 - tapOn: Kate Bell
 # The app's answer comes back as the picker's sheet goes away, which on CI's

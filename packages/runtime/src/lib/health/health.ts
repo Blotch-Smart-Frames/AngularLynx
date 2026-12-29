@@ -66,9 +66,12 @@ export type HealthQuery = HealthRange & {
 
 /** A metric over an hour or a day. */
 export type HealthReading = {
-  /** When the hour or the day starts, on the phone's clock. */
+  /**
+   * When the hour or the day starts, on the phone's clock, which can be before
+   * the range does.
+   */
   readonly start: Date;
-  /** When it ends. */
+  /** When it ends, which can be after the range does. */
   readonly end: Date;
   /**
    * The total of a metric that adds up, such as `steps`, or the average of
@@ -538,9 +541,9 @@ export class LynxHealth {
   /**
    * Reads a metric for each hour or day of a range, in order. One without
    * data is left out, which is also what a metric the person refused looks
-   * like. The first and the last cover only the part of them that's in the
-   * range. What an iPhone and a Watch both recorded counts once, as in the
-   * Health app.
+   * like. The first and the last count only what was recorded in the range,
+   * though their `start` and `end` are the whole hour's or day's. What an
+   * iPhone and a Watch both recorded counts once, as in the Health app.
    *
    * Asks about the metric first if the person hasn't been. Rejects with a
    * {@link HealthError}, such as `locked` while the phone is.

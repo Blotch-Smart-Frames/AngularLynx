@@ -112,13 +112,13 @@ Shows iOS's sheet for those of `data` the person hasn't answered about, and reso
 
 Reads a metric for each hour or day of a range, in order. An hour or a day without data is left out. What an iPhone and a Watch both recorded counts once, as in the Health app.
 
-| Option         | Type                            | Default | Description                                                             |
-| -------------- | ------------------------------- | ------- | ----------------------------------------------------------------------- |
-| `metric`       | [`HealthMetric`](#healthmetric) | None    | What to read                                                            |
-| `start`, `end` | `Date`                          | None    | The range. The first and last reading cover only the part of them in it |
-| `every`        | `'hour' \| 'day'`               | `'day'` | How long each reading covers, on the phone's clock                      |
+| Option         | Type                            | Default | Description                                              |
+| -------------- | ------------------------------- | ------- | -------------------------------------------------------- |
+| `metric`       | [`HealthMetric`](#healthmetric) | None    | What to read                                             |
+| `start`, `end` | `Date`                          | None    | The range. A `value` counts only what was recorded in it |
+| `every`        | `'hour' \| 'day'`               | `'day'` | How long each reading covers, on the phone's clock       |
 
-Each `HealthReading` has a `start`, an `end` and a `value`. A metric that doesn't add up has `min` and `max` too.
+Each `HealthReading` has a `start`, an `end` and a `value`. `start` and `end` are the whole hour's or day's, so the first can start before the range does, and the last can end after it. A metric that doesn't add up has `min` and `max` too.
 
 ### `HealthMetric`
 

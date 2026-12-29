@@ -303,26 +303,28 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
             permissionHost.permissionsAnswered(results)
         }
-    // angular-lynx:step-history
-    // Health Connect's permission screen, which StepHistory.kt asks to read
-    // the steps with: Android's own prompt doesn't ask for Health Connect's
-    // permissions. Registered as the activity is created, as the prompt
-    // above is. Only an app whose angular.json sets permissions.stepHistory
-    // keeps these lines, with Health Connect's client library.
+    // angular-lynx:health-connect
+    // Health Connect's permission screen, which HealthModule.kt and
+    // StepHistory.kt ask to read the person's data with: Android's own prompt
+    // doesn't ask for Health Connect's permissions. Registered as the activity
+    // is created, as the prompt above is. Only an app whose angular.json sets
+    // permissions.health, with some data Android has, or
+    // permissions.stepHistory keeps these lines, with Health Connect's client
+    // library.
     private val healthPermissionPrompt =
         registerForActivityResult(
             androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
         ) { granted ->
             permissionHost.healthPermissionsAnswered(granted)
         }
-    // /angular-lynx:step-history
+    // /angular-lynx:health-connect
     // Typed, as the launchers above and it name each other.
     private val permissionHost: PermissionRequests = PermissionRequests(
         prompt = { names -> permissionPrompt.launch(names) },
         rationale = { name -> shouldShowRequestPermissionRationale(name) },
-        // angular-lynx:step-history
+        // angular-lynx:health-connect
         healthPrompt = { names -> healthPermissionPrompt.launch(names) },
-        // /angular-lynx:step-history
+        // /angular-lynx:health-connect
     )
 
     // The document picker and save screen behind LynxFilePicker (see
@@ -723,6 +725,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular.json doesn't set permissions.motion is built without it.
             registerModule(PedometerModule.NAME, PedometerModule::class.java, permissionHost)
             // /angular-lynx:pedometer
+            // angular-lynx:health
+            // The person's health data behind LynxHealth (HealthModule.kt),
+            // which asks for Health Connect's permissions through this
+            // activity's launcher. An app whose angular.json doesn't name some
+            // data Android has in permissions.health is built without the
+            // module and these lines.
+            registerModule(HealthModule.NAME, HealthModule::class.java, permissionHost)
+            // /angular-lynx:health
             // The shortcuts the person runs from the app icon's menu, which
             // LynxShortcuts takes (ShortcutsModule.kt).
             registerModule(ShortcutsModule.NAME, ShortcutsModule::class.java, null)

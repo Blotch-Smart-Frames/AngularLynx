@@ -1298,11 +1298,14 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'health.yaml',
-    seconds: 16,
+    // A guess for Android until it has run in CI: Health Connect's screen
+    // takes a few taps more than iOS's 16 seconds.
+    seconds: 24,
     description:
-      "asks HealthKit with LynxHealth whether it would still ask about the person's data",
-    // Android's shell has no module, and neither has Lynx Explorer.
-    only: { platform: 'ios', host: 'shell' },
+      'asks with LynxHealth whether the person was asked about their data, and on Android asks for it and reads it from Health Connect',
+    // Only the app's own builds have the module, and only with angular.json's
+    // permissions.health, which the harness sets. Lynx Explorer has none.
+    only: { host: 'shell' },
   },
   {
     file: 'record-audio.yaml',

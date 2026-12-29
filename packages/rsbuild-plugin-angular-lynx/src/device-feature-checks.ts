@@ -104,6 +104,34 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.health` as iOS needs it: the reason alone. */
+const HEALTH_ON_IOS = permission('health', 'Shows your steps and your sleep');
+
+/** `permissions.health`, with the `data` that Android needs beside a reason. */
+const HEALTH: Setting = {
+  ...HEALTH_ON_IOS,
+  add: '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }',
+};
+
+/**
+ * The `data` of an app that has {@link HEALTH}: one without that hears about
+ * it already. Any `data` will do, also when Android has none of it, such as
+ * the Activity rings: an app that reads only that has said so, and has no
+ * other data to add that would end the message.
+ */
+const HEALTH_DATA: Setting = {
+  name: 'permissions.health.data',
+  add: HEALTH.add,
+  on: (options) => {
+    if (!HEALTH.on(options)) return true;
+    const { health } = options['permissions'] as BuildOptions;
+    return isRecord(health) && health['data'] !== undefined;
+  },
+};
+
+const HEALTH_EFFECT =
+  'permission() is unsupported and its reads reject with unavailable';
+
 /** `permissions.photos` as iOS needs it: the reason alone. */
 const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
 
@@ -410,9 +438,15 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxHealth',
-    needs: [permission('health', 'Shows your steps and your sleep')],
-    platforms: ['ios'],
-    effect: 'permission() is unsupported and its reads reject with unavailable',
+    needs: [HEALTH],
+    effect: HEALTH_EFFECT,
+    iosAlone: { add: HEALTH_ON_IOS.add, effect: HEALTH_EFFECT },
+  },
+  {
+    service: 'LynxHealth',
+    needs: [HEALTH_DATA],
+    platforms: ['android'],
+    effect: HEALTH_EFFECT,
   },
   {
     service: 'LynxAppleMusic',

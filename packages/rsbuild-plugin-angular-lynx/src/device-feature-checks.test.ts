@@ -659,15 +659,6 @@ export const uses = ${name};`,
     expect(appleMusic).toContain(
       '"permissions": { "appleMusic": "Shows the song you are playing" }',
     );
-    const [health] = deviceFeatureCheckMessages(
-      [usage('LynxHealth')],
-      {},
-      '/app',
-    );
-    expect(health).toContain('so the iOS app leaves out its native code');
-    expect(health).toContain(
-      '"permissions": { "health": "Shows your steps and your sleep" }',
-    );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
     const history = {
@@ -692,6 +683,52 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read health data', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxHealth'
+        ? [{ rule: index, label: 'LynxHealth', files: ['/app/src/app/app.ts'] }]
+        : [],
+    );
+    const messages = (health?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { health } },
+        '/app',
+        apps,
+      );
+    const fix =
+      '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining('no permissions.health, so the iOS and Android'),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const health of ['Steps', { reason: 'Steps' }]) {
+      expect(messages(health)).toEqual([
+        expect.stringContaining(
+          'no permissions.health.data, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(health)[0]).toContain(fix);
+    }
+    expect(messages({ reason: 'Steps', data: ['steps'] })).toEqual([]);
+    // Android has no rings. The app says that they're all it reads, so it's
+    // missing nothing, and more data would be more than it uses.
+    expect(messages({ reason: 'Rings', data: ['activityRings'] })).toEqual([]);
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask to read the data too.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.health, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "health": "Shows your steps and your sleep" } to',
+    );
+    expect(onIos).not.toContain('"data"');
+    expect(messages('Steps', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says what Android needs beside the reason to read reminders', () => {

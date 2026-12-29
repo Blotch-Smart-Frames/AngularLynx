@@ -73,6 +73,7 @@ internal object BackgroundRefresh {
         "AngularLynxCalendar" to "CalendarModule",
         "AngularLynxContacts" to "ContactsModule",
         "AngularLynxGeolocation" to "GeolocationModule",
+        "AngularLynxHealth" to "HealthModule",
         "AngularLynxNotifications" to "NotificationsModule",
         "AngularLynxNowPlaying" to "NowPlayingModule",
         "AngularLynxPedometer" to "PedometerModule",

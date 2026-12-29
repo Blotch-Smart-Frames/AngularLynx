@@ -130,6 +130,18 @@ describe('the options Angular CLI hands the native builder', () => {
     },
   );
 
+  it('builds an app that says what health data it reads as it would from the options angular.json sets', async () => {
+    await expectSameAppFilledIn({
+      ...NEW_APP,
+      permissions: { health: { reason: REASON, data: ['steps', 'sleep'] } },
+    });
+    // Its data is left out here, not filled in as an empty list.
+    await expectSameAppFilledIn({
+      ...NEW_APP,
+      permissions: { health: { reason: REASON } },
+    });
+  });
+
   it('builds an app that reads the photos on Android as it would from the options angular.json sets', async () => {
     await expectSameAppFilledIn({
       ...NEW_APP,

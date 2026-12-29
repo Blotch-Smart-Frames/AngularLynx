@@ -1139,6 +1139,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'health.ts',
     'photo-albums.ts',
     'websocket.ts',
     'places.ts',
@@ -1216,6 +1217,10 @@ export const routes: Routes = [
   {
     path: 'audio',
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
+  },
+  {
+    path: 'health',
+    loadComponent: () => import('./health').then((m) => m.HealthRoute),
   },
   {
     path: 'photo-albums',
@@ -2209,14 +2214,18 @@ const addAppleHome = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's Health data (`permissions.health`), so the iOS
- * build keeps the shell's module that reads it and has the HealthKit
- * entitlement, which health.yaml's "Health" line (fixtures/contacts.ts)
- * checks. Android has none. compile-features.ts builds the shells without it,
- * as most apps get them.
+ * Asks to read the person's health data (`permissions.health`), so both
+ * builds keep the shells' module that reads it. The iOS app has the HealthKit
+ * entitlement, and the Android app the permissions of Health Connect's for
+ * the `data`. health.yaml's "Health" lines (fixtures/health.ts) check both.
+ * compile-features.ts builds the shells without it too, as most apps get
+ * them, and with it but without `permissions.stepHistory`, which addMotion
+ * gives this app: the two share Android's Health Connect code.
  */
 const addHealth = (appDir: string) => {
-  step('Layer 2: ask to read Health data, so the iOS build keeps the module');
+  step(
+    'Layer 2: ask to read health data, so the native builds keep the module',
+  );
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2231,8 +2240,11 @@ const addHealth = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addHealth() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    health: 'Shows your steps in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    health: {
+      reason: 'Shows your day in the end-to-end tests',
+      data: ['steps', 'sleep', 'heartRateVariability', 'workouts'],
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

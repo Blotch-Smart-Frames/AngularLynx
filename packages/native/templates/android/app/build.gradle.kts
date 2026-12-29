@@ -259,15 +259,16 @@ dependencies {
     // angular-lynx:push-notifications
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     // /angular-lynx:push-notifications
-    // Health Connect's client library, which StepHistory reads the steps
-    // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
-    // permission with. Only an app whose angular.json sets
-    // permissions.stepHistory keeps these lines. It needs Android 8, which
-    // the manifest's uses-sdk lets the app ignore: StepHistory answers
-    // `unavailable` before it.
-    // angular-lynx:step-history
+    // Health Connect's client library, which HealthModule reads the data
+    // behind LynxHealth with, StepHistory the steps behind
+    // LynxMotion.stepsBetween(), and MainActivity asks for its permissions
+    // with. Only an app whose angular.json sets permissions.health, with some
+    // data Android has, or permissions.stepHistory keeps these lines. It
+    // needs Android 8, which the manifest's uses-sdk lets the app ignore:
+    // both answer `unavailable` before it (HealthConnect.kt).
+    // angular-lynx:health-connect
     implementation("androidx.health.connect:connect-client:1.1.0")
-    // /angular-lynx:step-history
+    // /angular-lynx:health-connect
     // The Wear OS Data Layer, which WatchAppModule talks to the app's watch
     // app with. It asks for no permission. Only an app whose angular.json sets
     // watchApp keeps these lines.

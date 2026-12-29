@@ -383,7 +383,6 @@ describe('renderEjectedProject', () => {
     }
   });
 
-  // HealthKit is iOS's alone, so Android's shell has no module.
   it('has the health module and its entitlement only when the app sets permissions.health', () => {
     const module = 'App/HealthModule.swift';
     const ejected = render('ios');
@@ -394,6 +393,21 @@ describe('renderEjectedProject', () => {
     });
     expect(withHealth.has(module)).toBe(true);
     expect(withHealth.has('Config/App.entitlements')).toBe(true);
+
+    // Android's needs the data too, whose permissions it declares.
+    const android = 'app/src/main/java/dev/angularlynx/shell/HealthModule.kt';
+    const reason = 'Shows your steps';
+    expect(render('android').has(android)).toBe(false);
+    expect(
+      render('android', undefined, { permissions: { health: reason } }).has(
+        android,
+      ),
+    ).toBe(false);
+    expect(
+      render('android', undefined, {
+        permissions: { health: { reason, data: ['steps'] } },
+      }).has(android),
+    ).toBe(true);
   });
 
   // HomeKit is iOS's alone, so Android's shell has no module.

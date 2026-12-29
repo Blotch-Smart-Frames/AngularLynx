@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type HealthOptions,
   type NativeAppOptions,
   NativeConfigError,
   type NativePluginOptions,
@@ -24,6 +25,7 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      healthConnectPermissions: [],
       photosOnAndroid: false,
       googleTasks: false,
       preciseLocation: undefined,
@@ -181,6 +183,114 @@ describe('resolveAppOptions', () => {
         defaults,
       ).permissions.motion,
     ).toBe('Why');
+  });
+
+  describe('permissions.health', () => {
+    const health = (value: unknown) =>
+      resolveAppOptions(
+        { permissions: { health: value as HealthOptions } },
+        { projectName: 'my-app' },
+      );
+
+    it('is a reason alone, which reads nothing on Android', () => {
+      for (const value of [
+        'Shows your steps',
+        { reason: 'Shows your steps' },
+      ]) {
+        const app = health(value);
+        expect(app.permissions.health).toBe('Shows your steps');
+        expect(app.healthConnectPermissions).toEqual([]);
+      }
+    });
+
+    it("declares Health Connect's permission for each kind of data", () => {
+      const app = health({
+        reason: 'Shows your day',
+        // Both the exercise sessions', and one only iOS has.
+        data: ['steps', 'exerciseTime', 'workouts', 'activityRings'],
+      });
+      expect(app.permissions.health).toBe('Shows your day');
+      expect(app.healthConnectPermissions).toEqual([
+        'android.permission.health.READ_STEPS',
+        'android.permission.health.READ_EXERCISE',
+      ]);
+    });
+
+    it('declares its history and its reads in the background only when set', () => {
+      const reason = 'Shows your sleep';
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: true,
+          background: true,
+        }).healthConnectPermissions,
+      ).toEqual([
+        'android.permission.health.READ_SLEEP',
+        'android.permission.health.READ_HEALTH_DATA_HISTORY',
+        'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+      ]);
+      expect(
+        health({ reason, data: ['sleep'], history: false, background: false })
+          .healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      // Angular CLI fills in what angular.json leaves out.
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: undefined,
+          types: undefined,
+        }).healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      expect(
+        health({ reason: undefined, data: undefined }).healthConnectPermissions,
+      ).toEqual([]);
+      // Nothing to read, and so no more of it.
+      expect(
+        health({ reason, data: ['standTime'], history: true })
+          .healthConnectPermissions,
+      ).toEqual([]);
+    });
+
+    it.each([
+      [{ data: ['steps'] }, 'permissions.health needs the reason'],
+      [{ reason: ' ', data: ['steps'] }, 'permissions.health needs the reason'],
+      [
+        { reason: 'Why', types: ['steps'] },
+        'Unknown permissions.health option "types". Supported: reason, data, history, background.',
+      ],
+      [
+        { reason: 'Why', data: [] },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: 'steps' },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: {} },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], background: {} },
+        'permissions.health.background',
+      ],
+      [
+        { reason: 'Why', data: ['step'] },
+        'Unknown permissions.health.data "step". Supported: steps, distance,',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], history: 'yes' },
+        'permissions.health.history',
+      ],
+      [
+        { reason: 'Why', background: true },
+        'permissions.health.history and permissions.health.background need permissions.health.data too',
+      ],
+    ])('rejects %j', (value, message) => {
+      expect(() => health(value)).toThrow(message);
+    });
   });
 
   it('rejects permissions.stepHistory without permissions.motion, whose module reads it', () => {

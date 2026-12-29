@@ -87,8 +87,13 @@ import {
  * `canvas-2d` keeps `motion` and `permissions.motion` without
  * `permissions.stepHistory`, an app that counts steps from now, which keeps
  * the step counter's module without its Health Connect lines
- * (`// angular-lynx:step-history`), Health Connect's client library and the
- * screen that says why the app reads the steps.
+ * (`// angular-lynx:step-history`).
+ *
+ * The E2E app sets `permissions.health` too, whose module reads Health
+ * Connect on Android with the same client library, permission screen and
+ * screen that says why the app reads it (`// angular-lynx:health-connect`).
+ * `no-canvas` keeps it, so those are compiled once without the step history,
+ * and `canvas-2d` has neither, which leaves them out.
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -109,6 +114,8 @@ export const VARIANTS: readonly {
    * `permissions.stepHistory`.
    */
   readonly stepCounter: boolean;
+  /** Whether it keeps `permissions.health`. */
+  readonly health: boolean;
   readonly plugin?: boolean;
 }[] = [
   {
@@ -126,6 +133,7 @@ export const VARIANTS: readonly {
     wifiJoin: false,
     location: false,
     stepCounter: false,
+    health: true,
     plugin: true,
   },
   {
@@ -143,6 +151,7 @@ export const VARIANTS: readonly {
     wifiJoin: true,
     location: true,
     stepCounter: true,
+    health: false,
   },
 ];
 
@@ -441,11 +450,31 @@ const PHOTO_ALBUMS_PROBES: Record<Platform, readonly string[]> = {
 };
 
 /**
- * The module that reads the Health data, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.health`. iOS's
- * alone.
+ * The module that reads the health data, which a variant keeps only with
+ * `health`. With it, on Android, go its reader and what it shares with the
+ * step history, which no variant keeps: Health Connect's client library and
+ * the screen that says why the app reads from it.
  */
-const HEALTH_PROBE = 'App/HealthModule.swift';
+const HEALTH_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [{ path: 'App/HealthModule.swift' }],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthReader.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthStore.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/HealthConnect.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/HealthConnectRationaleActivity.kt',
+    },
+    { path: 'app/build.gradle.kts', text: 'androidx.health.connect' },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'android.permission.health.',
+    },
+  ],
+};
 
 /**
  * The module that reads the Home app, which the variants build without, as
@@ -549,16 +578,13 @@ const MOTION_PROBES: Record<Platform, readonly string[]> = {
 
 /**
  * What `permissions.stepHistory` adds on Android, which the variants build
- * without (issue #1363): the Health Connect reader and the screen that says
- * why the app reads the steps. iOS reads the history with Motion & Fitness,
- * so it has nothing of its own.
+ * without (issue #1363): what reads the steps from Health Connect. What it
+ * shares with `permissions.health` is in HEALTH_PROBES. iOS reads the history
+ * with Motion & Fitness, so it has nothing of its own.
  */
 const STEP_HISTORY_PROBES: Record<Platform, readonly string[]> = {
   ios: [],
-  android: [
-    'app/src/main/java/dev/angularlynx/shell/StepHistory.kt',
-    'app/src/main/java/dev/angularlynx/shell/StepHistoryRationaleActivity.kt',
-  ],
+  android: ['app/src/main/java/dev/angularlynx/shell/StepHistory.kt'],
 };
 
 /**
@@ -632,6 +658,7 @@ export const compileFeatureVariants = async ({
       wifiJoin,
       location,
       stepCounter,
+      health,
       plugin,
     } of VARIANTS) {
       step(`The ${platform} project with ${name}`);
@@ -672,7 +699,8 @@ export const compileFeatureVariants = async ({
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, nowPlaying,
-          // health, appleHome, notifications, stepHistory, motion
+          // health (unless the variant keeps it), appleHome, notifications,
+          // stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, watchApp, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -710,7 +738,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'photos' &&
                   permission !== 'appleMusic' &&
                   permission !== 'nowPlaying' &&
-                  permission !== 'health' &&
+                  (health || permission !== 'health') &&
                   permission !== 'appleHome' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
@@ -968,10 +996,17 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${APPLE_HOME_PROBE}, though the variant builds without permissions.appleHome.`,
           );
         }
-        if (existsSync(path.join(projectDir, HEALTH_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${HEALTH_PROBE}, though the variant builds without permissions.health.`,
-          );
+        for (const file of HEALTH_PROBES[platform]) {
+          const probe = path.join(projectDir, file.path);
+          const has =
+            existsSync(probe) &&
+            (file.text === undefined ||
+              readFileSync(probe, 'utf8').includes(file.text));
+          if (has !== health) {
+            failures.push(
+              `${name}: the generated project ${health ? 'has no' : 'still has'} ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds ${health ? 'with' : 'without'} permissions.health.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {
           failures.push(

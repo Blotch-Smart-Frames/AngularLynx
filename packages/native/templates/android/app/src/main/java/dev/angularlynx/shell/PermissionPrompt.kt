@@ -143,12 +143,14 @@ class PermissionPrompt(
  * permission it doesn't hold: that they refused, or that they answered.
  *
  * The shell once kept it under [earlierKey], and also for a prompt nobody
- * answered, so what's there may be wrong. Android tells which: it would ask
- * again ([canAskAgain]) only after a refusal, so the person did refuse. When
- * it wouldn't, they either never answered or refused for good. The earlier
- * value doesn't count then, and the module asks once more: the first are
- * shown the prompt, and Android refuses for the second at once, without one,
- * which [set] keeps.
+ * answered, so what's there may be wrong. Android tells which: without the
+ * permission, it would ask again ([canAskAgain]) only once the person has
+ * refused it or turned it off in Settings, so they did decide. Its docs
+ * don't say so, but its source does, from Android 7 on. When it wouldn't,
+ * they either never answered or refused for good. The earlier value doesn't
+ * count then, and the module asks once more: the first are shown the
+ * prompt, and Android refuses for the second at once, without one, which
+ * [set] keeps.
  */
 internal class SavedAnswer(
     private val preferences: SharedPreferences,

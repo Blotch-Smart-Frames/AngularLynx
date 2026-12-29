@@ -64,7 +64,8 @@ class SavedAnswerTest {
     @Test
     fun aRefusalAnEarlierVersionKeptStillCounts() {
         preferences.values[EARLIER_KEY] = true
-        // Android says so only once the person has refused.
+        // Android says so only once the person has refused, or turned the
+        // permission off in Settings.
         canAskAgain = true
 
         assertTrue(location.get())

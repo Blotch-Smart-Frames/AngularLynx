@@ -231,6 +231,18 @@ describe('resolveAppOptions', () => {
         health({ reason, data: ['sleep'], history: false, background: false })
           .healthConnectPermissions,
       ).toEqual(['android.permission.health.READ_SLEEP']);
+      // Angular CLI fills in what angular.json leaves out.
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: undefined,
+          types: undefined,
+        }).healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      expect(
+        health({ reason: undefined, data: undefined }).healthConnectPermissions,
+      ).toEqual([]);
       // Nothing to read, and so no more of it.
       expect(
         health({ reason, data: ['standTime'], history: true })
@@ -252,6 +264,14 @@ describe('resolveAppOptions', () => {
       [
         { reason: 'Why', data: 'steps' },
         'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: {} },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], background: {} },
+        'permissions.health.background',
       ],
       [
         { reason: 'Why', data: ['step'] },

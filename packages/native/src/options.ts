@@ -1145,7 +1145,12 @@ export const resolveAppOptions = (
     health: rawHealth,
     ...otherPermissions
   } = options.permissions ?? {};
-  const healthConnectPermissions = resolveHealthConnect(rawHealth);
+  // Read from the options as given: compact() drops an empty object, so a
+  // `data` or a `history` of `{}` would read as left out rather than be
+  // rejected.
+  const healthConnectPermissions = resolveHealthConnect(
+    rawOptions.permissions?.health,
+  );
   // Its reason is checked with the others'.
   const rawPermissions: Record<string, PermissionOption | undefined> = {
     ...otherPermissions,
@@ -1871,8 +1876,9 @@ const HEALTH_DATA = Object.keys(HEALTH_CONNECT_PERMISSIONS);
 const resolveHealthConnect = (value: unknown): readonly string[] => {
   // A reason, or nothing, which the other permissions' checks cover.
   if (!isObject(value)) return [];
-  for (const key of Object.keys(value)) {
-    if (!HEALTH_OPTIONS.includes(key)) {
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !HEALTH_OPTIONS.includes(key)) {
       throw new NativeConfigError(
         `Unknown permissions.health option "${key}". Supported: ${HEALTH_OPTIONS.join(', ')}.`,
       );

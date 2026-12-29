@@ -160,7 +160,7 @@ function setCalendars(calendars: readonly FakeCalendar[]): void;
 
 Gives the person `calendars`, in place of the ones they had, for `calendars()`. Each test starts with one, "Calendar", whose id is `calendar-1`.
 
-Each has a `title`, and may have `id`, `account` and `color`. One without an `id` gets one: `calendar-1` for the first, and so on.
+Each has a `title`, and may have `id`, `account` and `color`. One without an `id` gets one: `calendar-1` for the first, and so on. An event in a calendar that isn't among them isn't read, as when the person removes a calendar.
 
 ### `setCalendarEvents()`
 

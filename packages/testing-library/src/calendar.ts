@@ -274,8 +274,13 @@ export const installCalendarModule = (threadGlobals: {
           .map((event) =>
             toSent(event, event.calendarId ?? this.calendarList[0]?.id),
           )
-          .filter(
-            (event) => !calendars || calendars.includes(event.calendarId ?? ''),
+          // A calendar the person removed took its events with it.
+          .filter((event) =>
+            this.calendarList.some(
+              ({ id }) =>
+                id === event.calendarId &&
+                (!calendars || calendars.includes(id)),
+            ),
           ),
       });
     },
@@ -430,7 +435,8 @@ export const setCalendarPermission = (
  * Gives the person `calendars`, in place of the ones they had, for
  * `LynxCalendar.calendars()`. Each test starts with one, "Calendar", whose id
  * is `calendar-1`. One without an `id` gets one, `calendar-1` for the first
- * and so on.
+ * and so on, skipping any id another calendar has. An event in a calendar
+ * that isn't among them isn't read, as when the person removes a calendar.
  *
  * @example
  * ```ts
@@ -442,11 +448,17 @@ export const setCalendarPermission = (
  * ```
  */
 export const setCalendars = (calendars: readonly FakeCalendar[]): void => {
+  const given = new Set(calendars.map(({ id }) => id));
+  let last = 0;
+  const nextCalendarId = (): string => {
+    let id: string;
+    do {
+      id = `calendar-${++last}`;
+    } while (given.has(id));
+    return id;
+  };
   fakeModule('setCalendars').module.calendarList = calendars.map(
-    (calendar, index) => ({
-      ...calendar,
-      id: calendar.id ?? `calendar-${index + 1}`,
-    }),
+    (calendar) => ({ ...calendar, id: calendar.id ?? nextCalendarId() }),
   );
 };
 

@@ -494,6 +494,10 @@ describe('LynxCalendar.events', () => {
     await expect(calendar.events({ ...range, calendars: [] })).resolves.toEqual(
       [],
     );
+    // No calendar has an empty id, so it doesn't stand for a missing one.
+    await expect(
+      calendar.events({ ...range, calendars: [''] }),
+    ).resolves.toEqual([]);
     // Without a list, every event is read.
     await expect(calendar.events(range)).resolves.toHaveLength(3);
   });

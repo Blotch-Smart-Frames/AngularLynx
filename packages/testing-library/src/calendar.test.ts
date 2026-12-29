@@ -311,14 +311,31 @@ describe("LynxCalendar's calendar access under the testing library", () => {
     expect(screen.getByText('Events: event-2 Standup')).toBeInTheDocument();
   });
 
-  it('keeps events of a person without calendars out of a read that names one', async () => {
+  it('gives a calendar an id none of the others has', async () => {
+    setCalendars([
+      { title: 'Home' },
+      { id: 'calendar-1', title: 'Work' },
+      { title: 'Family' },
+    ]);
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('List the calendars'));
+    await settle();
+    expect(
+      screen.getByText(
+        'Calendars: calendar-2 Home none, calendar-1 Work none, calendar-3 Family none',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('reads no event of a calendar the person removed, though the app names it', async () => {
+    const day = {
+      start: new Date(2026, 11, 24, 9),
+      end: new Date(2026, 11, 24, 10),
+    };
     setCalendars([]);
     setCalendarEvents([
-      {
-        title: 'Dentist',
-        start: new Date(2026, 11, 24, 9),
-        end: new Date(2026, 11, 24, 10),
-      },
+      { title: 'Dentist', ...day },
+      { title: 'Standup', ...day, calendarId: 'work' },
     ]);
     await render(DayPlanner);
     fireEvent.tap(screen.getByText('Read work'));

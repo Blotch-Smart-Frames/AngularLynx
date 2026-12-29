@@ -800,8 +800,12 @@ export class LynxCalendar {
           .filter((event) => event !== undefined)
           // The native code has done this already, unless it's from before it
           // could: it then reads every calendar, and an event from one the
-          // person left out must not reach the app.
-          .filter((event) => !wanted || wanted.has(event.calendarId ?? ''))
+          // person left out must not reach the app. Nor must one that doesn't
+          // say which it's from.
+          .filter(
+            ({ calendarId }) =>
+              !wanted || (calendarId !== undefined && wanted.has(calendarId)),
+          )
       : [];
     return events.sort((a, b) => a.start.getTime() - b.start.getTime());
   }

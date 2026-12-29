@@ -119,14 +119,28 @@ export const installNowPlayingModule = (threadGlobals: {
   };
 };
 
+/** The part of the testing library's environment this reads. */
+type TestingEnvironment = {
+  readonly backgroundThread: {
+    readonly globalThis: {
+      readonly NativeModules?: Readonly<
+        Record<string, FakeNowPlayingModule | undefined>
+      >;
+    };
+  };
+};
+
 /**
  * The fake module, read through the environment rather than kept here:
  * under `ng test`, the setup file and the specs can load different copies of
  * this file.
  */
 const fakeModule = (name: string): FakeNowPlayingModule => {
-  const module = (globalThis as any).lynxTestingEnv?.backgroundThread.globalThis
-    .NativeModules?.[MODULE] as FakeNowPlayingModule | undefined;
+  const { lynxTestingEnv } = globalThis as unknown as {
+    lynxTestingEnv?: TestingEnvironment;
+  };
+  const module =
+    lynxTestingEnv?.backgroundThread.globalThis.NativeModules?.[MODULE];
   if (!module) {
     throw new Error(
       `${name}() needs the testing library's environment, which its setup file installs.`,

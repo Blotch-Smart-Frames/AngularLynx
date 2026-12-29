@@ -130,14 +130,15 @@ describe('LynxNowPlaying in specs', () => {
 });
 
 describe('without the setup file', () => {
-  const environment = (globalThis as any).lynxTestingEnv;
+  const globals = globalThis as { lynxTestingEnv?: unknown };
+  const environment = globals.lynxTestingEnv;
 
   afterEach(() => {
-    (globalThis as any).lynxTestingEnv = environment;
+    globals.lynxTestingEnv = environment;
   });
 
   it('says what the helpers need', () => {
-    (globalThis as any).lynxTestingEnv = undefined;
+    globals.lynxTestingEnv = undefined;
     for (const [name, call] of Object.entries({
       setNowPlayingItem: () => setNowPlayingItem(null),
       setNowPlayingPermission: () => setNowPlayingPermission('denied'),

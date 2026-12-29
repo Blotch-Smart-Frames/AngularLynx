@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.ContactsContract.CommonDataKinds.Email
+import android.provider.ContactsContract.CommonDataKinds.Event
 import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.provider.ContactsContract.CommonDataKinds.StructuredPostal
 import androidx.core.content.ContextCompat
@@ -21,6 +22,8 @@ import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
 import com.lynx.react.bridge.ReadableType
+import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.concurrent.Executors
 
 /**
@@ -169,7 +172,11 @@ class ContactPickerModule(context: Context, param: Any?) : LynxModule(context, p
         val phones = mutableListOf<String>()
         val emails = mutableListOf<String>()
         val postalAddresses = mutableListOf<String>()
+        var birthday: Birthday? = null
     }
+
+    /** A birthday, whose [year] is null when the person saved none. */
+    data class Birthday(val month: Int, val day: Int, val year: Int?)
 
     companion object {
         /** The name the runtime calls it by, and MainActivity registers it with. */
@@ -211,8 +218,48 @@ class ContactPickerModule(context: Context, param: Any?) : LynxModule(context, p
             if ("postalAddresses" in fields) {
                 read(StructuredPostal.CONTENT_URI, StructuredPostal.FORMATTED_ADDRESS) { it.postalAddresses }
             }
+            if ("birthday" in fields) readBirthdays(resolver, details)
             return details
         }
+
+        /** Every contact's birthday, into [details]. Birthdays have no URI of their own. */
+        private fun readBirthdays(resolver: ContentResolver, details: MutableMap<Long, Details>) {
+            resolver.query(
+                ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.Data.CONTACT_ID, Event.START_DATE),
+                "${ContactsContract.Data.MIMETYPE} = ? AND ${Event.TYPE} = ${Event.TYPE_BIRTHDAY}",
+                arrayOf(Event.CONTENT_ITEM_TYPE),
+                "${ContactsContract.Data.IS_SUPER_PRIMARY} DESC, ${ContactsContract.Data.IS_PRIMARY} DESC",
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val birthday = parseBirthday(cursor.getString(1).orEmpty()) ?: continue
+                    val found = details.getOrPut(cursor.getLong(0)) { Details() }
+                    // A contact joined from two accounts can have it twice.
+                    if (found.birthday == null) found.birthday = birthday
+                }
+            }
+        }
+
+        private val BIRTHDAY = Regex("""^(\d{4}|-)-?(\d{2})-?(\d{2})(?:T.*)?$""")
+
+        /**
+         * The birthday in [text], or null for one that can't be read. Android
+         * keeps what each account wrote: `1990-05-17`, `19900517`, a time
+         * after either, or `--05-17` without a year, for which some write the
+         * year 0000 or 1604.
+         */
+        fun parseBirthday(text: String): Birthday? {
+            val (year, month, day) = BIRTHDAY.find(text.trim())?.destructured ?: return null
+            return Birthday(month.toInt(), day.toInt(), year.toIntOrNull()?.takeIf { it != 0 && it != 1604 })
+                .takeIf { it.month in 1..12 && it.day in 1..daysIn(it.month, it.year) }
+        }
+
+        /**
+         * How many days [month] has in [year], or in a leap year for a
+         * birthday without one, which can be on February 29.
+         */
+        private fun daysIn(month: Int, year: Int?): Int =
+            GregorianCalendar(year ?: 2000, month - 1, 1).getActualMaximum(Calendar.DAY_OF_MONTH)
 
         /** A contact as the runtime takes it. */
         fun contact(
@@ -221,12 +268,23 @@ class ContactPickerModule(context: Context, param: Any?) : LynxModule(context, p
             phones: List<String> = emptyList(),
             emails: List<String> = emptyList(),
             postalAddresses: List<String> = emptyList(),
+            birthday: Birthday? = null,
         ) = JavaOnlyMap().apply {
             putString("id", id)
             putString("name", name)
             putArray("phones", JavaOnlyArray().apply { phones.forEach { pushString(it) } })
             putArray("emails", JavaOnlyArray().apply { emails.forEach { pushString(it) } })
             putArray("postalAddresses", JavaOnlyArray().apply { postalAddresses.forEach { pushString(it) } })
+            birthday?.let {
+                putMap(
+                    "birthday",
+                    JavaOnlyMap().apply {
+                        putInt("month", it.month)
+                        putInt("day", it.day)
+                        it.year?.let { year -> putInt("year", year) }
+                    },
+                )
+            }
         }
     }
 }

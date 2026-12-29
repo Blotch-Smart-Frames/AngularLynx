@@ -138,8 +138,8 @@ appId: ${APP_ID}
     timeout: 20000
     label: Wait for LynxContacts.getAll() to answer
 - assertVisible:
-    text: 'Contacts: [1-9]\d* read, (granted|limited)'
-    label: 'getAll() read the sample contacts (on failure the "Contacts:" line in the screenshot says why)'
+    text: 'Contacts: [1-9]\d* read, (granted|limited), Kate \d+/\d+'
+    label: 'getAll() read the sample contacts, and Kate Bell''s birthday (on failure the "Contacts:" line in the screenshot says why)'
 - takeScreenshot: contacts
 # With READ_CONTACTS granted, Android's picker reads the picked contact's
 # numbers and addresses too, through the module that reads the address book.

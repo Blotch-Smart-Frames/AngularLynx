@@ -123,9 +123,13 @@ export class ContactsRoute {
 
   readAll(): void {
     this.contacts.set('…');
-    this.#contacts.getAll().then(
-      (all) =>
-        this.contacts.set(`${all.length} read, ${this.#contacts.permission()}`),
+    this.#contacts.getAll({ fields: ['birthday'] }).then(
+      (all) => {
+        const birthday = all.find(({ name }) => name === 'Kate Bell')?.birthday;
+        this.contacts.set(
+          `${all.length} read, ${this.#contacts.permission()}, Kate ${birthday ? `${birthday.month}/${birthday.day}` : 'without a birthday'}`,
+        );
+      },
       (error: unknown) => this.#failed(error),
     );
   }

@@ -25,6 +25,19 @@ const CONTACT_PICKER_MODULE = 'AngularLynxContactPicker';
  */
 const CONTACTS_MODULE = 'AngularLynxContacts';
 
+/**
+ * A contact's birthday. It isn't a `Date`, as many are saved without a year,
+ * and one is a day wherever the phone is.
+ */
+export type ContactBirthday = {
+  /** From 1, for January, to 12: one more than `Date`'s `getMonth()`. */
+  readonly month: number;
+  /** The day of the month, from 1. */
+  readonly day: number;
+  /** The year they were born, when the person saved one. */
+  readonly year?: number;
+};
+
 /** A person from the address book. */
 export type Contact = {
   /**
@@ -49,10 +62,16 @@ export type Contact = {
    * when its `fields` ask for `postalAddresses`.
    */
   readonly postalAddresses: readonly string[];
+  /**
+   * Their birthday, for a contact that has one. Only
+   * {@link LynxContacts.getAll} reads it, when its `fields` ask for
+   * `birthday`.
+   */
+  readonly birthday?: ContactBirthday;
 };
 
 /** A field of {@link Contact} that {@link LynxContacts.getAll} can read. */
-export type ContactField = 'phones' | 'emails' | 'postalAddresses';
+export type ContactField = 'phones' | 'emails' | 'postalAddresses' | 'birthday';
 
 /**
  * What the person picks in {@link LynxContacts.pick}'s picker:
@@ -78,7 +97,7 @@ export type PickContactOptions = {
 export type GetContactsOptions = {
   /**
    * The fields to read besides the id and the name. The others come back
-   * empty. Reading fewer is faster, and keeps less of the person's data in
+   * empty, or without a `birthday`. Reading fewer is faster, and keeps less of the person's data in
    * the app. Defaults to `['phones', 'emails']`.
    */
   readonly fields?: readonly ContactField[];
@@ -168,6 +187,7 @@ const FIELDS: ReadonlySet<string> = new Set<ContactField>([
   'phones',
   'emails',
   'postalAddresses',
+  'birthday',
 ]);
 
 const DEFAULT_FIELDS: readonly ContactField[] = ['phones', 'emails'];
@@ -208,17 +228,36 @@ const strings = (value: unknown): readonly string[] =>
     : [];
 
 /**
+ * A birthday the shells sent, or undefined for a contact without one, or for
+ * one that's no day of the year.
+ */
+const toBirthday = (value: unknown): ContactBirthday | undefined => {
+  const { month, day, year } = (value ?? {}) as Record<string, unknown>;
+  const within = (part: unknown, last: number): part is number =>
+    Number.isInteger(part) && (part as number) >= 1 && (part as number) <= last;
+  if (!within(month, 12)) return undefined;
+  const known = within(year, 9999) ? year : undefined;
+  // Day 0 of the next month is this one's last. Without a year, a leap one,
+  // as the birthday can be on February 29.
+  const last = new Date(Date.UTC(known ?? 2000, month, 0)).getUTCDate();
+  if (!within(day, last)) return undefined;
+  return { month, day, ...(known !== undefined && { year: known }) };
+};
+
+/**
  * A contact as the shells or the browser describe it, in the shape the app
  * gets, so a missing or mistyped field can't reach the app's code.
  */
 const toContact = (value: unknown): Contact => {
   const raw = value as Record<string, unknown>;
+  const birthday = toBirthday(raw['birthday']);
   return {
     id: typeof raw['id'] === 'string' ? raw['id'] : '',
     name: typeof raw['name'] === 'string' ? raw['name'] : '',
     phones: strings(raw['phones']),
     emails: strings(raw['emails']),
     postalAddresses: strings(raw['postalAddresses']),
+    ...(birthday && { birthday }),
   };
 };
 
@@ -544,7 +583,7 @@ export class LynxContacts {
     for (const field of fields) {
       if (!FIELDS.has(field)) {
         throw new TypeError(
-          `${String(field)} isn't a contact field: use phones, emails or postalAddresses.`,
+          `${String(field)} isn't a contact field: use phones, emails, postalAddresses or birthday.`,
         );
       }
     }

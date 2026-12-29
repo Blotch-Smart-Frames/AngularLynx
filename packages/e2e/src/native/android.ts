@@ -240,7 +240,7 @@ const SAMPLE_CONTACT_SOURCE = 'angular-lynx-e2e';
 
 /**
  * Adds the iOS Simulator's sample contact Kate Bell, with her two numbers, an
- * email and an address, to the emulator's address book, which starts empty,
+ * email, an address and a birthday, to the emulator's address book, which starts empty,
  * for contacts.yaml to pick. A local contact (no account), as one added on
  * the phone is. The shell user may write contacts through the provider once
  * the emulator's user is unlocked, as CI's always is.
@@ -312,6 +312,8 @@ const addSampleContact = async (
       "'165 Davis Street, Hillsborough, CA 94010'",
       'data2:i:2',
     ],
+    // A birthday (3) without a year, as Android's contacts app writes one.
+    ['vnd.android.cursor.item/contact_event', '--01-20', 'data2:i:3'],
   ];
   for (const [mimetype, value, ...more] of rows) {
     await adb([

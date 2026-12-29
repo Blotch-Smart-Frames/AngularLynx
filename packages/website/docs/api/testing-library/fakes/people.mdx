@@ -17,7 +17,7 @@ await waitForUpdate();
 expect(screen.getByText('Inviting Ada at +1 555 0100')).toBeInTheDocument();
 ```
 
-A **`FakeContact`** is a `name`, with any of `id`, `phones`, `emails` and `postalAddresses`.
+A **`FakeContact`** is a `name`, with any of `id`, `phones`, `emails`, `postalAddresses` and `birthday`, which only `getAll()` reads.
 
 ### `answerContactPicker()`
 

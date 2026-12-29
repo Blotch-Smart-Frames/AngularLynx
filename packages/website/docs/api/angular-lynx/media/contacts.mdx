@@ -94,7 +94,7 @@ async findFriends() {
 
 `getAll()` asks the person first if they haven't been asked. It resolves with the contacts sorted by name, as the phone sorts them.
 
-`fields` says which lists to read besides the id and the name: `phones`, `emails` or `postalAddresses`, with `phones` and `emails` by default. The others come back empty, so reading fewer is faster and keeps less of the person's data in the app.
+`fields` says what to read besides the id and the name: `phones`, `emails`, `postalAddresses` or `birthday`, with `phones` and `emails` by default. The other lists come back empty, and `birthday` is left out, so reading fewer is faster and keeps less of the person's data in the app.
 
 ### Tell the person first
 
@@ -117,7 +117,7 @@ Opens the system's contact picker and resolves with what the person picks (see t
 ### `getAll()`
 
 ```typescript
-getAll(options?: { fields?: readonly ('phones' | 'emails' | 'postalAddresses')[] }): Promise<readonly Contact[]>;
+getAll(options?: { fields?: readonly ('phones' | 'emails' | 'postalAddresses' | 'birthday')[] }): Promise<readonly Contact[]>;
 ```
 
 Reads every contact the app may, asking first if the person hasn't been asked. Rejects with a `ContactsError`: `permission-denied` when the person refuses, `unavailable` without `permissions.contacts` (and in Lynx Explorer and the web preview), `busy` while Android shows another permission prompt. Throws a `TypeError` for another field.
@@ -155,6 +155,11 @@ type Contact = {
   readonly phones: readonly string[];
   readonly emails: readonly string[];
   readonly postalAddresses: readonly string[];
+  readonly birthday?: {
+    readonly month: number;
+    readonly day: number;
+    readonly year?: number;
+  };
 };
 ```
 
@@ -162,6 +167,7 @@ type Contact = {
 - **`name`**: as the phone shows it, or the company's name for a company.
 - **`phones`**, **`emails`**: as the person typed them.
 - **`postalAddresses`**: each formatted as the phone shows it, its lines separated by `\n`.
+- **`birthday`**: only from `getAll()`, for a contact that has one. `month` goes from 1 to 12, so it's one more than a `Date`'s `getMonth()`. Many people save a birthday without the year, so `year` can be missing.
 
 ### `ContactsError`
 

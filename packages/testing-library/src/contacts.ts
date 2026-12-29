@@ -1,5 +1,6 @@
 import type {
   Contact,
+  ContactBirthday,
   ContactSelection,
   ContactsPermission,
 } from '@blotch/angular-lynx';
@@ -25,6 +26,7 @@ export type FakeContact = {
   readonly phones?: readonly string[];
   readonly emails?: readonly string[];
   readonly postalAddresses?: readonly string[];
+  readonly birthday?: ContactBirthday;
 };
 
 /** What {@link addContact} takes. */
@@ -215,6 +217,7 @@ export const installContactsModule = (threadGlobals: {
             postalAddresses: fields.has('postalAddresses')
               ? contact.postalAddresses
               : [],
+            ...(fields.has('birthday') && { birthday: contact.birthday }),
           }))
           // As the phones sort them, by name.
           .sort((a, b) => a.name.localeCompare(b.name)),
@@ -298,7 +301,11 @@ export const addContact = (
   options: AddContactOptions = {},
 ): Contact => {
   const { state } = fakeState('addContact');
-  const added = full(contact, `contact-${++state.ids}`);
+  const added = {
+    ...full(contact, `contact-${++state.ids}`),
+    // The pickers don't give it, so full() leaves it out.
+    ...(contact.birthday && { birthday: contact.birthday }),
+  };
   state.contacts.push({ contact: added, shared: options.shared ?? false });
   return added;
 };

@@ -489,6 +489,7 @@ export type { PushMessage } from './lib/push-notifications';
 export { ContactsError, LynxContacts } from './lib/contacts';
 export type {
   Contact,
+  ContactBirthday,
   ContactField,
   ContactSelection,
   ContactsErrorCode,

@@ -13,10 +13,11 @@ import Lynx
 ///   `undetermined`, without asking.
 /// - `requestPermission` shows iOS's prompt, if the person hasn't been
 ///   asked, and calls back `{ permission }` once they answer.
-/// - `getAll` takes `{ fields }` (`phones`, `emails`, `postalAddresses`),
-///   asks first if it needs to, and calls back `{ permission, contacts }`,
-///   each contact `{ id, name, phones, emails, postalAddresses }` with only
-///   the lists of `fields` filled, sorted as the Contacts app sorts them; or
+/// - `getAll` takes `{ fields }` (`phones`, `emails`, `postalAddresses`,
+///   `birthday`), asks first if it needs to, and calls back
+///   `{ permission, contacts }`, each contact `{ id, name, phones, emails,
+///   postalAddresses, birthday? }` with only the lists of `fields` filled, and
+///   the birthday as `{ month, day, year? }`, sorted as the Contacts app sorts them; or
 ///   `{ error: "permission-denied" }`.
 ///
 /// App Store Connect flags an app whose code uses `CNContactStore` without
@@ -120,6 +121,7 @@ final class ContactsModule: NSObject, LynxModule {
     if fields.contains("postalAddresses") {
       keys.append(CNContactPostalAddressesKey as CNKeyDescriptor)
     }
+    if fields.contains("birthday") { keys.append(CNContactBirthdayKey as CNKeyDescriptor) }
     let request = CNContactFetchRequest(keysToFetch: keys)
     request.sortOrder = .userDefault
     // A contact linked across accounts (iCloud and Google, say) is one

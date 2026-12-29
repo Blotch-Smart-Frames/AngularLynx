@@ -1,4 +1,8 @@
-import { PERMISSION_MAP } from './permissions.ts';
+import {
+  HEALTH_CONNECT_PERMISSIONS,
+  type HealthData,
+  PERMISSION_MAP,
+} from './permissions.ts';
 
 /**
  * The app identity and native settings a project declares in angular.json, as
@@ -538,16 +542,49 @@ export type PermissionOption =
   | { readonly reason: string; readonly required?: boolean };
 
 /**
+ * `permissions.health` with what the app reads, which Android needs: Health
+ * Connect has a permission for each kind of data, the app declares each one
+ * in its manifest, and Google Play has it justify each one it declares. So
+ * the app names them, rather than getting them all. iOS has one entitlement
+ * for all of them, and its reason alone.
+ */
+export type HealthOptions = {
+  /** Why the app reads the data: iOS's sheet shows it, and Android's screen. */
+  readonly reason: string;
+  /**
+   * What the app reads on Android, by the names `LynxHealth` takes. Without
+   * it, the Android app has no health module, and `LynxHealth` is
+   * `unsupported` there. Android has no `activityRings`, `standTime` or
+   * `timeInDaylight`, so those declare nothing. iOS doesn't need it.
+   */
+  readonly data?: readonly HealthData[];
+  /**
+   * Whether the Android app asks to read data from more than 30 days before
+   * the person first allowed it to read any. Off by default. iOS reads it
+   * without asking.
+   */
+  readonly history?: boolean;
+  /**
+   * Whether the Android app asks to read while it's in the background, as
+   * `provideBackgroundRefresh()` does. Off by default. iOS reads there
+   * without asking, while the phone is unlocked.
+   */
+  readonly background?: boolean;
+};
+
+/**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
- * {@link PermissionOption}), and `preciseLocation`'s reasons for asking iOS
+ * {@link PermissionOption}), `health`'s with what the app reads (see
+ * {@link HealthOptions}), and `preciseLocation`'s reasons for asking iOS
  * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Permission, PermissionOption>
+  Record<Exclude<Permission, 'health'>, PermissionOption>
 > & {
+  readonly health?: string | HealthOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -874,6 +911,11 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * The Health Connect permissions `permissions.health` declares on Android.
+   * None leaves Android's health module out.
+   */
+  readonly healthConnectPermissions: readonly string[];
+  /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
    * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
@@ -1098,8 +1140,19 @@ export const resolveAppOptions = (
     );
   }
 
-  const { preciseLocation: rawPreciseLocation, ...rawPermissions } =
-    options.permissions ?? {};
+  const {
+    preciseLocation: rawPreciseLocation,
+    health: rawHealth,
+    ...otherPermissions
+  } = options.permissions ?? {};
+  const healthConnectPermissions = resolveHealthConnect(rawHealth);
+  // Its reason is checked with the others'.
+  const rawPermissions: Record<string, PermissionOption | undefined> = {
+    ...otherPermissions,
+    ...(rawHealth !== undefined && {
+      health: isObject(rawHealth) ? rawHealth.reason : rawHealth,
+    }),
+  };
   const permissions: Partial<Record<Permission, string>> = {};
   const requiredHardware: Permission[] = [];
   for (const [name, option] of Object.entries(rawPermissions)) {
@@ -1109,10 +1162,9 @@ export const resolveAppOptions = (
       );
     }
     const permission = name as Permission;
-    const { reason, required } =
-      option !== null && typeof option === 'object'
-        ? option
-        : { reason: option, required: false };
+    const { reason, required } = isObject(option)
+      ? option
+      : { reason: option, required: false };
     if (typeof reason !== 'string' || !reason.trim()) {
       throw new NativeConfigError(
         `permissions.${permission} needs the reason shown to the user, e.g. "Scan receipts".`,
@@ -1467,6 +1519,7 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    healthConnectPermissions,
     preciseLocation,
     filePicker,
     fileSharing,
@@ -1797,6 +1850,73 @@ const resolvePushNotifications = (
     ios: { environment: environment as ApnsEnvironment },
     android: { googleServicesFile },
   };
+};
+
+/**
+ * Whether an option was given as an object rather than a plain value.
+ */
+const isObject = <T>(value: T): value is Extract<T, object> =>
+  typeof value === 'object' && value !== null;
+
+const HEALTH_OPTIONS = ['reason', 'data', 'history', 'background'];
+
+const HEALTH_DATA = Object.keys(HEALTH_CONNECT_PERMISSIONS);
+
+/**
+ * The Health Connect permissions the app declares for `permissions.health`:
+ * one for each kind of data it names, and one each for `history` and
+ * `background`. None for the reason alone, or when Android has none of the
+ * data.
+ */
+const resolveHealthConnect = (value: unknown): readonly string[] => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return [];
+  for (const key of Object.keys(value)) {
+    if (!HEALTH_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health option "${key}". Supported: ${HEALTH_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  const { data, history, background } = value as Readonly<
+    Record<string, unknown>
+  >;
+  const extras = [
+    resolveSwitch(
+      'permissions.health.history',
+      history,
+      'to read data from more than 30 days before the person allowed it on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_HISTORY',
+    resolveSwitch(
+      'permissions.health.background',
+      background,
+      'to read in the background on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+  ].filter((permission) => permission !== false);
+  if (data === undefined) {
+    if (extras.length > 0) {
+      throw new NativeConfigError(
+        'permissions.health.history and permissions.health.background need permissions.health.data too: they widen what the app reads on Android, which that names, e.g. "data": ["steps", "sleep"].',
+      );
+    }
+    return [];
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new NativeConfigError(
+      'permissions.health.data must list what the app reads on Android, e.g. ["steps", "sleep"].',
+    );
+  }
+  const permissions = (data as unknown[]).map((name) => {
+    if (!HEALTH_DATA.includes(name as string)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health.data ${JSON.stringify(name)}. Supported: ${HEALTH_DATA.join(', ')}.`,
+      );
+    }
+    return HEALTH_CONNECT_PERMISSIONS[name as HealthData];
+  });
+  // `exerciseTime` and `workouts` are both the exercise sessions'.
+  const reads = [...new Set(permissions)].filter((name) => name !== undefined);
+  return reads.length > 0 ? [...reads, ...extras] : [];
 };
 
 /**

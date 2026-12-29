@@ -104,6 +104,26 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.health`, with the `data` that Android needs beside a reason. */
+const HEALTH: Setting = {
+  ...permission('health', ''),
+  add: '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }',
+};
+
+/**
+ * The `data` of an app that has {@link HEALTH}: one without that hears about
+ * it already.
+ */
+const HEALTH_DATA: Setting = {
+  name: 'permissions.health.data',
+  add: HEALTH.add,
+  on: (options) => {
+    if (!HEALTH.on(options)) return true;
+    const { health } = options['permissions'] as BuildOptions;
+    return isRecord(health) && health['data'] !== undefined;
+  },
+};
+
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
  */
@@ -328,8 +348,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxHealth',
-    needs: [permission('health', 'Shows your steps and your sleep')],
-    platforms: ['ios'],
+    needs: [HEALTH],
+    effect: 'permission() is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxHealth',
+    needs: [HEALTH_DATA],
+    platforms: ['android'],
     effect: 'permission() is unsupported and its reads reject with unavailable',
   },
   {

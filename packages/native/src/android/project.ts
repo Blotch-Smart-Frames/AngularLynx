@@ -95,7 +95,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * one with `backgroundRecording`, the contacts reading module only in one with
  * `permissions.contacts`, the motion module only in one with `motion` (its
  * step counter only in one with `permissions.motion`, and Health Connect's
- * step history only in one with `permissions.stepHistory`), the audio
+ * step history only in one with `permissions.stepHistory`), the health module
+ * only in one with `permissions.health` that names data Android has, the audio
  * player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
@@ -148,7 +149,11 @@ export const androidGenerator: PlatformGenerator = {
       'push-notifications',
       pushNotificationsEntries(app),
     );
-    manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'health-connect',
+      healthConnectEntries(app),
+    );
     manifest = replaceMarker(
       manifest,
       'web-credentials',
@@ -278,13 +283,13 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
 
-    // Why the app reads the steps, which the screen Health Connect opens
-    // shows. leaveOut deletes the file without it.
-    const stepHistory = app.permissions.stepHistory;
-    if (stepHistory) {
+    // Why the app reads from Health Connect, which the screen Health Connect
+    // opens shows. leaveOut deletes the file without a reason.
+    const reasons = healthConnectReasons(app);
+    if (reasons.length > 0) {
       writeFileSync(
-        path.join(dir, STEP_HISTORY_STRINGS),
-        stepHistoryStringsXml(stepHistory),
+        path.join(dir, HEALTH_CONNECT_STRINGS),
+        healthConnectStringsXml(reasons),
       );
     }
   },
@@ -589,29 +594,44 @@ export const androidGenerator: PlatformGenerator = {
         'pedometer',
       );
     }
-    // Reading the step history from Health Connect is only for an app that
-    // says why (`permissions.stepHistory`, which also declares READ_STEPS,
-    // and in configure the screen that shows the reason): the reader, that
-    // screen, its reason, Health Connect's client library and the lines
-    // that use them (`// angular-lynx:step-history`). Google Play reviews
-    // an app that declares READ_STEPS, and the library would bring Health
-    // Connect's service into every app. The pedometer module then answers
-    // stepsBetween() with `unavailable` (`// angular-lynx:no-step-history`
-    // is what an app with it loses). It needs `permissions.motion`, so the
-    // module is there whenever it is.
+    // What reads Health Connect at all, for the step history and for
+    // LynxHealth: its client library, the launcher of its permission screen,
+    // and the screen that says why, with its reasons. Neither needs them
+    // twice, and an app with neither gets none of them: Google Play reviews
+    // an app that declares a permission of Health Connect's, and the library
+    // would bring Health Connect's service into every app.
+    if (healthConnectReasons(app).length === 0) {
+      removeTemplateFiles(dir, ANDROID_HEALTH_CONNECT_SOURCES);
+      for (const file of ANDROID_HEALTH_CONNECT_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'health-connect');
+      }
+    }
+    // LynxHealth's module, with the lines in MainActivity that register it
+    // (`// angular-lynx:health`), is only for an app that names some data
+    // Android has (`permissions.health.data`).
+    if (app.healthConnectPermissions.length === 0) {
+      removeTemplateFiles(dir, ANDROID_HEALTH_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'health',
+      );
+    }
+    // The step history's reader is only for an app that says why it reads
+    // the steps (`permissions.stepHistory`, which also declares READ_STEPS).
+    // Without it the pedometer module answers stepsBetween() with
+    // `unavailable` (`// angular-lynx:no-step-history` is what an app with it
+    // loses). It needs `permissions.motion`, so the module is there whenever
+    // it is.
     if (app.permissions.stepHistory) {
       removeMarkedLines(
         path.join(dir, ANDROID_PEDOMETER_SOURCE),
         'no-step-history',
       );
     } else {
-      removeTemplateFiles(dir, ANDROID_STEP_HISTORY_SOURCES);
-      for (const file of ANDROID_STEP_HISTORY_MARKED) {
-        // The pedometer module is gone already without `permissions.motion`.
-        if (existsSync(path.join(dir, file))) {
-          removeMarkedLines(path.join(dir, file), 'step-history');
-        }
-      }
+      removeTemplateFiles(dir, [ANDROID_STEP_HISTORY_SOURCE]);
+      // The pedometer module is gone already without `permissions.motion`.
+      const pedometer = path.join(dir, ANDROID_PEDOMETER_SOURCE);
+      if (existsSync(pedometer)) removeMarkedLines(pedometer, 'step-history');
     }
     // As on iOS, LynxImagePicker's camera is only for an app that says why
     // it uses the camera (`permissions.camera`, which also declares CAMERA):
@@ -911,41 +931,71 @@ export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
 export const ANDROID_PEDOMETER_SOURCE = `${SHELL_SOURCES}/PedometerModule.kt`;
 
 /**
- * What reads `LynxMotion.stepsBetween()`'s steps from Health Connect, the
- * screen Health Connect opens to show why, and the reason that screen shows,
- * which only `permissions.stepHistory` keeps.
+ * What reads `LynxMotion.stepsBetween()`'s steps from Health Connect, which
+ * only `permissions.stepHistory` keeps.
  */
-export const ANDROID_STEP_HISTORY_SOURCES = [
-  `${SHELL_SOURCES}/StepHistory.kt`,
-  `${SHELL_SOURCES}/StepHistoryRationaleActivity.kt`,
-  'app/src/main/res/values/step_history.xml',
+export const ANDROID_STEP_HISTORY_SOURCE = `${SHELL_SOURCES}/StepHistory.kt`;
+
+/**
+ * The module behind `LynxHealth`, and what it reads Health Connect with,
+ * which only `permissions.health` with some data Android has keeps.
+ */
+export const ANDROID_HEALTH_SOURCES = [
+  `${SHELL_SOURCES}/HealthModule.kt`,
+  `${SHELL_SOURCES}/HealthReader.kt`,
+  `${SHELL_SOURCES}/HealthStore.kt`,
+] as const;
+
+/** The reasons HealthConnectRationaleActivity shows. */
+const HEALTH_CONNECT_STRINGS = `${RESOURCES}/values/health_connect.xml`;
+
+/**
+ * What `permissions.stepHistory` and `permissions.health` share: whether the
+ * phone has Health Connect, the screen Health Connect opens to show why the
+ * app reads from it, and the reasons that screen shows.
+ */
+export const ANDROID_HEALTH_CONNECT_SOURCES = [
+  `${SHELL_SOURCES}/HealthConnect.kt`,
+  `${SHELL_SOURCES}/HealthConnectRationaleActivity.kt`,
+  HEALTH_CONNECT_STRINGS,
 ] as const;
 
 /**
- * The files with lines for the step history, between
- * `// angular-lynx:step-history` markers: the pedometer module reads it,
- * MainActivity asks for Health Connect's permission, and
- * app/build.gradle.kts adds Health Connect's client library.
+ * The files with lines for either, between `// angular-lynx:health-connect`
+ * markers: MainActivity asks for Health Connect's permissions, and
+ * app/build.gradle.kts adds its client library.
  */
-const ANDROID_STEP_HISTORY_MARKED = [
-  ANDROID_PEDOMETER_SOURCE,
+const ANDROID_HEALTH_CONNECT_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
 
-/** `permissions.stepHistory`, which StepHistoryRationaleActivity shows. */
-const STEP_HISTORY_STRINGS = `${RESOURCES}/values/step_history.xml`;
+/**
+ * Why the app reads from Health Connect: `permissions.health`'s reason, when
+ * it names some data Android has, and `permissions.stepHistory`'s. None for
+ * an app that doesn't. The same words for both are one reason.
+ */
+const healthConnectReasons = (app: ResolvedApp): readonly string[] => [
+  ...new Set(
+    [
+      app.healthConnectPermissions.length > 0
+        ? app.permissions.health
+        : undefined,
+      app.permissions.stepHistory,
+    ].filter((reason) => reason !== undefined),
+  ),
+];
 
 /**
- * res/values/step_history.xml: why the app reads the person's steps from
- * Health Connect, angular.json's `permissions.stepHistory`.
+ * res/values/health_connect.xml: why the app reads from Health Connect,
+ * which HealthConnectRationaleActivity shows, a paragraph for each reason.
  */
-export const stepHistoryStringsXml = (reason: string): string =>
+export const healthConnectStringsXml = (reasons: readonly string[]): string =>
   [
     '<?xml version="1.0" encoding="utf-8"?>',
-    "<!-- Written from angular.json's permissions.stepHistory on every build. -->",
+    "<!-- Written from angular.json's permissions.health and permissions.stepHistory on every build. -->",
     '<resources>',
-    `    <string name="angular_lynx_step_history_reason" formatted="false">${stringResource(reason)}</string>`,
+    `    <string name="angular_lynx_health_connect_reason" formatted="false">${reasons.map(stringResource).join('\\n\\n')}</string>`,
     '</resources>',
     '',
   ].join('\n');
@@ -954,40 +1004,41 @@ export const stepHistoryStringsXml = (reason: string): string =>
 const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';
 
 /**
- * `permissions.stepHistory`: Health Connect's client library asks for
- * Android 8 (API 26), above the app's minSdk. StepHistory checks the version
- * before it calls it, so the app still installs on Android 7.
+ * Health Connect's client library asks for Android 8 (API 26), above the
+ * app's minSdk. HealthConnect.kt checks the version before anything calls it,
+ * so the app still installs on Android 7.
  */
 export const usesSdkEntries = (app: ResolvedApp): string =>
-  app.permissions.stepHistory
+  healthConnectReasons(app).length > 0
     ? '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />'
     : '';
 
 /**
- * `permissions.stepHistory`: the screen Health Connect opens to say why the
- * app reads the steps (StepHistoryRationaleActivity.kt). Health Connect
- * doesn't ask for its permissions for an app without one. Android 13 and
+ * `permissions.health` and `permissions.stepHistory`: the screen Health
+ * Connect opens to say why the app reads from it
+ * (HealthConnectRationaleActivity.kt), one for both. Health Connect doesn't
+ * ask for its permissions for an app without one. Android 13 and
  * earlier, where Health Connect is an app of its own, open it with
  * `ACTION_SHOW_PERMISSIONS_RATIONALE`; Android 14 and later with
  * `VIEW_PERMISSION_USAGE`, through an alias only the system may start
  * (`START_VIEW_PERMISSION_USAGE`). Both are exported, since Health Connect
  * starts them.
  */
-export const stepHistoryEntries = (app: ResolvedApp): string =>
-  app.permissions.stepHistory
+export const healthConnectEntries = (app: ResolvedApp): string =>
+  healthConnectReasons(app).length > 0
     ? [
         '<activity',
-        '    android:name=".StepHistoryRationaleActivity"',
+        '    android:name=".HealthConnectRationaleActivity"',
         '    android:exported="true">',
         '    <intent-filter>',
         '        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
         '    </intent-filter>',
         '</activity>',
         '<activity-alias',
-        '    android:name=".StepHistoryPermissionUsage"',
+        '    android:name=".HealthConnectPermissionUsage"',
         '    android:exported="true"',
         '    android:permission="android.permission.START_VIEW_PERMISSION_USAGE"',
-        '    android:targetActivity=".StepHistoryRationaleActivity">',
+        '    android:targetActivity=".HealthConnectRationaleActivity">',
         '    <intent-filter>',
         '        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />',
         '        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
@@ -1178,6 +1229,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
   return [
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
+      ...app.healthConnectPermissions,
       ...wifiPermissions(app),
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
@@ -1639,9 +1691,12 @@ const VIEW_INTENT = [
 /**
  * The apps LinkingModule's canOpenURL can see from Android 11: those that
  * open a URL with one of the schemes. resolveActivity() finds no other app,
- * though startActivity() still opens one. With `permissions.stepHistory`,
- * Health Connect's app too, which Health Connect's client library looks for
- * on Android 9 to 13.
+ * though startActivity() still opens one. An app that reads from Health
+ * Connect sees its app too, which its client library looks for on Android 9
+ * to 13. With `permissions.health`, it also sees the apps with a screen for
+ * Health Connect, which is every app that writes to it: HealthModule names
+ * the one that recorded a night or a workout, and Android gives the name of
+ * only an app this one can see.
  */
 export const queriesEntries = (app: ResolvedApp): string =>
   [
@@ -1652,8 +1707,19 @@ export const queriesEntries = (app: ResolvedApp): string =>
       `        <data android:scheme="${escapeXml(scheme)}" />`,
       '    </intent>',
     ]),
-    ...(app.permissions.stepHistory
+    ...(healthConnectReasons(app).length > 0
       ? [`    <package android:name="${HEALTH_CONNECT_PACKAGE}" />`]
+      : []),
+    ...(app.healthConnectPermissions.length > 0
+      ? [
+          '    <intent>',
+          '        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+          '    </intent>',
+          '    <intent>',
+          '        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />',
+          '        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+          '    </intent>',
+        ]
       : []),
     '</queries>',
   ].join('\n');

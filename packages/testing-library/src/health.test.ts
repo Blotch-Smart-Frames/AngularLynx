@@ -1,7 +1,7 @@
 /**
  * LynxHealth in rendered specs.
  *
- * There's no Health app in a spec, so the setup file gives the environment a
+ * There's no Health app or Health Connect in a spec, so the setup file gives the environment a
  * health module that a spec fills with setHealthReadings(), setSleepStages()
  * and setActivityRings(). The answers go through the background thread, as
  * the shell's do.
@@ -22,6 +22,7 @@ import {
   setHealthLocked,
   setHealthPermission,
   setHealthReadings,
+  setHealthRefused,
   setSleepStages,
   setWorkouts,
   waitForUpdate,
@@ -46,6 +47,8 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
     <view (click)="loadNoTime()"><text>Load no time</text></view>
     <view (click)="askInTurn()"><text>Ask in turn</text></view>
     <view (click)="check()"><text>Check</text></view>
+    <view (click)="listRefused()"><text>List refused</text></view>
+    <view (click)="loadVariability()"><text>Load variability</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -86,6 +89,19 @@ class Today {
   async check(): Promise<void> {
     const both = await this.#health.permission(['steps', 'sleep']);
     this.status.set(`both ${both}`);
+  }
+
+  async listRefused(): Promise<void> {
+    const refused = await this.#health.refused(['steps', 'sleep']);
+    this.status.set(`refused ${refused}`);
+  }
+
+  async loadVariability(): Promise<void> {
+    const [reading] = await this.#health.readings({
+      metric: 'heartRateVariability',
+      ...DAY,
+    });
+    this.status.set(`${reading?.value} ms ${reading?.measure}`);
   }
 
   async loadNoTime(): Promise<void> {
@@ -229,6 +245,49 @@ describe('LynxHealth under the testing library', () => {
     expect(
       screen.getByText('unsupported, then unsupported'),
     ).toBeInTheDocument();
+  });
+
+  it('says what the person refused only on a phone that does, and reads none of it', async () => {
+    setHealthReadings('steps', [{ ...DAY, value: 8214 }]);
+    setSleepStages([{ ...DAY, stage: 'deep' }]);
+    await render(Today);
+    fireEvent.tap(screen.getByText('List refused'));
+    await settle();
+    expect(screen.getByText('refused undefined')).toBeInTheDocument();
+
+    setHealthRefused(['steps']);
+    fireEvent.tap(screen.getByText('List refused'));
+    await settle();
+    expect(screen.getByText('refused steps')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Load'));
+    await settle();
+    expect(
+      screen.getByText('steps , sleep deep, move , workouts'),
+    ).toBeInTheDocument();
+    // They were asked about it to refuse it.
+    fireEvent.tap(screen.getByText('Check'));
+    await settle();
+    expect(screen.getByText('both asked')).toBeInTheDocument();
+
+    // Nobody can refuse what the host doesn't have.
+    setHealthPermission('unsupported');
+    fireEvent.tap(screen.getByText('List refused'));
+    await settle();
+    expect(screen.getByText('refused undefined')).toBeInTheDocument();
+  });
+
+  it("gives a heart rate's variability in iOS's measure, or the one it says", async () => {
+    setHealthReadings('heartRateVariability', [{ ...DAY, value: 61 }]);
+    await render(Today);
+    fireEvent.tap(screen.getByText('Load variability'));
+    await settle();
+    expect(screen.getByText('61 ms sdnn')).toBeInTheDocument();
+    setHealthReadings('heartRateVariability', [
+      { ...DAY, value: 42, measure: 'rmssd' },
+    ]);
+    fireEvent.tap(screen.getByText('Load variability'));
+    await settle();
+    expect(screen.getByText('42 ms rmssd')).toBeInTheDocument();
   });
 
   describe('without the environment', () => {

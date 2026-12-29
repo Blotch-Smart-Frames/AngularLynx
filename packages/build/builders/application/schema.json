@@ -412,8 +412,55 @@
           "description": "Why the app reads the accessories in the person's Home app, on iOS only, for LynxAppleHome. iOS shows it when the app asks (NSHomeKitUsageDescription). It adds the HomeKit entitlement. Without it, the app has no module that reads them. Android declares nothing."
         },
         "health": {
-          "type": "string",
-          "description": "Why the app reads the person's Health data with LynxHealth: iOS shows it in the sheet that asks (NSHealthShareUsageDescription, and NSHealthUpdateUsageDescription, which App Store Connect can ask an app that only reads for). It also adds the HealthKit entitlement, so the team that signs the app needs that capability. iOS only: Android declares nothing."
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "The reason, as the plain string gives it."
+                },
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "steps",
+                      "distance",
+                      "flightsClimbed",
+                      "activeEnergy",
+                      "exerciseTime",
+                      "standTime",
+                      "water",
+                      "timeInDaylight",
+                      "heartRate",
+                      "restingHeartRate",
+                      "heartRateVariability",
+                      "weight",
+                      "sleep",
+                      "activityRings",
+                      "workouts"
+                    ]
+                  },
+                  "description": "What the app reads on Android, by the names LynxHealth takes. Each declares Health Connect's permission to read it, which Google Play asks a reason for, so name only what the app uses. Without it, the Android app has no health module and LynxHealth is unsupported there. Android has no activityRings, standTime or timeInDaylight, which declare nothing. iOS doesn't need it."
+                },
+                "history": {
+                  "type": "boolean",
+                  "description": "Whether the Android app asks to read data from more than 30 days before the person first allowed it to read any (READ_HEALTH_DATA_HISTORY), which Google Play asks a reason for. Defaults to false. iOS reads it without asking."
+                },
+                "background": {
+                  "type": "boolean",
+                  "description": "Whether the Android app asks to read while it's in the background, such as in provideBackgroundRefresh() (READ_HEALTH_DATA_IN_BACKGROUND), which Google Play asks a reason for. Defaults to false. iOS reads there without asking, while the phone is unlocked."
+                }
+              },
+              "required": ["reason"],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Why the app reads the person's health data with LynxHealth. iOS shows it in the sheet that asks (NSHealthShareUsageDescription, and NSHealthUpdateUsageDescription, which App Store Connect can ask an app that only reads for), and it adds the HealthKit entitlement, so the team that signs the app needs that capability. Android needs what the app reads too: { \"reason\": ..., \"data\": [\"steps\", \"sleep\"] }. It reads that from Health Connect, whose screen links to one of the app's with this reason (with any web address in it a link, such as your privacy policy's), and adds Health Connect's client library. Without it, neither app has any health code."
         },
         "localNetwork": {
           "type": "string",

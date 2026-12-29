@@ -192,8 +192,11 @@ export const PERMISSION_MAP: Record<
   // first reason for. It never writes any, but App Store Connect has refused
   // apps that only read without the second: HealthKit has one call to ask for
   // both. iOS never shows that one here, so it gets the same reason. Android
-  // declares nothing. The iOS shell's health module, and the HealthKit
-  // entitlement (IOS_ENTITLEMENTS), are only in apps that ask for this.
+  // has a permission for each kind of data, so it declares those of the data
+  // the app names (HEALTH_CONNECT_PERMISSIONS), and nothing for a reason
+  // alone. The iOS shell's health module, and the HealthKit entitlement
+  // (IOS_ENTITLEMENTS), are only in apps that ask for this, and the Android
+  // shell's only in those that name some data it has.
   health: {
     ios: ['NSHealthShareUsageDescription', 'NSHealthUpdateUsageDescription'],
     android: [],
@@ -303,7 +306,7 @@ export const PERMISSION_MAP: Record<
   // LynxMotion.stepsBetween() on Android, which keeps it there: the step
   // counter keeps none. Health Connect asks for READ_STEPS with its own
   // screen, which shows a link to the app's screen with this reason (the
-  // manifest's stepHistoryEntries), and Google Play reviews an app that
+  // manifest's healthConnectEntries), and Google Play reviews an app that
   // declares it with its Health Connect declaration. iOS reads the history with
   // `motion`'s Motion & Fitness, so it declares nothing. The shell's Health
   // Connect code and client library are only in apps that ask for this,
@@ -313,3 +316,30 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.health.READ_STEPS'],
   },
 };
+
+/**
+ * Health Connect's permission to read each kind of data `LynxHealth` names,
+ * which `permissions.health.data` declares on Android. Undefined for what
+ * only Apple Health has.
+ */
+export const HEALTH_CONNECT_PERMISSIONS = {
+  steps: 'android.permission.health.READ_STEPS',
+  distance: 'android.permission.health.READ_DISTANCE',
+  flightsClimbed: 'android.permission.health.READ_FLOORS_CLIMBED',
+  activeEnergy: 'android.permission.health.READ_ACTIVE_CALORIES_BURNED',
+  // How long the person's exercise sessions lasted.
+  exerciseTime: 'android.permission.health.READ_EXERCISE',
+  standTime: undefined,
+  water: 'android.permission.health.READ_HYDRATION',
+  timeInDaylight: undefined,
+  heartRate: 'android.permission.health.READ_HEART_RATE',
+  restingHeartRate: 'android.permission.health.READ_RESTING_HEART_RATE',
+  heartRateVariability: 'android.permission.health.READ_HEART_RATE_VARIABILITY',
+  weight: 'android.permission.health.READ_WEIGHT',
+  sleep: 'android.permission.health.READ_SLEEP',
+  activityRings: undefined,
+  workouts: 'android.permission.health.READ_EXERCISE',
+} as const satisfies Readonly<Record<string, string | undefined>>;
+
+/** What `LynxHealth` reads, as `permissions.health.data` names it. */
+export type HealthData = keyof typeof HEALTH_CONNECT_PERMISSIONS;

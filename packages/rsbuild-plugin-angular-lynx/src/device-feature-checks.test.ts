@@ -623,15 +623,6 @@ export const uses = ${name};`,
     expect(reminders).toContain(
       '"permissions": { "reminders": "Shows what is due today" }',
     );
-    const [health] = deviceFeatureCheckMessages(
-      [usage('LynxHealth')],
-      {},
-      '/app',
-    );
-    expect(health).toContain('so the iOS app leaves out its native code');
-    expect(health).toContain(
-      '"permissions": { "health": "Shows your steps and your sleep" }',
-    );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
     const history = {
@@ -656,6 +647,33 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read health data', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxHealth'
+        ? [{ rule: index, label: 'LynxHealth', files: ['/app/src/app/app.ts'] }]
+        : [],
+    );
+    const messages = (health?: unknown) =>
+      deviceFeatureCheckMessages(usages, { permissions: { health } }, '/app');
+    const fix =
+      '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining('no permissions.health, so the iOS and Android'),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const health of ['Steps', { reason: 'Steps' }]) {
+      expect(messages(health)).toEqual([
+        expect.stringContaining(
+          'no permissions.health.data, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(health)[0]).toContain(fix);
+    }
+    expect(messages({ reason: 'Steps', data: ['steps'] })).toEqual([]);
   });
 
   it('says nothing about the apps the build options no longer decide', () => {

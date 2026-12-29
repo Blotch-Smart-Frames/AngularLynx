@@ -20,6 +20,14 @@ import {
 } from '@blotch/angular-lynx';
 
 /**
+ * Why LynxHealth couldn't, for the page.
+ */
+const healthProblem = (error: unknown): string =>
+  error instanceof HealthError
+    ? `${error.code}, ${error.message}`
+    : String(error);
+
+/**
  * LynxContacts (issue #925), which native/contacts.yaml checks. "Pick
  * contact", "Pick phone" and "Pick email" open the system's picker, which
  * every app has, for a whole contact, one number or one address: the
@@ -78,10 +86,12 @@ import {
  * "module" shows what the native module itself answers: `missing` in a shell
  * without it.
  *
- * "Health", which native/health.yaml checks on iOS, shows what
+ * "Health", which native/health.yaml checks, shows what
  * LynxHealth.permission() resolves with, or the HealthError, which the app can
  * ask because the harness sets angular.json's `permissions.health`. It doesn't
- * ask the person.
+ * ask the person. "Health data", which the flow taps only on Android, does:
+ * it asks for the same data, and shows how much of each it read today and what
+ * the person refused.
  */
 @Component({
   selector: 'app-contacts',
@@ -123,6 +133,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
       >Health: {{ health() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readHealth()"
+      >Health data: {{ healthData() }}</text
+    >
   `,
 })
 export class ContactsRoute {
@@ -140,6 +153,7 @@ export class ContactsRoute {
   readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
   readonly health = signal('tap');
+  readonly healthData = signal('tap');
 
   constructor() {
     const module = inject(LynxNativeModule).getNativeModule(
@@ -283,21 +297,45 @@ export class ContactsRoute {
 
   async askHealth(): Promise<void> {
     this.health.set('…');
+    this.health.set(
+      await this.#health
+        .permission(['steps', 'sleep', 'activityRings', 'workouts'])
+        .catch(healthProblem),
+    );
+  }
+
+  async readHealth(): Promise<void> {
+    this.healthData.set('…');
+    const data = [
+      'steps',
+      'sleep',
+      'heartRateVariability',
+      'workouts',
+    ] as const;
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const today = { start, end: new Date() };
+    let step = 'ask';
     try {
-      this.health.set(
-        await this.#health.permission([
-          'steps',
-          'sleep',
-          'activityRings',
-          'workouts',
-        ]),
+      const permission = await this.#health.requestPermission(data);
+      step = 'steps';
+      const steps = await this.#health.readings({ metric: 'steps', ...today });
+      step = 'variability';
+      const variability = await this.#health.readings({
+        metric: 'heartRateVariability',
+        every: 'hour',
+        ...today,
+      });
+      step = 'sleep';
+      const sleep = await this.#health.sleep(today);
+      step = 'workouts';
+      const workouts = await this.#health.workouts(today);
+      const refused = await this.#health.refused(data);
+      this.healthData.set(
+        `${permission}, read ${[steps, variability, sleep, workouts].map(({ length }) => length).join('/')}, refused ${refused?.length ?? 'unknown'}`,
       );
     } catch (error) {
-      this.health.set(
-        error instanceof HealthError
-          ? `${error.code}, ${error.message}`
-          : String(error),
-      );
+      this.healthData.set(`${step}: ${healthProblem(error)}`);
     }
   }
 

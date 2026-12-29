@@ -150,11 +150,13 @@ export {
   setHealthLocked,
   setHealthPermission,
   setHealthReadings,
+  setHealthRefused,
   setSleepStages,
   setWorkouts,
 } from './health.js';
 export type {
   FakeActivityRings,
+  FakeHealthData,
   FakeHealthMetric,
   FakeHealthPermission,
   FakeHealthReading,

@@ -11,36 +11,37 @@ import androidx.core.view.WindowInsetsCompat
 
 /**
  * The screen Health Connect opens from its permissions page when the person
- * asks why the app reads their steps (StepHistory.kt): the app's name and
- * angular.json's `permissions.stepHistory`, with any web address in it a
- * link, such as the app's privacy policy's.
+ * asks why the app reads their data (HealthModule.kt, StepHistory.kt): the
+ * app's name and the reasons angular.json gives, `permissions.health`'s and
+ * `permissions.stepHistory`'s, with any web address in them a link, such as
+ * the app's privacy policy's.
  *
  * Health Connect shows its permission request only to an app that declares
  * a screen for it: this activity for Android 13 and earlier
  * (`androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE`), and an alias of it
  * for Android 14 and later (`VIEW_PERMISSION_USAGE`), which the generator
- * writes into the manifest with the reason
- * (`res/values/step_history.xml`). An app without
- * `permissions.stepHistory` has neither.
+ * writes into the manifest with the reasons
+ * (`res/values/health_connect.xml`). An app that doesn't read from Health
+ * Connect has neither.
  */
-class StepHistoryRationaleActivity : Activity() {
+class HealthConnectRationaleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val padding = (24 * resources.displayMetrics.density).toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(
-                TextView(this@StepHistoryRationaleActivity).apply {
+                TextView(this@HealthConnectRationaleActivity).apply {
                     setTextAppearance(android.R.style.TextAppearance_Material_Headline)
                     setText(R.string.app_name)
                 },
             )
             addView(
-                TextView(this@StepHistoryRationaleActivity).apply {
+                TextView(this@HealthConnectRationaleActivity).apply {
                     setTextAppearance(android.R.style.TextAppearance_Material_Body1)
                     // Before the text, which it links as it's set.
                     autoLinkMask = Linkify.WEB_URLS
-                    setText(R.string.angular_lynx_step_history_reason)
+                    setText(R.string.angular_lynx_health_connect_reason)
                     setPadding(0, padding / 2, 0, 0)
                 },
             )

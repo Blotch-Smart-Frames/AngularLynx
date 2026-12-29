@@ -25,6 +25,7 @@ const stubModule = (answers: Record<string, unknown> = {}) => {
   const module = {
     permission: method('permission'),
     requestPermission: method('requestPermission'),
+    refused: method('refused'),
     readings: method('readings'),
     sleep: method('sleep'),
     activityRings: method('activityRings'),
@@ -104,19 +105,50 @@ describe('LynxHealth.permission and requestPermission', () => {
     });
     expect(await rejection(health().permission(['steps']))).toMatchObject({
       code: 'failed',
-      message: "The Health data couldn't be read.",
+      message: "The health data couldn't be read.",
     });
   });
 
   it.each([
-    [[], 'Name some Health data to read.'],
-    [['steps', 'mood'], '"mood" isn\'t Health data LynxHealth reads.'],
+    [[], 'Name some health data to read.'],
+    [['steps', 'mood'], '"mood" isn\'t health data LynxHealth reads.'],
   ])('throws a TypeError before asking anything: %j', async (data, text) => {
     const module = stubModule();
     await expect(health().requestPermission(data as never)).rejects.toThrow(
       new TypeError(text),
     );
     expect(module.requestPermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('LynxHealth.refused', () => {
+  it('names what the person refused, where the phone says', async () => {
+    const module = stubModule({ refused: { refused: ['sleep', 'mood'] } });
+    await expect(health().refused(['steps', 'sleep'])).resolves.toEqual([
+      'sleep',
+    ]);
+    expect(module.refused.mock.calls[0]![0]).toEqual({
+      data: ['steps', 'sleep'],
+    });
+    stubModule({ refused: { refused: [] } });
+    await expect(health().refused(['steps'])).resolves.toEqual([]);
+  });
+
+  it("is undefined where the phone doesn't, as on iOS, and without Health data", async () => {
+    // The iOS shell's module has no such method.
+    const { refused: _, ...ios } = stubModule();
+    vi.stubGlobal('NativeModules', { AngularLynxHealth: ios });
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+    vi.stubGlobal('NativeModules', {});
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+    stubModule({ refused: {} });
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+  });
+
+  it('throws a TypeError before asking anything', async () => {
+    const module = stubModule();
+    await expect(health().refused([])).rejects.toThrow(TypeError);
+    expect(module.refused).not.toHaveBeenCalled();
   });
 });
 
@@ -152,6 +184,22 @@ describe('LynxHealth.readings', () => {
       health().readings({ metric: 'heartRate', every: 'hour', ...DAY }),
     ).resolves.toEqual([]);
     expect(module.readings.mock.calls[0]![0]).toMatchObject({ every: 'hour' });
+  });
+
+  it("says how a heart rate's variability was measured, which differs by platform", async () => {
+    const read = (metric: 'heartRateVariability' | 'heartRate') =>
+      health().readings({ metric, ...DAY });
+    stubModule({
+      readings: { readings: [{ ...RANGE, value: 42, measure: 'rmssd' }] },
+    });
+    await expect(read('heartRateVariability')).resolves.toEqual([
+      { ...DAY, value: 42, measure: 'rmssd' },
+    ]);
+    stubModule({ readings: { readings: [{ ...RANGE, value: 61 }] } });
+    await expect(read('heartRateVariability')).resolves.toEqual([
+      { ...DAY, value: 61, measure: 'sdnn' },
+    ]);
+    await expect(read('heartRate')).resolves.toEqual([{ ...DAY, value: 61 }]);
   });
 
   it('rejects while the phone is locked, and where the host has no Health data', async () => {

@@ -32,19 +32,7 @@ internal class DataWatches(
 
     private val tell = Runnable {
         telling = false
-        for (id in ids) {
-            context.sendGlobalEvent(
-                EVENT,
-                JavaOnlyArray().apply {
-                    pushMap(
-                        JavaOnlyMap().apply {
-                            putString("module", module)
-                            putInt("id", id)
-                        },
-                    )
-                },
-            )
-        }
+        for (id in ids) tellDataChanged(context, module, id)
     }
 
     private val observer = object : ContentObserver(handler) {
@@ -87,10 +75,23 @@ internal class DataWatches(
     }
 
     private companion object {
-        /** The global event, which carries `{ module, id }`. */
-        const val EVENT = "angularLynxDataChange"
-
         /** How long to wait for more changes before telling the runtime. */
         const val SETTLING_MS = 300L
     }
+}
+
+/** Tells the runtime that what the watch [id] of [module] watches has changed. */
+internal fun tellDataChanged(context: LynxContext, module: String, id: Int) {
+    context.sendGlobalEvent(
+        // The runtime's name for it, whichever module it's from.
+        "angularLynxDataChange",
+        JavaOnlyArray().apply {
+            pushMap(
+                JavaOnlyMap().apply {
+                    putString("module", module)
+                    putInt("id", id)
+                },
+            )
+        },
+    )
 }

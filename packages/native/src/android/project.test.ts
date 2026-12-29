@@ -39,7 +39,9 @@ import {
   ANDROID_AUDIO_PLAYBACK_SERVICE_SOURCE,
   ANDROID_MOTION_SOURCE,
   ANDROID_PEDOMETER_SOURCE,
-  ANDROID_STEP_HISTORY_SOURCES,
+  ANDROID_STEP_HISTORY_SOURCE,
+  ANDROID_HEALTH_CONNECT_SOURCES,
+  ANDROID_HEALTH_SOURCES,
   ANDROID_CRYPTO_SOURCE,
   ANDROID_WEBSOCKET_SOURCE,
   ANDROID_WEBGL_SOURCES,
@@ -72,7 +74,7 @@ import {
   shareTargetStringsXml,
   shortcutStringsXml,
   shortcutsXml,
-  stepHistoryStringsXml,
+  healthConnectStringsXml,
   stringResource,
   usesPermissions,
   webCredentialsEntries,
@@ -395,14 +397,20 @@ describe('biometricsStringsXml', () => {
   });
 });
 
-describe('stepHistoryStringsXml', () => {
+describe('healthConnectStringsXml', () => {
   it("keeps a reason's percent signs out of the resource compiler's format checks", () => {
     // The resource compiler fails a formatted <string> with two non-positional % in it.
     expect(
-      stepHistoryStringsXml('Shows 50% of your goal and 100% of yesterday'),
+      healthConnectStringsXml(['Shows 50% of your goal and 100% of yesterday']),
     ).toContain(
-      '<string name="angular_lynx_step_history_reason" formatted="false">Shows 50% of your goal and 100% of yesterday</string>',
+      '<string name="angular_lynx_health_connect_reason" formatted="false">Shows 50% of your goal and 100% of yesterday</string>',
     );
+  });
+
+  it('gives each reason a paragraph of its own', () => {
+    expect(
+      healthConnectStringsXml(["Shows last night's sleep", 'Shows your steps']),
+    ).toContain(">Shows last night\\'s sleep\\n\\nShows your steps</string>");
   });
 });
 
@@ -1117,15 +1125,16 @@ describe('androidGenerator', () => {
     expect(kept).toContain('registerModule(MotionModule.NAME');
   });
 
-  it("keeps Health Connect's step history only in an app with permissions.stepHistory", () => {
-    const module = path.join(dir, ANDROID_PEDOMETER_SOURCE);
-    const activity = path.join(
-      dir,
-      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
-    );
-    const buildFile = path.join(dir, 'app/build.gradle.kts');
-    const manifest = path.join(dir, 'app/src/main/AndroidManifest.xml');
-    const reason = path.join(dir, 'app/src/main/res/values/step_history.xml');
+  describe('and Health Connect', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const buildFile = 'app/build.gradle.kts';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const reasons = 'app/src/main/res/values/health_connect.xml';
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const has = (files: readonly string[]) =>
+      files.map((file) => existsSync(path.join(dir, file)));
+    const count = (text: string, part: string) => text.split(part).length - 1;
+
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
@@ -1138,75 +1147,172 @@ describe('androidGenerator', () => {
       );
     };
 
-    generate({
-      motion: true,
-      permissions: {
-        motion: 'Counts your steps',
-        stepHistory: "Shows today's steps: https://example.com/privacy",
-      },
+    /**
+     * What an app that reads from Health Connect has once, whatever for.
+     */
+    const expectOneHealthConnect = () => {
+      expect(has(ANDROID_HEALTH_CONNECT_SOURCES)).not.toContain(false);
+      // The activity lends PermissionRequests Health Connect's screen, which
+      // then shows it one request at a time with Android's prompt (the
+      // shell's PermissionRequestsTest).
+      expect(
+        count(
+          read(activity),
+          'healthPrompt = { names -> healthPermissionPrompt.launch(names) }',
+        ),
+      ).toBe(1);
+      expect(
+        count(read(buildFile), 'androidx.health.connect:connect-client:'),
+      ).toBe(1);
+      const declared = read(manifest);
+      for (const once of [
+        '<uses-permission android:name="android.permission.health.READ_STEPS" />',
+        '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />',
+        '<package android:name="com.google.android.apps.healthdata" />',
+        'android:name=".HealthConnectRationaleActivity"',
+        'android:name=".HealthConnectPermissionUsage"',
+      ]) {
+        expect(count(declared, once), once).toBe(1);
+      }
+      expect(declared).toContain(
+        '<action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+      );
+      expect(declared).toContain(
+        '<category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+      );
+    };
+
+    /**
+     * An app that reads nothing from it has nothing of it.
+     */
+    const expectNoHealthConnect = () => {
+      expect(has(ANDROID_HEALTH_CONNECT_SOURCES)).not.toContain(true);
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(true);
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([false]);
+      // The comments on the lines that are left may still name it.
+      expect(read(activity)).not.toContain('healthPrompt');
+      expect(read(activity)).not.toContain('HealthModule.NAME');
+      expect(read(activity)).not.toMatch(/angular-lynx:health/);
+      expect(read(buildFile)).not.toContain('androidx.health');
+      expect(read(buildFile)).not.toMatch(/angular-lynx:health/);
+      const declared = read(manifest);
+      expect(declared).not.toContain('permission.health');
+      expect(declared).not.toContain('uses-sdk tools');
+      expect(declared).not.toContain('healthdata');
+      expect(declared).not.toContain('ACTION_SHOW_PERMISSIONS_RATIONALE');
+      expect(declared).not.toContain('.HealthConnectRationaleActivity"');
+    };
+
+    it('reads the step history only in an app with permissions.stepHistory', () => {
+      generate({
+        motion: true,
+        permissions: {
+          motion: 'Counts your steps',
+          stepHistory: "Shows today's steps: https://example.com/privacy",
+        },
+      });
+      expectOneHealthConnect();
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([true]);
+      expect(read(reasons)).toContain(
+        '<string name="angular_lynx_health_connect_reason" formatted="false">Shows today\\\'s steps: https://example.com/privacy</string>',
+      );
+      const pedometer = read(ANDROID_PEDOMETER_SOURCE);
+      expect(pedometer).toContain('history.read(start, end, host)');
+      expect(pedometer).not.toContain('The step counter keeps no history');
+      expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
+
+      // LynxHealth has nothing in it, nor does it see the apps that write.
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(true);
+      expect(read(activity)).not.toContain('HealthModule.NAME');
+      expect(read(activity)).not.toMatch(/\/\/ angular-lynx:health$/m);
+      expect(count(read(manifest), 'ACTION_SHOW_PERMISSIONS_RATIONALE')).toBe(
+        1,
+      );
     });
-    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
-      expect(existsSync(path.join(dir, file))).toBe(true);
-    }
-    expect(readFileSync(reason, 'utf8')).toContain(
-      '<string name="angular_lynx_step_history_reason" formatted="false">Shows today\\\'s steps: https://example.com/privacy</string>',
-    );
-    const pedometer = readFileSync(module, 'utf8');
-    expect(pedometer).toContain('history.read(start, end, host)');
-    expect(pedometer).not.toContain('The step counter keeps no history');
-    expect(pedometer).not.toMatch(/^\s*\/\/ angular-lynx:no-step-history$/m);
-    // The activity lends PermissionRequests Health Connect's screen, which
-    // then shows it one request at a time with Android's prompt (the
-    // shell's PermissionRequestsTest).
-    expect(readFileSync(activity, 'utf8')).toContain(
-      'healthPrompt = { names -> healthPermissionPrompt.launch(names) }',
-    );
-    expect(readFileSync(buildFile, 'utf8')).toContain(
-      'androidx.health.connect:connect-client:',
-    );
-    const declared = readFileSync(manifest, 'utf8');
-    expect(declared).toContain(
-      '<uses-permission android:name="android.permission.health.READ_STEPS" />',
-    );
-    expect(declared).toContain(
-      '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />',
-    );
-    expect(declared).toContain(
-      '<package android:name="com.google.android.apps.healthdata" />',
-    );
-    expect(declared).toContain(
-      '<action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
-    );
-    expect(declared).toContain(
-      '<category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
-    );
 
-    // Counting from now alone, which needs no Health Connect.
-    generate({ motion: true, permissions: { motion: 'Counts your steps' } });
-    for (const file of ANDROID_STEP_HISTORY_SOURCES) {
-      expect(existsSync(path.join(dir, file))).toBe(false);
-    }
-    const counter = readFileSync(module, 'utf8');
-    expect(counter).not.toContain('history.read');
-    expect(counter).not.toContain('StepHistory(');
-    expect(counter).toContain('The step counter keeps no history');
-    expect(counter).not.toMatch(/^\s*\/\/ angular-lynx:step-history$/m);
-    const kept = readFileSync(activity, 'utf8');
-    expect(kept).not.toContain('health');
-    expect(kept).not.toContain('angular-lynx:step-history');
-    expect(kept).toContain('registerModule(PedometerModule.NAME');
-    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
-    const plain = readFileSync(manifest, 'utf8');
-    expect(plain).not.toContain('READ_STEPS');
-    expect(plain).not.toContain('uses-sdk tools');
-    expect(plain).not.toContain('healthdata');
-    expect(plain).not.toContain('.StepHistoryRationaleActivity"');
+    it('reads health data only in an app that names some in permissions.health', () => {
+      generate({
+        permissions: {
+          health: {
+            reason: "Shows last night's sleep",
+            data: ['steps', 'sleep'],
+          },
+        },
+      });
+      expectOneHealthConnect();
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(false);
+      expect(read(activity)).toContain('registerModule(HealthModule.NAME');
+      expect(read(reasons)).toContain(">Shows last night\\'s sleep</string>");
+      const declared = read(manifest);
+      expect(declared).toContain(
+        '<uses-permission android:name="android.permission.health.READ_SLEEP" />',
+      );
+      // Only what it names.
+      expect(count(declared, 'android.permission.health.')).toBe(2);
+      // The apps that recorded it, whose names it gives.
+      expect(count(declared, 'ACTION_SHOW_PERMISSIONS_RATIONALE')).toBe(2);
 
-    // Without the step counter either, whose module is gone with its lines.
-    generate({ motion: true });
-    expect(existsSync(module)).toBe(false);
-    expect(readFileSync(activity, 'utf8')).not.toContain('health');
-    expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
+      // The step counter and its history are other options'.
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([false]);
+      expect(has([ANDROID_PEDOMETER_SOURCE])).toEqual([false]);
+      expect(read(activity)).not.toContain('PedometerModule');
+    });
+
+    it('shares one library, one screen and one permission between the two', () => {
+      const permissions = {
+        motion: 'Counts your steps',
+        stepHistory: 'Shows your steps',
+        health: { reason: 'Shows your sleep', data: ['steps', 'sleep'] },
+      };
+      generate({ motion: true, permissions });
+      expectOneHealthConnect();
+      expect(has(ANDROID_HEALTH_SOURCES)).not.toContain(false);
+      expect(has([ANDROID_STEP_HISTORY_SOURCE])).toEqual([true]);
+      expect(read(reasons)).toContain(
+        '>Shows your sleep\\n\\nShows your steps</string>',
+      );
+
+      // The same words for both are said once.
+      generate({
+        motion: true,
+        permissions: { ...permissions, stepHistory: 'Shows your sleep' },
+      });
+      expect(read(reasons)).toContain('>Shows your sleep</string>');
+    });
+
+    it.each([
+      ['no permission for it', { motion: true }],
+      [
+        // Counting from now alone, which needs no Health Connect.
+        'the step counter alone',
+        { motion: true, permissions: { motion: 'Counts your steps' } },
+      ],
+      [
+        'a reason to read health data and no data',
+        { permissions: { health: 'Shows your sleep' } },
+      ],
+      [
+        'only health data that Android lacks',
+        {
+          permissions: {
+            health: { reason: 'Shows your rings', data: ['activityRings'] },
+          },
+        },
+      ],
+    ])('leaves it all out of an app with %s', (_, options) => {
+      generate(options);
+      expectNoHealthConnect();
+    });
+
+    it('answers that there is no step history in an app that only counts', () => {
+      generate({ motion: true, permissions: { motion: 'Counts your steps' } });
+      const counter = read(ANDROID_PEDOMETER_SOURCE);
+      expect(counter).not.toContain('history.read');
+      expect(counter).not.toContain('StepHistory(');
+      expect(counter).toContain('The step counter keeps no history');
+      expect(counter).not.toMatch(/^\s*\/\/ angular-lynx:step-history$/m);
+      expect(read(activity)).toContain('registerModule(PedometerModule.NAME');
+    });
   });
 
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
@@ -2896,6 +3002,7 @@ describe('androidGenerator.leaveOut', () => {
       notifications: 'Reminds you',
       motion: 'Counts your steps',
       stepHistory: 'Shows your steps today',
+      health: { reason: 'Shows your sleep', data: ['sleep'] },
     },
     filePicker: true,
     backgroundRefresh: true,

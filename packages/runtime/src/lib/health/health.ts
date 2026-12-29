@@ -5,28 +5,34 @@ import { DataChanges } from '../personal-data/data-changes';
 import { pageWindow } from '../share/share';
 
 /**
- * The native module of the iOS apps `ng build --platform ios` makes with
- * angular.json's `permissions.health` (`HealthModule.swift` in
- * `packages/native/templates`).
+ * The native module of the apps `ng build --platform` makes with
+ * angular.json's `permissions.health` (`HealthModule.swift` and
+ * `HealthModule.kt` in `packages/native/templates`). Android's needs its
+ * `data` too.
  */
 const HEALTH_MODULE = 'AngularLynxHealth';
 
 /**
- * A number the Health app keeps, with the unit {@link LynxHealth.readings}
- * gives it in.
+ * A number Apple Health or Health Connect keeps, with the unit
+ * {@link LynxHealth.readings} gives it in.
  *
  * These add up, so a reading is the total of its hour or day:
  * - `steps`, and `flightsClimbed`: how many.
- * - `distance`: walked and run, in meters.
+ * - `distance`: in meters. Walked and run on iOS. Android doesn't tell those
+ *   from other ways of moving, so a bike ride counts too.
  * - `activeEnergy`: burned by moving, in kilocalories.
- * - `exerciseTime` and `standTime`: in minutes, from an Apple Watch.
+ * - `exerciseTime`: in minutes. The minutes an Apple Watch counts as exercise
+ *   on iOS, and how long the person's workouts lasted on Android.
+ * - `standTime`: in minutes, from an Apple Watch. iOS only.
  * - `water`: drunk, in milliliters.
  * - `timeInDaylight`: in minutes, from an Apple Watch, on iOS 17 and later.
+ *   iOS only.
  *
  * These don't, so a reading is the average, with the least and the most:
  * - `heartRate` and `restingHeartRate`: in beats per minute.
- * - `heartRateVariability`: how much the time between beats varies,
- *   in milliseconds, as a standard deviation.
+ * - `heartRateVariability`: how much the time between beats varies, in
+ *   milliseconds. iOS and Android measure it differently: see
+ *   {@link HealthReading.measure}.
  * - `weight`: in kilograms.
  */
 export type HealthMetric =
@@ -46,7 +52,7 @@ export type HealthMetric =
 /**
  * What the app can ask to read: a {@link HealthMetric}, `sleep` for
  * {@link LynxHealth.sleep}, `activityRings` for
- * {@link LynxHealth.activityRings}, or `workouts` for
+ * {@link LynxHealth.activityRings}, which only iOS has, or `workouts` for
  * {@link LynxHealth.workouts}.
  */
 export type HealthData = HealthMetric | 'sleep' | 'activityRings' | 'workouts';
@@ -84,16 +90,26 @@ export type HealthReading = {
   readonly min?: number;
   /** The most of a metric that doesn't add up. */
   readonly max?: number;
+  /**
+   * How `heartRateVariability` was measured, and left out for the others:
+   * - `sdnn` on iOS: the standard deviation of the times between beats.
+   * - `rmssd` on Android: how much each differs from the one before.
+   *
+   * The same heart gives different numbers for the two, so don't compare
+   * them, or judge both by one scale.
+   */
+  readonly measure?: 'sdnn' | 'rmssd';
 };
 
 /**
  * What the person was doing for a part of the night:
  * - `inBed`: in bed, asleep or not. It covers the same time as the others, so
- *   leave it out to add up how long they slept.
- * - `awake`: awake, between two parts of sleep.
- * - `core`, `deep` and `rem`: asleep, in that stage. An Apple Watch tells
- *   them apart.
- * - `asleep`: asleep, by something that doesn't.
+ *   leave it out to add up how long they slept. iOS only.
+ * - `awake`: awake, between two parts of sleep, in bed or out of it.
+ * - `core`, `deep` and `rem`: asleep, in that stage. A watch tells them
+ *   apart. Android calls `core` light sleep.
+ * - `asleep`: asleep, by something that doesn't, or for a time it doesn't
+ *   know the stage of.
  */
 export type SleepStageName =
   | 'inBed'
@@ -109,9 +125,9 @@ export type SleepStage = {
   readonly end: Date;
   readonly stage: SleepStageName;
   /**
-   * What recorded it, such as the person's Watch or another app. Two of them
-   * can cover the same night, so add up the parts of only one. The name can
-   * be the person's own, such as "Sam's Apple Watch".
+   * What recorded it: the person's Watch or an app on iOS, and the app on
+   * Android. Two of them can cover the same night, so add up the parts of
+   * only one. The name can be the person's own, such as "Sam's Apple Watch".
    */
   readonly source?: string;
 };
@@ -146,43 +162,56 @@ export type Workout = {
   readonly end: Date;
   /**
    * What they did, as HealthKit names it, such as `running`, `cycling`,
-   * `yoga` or `traditionalStrengthTraining`, and `other` for what it has no
-   * name for.
+   * `yoga` or `traditionalStrengthTraining`, and `other` for what has no
+   * name. What only Android tells has a name of its own: `bootCamp`,
+   * `calisthenics`, `exerciseClass`, `guidedBreathing`, `paragliding`,
+   * `skiing`, `snowshoeing`, `strengthTraining` and `wheelchair`.
    */
   readonly activity: string;
   /** How long they worked out, in seconds, without the pauses. */
   readonly duration: number;
-  /** The energy they burned by moving, in kilocalories, if it was recorded. */
+  /**
+   * The energy they burned by moving, in kilocalories, if it was recorded.
+   * Android has it only once the person allowed `activeEnergy` too.
+   */
   readonly energy?: number;
-  /** How far they went, in meters, if it was recorded. */
+  /**
+   * How far they went, in meters, if it was recorded. Android has it only
+   * once the person allowed `distance` too.
+   */
   readonly distance?: number;
   /**
-   * What recorded it, such as the person's Watch or another app. The name can
-   * be the person's own, such as "Sam's Apple Watch".
+   * What recorded it: the person's Watch or an app on iOS, and the app on
+   * Android. The name can be the person's own, such as "Sam's Apple Watch".
    */
   readonly source?: string;
 };
 
 /**
  * Whether the person has been asked about some data:
- * - `undetermined`: iOS would still ask about some of it.
- * - `asked`: they've answered about all of it. iOS doesn't say how: what
- *   they refused reads as data they don't have.
- * - `unsupported`: the host has no Health data to read: Android, Lynx
- *   Explorer, the web preview, a device without the Health app, or an iOS app
- *   without angular.json's `permissions.health`.
+ * - `undetermined`: they haven't been asked about some of it.
+ * - `asked`: they've answered about all of it. What they refused reads as
+ *   data they don't have. iOS doesn't say what that is, and Android does:
+ *   see {@link LynxHealth.refused}.
+ * - `unsupported`: the host has none of it to read: Lynx Explorer, the web
+ *   preview, a device without the Health app or Health Connect, an app
+ *   without angular.json's `permissions.health`, or on Android without the
+ *   data in its `data`. Data the host doesn't have is left out when it's
+ *   named with some it does.
  */
 export type HealthPermission = 'undetermined' | 'asked' | 'unsupported';
 
 /**
  * Why a {@link LynxHealth} call failed:
- * - `unavailable`: the host has no Health data, as for the `unsupported`
+ * - `unavailable`: the host has no such data, as for the `unsupported`
  *   {@link HealthPermission}.
  * - `locked`: the phone is locked, and iOS encrypts the data until the
- *   person unlocks it. Read again then.
- * - `permission-denied`: the person closed iOS's sheet without choosing. A
- *   read they refused doesn't fail: it finds nothing.
- * - `failed`: anything else. The message says why.
+ *   person unlocks it. Read again then. iOS only.
+ * - `permission-denied`: the person closed iOS's sheet without choosing, or
+ *   hasn't been asked and can't be, since the Android app is in the
+ *   background. A read they refused doesn't fail: it finds nothing.
+ * - `failed`: anything else, such as an Android app that reads in the
+ *   background without the permission for it. The message says why.
  */
 export type HealthErrorCode =
   | 'unavailable'
@@ -208,6 +237,7 @@ type Answer = {
   readonly stages?: unknown;
   readonly rings?: unknown;
   readonly workouts?: unknown;
+  readonly refused?: unknown;
   readonly error?: string;
   readonly message?: string;
 };
@@ -255,10 +285,10 @@ const CODES: ReadonlySet<string> = new Set<HealthErrorCode>([
 
 const MESSAGES: Record<HealthErrorCode, string> = {
   unavailable:
-    "This host has no Health data to read. Only the iOS apps `ng build --platform ios` makes with angular.json's `permissions.health` can, on a device with the Health app.",
+    "This host has no health data to read. Only the apps `ng build --platform` makes with angular.json's `permissions.health` have some, on a device with the Health app, or on Android with Health Connect and the data in its `data`.",
   locked: 'The phone is locked, and iOS encrypts Health data until it is not.',
-  'permission-denied': "The person closed iOS's Health sheet without choosing.",
-  failed: "The Health data couldn't be read.",
+  'permission-denied': "The person hasn't chosen whether to allow this.",
+  failed: "The health data couldn't be read.",
 };
 
 /** What {@link callModule} resolves with where the host has no module. */
@@ -279,28 +309,37 @@ const readAll = <T>(
     : [];
 
 /**
- * A reading the shell sent, or undefined for one without a time or a value.
+ * A reading of `metric` the shell sent, or undefined for one without a time
+ * or a value.
  */
-const readingFromNative = ({
-  start,
-  end,
-  value,
-  min,
-  max,
-}: Fields): HealthReading | undefined =>
-  isNumber(start) && isNumber(end) && isNumber(value)
-    ? {
-        start: new Date(start),
-        end: new Date(end),
-        value,
-        ...(isNumber(min) && { min }),
-        ...(isNumber(max) && { max }),
-      }
-    : undefined;
+const readingFromNative =
+  (metric: HealthMetric) =>
+  ({
+    start,
+    end,
+    value,
+    min,
+    max,
+    measure,
+  }: Fields): HealthReading | undefined =>
+    isNumber(start) && isNumber(end) && isNumber(value)
+      ? {
+          start: new Date(start),
+          end: new Date(end),
+          value,
+          ...(isNumber(min) && { min }),
+          ...(isNumber(max) && { max }),
+          // HealthKit has only the one, so the iOS shell doesn't say.
+          ...(metric === 'heartRateVariability' && {
+            measure: measure === 'rmssd' ? 'rmssd' : 'sdnn',
+          }),
+        }
+      : undefined;
 
 /**
  * A part of the night the shell sent, or undefined for one of a stage that a
- * later iOS added, which the app couldn't know.
+ * later iOS added, which the app couldn't know. Android's shell names those
+ * of a later Health Connect `asleep` itself.
  */
 const stageFromNative = ({
   start,
@@ -399,19 +438,19 @@ const toNative = (range: HealthRange): { start: number; end: number } => {
  * is asked: the shell would leave it out of the sheet without a word.
  */
 const validateData = (data: readonly HealthData[]): void => {
-  if (data.length === 0) throw new TypeError('Name some Health data to read.');
+  if (data.length === 0) throw new TypeError('Name some health data to read.');
   for (const name of data) {
     if (!RECORDS.has(name) && !METRICS.has(name)) {
-      throw new TypeError(`"${name}" isn't Health data LynxHealth reads.`);
+      throw new TypeError(`"${name}" isn't health data LynxHealth reads.`);
     }
   }
 };
 
 /**
  * Calls the shell's module, and resolves with {@link NO_MODULE} when there's
- * none (Android, Lynx Explorer, the web preview, or an app built without
- * `permissions.health`). Rejects with a {@link HealthError} for an answer
- * with an error.
+ * none (Lynx Explorer, the web preview, or an app built without
+ * `permissions.health`), or it has no such method. Rejects with a
+ * {@link HealthError} for an answer with an error.
  */
 const callModule = async (
   method: string,
@@ -468,34 +507,55 @@ const readPermission = async (
 };
 
 /**
- * Reads what the person's Health app keeps, on iOS, with their permission:
- * their steps and heart rate by the hour or the day, the parts of their
- * night, their Activity rings and their workouts. It only reads: it can't add
- * anything.
+ * Reads the person's health data, with their permission: their steps and
+ * heart rate by the hour or the day, the parts of their night, their Activity
+ * rings and their workouts. It reads Apple Health on iOS, and Health Connect
+ * on Android, where the phone's own steps, Fitbit, Samsung Health and others
+ * keep it. It only reads: it can't add anything.
  *
- * iOS asks about each kind of data by itself, in one sheet with a switch for
- * each. Name them all in {@link requestPermission} to have them asked
+ * The person allows each kind of data by itself, on one screen with a switch
+ * for each. Name them all in {@link requestPermission} to have them asked
  * together; each read asks about its own if nothing has.
  *
- * iOS never says that the person refused. What they refused reads as data
- * they don't have, so show the same for both: "No steps to show", not "You
- * haven't allowed this".
+ * What they refused reads as data they don't have. iOS never says which it
+ * is, so show the same for both: "No steps to show", not "You haven't allowed
+ * this". Android says, for an app that asks {@link refused}.
  *
- * It needs angular.json's `permissions.health`, with the reason iOS shows in
- * the sheet. It turns on the HealthKit capability, so the developer team that
- * signs the app needs it too. Everywhere else {@link permission} resolves
- * `unsupported` and the reads reject with `unavailable`. The testing
- * library's `setHealthReadings()`, `setSleepStages()`, `setActivityRings()`,
- * `setWorkouts()`, `setHealthPermission()` and `setHealthLocked()` steer it in
- * specs.
+ * It needs angular.json's `permissions.health`, with the reason for the
+ * person. For Android it needs the `data` the app reads too: Health Connect
+ * has a permission for each, and Google Play asks why an app has each one.
+ * Without `data`, it's `unsupported` on Android. On iOS it turns on the
+ * HealthKit capability, so the developer team that signs the app needs it.
  *
- * App Review has rules for this data: say in the app and its privacy policy
- * what it's used for, and don't use it for advertising or sell it.
+ * On Android, `history` is for data from more than 30 days before the person
+ * first allowed the app to read any, which is left out without it, and
+ * `background` for reading in {@link provideBackgroundRefresh}. Both are
+ * permissions of their own, which {@link requestPermission} asks for with the
+ * data. iOS needs neither.
+ *
+ * Android 14 and later have Health Connect built in. On Android 9 to 13 it's
+ * an app from Google Play, and this is `unsupported` until the person has it.
+ *
+ * Android has no Activity rings, `standTime` or `timeInDaylight`. Everywhere
+ * the host lacks the data, {@link permission} resolves `unsupported` and the
+ * reads reject with `unavailable`. The testing library's
+ * `setHealthReadings()`, `setSleepStages()`, `setActivityRings()`,
+ * `setWorkouts()`, `setHealthPermission()`, `setHealthRefused()` and
+ * `setHealthLocked()` steer it in specs.
+ *
+ * Apple and Google both have rules for this data: say in the app and its
+ * privacy policy what it's used for, and don't use it for advertising or sell
+ * it.
  *
  * @usageNotes
  * ```jsonc
  * // angular.json, in the build target's options
- * "permissions": { "health": "Shows your steps and your sleep" }
+ * "permissions": {
+ *   "health": {
+ *     "reason": "Shows your steps and your sleep",
+ *     "data": ["steps", "sleep"]
+ *   }
+ * }
  * ```
  *
  * ```typescript
@@ -520,21 +580,26 @@ export class LynxHealth {
   readonly #changes = new DataChanges(HEALTH_MODULE);
 
   /**
-   * Whether the person has been asked about all of `data`, without asking.
-   * iOS doesn't say what they answered.
+   * Whether the person has been asked about all of `data`, without asking. It
+   * doesn't say what they answered: see {@link refused}.
    */
   async permission(data: readonly HealthData[]): Promise<HealthPermission> {
     return readPermission('permission', data);
   }
 
   /**
-   * Shows iOS's sheet for those of `data` the person hasn't answered about,
-   * and resolves once it closes, with `asked`. It resolves at once when
-   * they've answered about them all, and `unsupported` where the host has no
-   * Health data. iOS doesn't say what they answered.
+   * Shows iOS's sheet, or Health Connect's screen, for those of `data` the
+   * person hasn't answered about, and resolves once it closes, with `asked`.
+   * It resolves `unsupported` where the host has none of the data.
+   *
+   * On iOS it resolves at once when they've answered about them all. Android
+   * can ask again about what they refused, and does, so call this from a
+   * button rather than each time the app starts. After two refusals Health
+   * Connect doesn't ask again, and only its settings can allow it.
    *
    * Rejects with a {@link HealthError}: `permission-denied` when the person
-   * closed the sheet without choosing.
+   * closed iOS's sheet without choosing. On Android, closing the screen counts
+   * as refusing.
    */
   async requestPermission(
     data: readonly HealthData[],
@@ -543,11 +608,34 @@ export class LynxHealth {
   }
 
   /**
+   * Which of `data` the person was asked about and didn't allow, on Android,
+   * for an app that would rather say so than show nothing. Resolves with
+   * `undefined` where the phone doesn't say: on iOS, which keeps it from the
+   * app on purpose, and where the host has no health data. So handle
+   * `undefined` as you would without this call.
+   */
+  async refused(
+    data: readonly HealthData[],
+  ): Promise<readonly HealthData[] | undefined> {
+    validateData(data);
+    const answer = await callModule('refused', { data: [...data] });
+    if (answer === NO_MODULE) return undefined;
+    const refused = answer.refused;
+    return Array.isArray(refused)
+      ? data.filter((name) => refused.includes(name))
+      : undefined;
+  }
+
+  /**
    * Reads a metric for each hour or day of a range, in order. One without
    * data is left out, which is also what a metric the person refused looks
    * like. The first and the last count only what was recorded in the range,
-   * though their `start` and `end` are the whole hour's or day's. What an
-   * iPhone and a Watch both recorded counts once, as in the Health app.
+   * though their `start` and `end` are the whole hour's or day's.
+   *
+   * What a phone and a watch both recorded counts once, as in the Health app.
+   * On Android that's so for the metrics of moving, by the order of the apps
+   * in Health Connect's settings. Two apps that write the same `water`,
+   * `weight` or heart rate there count twice.
    *
    * Asks about the metric first if the person hasn't been. Rejects with a
    * {@link HealthError}, such as `locked` while the phone is.
@@ -559,7 +647,7 @@ export class LynxHealth {
       throw new TypeError(`"${metric}" isn't a metric LynxHealth reads.`);
     }
     const answer = await read('readings', { metric, every, ...range });
-    return readAll(answer.readings, readingFromNative);
+    return readAll(answer.readings, readingFromNative(metric));
   }
 
   /**
@@ -577,7 +665,8 @@ export class LynxHealth {
 
   /**
    * Reads the person's Activity rings for each day of a range that has some,
-   * in order. Someone without an Apple Watch has at most the Move ring.
+   * in order. Someone without an Apple Watch has at most the Move ring. iOS
+   * only: Android has no rings, and rejects with `unavailable`.
    *
    * Asks about the rings first if they haven't been. Rejects with a
    * {@link HealthError}, as {@link readings} does.
@@ -607,7 +696,9 @@ export class LynxHealth {
    *
    * Subscribing never asks: it starts to emit once the person has been asked
    * about all of `data`. iOS doesn't run the app in the background for this,
-   * so read again as the app comes back too. It never errors, and completes
+   * so read again as the app comes back too. Health Connect doesn't tell an
+   * app of changes, so on Android this asks it every half a minute while the
+   * app is in front, and as it comes back. It never errors, and completes
    * when the app is destroyed: subscribe with `takeUntilDestroyed()`.
    */
   changes(data: readonly HealthData[]): Observable<void> {

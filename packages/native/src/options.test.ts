@@ -643,6 +643,14 @@ describe('resolveAppOptions', () => {
       reason: 'Why',
       photosOnAndroid: true,
     });
+    // Angular CLI fills in what angular.json leaves out.
+    expect(
+      resolve({ reason: 'Why', android: undefined, other: undefined }),
+    ).toEqual({ reason: 'Why', photosOnAndroid: false });
+    expect(resolve({ reason: undefined, android: undefined })).toEqual({
+      reason: undefined,
+      photosOnAndroid: false,
+    });
   });
 
   it('rejects a permissions.photos without a reason, with an android that is not true or false, or with a key it does not know', () => {
@@ -657,6 +665,9 @@ describe('resolveAppOptions', () => {
     );
     expect(resolve({ reason: 'Why', android: 'true' })).toThrow(
       'permissions.photos.android "true" is not valid. Use true to read the phone\'s photos on Android too, which Google Play reviews, or false.',
+    );
+    expect(resolve({ reason: 'Why', android: {} })).toThrow(
+      'permissions.photos.android {} is not valid.',
     );
     expect(resolve({ reason: 'Why', Android: true })).toThrow(
       "permissions.photos.Android isn't an option. Supported: reason, android.",

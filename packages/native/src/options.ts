@@ -1158,7 +1158,11 @@ export const resolveAppOptions = (
     if (required) requiredHardware.push(permission);
   }
 
-  const photosOnAndroid = resolvePhotosOnAndroid(rawPermissions.photos);
+  // From the options as given: compact() drops an empty object, so an
+  // `android` of `{}` would read as left out rather than be rejected.
+  const photosOnAndroid = resolvePhotosOnAndroid(
+    rawOptions.permissions?.photos,
+  );
 
   // Checked here because the generators keep the module, or the Info.plist
   // keys, for any truthy value, so a string such as "false" would quietly
@@ -1847,13 +1851,16 @@ const resolvePhotosOnAndroid = (
   photos: PermissionOptions['photos'],
 ): boolean => {
   if (typeof photos !== 'object') return false;
-  const unknown = Object.keys(photos).find(
-    (key) => !['reason', 'required', 'android'].includes(key),
-  );
-  if (unknown !== undefined) {
-    throw new NativeConfigError(
-      `permissions.photos.${unknown} isn't an option. Supported: reason, android.`,
-    );
+  for (const [key, option] of Object.entries(photos)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (
+      option !== undefined &&
+      !['reason', 'required', 'android'].includes(key)
+    ) {
+      throw new NativeConfigError(
+        `permissions.photos.${key} isn't an option. Supported: reason, android.`,
+      );
+    }
   }
   return resolveSwitch(
     'permissions.photos.android',

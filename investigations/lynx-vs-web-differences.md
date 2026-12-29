@@ -1399,10 +1399,33 @@ On iOS, UIKit asks the view with `accessibilityActivate`, and touches its activa
 
 `<pay-button>` sends the `tap` itself for a press without a touch, and makes sure a touch doesn't send a second one:
 
-- **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter.
+- **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter. For that it makes the button focusable itself, as Android does with a clickable view only from Android 8. It also puts the element's `accessibility-label` on the button: Lynx's own setter makes the frame focusable, which gives Tab a stop where Enter does nothing.
 - **iOS** (`PressableButton` in `PayButton.swift`) overrides `accessibilityActivate` to send the `tap` and answer true, so no touch follows.
 
 A custom element that wraps a clickable native control needs the same.
+
+---
+
+## On Android, a keyboard's Tab stops at texts and at labeled elements
+
+### What you'd expect (web)
+
+Tab goes from one control to the next, and skips text.
+
+### What Lynx does
+
+Android's Tab goes to the next view that's focusable, and Lynx makes these so (Lynx 4.3.0 sources):
+
+- Every `<text>` with a view of its own, such as one with `flatten="false"` (`AndroidText`'s constructor).
+- Every element with an `accessibility-label` (`LynxUI.setAccessibilityLabel`).
+
+A `<view>` with only a `bindtap` isn't one.
+
+A Tab pressed in an `<input>` can open the on-screen keyboard, even with `show-soft-input-on-focus="false"`. On CI's emulator (Android 14), Google's keyboard opened itself at that key, before the focus moved on: Android's log gives `SHOW_SOFT_INPUT_FROM_IME` as the reason, which is the keyboard asking, not the app. A tap on the field hadn't opened it.
+
+### What AngularLynx does
+
+Nothing. An E2E flow that presses Tab must expect the texts on the way, and not start from a field: `pay.yaml` waits until the button itself has the focus.
 
 ---
 

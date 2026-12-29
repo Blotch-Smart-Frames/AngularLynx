@@ -53,6 +53,7 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
     private var type = ButtonType.PLAIN
     private var theme = ButtonTheme.DARK
     private var cornerRadius: Float? = null
+    private var label: String? = null
 
     /** The button needs making again: a new element, or a changed option. */
     private var stale = true
@@ -99,6 +100,19 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
         }
     }
 
+    /**
+     * What a screen reader says in place of the button's own words. It goes on
+     * the button alone: Lynx would label the frame, which makes it a stop of
+     * its own, where a keyboard's press does nothing.
+     */
+    override fun setAccessibilityLabel(value: Dynamic?) {
+        val label = value?.takeIf { it.type == ReadableType.String }?.asString()?.ifEmpty { null }
+        if (label != this.label) {
+            this.label = label
+            stale = true
+        }
+    }
+
     override fun onPropsUpdated() {
         super.onPropsUpdated()
         if (!stale) return
@@ -114,6 +128,11 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
         val button = googleButton(view.context, options.build())
             ?: logoButton(view.context, theme, corners)
         button.setOnClickListener { sendTap() }
+        // PayButton draws its button in a view inside itself.
+        val pressed = (button as? PayButton)?.getChildAt(0) ?: button
+        // A keyboard stops at any clickable view, but only from Android 8.
+        pressed.isFocusable = true
+        label?.let { pressed.contentDescription = it }
         view.removeAllViews()
         view.addView(button, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }

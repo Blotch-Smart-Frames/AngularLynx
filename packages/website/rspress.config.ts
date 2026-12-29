@@ -507,6 +507,10 @@ export default defineConfig({
               link: '/api/angular-lynx/media/image-picker',
             },
             {
+              text: 'LynxPhotoAlbums',
+              link: '/api/angular-lynx/media/photo-albums',
+            },
+            {
               text: 'LynxPhotoLibrary',
               link: '/api/angular-lynx/media/photo-library',
             },

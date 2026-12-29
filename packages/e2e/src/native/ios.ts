@@ -374,6 +374,8 @@ export const IOS_GRANTS = [
   'calendar',
   // contacts.yaml's getAll(), with full access, which "Share All" gives.
   'contacts',
+  // photo-albums.yaml's albums and photos, with full access.
+  'photos',
   // reminders.yaml's lists and reminders.
   'reminders',
   // Always: region.yaml watches an area, which iOS allows only at all times.

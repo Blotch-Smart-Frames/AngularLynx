@@ -8,8 +8,10 @@ import {
   LynxCalendar,
   LynxContacts,
   LynxHealth,
+  LynxPhotoAlbums,
   LynxReminders,
   HealthError,
+  PhotoAlbumsError,
   RemindersError,
 } from '@blotch/angular-lynx';
 
@@ -53,6 +55,12 @@ import {
  * permission and how many of each it read, or the RemindersError's code where
  * a call failed.
  *
+ * "Albums", which native/photo-albums.yaml checks on iOS, reads the person's
+ * albums, then the library's photos, and loads the newest at 64 pixels with
+ * LynxPhotoAlbums, which the app can because the harness sets angular.json's
+ * `permissions.photos`. It shows the permission and the size it loaded, or
+ * the PhotoAlbumsError's code where a call failed.
+ *
  * "Health", which native/health.yaml checks on iOS, shows what
  * LynxHealth.permission() resolves with, or the HealthError, which the app can
  * ask because the harness sets angular.json's `permissions.health`. It doesn't
@@ -86,6 +94,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readReminders()"
       >Reminders: {{ reminders() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readAlbums()"
+      >Albums: {{ albums() }}</text
+    >
     <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
       >Health: {{ health() }}</text
     >
@@ -97,6 +108,8 @@ export class ContactsRoute {
   readonly #calendar = inject(LynxCalendar);
   readonly calendarEvents = signal('tap');
   readonly #reminders = inject(LynxReminders);
+  readonly #albums = inject(LynxPhotoAlbums);
+  readonly albums = signal('tap');
   readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
   readonly health = signal('tap');
@@ -183,6 +196,26 @@ export class ContactsRoute {
     } catch (error) {
       this.calendarEvents.set(
         `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
+      );
+    }
+  }
+
+  async readAlbums(): Promise<void> {
+    this.albums.set('…');
+    let step = 'albums';
+    try {
+      const [library] = await this.#albums.albums();
+      step = 'photos';
+      const [newest] = await this.#albums.photos({ album: library?.id });
+      step = 'load';
+      const loaded =
+        newest && (await this.#albums.load(newest.id, { maxDimension: 64 }));
+      this.albums.set(
+        `${this.#albums.permission()}, ${library?.kind === 'recents' ? 'library first' : 'no library'}, ${loaded ? `loaded ${loaded.width}x${loaded.height}` : 'no photos'}`,
+      );
+    } catch (error) {
+      this.albums.set(
+        `${this.#albums.permission()}, ${step}: ${error instanceof PhotoAlbumsError ? error.code : String(error)}`,
       );
     }
   }

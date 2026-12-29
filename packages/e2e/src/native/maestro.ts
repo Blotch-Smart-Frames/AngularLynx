@@ -1224,6 +1224,14 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'photo-albums.yaml',
+    seconds: 20,
+    description:
+      "reads the person's albums and photos with LynxPhotoAlbums, which the harness grants",
+    // Android's shell has no module, nor has Lynx Explorer.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'reminders.yaml',
     seconds: 20,
     description:

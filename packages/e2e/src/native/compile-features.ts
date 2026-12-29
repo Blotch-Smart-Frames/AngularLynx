@@ -324,6 +324,13 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 const REMINDERS_PROBE = 'App/RemindersModule.swift';
 
 /**
+ * The module that reads the photo albums, which the variants build without,
+ * as most apps are: the E2E app sets angular.json's `permissions.photos`.
+ * iOS's alone.
+ */
+const PHOTO_ALBUMS_PROBE = 'App/PhotoAlbumsModule.swift';
+
+/**
  * The module that reads the Health data, which the variants build without, as
  * most apps are: the E2E app sets angular.json's `permissions.health`. iOS's
  * alone.
@@ -547,7 +554,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, health, notifications, stepHistory, motion
+          // microphone, contacts, reminders, photos, health, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -580,6 +587,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
                   permission !== 'reminders' &&
+                  permission !== 'photos' &&
                   permission !== 'health' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
@@ -776,6 +784,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, PHOTO_ALBUMS_PROBE))) {
+          failures.push(
+            `${name}: the generated project still has ${PHOTO_ALBUMS_PROBE}, though the variant builds without permissions.photos.`,
           );
         }
         if (existsSync(path.join(projectDir, HEALTH_PROBE))) {

@@ -333,6 +333,19 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the photo albums module back once the app sets permissions.photos, and drops it once it stops', () => {
+    const file = path.join(workDir, 'ios', 'App/PhotoAlbumsModule.swift');
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('ios', { permissions: { photos: 'Shows your album' } })
+        .regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('brings the reminders module back once the app sets permissions.reminders, and drops it once it stops', () => {
     const file = path.join(workDir, 'ios', 'App/RemindersModule.swift');
     expect(prepare('ios').regenerated).toBe(true);

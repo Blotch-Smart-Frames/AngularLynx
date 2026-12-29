@@ -1,6 +1,6 @@
 # Camera, photo and file fakes
 
-Pick or take a photo, scan a code, save to Photos or pick a file in a unit test. `import { setPickedImage, queueBarcodeScan, setPickedFiles } from '@blotch/angular-lynx-testing-library';`
+Pick or take a photo, scan a code, fill the photo albums, save to Photos or pick a file in a unit test. `import { setPickedImage, queueBarcodeScan, setPickedFiles } from '@blotch/angular-lynx-testing-library';`
 
 ## Image picker
 
@@ -156,6 +156,60 @@ Sets what the person has answered.
 - **`unsupported`** makes it reject with `unavailable`.
 - **Each test starts `undetermined`**: the first save asks, and the person allows it.
 
+## Photo albums
+
+Fakes the albums [`LynxPhotoAlbums`](/api/angular-lynx/media/photo-albums) reads.
+
+### `setPhotoAlbums()`
+
+```typescript
+function setPhotoAlbums(albums: readonly FakePhotoAlbum[]): void;
+
+type FakePhotoAlbum = {
+  readonly title: string;
+  readonly id?: string;
+  readonly kind?: 'recents' | 'favorites' | 'album' | 'shared'; // 'album' without it
+  readonly photos?: readonly FakeAlbumPhoto[];
+};
+
+type FakeAlbumPhoto = {
+  readonly id?: string;
+  readonly taken?: Date;
+  readonly width?: number; // 4032 without it
+  readonly height?: number; // 3024 without it
+  readonly favorite?: boolean;
+  readonly screenshot?: boolean;
+  readonly content?: string | Uint8Array; // what load()'s Blob holds
+};
+```
+
+Gives the person `albums`, in place of the ones they had. Each test starts with an empty library.
+
+- **The whole library is always there,** first in `albums()`, as "Recents" with the id `recents`. An album of kind `recents` replaces them with its own title and `id`. It has the photos of every album but the shared ones, as on iOS.
+- **An album or a photo without an `id` gets one:** `album-1`, `photo-1` and so on.
+- **Two albums can have the same photo,** by its `id`. Give its details in one, and only the `id` in the others.
+- **`load()` resolves with the photo's `content`,** or its id without one. Empty content has it reject with `failed`, as for a photo that couldn't be downloaded.
+
+```typescript
+setPhotoAlbums([
+  { title: 'Holiday', photos: [{ taken: new Date(2026, 7, 1) }] },
+  { title: 'Family', kind: 'shared' },
+]);
+```
+
+### `setPhotoAlbumsPermission()`
+
+```typescript
+function setPhotoAlbumsPermission(permission: FakePhotoAlbumsPermission): void;
+```
+
+Sets whether the app may read the photos, as if the person had answered the prompt or changed it in Settings.
+
+- **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
+- **`limited`** leaves out the person's own albums and the shared ones, as iOS does.
+- **`unsupported`** is a host that can't read albums, such as Android: the calls reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
 ## File picker
 
 Stands in for the person using [`LynxFilePicker`](/api/angular-lynx/media/file-picker)'s picker and save screen.
@@ -230,6 +284,9 @@ expect(savedFiles()[0]!.text).toContain('Total,42');
 | `ImagePickerRequest`         | One of `imagePickerRequests()`                                      |
 | `QueuedBarcodeScan`          | What `queueBarcodeScan()` takes: `format` and `value`, both strings |
 | `BarcodeScanFailure`         | The codes `failBarcodeScan()` takes                                 |
+| `FakePhotoAlbum`             | One of the albums `setPhotoAlbums()` takes                          |
+| `FakeAlbumPhoto`             | One of a `FakePhotoAlbum`'s photos                                  |
+| `FakePhotoAlbumsPermission`  | What `setPhotoAlbumsPermission()` takes                             |
 | `SavedPhoto`                 | One of `savedPhotos()`                                              |
 | `FakePhotoLibraryPermission` | What `setPhotoLibraryPermission()` takes                            |
 | `FakePickedFile`             | What `setPickedFiles()` takes                                       |
@@ -239,6 +296,7 @@ expect(savedFiles()[0]!.text).toContain('Total,42');
 
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxImagePicker`](/api/angular-lynx/media/image-picker)
+- [`LynxPhotoAlbums`](/api/angular-lynx/media/photo-albums)
 - [`LynxPhotoLibrary`](/api/angular-lynx/media/photo-library)
 - [`LynxFilePicker`](/api/angular-lynx/media/file-picker)
 - [`LynxBarcodeScanner`](/api/angular-lynx/hardware/barcode-scanner)

@@ -156,6 +156,12 @@ export type {
   FakeSleepStage,
   FakeWorkout,
 } from './health.js';
+export { setPhotoAlbums, setPhotoAlbumsPermission } from './photo-albums.js';
+export type {
+  FakeAlbumPhoto,
+  FakePhotoAlbum,
+  FakePhotoAlbumsPermission,
+} from './photo-albums.js';
 export {
   setReminderLists,
   setReminders,

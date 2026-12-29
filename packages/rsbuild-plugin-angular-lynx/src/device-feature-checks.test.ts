@@ -570,6 +570,15 @@ describe('deviceFeatureCheckMessages', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
     ).toContain('so the iOS app leaves out its native code');
+    const [photoAlbums] = deviceFeatureCheckMessages(
+      [usage('LynxPhotoAlbums')],
+      {},
+      '/app',
+    );
+    expect(photoAlbums).toContain('so the iOS app leaves out its native code');
+    expect(photoAlbums).toContain(
+      '"permissions": { "photos": "Shows the album you choose" }',
+    );
     const [reminders] = deviceFeatureCheckMessages(
       [usage('LynxReminders')],
       {},

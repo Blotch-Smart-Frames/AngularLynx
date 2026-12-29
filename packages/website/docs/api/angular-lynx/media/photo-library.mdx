@@ -147,6 +147,6 @@ type PhotoLibraryErrorCode =
 
 ## Reading the library
 
-`permissions.photos` (`NSPhotoLibraryUsageDescription`) is for an app whose own native code reads the whole library. Neither `LynxPhotoLibrary` nor `LynxImagePicker`, whose pickers need no permission, needs it.
+`permissions.photos` (`NSPhotoLibraryUsageDescription`) is for reading the library, with [`LynxPhotoAlbums`](/api/angular-lynx/media/photo-albums). Neither `LynxPhotoLibrary` nor `LynxImagePicker`, whose pickers need no permission, needs it.
 
 It's iOS only. Android declares nothing for it, since Google Play rejects an app that declares `READ_MEDIA_IMAGES` without a core need for the whole library.

@@ -73,6 +73,11 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/device/push-notifications',
     size: 'large',
   },
+  {
+    label: 'Photo albums',
+    link: '/api/angular-lynx/media/photo-albums',
+    size: 'small',
+  },
   { label: 'Camera & photos', link: '/guide/image-picker', size: 'medium' },
   {
     label: 'Contacts',

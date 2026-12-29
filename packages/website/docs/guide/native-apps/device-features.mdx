@@ -38,6 +38,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Calendar: read and save events](/api/angular-lynx/media/calendar#read-and-save-events) (`LynxCalendar.events()`, `saveEvent()`)              | `"calendar": true` and `permissions.calendar` (to read), or `calendarWriteOnly` (to save only) | No               | iOS, Android     |
 | [Camera photos](/api/angular-lynx/media/image-picker#turn-it-on) (`LynxImagePicker`'s `source: 'camera'`)                                     | `permissions.camera`                                                                           | No               | iOS, Android     |
 | [Contacts: read them all](/api/angular-lynx/media/contacts#turn-it-on) (`LynxContacts.getAll()`)                                              | `permissions.contacts`                                                                         | No               | iOS, Android     |
+| [Photo albums](/api/angular-lynx/media/photo-albums#turn-it-on) (`LynxPhotoAlbums`)                                                           | `permissions.photos`                                                                           | No               | iOS              |
 | [Reminders](/api/angular-lynx/media/reminders#turn-it-on) (`LynxReminders`)                                                                   | `permissions.reminders`                                                                        | No               | iOS              |
 | [Health](/api/angular-lynx/media/health#turn-it-on) (`LynxHealth`)                                                                            | `permissions.health`                                                                           | No               | iOS              |
 | [File picker](/api/angular-lynx/media/file-picker#turn-it-on) (`LynxFilePicker`)                                                              | `"filePicker": true`                                                                           | No               | iOS, Android     |
@@ -64,7 +65,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 - **Some settings turn on two features.** `permissions.camera` turns on both the barcode scanner and the image picker's camera.
 - **Picking needs no setting.** Every app has `LynxContacts.pick()` and the image picker's photo library.
 - **Every other device API is in every app** `--platform` builds, such as `LynxHaptics`, `LynxClipboard` and `LynxShare`.
-- **Two `permissions` keys turn on no feature:** `photos` and `localNetwork` only declare a permission. See [Permissions](/guide/native-apps/permissions#every-key).
+- **One `permissions` key turns on no feature:** `localNetwork` only declares a permission. See [Permissions](/guide/native-apps/permissions#every-key).
 - **A tracking app lists the domains it tracks with** in `trackingDomains`, beside `permissions.tracking`, so the iOS app's privacy manifest declares them. See [`LynxTracking`](/api/angular-lynx/accounts/tracking#turn-it-on).
 - **Sign in with Apple on Android** uses Apple's [web flow](/guide/web-sign-in) instead.
 - **Push notifications need a service of each platform's too:** an APNs key and a Firebase project. See [Set up iOS](/api/angular-lynx/device/push-notifications#set-up-ios).

@@ -145,7 +145,8 @@ export type NativeAppOptions = {
    * object that has the key or names it (see {@link MapOptions}).
    *
    * Off by default, which leaves the map element out of both apps, and
-   * Google's Maps library and the key out of the Android one.
+   * Google's Maps library and the key out of the Android one. Google Pay's
+   * library asks for the Maps library too, so an app with `pay` has it still.
    */
   readonly map?: boolean | MapOptions;
   /**

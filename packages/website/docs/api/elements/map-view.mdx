@@ -75,7 +75,7 @@ Add `map` to the `build` target's options in angular.json:
 - **Android** gets the element, Google's Maps library (`play-services-maps`) and your key.
 - **Neither gets a permission.** The person's location needs [`permissions.location`](#show-where-the-person-is), which you add yourself.
 
-Without `map`, both apps leave all of this out.
+Without `map`, both apps leave all of this out. An Android app with [`pay`](/api/angular-lynx/accounts/pay) still gets Google's Maps library, since Google Pay's own library uses it.
 
 ### Get a Google Maps key
 

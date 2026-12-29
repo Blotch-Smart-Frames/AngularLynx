@@ -144,6 +144,8 @@ Reads the parts of the person's nights that overlap a range, by when they start.
 | `stage`        | `string` | `inBed`, `awake`, `core`, `deep` or `rem`, or `asleep` from something that doesn't tell the stages apart                                 |
 | `source`       | `string` | What recorded it. Two of them can cover the same night, so add up only one's. It can hold the person's name, such as "Sam's Apple Watch" |
 
+**To add up how long they slept,** take one `source`'s `core`, `deep`, `rem` and `asleep` parts. Leave out `inBed`, which covers the same time as the others, and `awake`.
+
 ### `activityRings(range)`
 
 Reads the person's Activity rings for each day of a range that has some, in order. Someone without an Apple Watch has at most the Move ring.

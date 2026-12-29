@@ -83,7 +83,8 @@ export type HealthReading = {
 
 /**
  * What the person was doing for a part of the night:
- * - `inBed`: in bed, asleep or not.
+ * - `inBed`: in bed, asleep or not. It covers the same time as the others, so
+ *   leave it out to add up how long they slept.
  * - `awake`: awake, between two parts of sleep.
  * - `core`, `deep` and `rem`: asleep, in that stage. An Apple Watch tells
  *   them apart.

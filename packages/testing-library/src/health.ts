@@ -320,7 +320,8 @@ export const setHealthPermission = (permission: FakeHealthPermission): void => {
  * Has the person refuse `data`, and allow the rest, on a phone that says so,
  * as Android does: `LynxHealth.refused()` names it, and it reads as data they
  * don't have. Each test starts as on iOS, where `refused()` resolves with
- * `undefined`, and so does `setHealthRefused(undefined)`.
+ * `undefined`, and so does `setHealthRefused(undefined)`. Call it again for
+ * someone who changes their mind, and `changes()` emits, as on Android.
  *
  * @example
  * ```ts
@@ -334,9 +335,22 @@ export const setHealthRefused = (
   data: readonly FakeHealthData[] | undefined,
 ): void => {
   const module = fakeModule('setHealthRefused');
-  module.refusedData = data && new Set(data);
+  const before = { ...module, asked: new Set(module.asked) };
+  const [was, is] = [
+    new Set<string>(before.refusedData),
+    new Set<string>(data),
+  ];
+  module.refusedData = data && is;
   // They were asked to refuse it, also once they allow it after all.
-  for (const name of data ?? []) module.asked.add(name);
+  for (const name of is) module.asked.add(name);
+  // The shell doesn't tell the app of a first answer: the app asked for it.
+  tellWatches(
+    MODULE,
+    module,
+    ({ data: watched }) =>
+      permissionFor(before, watched) === 'asked' &&
+      watched.some((name) => was.has(name) !== is.has(name)),
+  );
 };
 
 /**

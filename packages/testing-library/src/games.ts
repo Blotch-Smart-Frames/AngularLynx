@@ -405,12 +405,19 @@ export const setGameSignInAnswer = (player: GamePlayer | undefined): void => {
 /**
  * Makes every call that reports, reads a score or opens a screen reject with
  * a code from now on, or go through again with `undefined`. `signIn()` rejects
- * for `failed` alone, as on a phone. For what the phone itself does, use
+ * for `failed` alone, as on a phone.
+ *
+ * As on a phone, two mistakes come first: a name {@link setGames} doesn't have
+ * gives `unknown-id`, and a call while nobody is signed in gives `signed-out`.
+ * So sign a player in with {@link setGamePlayer} too.
+ *
+ * For what the phone itself does, use
  * {@link setGamePlayer} for a player who has left, {@link setGamesStatus} for
  * a phone without a game service, and a name {@link setGames} doesn't have.
  *
  * @example
  * ```ts
+ * setGamePlayer({ name: 'Ada' });
  * setGamesError('network');
  * fireEvent.tap(screen.getByText('Send score'));
  * expect(await screen.findByText('Sent next time')).toBeInTheDocument();

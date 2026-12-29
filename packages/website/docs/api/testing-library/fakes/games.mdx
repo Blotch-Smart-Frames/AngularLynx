@@ -91,6 +91,8 @@ function setGamesError(
 
 Makes every report, `bestScore()` and `show…()` call reject with `code` from now on, or go through again with `undefined`. `signIn()` rejects for `failed` alone, as on a phone.
 
+**Sign a player in too,** with `setGamePlayer()`. As on a phone, a call while nobody is signed in rejects with `signed-out`, and a name `setGames()` doesn't have with `unknown-id`, whatever `code` you set.
+
 ## `setBestScore()`
 
 ```typescript
@@ -102,11 +104,13 @@ Sets the best score the player signed in has on a leaderboard, for `bestScore()`
 ## `reportedAchievements()`
 
 ```typescript
-function reportedAchievements(): {
-  name: string;
-  steps?: number;
-  playerId?: string;
-}[];
+function reportedAchievements(): ReportedAchievement[];
+
+type ReportedAchievement = {
+  readonly name: string;
+  readonly steps?: number;
+  readonly playerId?: string;
+};
 ```
 
 Lists what the app reported and the fake took, oldest first. `steps` is there for an achievement with `steps`: all of them when the app unlocked it. A report of 0 steps isn't listed, since the phone sends nothing.
@@ -114,11 +118,13 @@ Lists what the app reported and the fake took, oldest first. `steps` is there fo
 ## `reportedScores()`
 
 ```typescript
-function reportedScores(): {
-  name: string;
-  score: number;
-  playerId?: string;
-}[];
+function reportedScores(): ReportedScore[];
+
+type ReportedScore = {
+  readonly name: string;
+  readonly score: number;
+  readonly playerId?: string;
+};
 ```
 
 Lists the scores the app sent and the fake took, oldest first. A time is rounded down to a hundredth of a second, as on a phone.
@@ -126,12 +132,23 @@ Lists the scores the app sent and the fake took, oldest first. A time is rounded
 ## `openedGameScreens()`
 
 ```typescript
-function openedGameScreens(): (
-  { screen: 'achievements' } | { screen: 'leaderboards'; name?: string }
-)[];
+function openedGameScreens(): OpenedGameScreen[];
+
+type OpenedGameScreen =
+  | { readonly screen: 'achievements' }
+  | { readonly screen: 'leaderboards'; readonly name?: string };
 ```
 
 Lists the phone's own screens the app opened, oldest first.
+
+## Types
+
+| Type                  | Description                     |
+| --------------------- | ------------------------------- |
+| `FakeGames`           | What `setGames()` takes         |
+| `ReportedAchievement` | One of `reportedAchievements()` |
+| `ReportedScore`       | One of `reportedScores()`       |
+| `OpenedGameScreen`    | One of `openedGameScreens()`    |
 
 ## Related
 

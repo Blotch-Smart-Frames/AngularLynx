@@ -274,7 +274,7 @@ setWeather({
 });
 ```
 
-- **The hours start with this one, and the days with today.** After the last you give, the hours are like `now` and the days are clear and mild, so a forecast always has as many as the app asks for.
+- **The hours start with this one, and the days with today.** After the last you give, the hours are like `now` and the days are clear and mild. So a forecast has as many as the app asks for, but 239 hours when it asks for all 240, as on a phone.
 - **`now` is the time of the call.** For a test that shows a time, set the clock with `vi.setSystemTime()`.
 - **A forecast is good for an hour,** and `LynxWeather` answers from it until then, as on a phone. Call `setWeather()` before the app asks, or move the clock on for it to ask again.
 - **`'unavailable'` is a phone without the native module,** as every Android phone is. A test that provides [`provideWeatherToken()`](/api/angular-lynx/device/weather#provideweathertokentoken) then sees its function run, and a request to Apple's web API, so stub `fetch`. Without it, `forecast()` rejects with `unavailable`.

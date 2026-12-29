@@ -262,16 +262,16 @@ Reads the reminders, sorted by when they're due, those without a date last. On i
 
 ### `Reminder`
 
-| Field       | Type                                    | Description                                                                                                                            |
-| ----------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`        | `string`                                | The reminder's id                                                                                                                      |
-| `listId`    | `string`                                | The `id` of its list                                                                                                                   |
-| `title`     | `string`                                | What to remember                                                                                                                       |
-| `notes`     | `string`                                | The notes under it. Left out when there are none                                                                                       |
-| `due`       | `Date`                                  | When it's due. Left out when it has no date                                                                                            |
-| `allDay`    | `boolean`                               | Whether `due` is a day without a time: that day's start, on the phone. On Android it's always `true` with a `due`, and `false` without |
-| `priority`  | `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                                                                         |
-| `completed` | `boolean`                               | Whether it's ticked off                                                                                                                |
+| Field       | Type                                                        | Description                                                                                                                            |
+| ----------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | `string`                                                    | The reminder's id                                                                                                                      |
+| `listId`    | `string`                                                    | The `id` of its list                                                                                                                   |
+| `title`     | `string`                                                    | What to remember                                                                                                                       |
+| `notes`     | `string`                                                    | The notes under it. Left out when there are none                                                                                       |
+| `due`       | `Date`                                                      | When it's due. Left out when it has no date                                                                                            |
+| `allDay`    | `boolean`                                                   | Whether `due` is a day without a time: that day's start, on the phone. On Android it's always `true` with a `due`, and `false` without |
+| `priority`  | `ReminderPriority`: `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                                                                         |
+| `completed` | `boolean`                                                   | Whether it's ticked off                                                                                                                |
 
 ### `RemindersError`
 

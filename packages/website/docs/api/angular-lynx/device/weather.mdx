@@ -15,6 +15,8 @@ Reads **the weather at a place**: now, in the next hours and on the next days. I
 | iOS 15           | Apple's web API    | The same as Android. Without it, `forecast()` rejects with `unavailable`                  |
 | The web preview  | Nothing: it can't  | Apple's web API doesn't let a browser call it, so `forecast()` rejects with `unavailable` |
 
+**One token server can do for every phone.** An iOS app without `"weather": true` asks Apple's web API too, on any iOS version, once it has `provideWeatherToken()`. With `weather`, it needs no server on iOS 16 and later.
+
 ### On iOS
 
 1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list), open your App ID and tick **WeatherKit** twice: under **Capabilities** and under **App Services**.
@@ -192,11 +194,11 @@ class LynxWeather {
 
 Reads the weather at a place. It rejects with a [`WeatherError`](#weathererror), or with your token function's own error when that fails.
 
-| `place`     | Type     | Description                                                                                                                                   |
-| ----------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `latitude`  | `number` | Degrees north, from -90 to 90                                                                                                                 |
-| `longitude` | `number` | Degrees east, from -180 to 180                                                                                                                |
-| `timeZone`  | `string` | Where its days start: the place's [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), or `'phone'` for the phone's own |
+| `place`     | Type     | Description                                                                                                                                                                 |
+| ----------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `latitude`  | `number` | Degrees north, from -90 to 90                                                                                                                                               |
+| `longitude` | `number` | Degrees east, from -180 to 180                                                                                                                                              |
+| `timeZone`  | `string` | Where its days start: the place's [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), or `'phone'` for the phone's own. Only Apple's web API uses it |
 
 | `options` | Type     | Default | Description                                                 |
 | --------- | -------- | ------- | ----------------------------------------------------------- |
@@ -205,6 +207,7 @@ Reads the weather at a place. It rejects with a [`WeatherError`](#weathererror),
 
 It throws a `RangeError` for a place that isn't on Earth, a time zone that isn't one, or more hours or days than there are.
 
+- **WeatherKit decides itself where a day starts.** So on iOS 16 and later with `"weather": true`, `timeZone` changes nothing. Give it anyway: it's checked everywhere, and the other phones use it.
 - **The place is rounded to two decimals** before it leaves the phone, at most 0.8 km away. That's near enough for the weather, and it doesn't say which house the person is in.
 - **It keeps the last eight places.** Another one takes the place of the one used longest ago.
 - **What you get is yours.** Changing it changes nobody else's.
@@ -238,7 +241,7 @@ It throws a `RangeError` for a place that isn't on Earth, a time zone that isn't
 
 | Field                 | Type               | Description                                                                   |
 | --------------------- | ------------------ | ----------------------------------------------------------------------------- |
-| `date`                | `Date`             | The day's start, in the place's time zone                                     |
+| `date`                | `Date`             | The day's start: in `timeZone`, or where WeatherKit puts it                   |
 | `condition`           | `WeatherCondition` | What most of it is like                                                       |
 | `high`, `low`         | `number`           | The highest and lowest temperature, in °C                                     |
 | `precipitationChance` | `number`           | How likely rain or snow is, from 0 to 1                                       |
@@ -300,7 +303,7 @@ Lets `LynxWeather` ask over the web. `token` runs in an [injection context](http
 
 | Code          | When                                                                                                                                                                                                                                                                |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable` | The app can't ask here: an iOS app without `"weather": true`, an Android app without `provideWeatherToken()`, or the web preview. In [Lynx Explorer](/guide/glossary#lynx-explorer), `'phone'` as the time zone too                                                 |
+| `unavailable` | The app can't ask here: an iOS app with neither `"weather": true` nor `provideWeatherToken()`, an Android app without `provideWeatherToken()`, or the web preview. In [Lynx Explorer](/guide/glossary#lynx-explorer), `'phone'` as the time zone too                |
 | `refused`     | Apple turned it down. The App ID, or the Services ID and key, isn't set up for WeatherKit, or the token is wrong or too old. Where Apple gives a reason, the message ends with it, such as `EXPIRED`, or `NOT_ENABLED` for a token whose IDs or key it doesn't know |
 | `network`     | The phone couldn't reach Apple                                                                                                                                                                                                                                      |
 | `failed`      | Anything else, such as an answer that can't be read. The message says what                                                                                                                                                                                          |

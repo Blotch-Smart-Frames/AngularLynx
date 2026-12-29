@@ -85,7 +85,8 @@ export type MusicArtwork = {
  *   (parental controls). Only Settings can change it now.
  * - `undetermined`: they haven't been asked.
  * - `unsupported`: the host can't read it: Android, Lynx Explorer, the web
- *   preview, or an iOS app without angular.json's `permissions.appleMusic`.
+ *   preview, or an iOS app with neither `permissions.appleMusic` nor
+ *   `permissions.nowPlaying` in angular.json.
  */
 export type AppleMusicPermission =
   | 'granted'
@@ -118,7 +119,7 @@ export class AppleMusicError extends Error {
 
 const MESSAGES: Record<AppleMusicErrorCode, string> = {
   unavailable:
-    "This host can't read the Music app. Only the iOS apps `ng build --platform ios` makes with angular.json's `permissions.appleMusic` can.",
+    "This host can't read the Music app. Only the iOS apps `ng build --platform ios` makes with angular.json's `permissions.appleMusic` or `permissions.nowPlaying` can.",
   'permission-denied': "The person didn't allow the app their music.",
   failed: "The music couldn't be read.",
 };
@@ -168,7 +169,8 @@ const playedFromNative = (played: DataFields): PlayedTrack | undefined => {
  * `LynxAudioPlayer`.
  *
  * It needs angular.json's `permissions.appleMusic`, with the reason iOS shows
- * as it asks, and no Apple Music subscription or developer token. Everywhere
+ * as it asks (or `permissions.nowPlaying`, which `LynxNowPlaying` takes), and
+ * no Apple Music subscription or developer token. Everywhere
  * else its {@link permission} is `unsupported` and every call rejects with
  * `unavailable`: Android has no Music app of the system's own. The testing
  * library's `setNowPlaying()`, `setPlayedTracks()` and

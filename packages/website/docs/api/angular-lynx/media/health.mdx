@@ -190,6 +190,8 @@ Resolves with whether the person has been asked about all of `data`, without ask
 
 Data the host doesn't have is left out when you name it with some it does. So `['steps', 'activityRings']` is about the steps alone on Android.
 
+**`history` and `background` count too on Android,** once the person has allowed some of `data`. So after an update that adds one of them, `permission()` is `undetermined` again: `requestPermission()` then asks for what's new.
+
 ### `requestPermission(data)`
 
 Shows iOS's sheet, or Health Connect's screen, for those of `data` the person hasn't answered about, and resolves with `permission(data)` once it closes. On Android it [asks again](#asking-again) about what they refused. Where the host has none of the data, it resolves `unsupported`.
@@ -308,7 +310,11 @@ Its `readableFrom` is a `Date` for a range that starts too early, and `undefined
 
 Health Connect limits how often an app reads. An app that reads thousands of times in a quarter of an hour gets `failed`.
 
-A range that ends before it starts, or data `LynxHealth` doesn't know, throws a `TypeError`.
+These throw a `TypeError`:
+
+- An empty list of data, such as when the person chose none.
+- Data `LynxHealth` doesn't know.
+- A range that ends before it starts, or whose `start` or `end` is an invalid `Date`.
 
 ## Testing
 

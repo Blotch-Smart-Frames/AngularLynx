@@ -601,6 +601,10 @@ export class LynxHealth {
   /**
    * Whether the person has been asked about all of `data`, without asking. It
    * doesn't say what they answered: see {@link refused}.
+   *
+   * On Android, once they've allowed some of it, it's also about the `history`
+   * and `background` of angular.json's `permissions.health`: an update that
+   * adds one makes it `undetermined` again.
    */
   async permission(data: readonly HealthData[]): Promise<HealthPermission> {
     return readPermission('permission', data);

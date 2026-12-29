@@ -2,7 +2,7 @@
 
 Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music, the health data and the Home app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
-Give the person other data after rendering, and the service's `changes` emits, as it does when they edit it on a phone. As there, it emits only while something is subscribed and the app has permission or, for `LynxHealth`, once the person has been asked about all the data it watches. `setPlayedTracks()` doesn't make it emit: `LynxAppleMusic`'s `changes` follows the song that's playing, which `setNowPlaying()` sets.
+Give the person other data after rendering, and the service's `changes` emits, as it does when they edit it on a phone. (On Android, `LynxReminders`' emits once the person comes back to the app instead.) As there, it emits only while something is subscribed and the app has permission or, for `LynxHealth`, once the person has been asked about all the data it watches. `setPlayedTracks()` doesn't make it emit: `LynxAppleMusic`'s `changes` follows the song that's playing, which `setNowPlaying()` sets.
 
 ## Contacts
 
@@ -521,6 +521,7 @@ setHomeAccessories([
 | `FakeCalendarEvent`          | One of the events `setCalendarEvents()` takes               |
 | `FakeSavedCalendarEvent`     | One of `savedCalendarEvents()`                              |
 | `FakeRemindersPermission`    | What `setRemindersPermission()` takes                       |
+| `FakeRemindersError`         | The codes `setRemindersError()` takes                       |
 | `FakeReminderList`           | One of the lists `setReminderLists()` takes                 |
 | `FakeReminder`               | One of the reminders `setReminders()` takes                 |
 | `FakeAppleMusicPermission`   | What `setAppleMusicPermission()` takes                      |

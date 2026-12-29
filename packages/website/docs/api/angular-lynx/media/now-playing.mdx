@@ -110,15 +110,15 @@ export class Song {
 
 The same code runs on both. What it finds depends on the phone:
 
-|                       | iOS                                                                          | Android                                                                 |
-| --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| Whose player it reads | Apple's Music app                                                            | Any app's                                                               |
-| How it asks           | A prompt, once                                                               | A switch in Settings, each time you call `requestPermission()`          |
-| After a refusal       | Only the app's page in Settings changes it: `openAppSettings()`              | Call `requestPermission()` again                                        |
-| With several apps on  | It only knows of one                                                         | The one that's playing, then the one that's paused, the latest first    |
-| `app`                 | Always `{ id: 'com.apple.Music', name: 'Apple Music' }`                      | The app's package, and its name when it offers its player to other apps |
-| What was played last  | [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)'s `recentlyPlayed()` | Android keeps no history an app can read                                |
-| Where it can't        | Lynx Explorer and the web preview                                            | Those, a work profile, and phones with little memory up to Android 10   |
+|                       | iOS                                                                          | Android                                                                               |
+| --------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Whose player it reads | Apple's Music app                                                            | Any app's                                                                             |
+| How it asks           | A prompt, once                                                               | A switch in Settings, each time you call `requestPermission()`                        |
+| After a refusal       | Only the app's page in Settings changes it: `openAppSettings()`              | Call `requestPermission()` again                                                      |
+| With several apps on  | It only knows of one                                                         | The one that's playing, then the one that's paused, the latest first                  |
+| `app`                 | Always `{ id: 'com.apple.Music', name: 'Apple Music' }`                      | The app's package, and its name when it offers its player to other apps               |
+| What was played last  | [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)'s `recentlyPlayed()` | Android keeps no history an app can read                                              |
+| Where it can't        | Lynx Explorer and the web preview                                            | Those, a work profile from Android 11, and phones with little memory up to Android 10 |
 
 [`openAppSettings()`](/api/angular-lynx/sharing/linking) is `LynxLinking`'s.
 
@@ -176,12 +176,12 @@ class LynxNowPlaying {
 
 Whether the app may read what's playing. It's read as `LynxNowPlaying` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
 
-| Value          | Meaning                                                                                                                                                                                                           |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `granted`      | The app may read it                                                                                                                                                                                               |
-| `denied`       | The person refused, or came back from Android's Settings without turning it on                                                                                                                                    |
-| `undetermined` | They haven't been asked                                                                                                                                                                                           |
-| `unsupported`  | The host can't read it: an app without `permissions.nowPlaying`, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview, or an Android phone that gives no app notification access (see the table above) |
+| Value          | Meaning                                                                                                                                                                                                                                                             |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read it                                                                                                                                                                                                                                                 |
+| `denied`       | The person refused, or came back from Android's Settings without turning it on                                                                                                                                                                                      |
+| `undetermined` | They haven't been asked                                                                                                                                                                                                                                             |
+| `unsupported`  | The host can't read it: an app without `permissions.nowPlaying` (on iOS, without `permissions.appleMusic` either), [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview, or an Android phone that gives no app notification access (see the table above) |
 
 ### `requestPermission()`
 

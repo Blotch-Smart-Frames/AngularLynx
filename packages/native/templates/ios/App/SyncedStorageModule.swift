@@ -169,7 +169,7 @@ final class SyncedStorage {
     let kept = try load()
     let synced = cloud.dictionaryRepresentation.mapValues { $0 as? String ?? "" }
     let keys = Set(synced.keys).union(kept.keys)
-    let entries = (wanted.map(keys.intersection) ?? keys).map { key in
+    let entries = (wanted.map { keys.intersection($0) } ?? keys).map { key -> [String: String] in
       var entry = ["key": key]
       entry["synced"] = synced[key]
       entry["kept"] = kept[key]
@@ -214,12 +214,15 @@ final class SyncedStorage {
   /// Not `==`, which takes an accented letter for the same however it's
   /// written.
   private static func isSame(_ read: Any?, _ now: String?) -> Bool {
-    guard let read = read as? String, let now else { return !(read is String) && now == nil }
-    return read.utf8.elementsEqual(now.utf8)
+    switch (read as? String, now) {
+    case (nil, nil): return true
+    case let (read?, now?): return read.utf8.elementsEqual(now.utf8)
+    default: return false
+    }
   }
 
-  private func changed(_ keys: [String], isNewAccount: Bool) {
-    var keys = keys
+  private func changed(_ news: [String], isNewAccount: Bool) {
+    var forgotten: [String] = []
     // iOS put the new account's values in place of the others, and this
     // phone's belong to those. But when some of them are still there, iCloud
     // brought them along: the person had no account, and has signed in.
@@ -227,8 +230,9 @@ final class SyncedStorage {
       !kept.contains(where: { Self.isSame($0.value, cloud.string(forKey: $0.key)) }),
       (try? save([:])) != nil
     {
-      keys = Array(Set(keys).union(kept.keys))
+      forgotten = Array(kept.keys)
     }
+    let keys = Array(Set(news).union(forgotten))
     guard !keys.isEmpty else { return }
     for page in pages.allObjects {
       DispatchQueue.main.async { page.hear(keys) }
@@ -237,7 +241,7 @@ final class SyncedStorage {
 
   /// In a backup too, for a person who isn't signed in to iCloud. On another
   /// phone, whatever changed later still wins.
-  private func file() throws -> URL {
+  private func location() throws -> URL {
     try FileManager.default.url(
       for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
     ).appendingPathComponent("angular-lynx-synced-storage.json")
@@ -245,7 +249,7 @@ final class SyncedStorage {
 
   private func load() throws -> [String: String] {
     if let loaded { return loaded }
-    let file = try file()
+    let file = try location()
     let data: Data
     do {
       data = try Data(contentsOf: file)
@@ -281,7 +285,7 @@ final class SyncedStorage {
   private func save(_ entries: [String: String]) throws {
     do {
       let saved: [String: Any] = ["version": Self.version, "entries": entries]
-      try JSONSerialization.data(withJSONObject: saved).write(to: file(), options: .atomic)
+      try JSONSerialization.data(withJSONObject: saved).write(to: location(), options: .atomic)
     } catch {
       throw Failure(
         code: "failed", message: "The phone couldn't save the value. Its storage may be full.")

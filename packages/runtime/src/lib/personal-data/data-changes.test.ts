@@ -194,13 +194,19 @@ describe('DataChanges', () => {
     expect(handleError).not.toHaveBeenCalled();
   });
 
-  it('watches nothing in the web preview', async () => {
+  it('watches nothing in the web preview, and still completes', async () => {
     vi.stubGlobal('SystemInfo', { platform: 'web' });
-    const { module, changes } = setup();
+    const { module, emitter, changes } = setup();
+    const complete = vi.fn();
     changes.watch().subscribe().unsubscribe();
+    changes.watch().subscribe({ complete });
     await settle();
     expect(module.watch).not.toHaveBeenCalled();
     expect(module.unwatch).not.toHaveBeenCalled();
+    expect(emitter.addListener).not.toHaveBeenCalled();
+    expect(complete).not.toHaveBeenCalled();
+    TestBed.resetTestingModule();
+    expect(complete).toHaveBeenCalledTimes(1);
   });
 
   it('stays quiet when the host refuses the listener', async () => {

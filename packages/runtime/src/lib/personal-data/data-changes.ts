@@ -104,7 +104,6 @@ export class DataChanges {
         subscriber.complete();
         return;
       }
-      if (pageWindow()) return;
       const id = ++lastId;
       this.#subscribers.set(id, { subscriber, options });
       this.#update(id);
@@ -120,7 +119,9 @@ export class DataChanges {
    */
   #update(id: number): void {
     const subscription = this.#subscribers.get(id);
-    const watch = subscription !== undefined && untracked(this.#permitted);
+    // The web preview has no module to call.
+    const watch =
+      subscription !== undefined && !pageWindow() && untracked(this.#permitted);
     if (watch === this.#watching.has(id)) return;
     if (watch) {
       this.#watching.add(id);

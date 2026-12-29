@@ -325,6 +325,10 @@ export default defineConfig({
               link: '/guide/native-apps/device-features',
             },
             { text: 'Permissions', link: '/guide/native-apps/permissions' },
+            {
+              text: 'Make the Watch App',
+              link: '/guide/native-apps/watch-app',
+            },
             { text: 'Eject', link: '/guide/native-apps/eject' },
           ],
         },
@@ -453,12 +457,17 @@ export default defineConfig({
               text: 'LynxBackgroundRefresh',
               link: '/api/angular-lynx/device/background-refresh',
             },
+            {
+              text: 'LynxWatchApp',
+              link: '/api/angular-lynx/device/watch-app',
+            },
             { text: 'LynxNetwork', link: '/api/angular-lynx/device/network' },
             {
               text: 'LynxClipboard',
               link: '/api/angular-lynx/device/clipboard',
             },
             { text: 'LynxHaptics', link: '/api/angular-lynx/device/haptics' },
+            { text: 'LynxWeather', link: '/api/angular-lynx/device/weather' },
             {
               text: 'LynxNotifications',
               link: '/api/angular-lynx/device/notifications',
@@ -532,6 +541,10 @@ export default defineConfig({
               text: 'LynxAppleMusic',
               link: '/api/angular-lynx/media/apple-music',
             },
+            {
+              text: 'LynxNowPlaying',
+              link: '/api/angular-lynx/media/now-playing',
+            },
             { text: 'LynxHealth', link: '/api/angular-lynx/media/health' },
             {
               text: 'LynxAppleHome',
@@ -556,7 +569,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Purchases, Reviews and Ads',
+          text: 'Sign-in, Purchases, Games, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -578,6 +591,10 @@ export default defineConfig({
             {
               text: 'LynxWalletPasses',
               link: '/api/angular-lynx/accounts/wallet-passes',
+            },
+            {
+              text: 'LynxGames',
+              link: '/api/angular-lynx/accounts/games',
             },
             {
               text: 'LynxStoreReview',
@@ -724,6 +741,10 @@ export default defineConfig({
                 {
                   text: 'Sign-in, Purchases, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
+                },
+                {
+                  text: 'Game Services',
+                  link: '/api/testing-library/fakes/games',
                 },
               ],
             },

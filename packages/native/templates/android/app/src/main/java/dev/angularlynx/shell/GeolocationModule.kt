@@ -94,35 +94,25 @@ class GeolocationModule : LynxContextModule {
     // tell an app whether a permission it doesn't hold was ever asked for,
     // so it's kept across launches: until the app has asked, the state is
     // `unknown`, which tells it that asking may still work.
-    private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-    private var refused = preferences.getBoolean(REFUSED, false)
+    private val refused = SavedAnswer(
+        appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE),
+        key = REFUSED,
+        earlierKey = EARLIER_REFUSED,
+        canAskAgain = { prompt.canAskAgain() },
+    )
 
     // The location prompt, which a second call joins while it's open
     // instead of opening another. A prompt posted to the UI thread before
     // destroy() isn't opened after (PermissionPrompt).
-    private val prompt = PermissionPrompt(
+    private val prompt: PermissionPrompt = PermissionPrompt(
         names = PERMISSIONS,
         host = { mParam as? PermissionHost },
         post = { post(it) },
         postMain = { main.post(it) },
         closed = { destroyed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                refused = granted() == null
-                preferences.edit().putBoolean(REFUSED, refused).apply()
-                stateChanged()
-                Answer.ANSWERED
-            }
-            PermissionPrompt.Ended.Busy -> {
-                stateChanged()
-                Answer.BUSY
-            }
-            // The page closed: nobody's left to hear about the state.
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+        answered = { refused.set(granted() == null) },
+    )
 
     // The state the app last heard, so a `state` event goes out only when it
     // changes.
@@ -157,27 +147,18 @@ class GeolocationModule : LynxContextModule {
     // The areas being watched, by the id the runtime gave them.
     private val regions = HashMap<Int, RegionWatch>()
 
-    // The prompt (or the settings page) for the location all the time,
-    // which calls wait for as they do for [prompt].
+    // The prompt (or, from Android 11, the app's location settings) for the
+    // location all the time, which calls wait for as they do for [prompt].
+    // Apart from it, as Android 11 and later ignore a request for
+    // ACCESS_BACKGROUND_LOCATION together with the others.
     private val alwaysPrompt = PermissionPrompt(
         names = arrayOf(Manifest.permission.ACCESS_BACKGROUND_LOCATION),
         host = { mParam as? PermissionHost },
         post = { post(it) },
         postMain = { main.post(it) },
         closed = { destroyed },
-    ) { ended ->
-        when (ended) {
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                stateChanged()
-                Answer.ANSWERED
-            }
-            PermissionPrompt.Ended.Busy -> {
-                stateChanged()
-                Answer.BUSY
-            }
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+    )
     // /angular-lynx:location-always
 
     // Location being turned on or off for the whole phone, which arrives on
@@ -224,13 +205,7 @@ class GeolocationModule : LynxContextModule {
             stateChanged()
             return@serve reply.ok(stateResult())
         }
-        ask(reply) { answer ->
-            when (answer) {
-                Answer.ANSWERED -> reply.ok(stateResult())
-                Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-            }
-        }
+        ask(reply) { reply.ok(stateResult()) }
     }
 
     /**
@@ -249,13 +224,7 @@ class GeolocationModule : LynxContextModule {
             stateChanged()
             return@serve reply.ok(stateResult())
         }
-        ask(reply) { answer ->
-            when (answer) {
-                Answer.ANSWERED -> reply.ok(stateResult())
-                Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-            }
-        }
+        ask(reply) { reply.ok(stateResult()) }
     }
 
     /**
@@ -480,11 +449,11 @@ class GeolocationModule : LynxContextModule {
                 watches.clear()
                 backgroundWatches.clear()
                 stopService()
-                prompt.cancel(Answer.CLOSED)
+                prompt.cancel()
                 // angular-lynx:location-always
                 manager?.let { manager -> regions.values.forEach { removeAlert(manager, it.alert) } }
                 regions.clear()
-                alwaysPrompt.cancel(Answer.CLOSED)
+                alwaysPrompt.cancel()
                 // /angular-lynx:location-always
             }
         }
@@ -511,7 +480,7 @@ class GeolocationModule : LynxContextModule {
     private fun state(): String {
         if (manager == null) return "unsupported"
         if (!enabled()) return OFF
-        return granted() ?: if (refused) DENIED else "unknown"
+        return granted() ?: if (refused.get()) DENIED else "unknown"
     }
 
     /**
@@ -579,27 +548,27 @@ class GeolocationModule : LynxContextModule {
         val manager = manager ?: return reply.fail(FAILED, "This device has no location service.")
         if (!enabled()) return reply.fail(OFF, OFF_MESSAGE)
         if (granted() == null) {
-            return ask(reply) { answer ->
-                when {
-                    answer == Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                    answer == Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-                    granted() != null -> whenPermitted(reply, action)
-                    else -> reply.fail(DENIED, DENIED_MESSAGE)
-                }
+            return ask(reply) {
+                if (granted() != null) whenPermitted(reply, action) else reply.fail(DENIED, DENIED_MESSAGE)
             }
         }
         action(manager)
     }
 
     /**
-     * Shows Android's permission prompt through the activity, and calls
-     * [done] on the module's thread once it's answered. While this module's
-     * prompt is open, a second call waits for the same answer. [done] carries
-     * on the method [reply] answers, so it answers as [serve] would when
-     * [done] throws.
+     * Shows Android's permission [prompt] through the activity, and calls
+     * [done] on the module's thread once the person has answered it. When
+     * nobody did, [reply] answers why. While the prompt is open, a second
+     * call waits for the same answer. [done] carries on the method [reply]
+     * answers, so it answers as [serve] would when [done] throws.
      */
-    private fun ask(reply: Reply, done: (Answer) -> Unit) {
-        prompt.ask { answer -> answering(reply) { done(answer) } }
+    private fun ask(reply: Reply, prompt: PermissionPrompt = this.prompt, done: () -> Unit) {
+        prompt.ask { error ->
+            answering(reply) {
+                stateChanged()
+                if (error == null) done() else reply.fail(error.code, error.message)
+            }
+        }
     }
 
     // Finding the phone
@@ -724,33 +693,10 @@ class GeolocationModule : LynxContextModule {
      */
     private fun whenAlwaysAsked(reply: Reply, action: () -> Unit) {
         if (granted() == null) {
-            return ask(reply) { answer ->
-                when {
-                    answer == Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                    answer == Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-                    granted() != null -> whenAlwaysAsked(reply, action)
-                    else -> action()
-                }
-            }
+            return ask(reply) { if (granted() != null) whenAlwaysAsked(reply, action) else action() }
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || always()) return action()
-        askAlways(reply) { answer ->
-            when (answer) {
-                Answer.ANSWERED -> action()
-                Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-            }
-        }
-    }
-
-    /**
-     * Asks for ACCESS_BACKGROUND_LOCATION on its own, as Android 11 and later
-     * require (they ignore a request for it with the others), through the
-     * activity's prompt as [ask] does. Android 11 and later show the app's
-     * location settings instead of a prompt.
-     */
-    private fun askAlways(reply: Reply, done: (Answer) -> Unit) {
-        alwaysPrompt.ask { answer -> answering(reply) { done(answer) } }
+        ask(reply, alwaysPrompt, action)
     }
 
     /**
@@ -855,18 +801,6 @@ class GeolocationModule : LynxContextModule {
     /** One of the contract's error codes, and a sentence for the person. */
     private class Failure(val code: String, val message: String)
 
-    /** How a permission prompt ended. */
-    private enum class Answer {
-        /** The person chose (or Android chose for them). */
-        ANSWERED,
-
-        /** Another module's prompt is open. */
-        BUSY,
-
-        /** The module was destroyed first. */
-        CLOSED,
-    }
-
     companion object {
         const val NAME = "AngularLynxGeolocation"
 
@@ -876,7 +810,8 @@ class GeolocationModule : LynxContextModule {
         private const val EVENT = "angularLynxGeolocation"
 
         private const val PREFERENCES = "angular_lynx_geolocation"
-        private const val REFUSED = "refused"
+        private const val REFUSED = "personRefused"
+        private const val EARLIER_REFUSED = "refused"
 
         // Both, so Android 12 and later offer the person the choice.
         private val PERMISSIONS = arrayOf(
@@ -943,7 +878,6 @@ class GeolocationModule : LynxContextModule {
         }
         // /angular-lynx:location-always
         private const val OFF_MESSAGE = "Location is turned off for the phone."
-        private const val PROMPT_OPEN = "Another permission prompt is open."
         private const val PAGE_CLOSED = "The page closed."
 
         /** For a getCurrentPosition() without a timeout, which the runtime always gives. */

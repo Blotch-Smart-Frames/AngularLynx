@@ -8,12 +8,16 @@ import org.junit.Test
 /**
  * How [PermissionPrompt], the wait every module that asks for a permission
  * keeps, answers the calls waiting for its prompt. A regression asks twice,
- * answers `denied` for a prompt that was only `busy`, or never answers a
- * call. Those depend on timing the emulator can't set up: a second call
+ * never answers a call, or lets a module take a prompt nobody answered for a
+ * refusal: the app then sends the person to Settings, though they refused
+ * nothing. Those depend on timing the emulator can't set up: a second call
  * while the first call's prompt is open, another module's prompt open at the
  * same moment, the page closing between the call and the prompt. So these
  * tests run the module's thread and the main thread themselves, a step at a
  * time, and stand in for the activity's [PermissionHost].
+ *
+ * The modules are LynxModules, which the JVM can't make. They keep a refusal
+ * only in the prompt's `answered`, so [refused] here goes as theirs do.
  */
 class PermissionPromptTest {
     // What's posted to each thread, run when a test says so.
@@ -24,8 +28,14 @@ class PermissionPromptTest {
     private var hostLent: PermissionHost? = host
     private var closed = false
 
-    // How each prompt ended, as the module's settle was told.
-    private val ended = mutableListOf<String>()
+    // What the person let the app use, as Android would answer a module that
+    // checks the permission.
+    private val granted = mutableSetOf<String>()
+
+    // How often the person answered, and whether they refused, as a module
+    // keeps it.
+    private var answered = 0
+    private var refused = false
 
     // What each call was answered, in order.
     private val answers = mutableListOf<String>()
@@ -45,18 +55,30 @@ class PermissionPromptTest {
         assertEquals(1, host.shown.size)
         assertTrue(answers.isEmpty())
 
-        host.answer(mapOf(CAMERA to true))
+        answer(CAMERA to true)
         // The answer comes on the module's thread, where its state is: the
-        // module settles it there (setting `refused`, say), and only then
-        // are the calls answered. Nothing of it runs on the main thread.
+        // module keeps it there, and only then are the calls answered.
+        // Nothing of it runs on the main thread.
         runMain()
-        assertTrue(ended.isEmpty())
+        assertEquals(0, answered)
         assertTrue(answers.isEmpty())
         runThreads()
 
-        assertEquals(listOf("first: answered {$CAMERA=true}", "second: answered {$CAMERA=true}"), answers)
-        // The module turns the prompt's end into its answer once.
-        assertEquals(listOf("answered {$CAMERA=true}"), ended)
+        assertEquals(listOf("first: answered", "second: answered"), answers)
+        // The module hears of it once, however many calls waited.
+        assertEquals(1, answered)
+        assertFalse(refused)
+    }
+
+    @Test
+    fun aRefusalIsAnAnswerTheModuleKeepsBeforeTheCallsHearOfIt() {
+        prompt.ask { answers += "refused: $refused" }
+        runThreads()
+        answer(CAMERA to false)
+        runThreads()
+
+        // No error: the call checks the permission, and answers `denied`.
+        assertEquals(listOf("refused: true"), answers)
     }
 
     @Test
@@ -68,9 +90,9 @@ class PermissionPromptTest {
         runThreads()
 
         assertEquals(1, host.shown.size)
-        host.answer(mapOf(CAMERA to false))
+        answer(CAMERA to false)
         runThreads()
-        assertEquals(listOf("first: answered {$CAMERA=false}", "second: answered {$CAMERA=false}"), answers)
+        assertEquals(listOf("first: answered", "second: answered"), answers)
     }
 
     @Test
@@ -79,44 +101,56 @@ class PermissionPromptTest {
         // prompt at a time.
         val activity = PermissionRequests(prompt = { names -> host.shown += names.toList() }, rationale = { false })
         val camera = promptFor(CAMERA) { activity }
-        val microphone = promptFor(MICROPHONE) { activity }
-        camera.ask { answers += "camera: $it" }
+        val microphone = promptFor(MICROPHONE, busy = "busy") { activity }
+        camera.ask { answers += "camera: ${told(it)}" }
         runThreads()
 
-        microphone.ask { answers += "first: $it" }
-        microphone.ask { answers += "second: $it" }
+        microphone.ask { answers += "first: ${told(it)}" }
+        microphone.ask { answers += "second: ${told(it)}" }
         // Found busy on the main thread, and answered on the module's.
         runMain()
-        assertTrue(ended.isEmpty())
+        assertTrue(answers.isEmpty())
         runThreads()
 
         // Busy, never refused: the person was asked nothing.
-        assertEquals(listOf("first: busy", "second: busy"), answers)
-        assertEquals(listOf("busy"), ended)
+        val busy = "Another permission prompt is open: try again once it's answered."
+        assertEquals(listOf("first: busy, $busy", "second: busy, $busy"), answers)
+        assertNothingAnswered()
         assertEquals(listOf(listOf(CAMERA)), host.shown)
+
+        // A service whose error codes have no `busy` answers `failed`.
+        promptFor(READ_STORAGE) { activity }.ask { answers += "storage: ${told(it)}" }
+        runThreads()
+        assertEquals("storage: failed, $busy", answers.last())
 
         // The camera's prompt still gets its answer, and the microphone's
         // shows once it has closed.
         activity.permissionsAnswered(mapOf(CAMERA to true))
         runThreads()
-        assertEquals("camera: answered {$CAMERA=true}", answers.last())
-        microphone.ask { answers += "third: $it" }
+        assertEquals("camera: answered", answers.last())
+        microphone.ask { answers += "third: ${told(it)}" }
         runThreads()
         assertEquals(listOf(listOf(CAMERA), listOf(MICROPHONE)), host.shown)
     }
 
     @Test
-    fun noHostCountsAsRefused() {
+    fun aPageWithoutAScreenRefusesNothing() {
+        // As in a background refresh, which has no activity.
         hostLent = null
 
         ask("first")
         ask("second")
         runThreads()
 
-        // The module checks the permission, which it hasn't, and answers
-        // `denied`: nothing will ever show the prompt.
-        assertEquals(listOf("first: no host", "second: no host"), answers)
-        assertEquals(listOf("no host"), ended)
+        val noScreen = "failed, ${PermissionPrompt.noScreen.message}"
+        assertEquals(listOf("first: $noScreen", "second: $noScreen"), answers)
+        assertNothingAnswered()
+
+        // The app has a screen once the person opens it, and asks them then.
+        hostLent = host
+        ask("third")
+        runThreads()
+        assertEquals(listOf(listOf(CAMERA)), host.shown)
     }
 
     @Test
@@ -128,10 +162,11 @@ class PermissionPromptTest {
         ask("second")
         // Found closed on the main thread, and answered on the module's.
         runMain()
-        assertTrue(ended.isEmpty())
+        assertTrue(answers.isEmpty())
         runThreads()
 
-        assertEquals(listOf("first: closed", "second: closed"), answers)
+        assertEquals(listOf("first: $PAGE_CLOSED", "second: $PAGE_CLOSED"), answers)
+        assertNothingAnswered()
 
         // Nothing was left open: the next call asks.
         host.launchFails = null
@@ -150,9 +185,9 @@ class PermissionPromptTest {
         assertTrue(host.shown.isEmpty())
         // The module's destroy() answers the calls waiting.
         assertTrue(answers.isEmpty())
-        prompt.cancel("page closed")
-        assertEquals(listOf("first: page closed"), answers)
-        assertTrue(ended.isEmpty())
+        prompt.cancel()
+        assertEquals(listOf("first: $PAGE_CLOSED"), answers)
+        assertNothingAnswered()
     }
 
     @Test
@@ -161,11 +196,11 @@ class PermissionPromptTest {
         ask("second")
         runThreads()
 
-        prompt.cancel("page closed")
-        assertEquals(listOf("first: page closed", "second: page closed"), answers)
+        prompt.cancel()
+        assertEquals(listOf("first: $PAGE_CLOSED", "second: $PAGE_CLOSED"), answers)
 
         // The prompt's answer, if it comes, reaches nobody a second time.
-        host.answer(mapOf(CAMERA to true))
+        answer(CAMERA to true)
         runThreads()
         assertEquals(2, answers.size)
     }
@@ -174,36 +209,46 @@ class PermissionPromptTest {
     fun aCallAnsweredCanAskAgainStraightAway() {
         // A call that needs a second answer (Notifications' schedule after
         // requestPermission, say) asks as soon as it has the first.
-        prompt.ask { answer ->
-            answers += "first: $answer"
+        prompt.ask { error ->
+            answers += "first: ${told(error)}"
             ask("again")
         }
         runThreads()
 
-        host.answer(emptyMap())
+        answer(CAMERA to false)
         runThreads()
 
         // A new prompt for the call that asked again, rather than the
         // first prompt's answer, which it didn't wait for.
-        assertEquals(listOf("first: answered {}"), answers)
+        assertEquals(listOf("first: answered"), answers)
         assertEquals(listOf(listOf(CAMERA), listOf(CAMERA)), host.shown)
-        host.answer(mapOf(CAMERA to true))
+        answer(CAMERA to true)
         runThreads()
-        assertEquals("again: answered {$CAMERA=true}", answers.last())
+        assertEquals("again: answered", answers.last())
     }
 
     @Test
-    fun anAnswerWithoutAChoiceStillReachesTheModule() {
-        // Android closes the prompt without the person answering when the
-        // activity goes mid-request, and NotificationsModule and
-        // PhotoLibraryModule tell that from a refusal by its empty results.
+    fun aPromptThatClosesWithoutAnAnswerRefusesNothing() {
         ask("first")
+        ask("second")
         runThreads()
 
-        host.answer(emptyMap())
+        // Android's answer for a request it canceled names no permission.
+        answer()
         runThreads()
 
-        assertEquals(listOf("answered {}"), ended)
+        val unanswered = "failed, The permission prompt closed before the person answered: try again."
+        assertEquals(listOf("first: $unanswered", "second: $unanswered"), answers)
+        assertNothingAnswered()
+
+        // Asking again shows the prompt, and a refusal there is one.
+        ask("third")
+        runThreads()
+        assertEquals(listOf(listOf(CAMERA), listOf(CAMERA)), host.shown)
+        answer(CAMERA to false)
+        runThreads()
+        assertEquals("third: answered", answers.last())
+        assertTrue(refused)
     }
 
     @Test
@@ -222,24 +267,35 @@ class PermissionPromptTest {
         assertFalse(storage.canAskAgain())
     }
 
-    private fun ask(caller: String) = prompt.ask { answers += "$caller: $it" }
+    private fun ask(caller: String) = prompt.ask { answers += "$caller: ${told(it)}" }
 
-    /** A prompt for [names] whose module answers with how it ended, as text. */
-    private fun promptFor(vararg names: String, host: () -> PermissionHost?) = PermissionPrompt(
-        names = arrayOf(*names),
-        host = host,
-        post = { moduleThread += it },
-        postMain = { mainThread += it },
-        closed = { closed },
-    ) { end ->
-        val answer = when (end) {
-            is PermissionPrompt.Ended.Answered -> "answered ${end.results}"
-            PermissionPrompt.Ended.NoHost -> "no host"
-            PermissionPrompt.Ended.Busy -> "busy"
-            PermissionPrompt.Ended.Closed -> "closed"
-        }
-        ended += answer
-        answer
+    private fun told(error: PermissionPrompt.Error?) = error?.let { "${it.code}, ${it.message}" } ?: "answered"
+
+    /** A prompt for [names], whose module keeps a refusal as the shell's do. */
+    private fun promptFor(vararg names: String, busy: String = "failed", host: () -> PermissionHost?) =
+        PermissionPrompt(
+            names = arrayOf(*names),
+            host = host,
+            post = { moduleThread += it },
+            postMain = { mainThread += it },
+            closed = { closed },
+            busy = busy,
+            answered = {
+                answered++
+                refused = !granted.containsAll(names.toList())
+            },
+        )
+
+    /** Android's answer to the prompt that's open: each permission it names, granted or not. */
+    private fun answer(vararg results: Pair<String, Boolean>) {
+        results.forEach { (name, allowed) -> if (allowed) granted += name }
+        host.answer(mapOf(*results))
+    }
+
+    /** The module kept nothing: the state is what it was before the prompt. */
+    private fun assertNothingAnswered() {
+        assertEquals(0, answered)
+        assertFalse(refused)
     }
 
     /** Runs what's posted to the main thread, and nothing posted to the module's. */
@@ -284,6 +340,7 @@ class PermissionPromptTest {
     }
 
     private companion object {
+        const val PAGE_CLOSED = "failed, The page closed before the person answered."
         const val CAMERA = "android.permission.CAMERA"
         const val MICROPHONE = "android.permission.RECORD_AUDIO"
         const val READ_STORAGE = "android.permission.READ_EXTERNAL_STORAGE"

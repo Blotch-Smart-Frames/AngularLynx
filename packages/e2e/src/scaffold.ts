@@ -193,6 +193,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addAppleMusic(appDir);
+  addNowPlaying(appDir);
   addPhotoAlbums(appDir);
   addReminders(appDir);
   addHealth(appDir);
@@ -207,6 +208,8 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addWatchApp(appDir);
+  addWeather(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1138,6 +1141,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'health.ts',
     'photo-albums.ts',
     'websocket.ts',
     'places.ts',
@@ -1149,6 +1153,10 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'fonts.ts',
     'refresh.ts',
     'wallet-passes.ts',
+    'games.ts',
+    'watch.ts',
+    'opened.ts',
+    'weather.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1216,6 +1224,10 @@ export const routes: Routes = [
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
   },
   {
+    path: 'health',
+    loadComponent: () => import('./health').then((m) => m.HealthRoute),
+  },
+  {
     path: 'photo-albums',
     loadComponent: () =>
       import('./photo-albums').then((m) => m.PhotoAlbumsRoute),
@@ -1264,6 +1276,22 @@ export const routes: Routes = [
     path: 'wallet-passes',
     loadComponent: () =>
       import('./wallet-passes').then((m) => m.WalletPassesRoute),
+  },
+  {
+    path: 'games',
+    loadComponent: () => import('./games').then((m) => m.GamesRoute),
+  },
+  {
+    path: 'watch',
+    loadComponent: () => import('./watch').then((m) => m.WatchRoute),
+  },
+  {
+    path: 'opened',
+    loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
+  },
+  {
+    path: 'weather',
+    loadComponent: () => import('./weather').then((m) => m.WeatherRoute),
   },
 ];
 `,
@@ -1695,7 +1723,8 @@ const addBackgroundAudio = (appDir: string) => {
  * shells' background refresh, gives provideBackgroundRefresh() what
  * fixtures/refresh.ts does in one, and has the app's own link open the refresh
  * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
- * and src/native/background-refresh.ts has Android run them.
+ * and src/native/background-refresh.ts has Android run them. The same link's
+ * scheme opens the games page in the app src/native/games.ts checks.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addBackgroundRefresh = (appDir: string) => {
@@ -1729,6 +1758,73 @@ const addBackgroundRefresh = (appDir: string) => {
   writeFileSync(
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
+  );
+};
+
+/**
+ * Turns on angular.json's `watchApp`, so the native builds keep the shells'
+ * watch module, which fixtures/watch.ts uses and native/watch-app.yaml checks.
+ * Nothing shows at launch: neither platform asks the person.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addWatchApp = (appDir: string) => {
+  step('Layer 2: talk to a watch app, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWatchApp() in packages/e2e/src/scaffold.ts.",
+  );
+  options['watchApp'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `weather`, so the iOS build keeps the shell's module
+ * that asks WeatherKit and has its entitlement, and gives
+ * provideWeatherToken() a token for the web API that Android asks. The token
+ * is made up, as only a team in the paid Apple Developer Program can sign one:
+ * native/weather.yaml checks what the weather page (fixtures/weather.ts) makes
+ * of Apple's refusal. compile-features.ts builds the shells without `weather`,
+ * as most apps get them.
+ */
+const addWeather = (appDir: string) => {
+  step('Layer 2: ask for the weather, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWeather() in packages/e2e/src/scaffold.ts.",
+  );
+  options['weather'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+
+  const configPath = path.join(appDir, 'src/app/app.config.ts');
+  const config = readFileSync(configPath, 'utf8').replace(
+    '    provideHttpClient(),\n',
+    "    provideHttpClient(),\n    provideWeatherToken(async () => 'made.up.token'),\n",
+  );
+  check(
+    config.includes('provideWeatherToken('),
+    "Couldn't add provideWeatherToken() to src/app/app.config.ts; the config has changed shape since provideHttpClientInApp(). Update addWeather() in packages/e2e/src/scaffold.ts.",
+  );
+  writeFileSync(
+    configPath,
+    `import { provideWeatherToken } from '@blotch/angular-lynx';\n${config}`,
   );
 };
 
@@ -2055,6 +2151,38 @@ const addAppleMusic = (appDir: string) => {
 };
 
 /**
+ * Asks to read what's playing (`permissions.nowPlaying`), so the Android build
+ * keeps the shell's module that reads the other apps' media sessions, with its
+ * notification listener, which now-playing.yaml's "Playing" line
+ * (fixtures/places.ts) runs. On iOS it's addAppleMusic()'s module under another
+ * name. compile-features.ts builds the shells without it, as most apps get
+ * them.
+ */
+const addNowPlaying = (appDir: string) => {
+  step(
+    "Layer 2: ask to read what's playing, so the native builds keep the module",
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addNowPlaying() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    nowPlaying: "Shows what's playing in the end-to-end tests",
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
  * Asks to read the person's photos (`permissions.photos`, with the `android`
  * that Android needs beside the reason), so both builds keep the shells'
  * module that reads albums, which photo-albums.yaml's "Albums" line
@@ -2147,14 +2275,18 @@ const addAppleHome = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's Health data (`permissions.health`), so the iOS
- * build keeps the shell's module that reads it and has the HealthKit
- * entitlement, which health.yaml's "Health" line (fixtures/contacts.ts)
- * checks. Android has none. compile-features.ts builds the shells without it,
- * as most apps get them.
+ * Asks to read the person's health data (`permissions.health`), so both
+ * builds keep the shells' module that reads it. The iOS app has the HealthKit
+ * entitlement, and the Android app the permissions of Health Connect's for
+ * the `data`. health.yaml's "Health" lines (fixtures/health.ts) check both.
+ * compile-features.ts builds the shells without it too, as most apps get
+ * them, and with it but without `permissions.stepHistory`, which addMotion
+ * gives this app: the two share Android's Health Connect code.
  */
 const addHealth = (appDir: string) => {
-  step('Layer 2: ask to read Health data, so the iOS build keeps the module');
+  step(
+    'Layer 2: ask to read health data, so the native builds keep the module',
+  );
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2169,8 +2301,11 @@ const addHealth = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addHealth() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    health: 'Shows your steps in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    health: {
+      reason: 'Shows your day in the end-to-end tests',
+      data: ['steps', 'sleep', 'heartRateVariability', 'workouts'],
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

@@ -273,6 +273,14 @@ dependencies {
     }
     implementation("androidx.compose.foundation:foundation:1.12.1")
     // /angular-lynx:wallet-passes
+    // Google's Play Games Services library, which GamesModule reports the
+    // achievements and scores with. It signs the person in by itself as the
+    // app's first activity starts, from the project ID in the manifest. Only
+    // an app whose angular.json sets games keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:games
+    implementation("com.google.android.gms:play-services-games-v2:22.1.0")
+    // /angular-lynx:games
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose
@@ -289,15 +297,22 @@ dependencies {
     // angular-lynx:push-notifications
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     // /angular-lynx:push-notifications
-    // Health Connect's client library, which StepHistory reads the steps
-    // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
-    // permission with. Only an app whose angular.json sets
-    // permissions.stepHistory keeps these lines. It needs Android 8, which
-    // the manifest's uses-sdk lets the app ignore: StepHistory answers
-    // `unavailable` before it.
-    // angular-lynx:step-history
+    // Health Connect's client library, which HealthModule reads the data
+    // behind LynxHealth with, StepHistory the steps behind
+    // LynxMotion.stepsBetween(), and MainActivity asks for its permissions
+    // with. Only an app whose angular.json sets permissions.health, with some
+    // data Android has, or permissions.stepHistory keeps these lines. It
+    // needs Android 8, which the manifest's uses-sdk lets the app ignore:
+    // both answer `unavailable` before it (HealthConnect.kt).
+    // angular-lynx:health-connect
     implementation("androidx.health.connect:connect-client:1.1.0")
-    // /angular-lynx:step-history
+    // /angular-lynx:health-connect
+    // The Wear OS Data Layer, which WatchAppModule talks to the app's watch
+    // app with. It asks for no permission. Only an app whose angular.json sets
+    // watchApp keeps these lines.
+    // angular-lynx:watch-app
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // /angular-lynx:watch-app
     // The shell's own JVM unit tests (app/src/test), which packages/native's
     // test:android runs in a project made from this template. The
     // generator leaves the tests and these lines out of every app's project.

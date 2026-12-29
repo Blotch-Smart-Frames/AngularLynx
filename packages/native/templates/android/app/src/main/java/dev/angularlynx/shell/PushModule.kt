@@ -41,7 +41,8 @@ import org.json.JSONObject
  * ([NotificationsModule.leave]), so the router handles both alike: one that
  * [Notifications] posted while the app was running carries the tap
  * notification's own extras, and one Firebase posted while it wasn't
- * carries the push's data, which [tapped] reads.
+ * carries the push's data, which [tapped] reads. Both start the app by the
+ * name only the app can use ([PrivateStart]).
  *
  * Only an app whose angular.json sets `pushNotifications` has this file,
  * Firebase's library and its google-services.json values: the generator
@@ -124,18 +125,6 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
         callback.invoke(answer)
     }
 
-    /**
-     * Firebase's messaging, or null when the app has no Firebase project:
-     * Firebase starts itself from the values the generator writes from
-     * google-services.json, and without them it doesn't.
-     */
-    private fun messaging(): FirebaseMessaging? =
-        try {
-            FirebaseMessaging.getInstance()
-        } catch (error: IllegalStateException) {
-            null
-        }
-
     private fun failure(message: String) = JavaOnlyMap().apply {
         putString("error", "failed")
         putString("message", message)
@@ -159,6 +148,29 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
 
         /** The extra Firebase puts in each push it hands the app. */
         private const val MESSAGE_ID = "google.message_id"
+
+        /**
+         * Firebase's messaging, or null when the app has no Firebase project:
+         * Firebase starts itself from the values the generator writes from
+         * google-services.json, and without them it doesn't.
+         */
+        private fun messaging(): FirebaseMessaging? =
+            try {
+                FirebaseMessaging.getInstance()
+            } catch (error: IllegalStateException) {
+                null
+            }
+
+        /**
+         * Has the app show its pushes itself. By default Firebase lets Google
+         * Play services show some of them for it, without the app taking part,
+         * so a tap on one wouldn't start it by [PrivateStart]. Called each time
+         * the app starts, since Android keeps an earlier choice, also through
+         * an update of the app.
+         */
+        fun showsItsOwn() {
+            messaging()?.setNotificationDelegationEnabled(false)
+        }
 
         // The service hears pushes on a thread of its own, and Lynx calls
         // the module on another.
@@ -254,6 +266,40 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
     }
 }
 
+/** What a tap on a push Firebase shows opens. */
+internal object PushTap {
+    /**
+     * The action such a tap starts the app with. Of MainActivity's names only
+     * [PrivateStart]'s has an intent filter for it, which the generator writes.
+     */
+    private const val ACTION = "dev.angularlynx.shell.PUSH_TAP"
+
+    /** The extra Firebase reads that action from (`click_action` in FCM's API). */
+    private const val CLICK_ACTION = "gcm.n.click_action"
+
+    /**
+     * What a push can say its tap opens instead of the app: an activity, by an
+     * action, or a link. Firebase reads each with either prefix.
+     */
+    private val TARGETS = listOf("gcm.n.", "gcm.notification.").flatMap { prefix ->
+        listOf("click_action", "link", "link_android").map { prefix + it }
+    }
+
+    /**
+     * Has the tap on the push [intent] brings start the app by [PrivateStart],
+     * if Firebase shows it. Firebase has the tap start whichever activity of
+     * the app takes the push's action, or without one, the activity the app's
+     * icon starts.
+     */
+    fun openByPrivateStart(intent: Intent) {
+        if (!hasTarget(intent::getStringExtra)) intent.putExtra(CLICK_ACTION, ACTION)
+    }
+
+    /** Whether the push whose extras [extra] reads says what its tap opens. */
+    fun hasTarget(extra: (String) -> String?): Boolean =
+        TARGETS.any { !extra(it).isNullOrEmpty() }
+}
+
 /**
  * Hears Firebase Cloud Messaging for [PushModule]. Firebase calls
  * [onMessageReceived] for a push while the app is running, and for a push
@@ -263,6 +309,13 @@ class PushModule(context: Context, param: Any?) : LynxModule(context, param) {
  * manifest, not exported: only Firebase's own receiver starts it.
  */
 class PushMessagingService : FirebaseMessagingService() {
+    // Every push comes through here before Firebase shows it or hands it to
+    // onMessageReceived.
+    override fun handleIntent(intent: Intent) {
+        PushTap.openByPrivateStart(intent)
+        super.handleIntent(intent)
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         PushModule.received(message)
         val notification = message.notification ?: return

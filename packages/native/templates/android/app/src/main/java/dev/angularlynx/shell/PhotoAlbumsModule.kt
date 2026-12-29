@@ -82,22 +82,20 @@ class PhotoAlbumsModule(context: LynxContext, param: Any?) : LynxContextModule(c
     @Volatile private var closed = false
 
     // Android's prompt, which a second call joins while it's open instead of
-    // opening another. Each call waiting gets null once the person has
-    // answered, or the error to answer with.
-    private val prompt = PermissionPrompt<PermissionPrompt.Error?>(
+    // opening another.
+    private val prompt = PermissionPrompt(
         names = photoPermissions(Build.VERSION.SDK_INT),
         host = { mParam as? PermissionHost },
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { closed },
-    ) { ended ->
-        photosPromptError(ended).also { if (it == null) refused = access() == PhotoAccess.NONE }
-    }
+        answered = { refused = access() == PhotoAccess.NONE },
+    )
 
     override fun destroy() {
         closed = true
         handler.post {
-            prompt.cancel(photosPromptError(PermissionPrompt.Ended.Closed))
+            prompt.cancel()
             watches.clear()
             thread.quitSafely()
         }
@@ -242,7 +240,7 @@ class PhotoAlbumsModule(context: LynxContext, param: Any?) : LynxContextModule(c
     /**
      * Calls [done] on this module's thread once the app may read some photos
      * or the person has refused, asking them first when it doesn't know, or
-     * with the error to answer with.
+     * with the error to answer with when nobody answered the prompt.
      */
     private fun whenAnswered(done: (PermissionPrompt.Error?) -> Unit) {
         // Once the person has refused, the answer stands, as iOS's does:
@@ -281,26 +279,4 @@ class PhotoAlbumsModule(context: LynxContext, param: Any?) : LynxContextModule(c
         const val NAME = "AngularLynxPhotoAlbums"
         private const val FAILED = "failed"
     }
-}
-
-/**
- * What the calls waiting for the photos prompt are answered once it has
- * ended: null once the person has answered, when each call checks the
- * permission itself, or without a host, which can't ask and is as good as
- * refused. Another module's prompt being open, the activity going, or Android
- * closing the prompt before the person answered (an empty answer) refused
- * nothing. So none of them answers `permission-denied`, which sends the
- * person to Settings, or keeps the next call from asking: they're `failed`,
- * since PhotoAlbumsErrorCode has no `busy`.
- */
-internal fun photosPromptError(ended: PermissionPrompt.Ended): PermissionPrompt.Error? = when (ended) {
-    is PermissionPrompt.Ended.Answered ->
-        if (ended.results.isEmpty()) {
-            PermissionPrompt.Error("failed", "Android closed the permission prompt before the person answered.")
-        } else {
-            null
-        }
-    PermissionPrompt.Ended.NoHost -> null
-    PermissionPrompt.Ended.Busy -> PermissionPrompt.Error("failed", "Another permission prompt is already open.")
-    PermissionPrompt.Ended.Closed -> PermissionPrompt.Error("failed", "The page closed before the person answered.")
 }

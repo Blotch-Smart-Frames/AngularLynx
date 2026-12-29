@@ -338,6 +338,31 @@ describe('renderEjectedProject', () => {
     ).toBe(true);
   });
 
+  it('has what LynxNowPlaying reads with only when the app sets permissions.nowPlaying', () => {
+    const shell = 'app/src/main/java/dev/angularlynx/shell';
+    for (const [platform, files] of [
+      ['ios', ['App/AppleMusicModule.swift']],
+      [
+        'android',
+        [
+          `${shell}/NowPlayingModule.kt`,
+          `${shell}/NowPlayingArtwork.kt`,
+          `${shell}/PlayingSession.kt`,
+          'app/src/main/res/values/now_playing.xml',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const kept = render(platform, undefined, {
+        permissions: { nowPlaying: 'Shows your song' },
+      });
+      for (const file of files) {
+        expect(without.has(file)).toBe(false);
+        expect(kept.has(file)).toBe(true);
+      }
+    }
+  });
+
   // The reason alone turns it on only on iOS: Google Play reviews an app
   // that asks to read the photos.
   it('has the photo albums module only when the app sets permissions.photos, and on Android only with its android', () => {
@@ -376,7 +401,6 @@ describe('renderEjectedProject', () => {
     }
   });
 
-  // HealthKit is iOS's alone, so Android's shell has no module.
   it('has the health module and its entitlement only when the app sets permissions.health', () => {
     const module = 'App/HealthModule.swift';
     const ejected = render('ios');
@@ -387,6 +411,21 @@ describe('renderEjectedProject', () => {
     });
     expect(withHealth.has(module)).toBe(true);
     expect(withHealth.has('Config/App.entitlements')).toBe(true);
+
+    // Android's needs the data too, whose permissions it declares.
+    const android = 'app/src/main/java/dev/angularlynx/shell/HealthModule.kt';
+    const reason = 'Shows your steps';
+    expect(render('android').has(android)).toBe(false);
+    expect(
+      render('android', undefined, { permissions: { health: reason } }).has(
+        android,
+      ),
+    ).toBe(false);
+    expect(
+      render('android', undefined, {
+        permissions: { health: { reason, data: ['steps'] } },
+      }).has(android),
+    ).toBe(true);
   });
 
   // HomeKit is iOS's alone, so Android's shell has no module.
@@ -402,6 +441,22 @@ describe('renderEjectedProject', () => {
     expect(withHome.has('Config/App.entitlements')).toBe(true);
   });
 
+  it('has the weather module and its entitlement only when the app sets weather', () => {
+    const module = 'App/WeatherModule.swift';
+    const ejected = render('ios');
+    expect(ejected.has(module)).toBe(false);
+    expect(ejected.has('Config/App.entitlements')).toBe(false);
+    const withWeather = render('ios', undefined, { weather: true });
+    expect(withWeather.has(module)).toBe(true);
+    expect(withWeather.get('Config/App.entitlements')?.toString()).toContain(
+      '<key>com.apple.developer.weatherkit</key>',
+    );
+    // Android asks over the web, from the app's own code.
+    expect(render('android', undefined, { weather: true })).toEqual(
+      render('android'),
+    );
+  });
+
   // Sign in with Apple is iOS's alone: the Android shell has no module.
   it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
     const ejected = render('ios');
@@ -414,6 +469,26 @@ describe('renderEjectedProject', () => {
     expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
       '<key>com.apple.developer.applesignin</key>',
     );
+  });
+
+  it('has the games module, with the IDs it reads, only when the app sets games', () => {
+    const games = {
+      android: { projectId: '123456789012' },
+      leaderboards: { score: { ios: 'high_score', android: 'CgkI' } },
+    };
+    expect(render('ios').has('App/GamesModule.swift')).toBe(false);
+    const ios = render('ios', undefined, { games });
+    expect(ios.has('App/GamesModule.swift')).toBe(true);
+    expect(ios.get('Config/App.entitlements')?.toString()).toContain(
+      '<key>com.apple.developer.game-center</key>',
+    );
+    const module = `${ANDROID_SHELL_SOURCES}/GamesModule.kt`;
+    const ids = 'app/src/main/res/raw/angular_lynx_games.json';
+    expect(render('android').has(module)).toBe(false);
+    expect(render('android').has(ids)).toBe(false);
+    const android = render('android', undefined, { games });
+    expect(android.has(module)).toBe(true);
+    expect(android.get(ids)?.toString()).toContain('"id": "CgkI"');
   });
 
   // As with storeReview: an ejected project without motion has no module to

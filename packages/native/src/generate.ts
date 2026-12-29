@@ -12,7 +12,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ALL_NATIVE_FEATURES, type NativeFeatures } from './features.ts';
-import { ICON_BACKGROUND_COLOR, type ResolvedApp } from './options.ts';
+import {
+  androidGames,
+  ICON_BACKGROUND_COLOR,
+  iosGames,
+  type ResolvedApp,
+} from './options.ts';
 import { listFiles } from './files.ts';
 import { pluginInputFiles, readNativePlugins } from './plugins.ts';
 
@@ -152,6 +157,9 @@ export const prepareProject = ({
   // Before anything is generated, so a broken nativePlugins entry leaves the
   // last project as it was.
   readNativePlugins(app.nativePlugins, projectRoot);
+  // The same for a `games` without the IDs of the store being built for.
+  if (platform === 'ios') iosGames(app);
+  else androidGames(app);
   const projectHash = inputHash({
     platform,
     app,

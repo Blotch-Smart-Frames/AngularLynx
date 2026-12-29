@@ -90,8 +90,8 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
-    label: 'Apple Music',
-    link: '/api/angular-lynx/media/apple-music',
+    label: 'Now playing',
+    link: '/api/angular-lynx/media/now-playing',
     size: 'small',
   },
   { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
@@ -128,6 +128,11 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
+    label: 'Watch app messages',
+    link: '/api/angular-lynx/device/watch-app',
+    size: 'small',
+  },
+  {
     label: 'In-app purchases',
     link: '/api/angular-lynx/accounts/purchases',
     size: 'large',
@@ -136,6 +141,11 @@ const features: { label: string; link: string; size: Size }[] = [
     label: 'Calendar events',
     link: '/api/angular-lynx/media/calendar',
     size: 'small',
+  },
+  {
+    label: 'Achievements',
+    link: '/api/angular-lynx/accounts/games',
+    size: 'medium',
   },
   {
     label: 'Sign in with Apple',
@@ -159,7 +169,7 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   {
-    label: 'Apple Health',
+    label: 'Health data',
     link: '/api/angular-lynx/media/health',
     size: 'medium',
   },
@@ -167,6 +177,11 @@ const features: { label: string; link: string; size: Size }[] = [
     label: 'Apple Home',
     link: '/api/angular-lynx/media/apple-home',
     size: 'small',
+  },
+  {
+    label: 'Weather',
+    link: '/api/angular-lynx/device/weather',
+    size: 'medium',
   },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
 

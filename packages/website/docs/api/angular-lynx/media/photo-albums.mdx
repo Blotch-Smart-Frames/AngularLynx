@@ -69,7 +69,7 @@ The calls and the types are the same. The photos aren't:
 | `favorites`                         | Always there                                               | From Android 11, the ones marked in Android's own index. A gallery app can keep its favorites to itself instead |
 | `shared`                            | iCloud shared albums                                       | None                                                                                                            |
 | Titles of `recents` and `favorites` | In the phone's language                                    | Always "Recents" and "Favorites". Show your own words for these two `kind`s in another language                 |
-| `limited`                           | The library and the favorites, without the person's albums | From Android 14. The folders of the chosen photos are there too, and photos the app saved itself                |
+| `limited`                           | The library and the favorites, without the person's albums | From Android 14. The folders those photos are in are there too                                                  |
 | A photo without a date              | Has no `taken`                                             | The same, and it's sorted by when its file last changed                                                         |
 
 **Google Photos' albums aren't in the list.** People will look for them. An album made in Google Photos lives in the person's Google account, not on the phone, and Android gives apps only the folders. The same goes for a photo that Google Photos has backed up and removed from the phone. Say so beside your list of albums. With [`LynxImagePicker`](/api/angular-lynx/media/image-picker), the person can pick a photo that's only in the cloud, where their phone's picker offers those.
@@ -157,9 +157,9 @@ export class Albums {
 
 ## When the person shares only some photos
 
-On iOS, and from Android 14, the person can let the app read only the photos they choose. `permission()` is then `limited`. **That isn't an error:** every call works as it does with `granted`, and finds only those photos.
+On iOS, and from Android 14, the person can let the app read only the photos they choose. `permission()` is then `limited`. **That isn't an error:** every call works as it does with `granted`, and finds only those photos and the ones the app saved itself.
 
-- **Show what they chose,** with a button that calls [`changeSelection()`](#changeselection), so they can choose again.
+- **Show the photos you get,** with a button that calls [`changeSelection()`](#changeselection), so they can choose again.
 - **Expect an empty library.** They can take photos away again, and [Android's documentation](https://developer.android.com/about/versions/14/changes/partial-photo-video-access) says that access to the chosen ones ends eventually, without saying when. Show the same button then.
 
 A refusal is `denied`, and the calls reject with `permission-denied`. On Android that's so even for photos the app saved itself.
@@ -188,7 +188,7 @@ Whether the app may read the person's photos. It's read as `LynxPhotoAlbums` is 
 | Value          | Meaning                                                                                                                                                                  |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `granted`      | The app may read them all                                                                                                                                                |
-| `limited`      | The app may read the ones the person chose, on iOS or Android 14 and later                                                                                               |
+| `limited`      | The app may read the ones the person chose and the ones it saved itself, on iOS or Android 14 and later                                                                  |
 | `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                                                    |
 | `undetermined` | They haven't been asked. Android doesn't remember a refusal for an app that starts again, so it can be this until the app asks                                           |
 | `unsupported`  | The host can't read albums: an app without `permissions.photos`, an Android app without its `android`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |

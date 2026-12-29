@@ -117,8 +117,9 @@ export type LoadedPhoto = {
  * Whether the app may read the person's photos:
  * - `granted`: it may read them all.
  * - `limited`: the person chose which photos it may read, on iOS or on
- *   Android 14 or later. The library then has only those. iOS leaves out the
- *   person's own albums, and Android lists the folders those photos are in.
+ *   Android 14 or later. The library then has only those and the ones the
+ *   app saved itself. iOS leaves out the person's own albums, and Android
+ *   lists the folders the photos are in.
  *   It isn't an error: every call works as it does with `granted`, though
  *   the library can be empty. {@link LynxPhotoAlbums.changeSelection} lets
  *   them choose again.
@@ -338,8 +339,9 @@ export class LynxPhotoAlbums {
    * asked.
    *
    * With `limited` access there's only the library, with the photos they
-   * chose, and the favorites among them. iOS leaves out their own albums and
-   * the shared ones, and Android has the folders of the chosen photos.
+   * chose and the ones the app saved itself, and the favorites among them.
+   * iOS leaves out their own albums and the shared ones, and Android has the
+   * folders those photos are in.
    *
    * Rejects with a {@link PhotoAlbumsError}: `permission-denied` when the
    * person refused, and `unavailable` where the host can't read albums.

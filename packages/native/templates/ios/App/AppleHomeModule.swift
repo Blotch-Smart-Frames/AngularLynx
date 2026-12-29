@@ -160,12 +160,16 @@ final class AppleHomeModule: NSObject, LynxModule {
   private static func answer(
     for accessory: HMAccessory, in home: HMHome, answered: Set<UUID>
   ) -> [String: Any] {
+    // Read once, since an accessory can drop off after some of it answered:
+    // one the phone can't reach has no states.
+    let reachable = accessory.isReachable
+    let services = reachable ? accessory.services : []
     var answer: [String: Any] = [
       "id": accessory.uniqueIdentifier.uuidString,
       "name": accessory.name,
       "homeId": home.uniqueIdentifier.uuidString,
-      "reachable": accessory.isReachable,
-      "states": accessory.services.flatMap { service in
+      "reachable": reachable,
+      "states": services.flatMap { service in
         service.characteristics
           .filter { answered.contains($0.uniqueIdentifier) }
           .compactMap { characteristic -> [String: Any]? in

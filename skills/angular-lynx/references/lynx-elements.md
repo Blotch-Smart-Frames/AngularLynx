@@ -222,7 +222,7 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 ```
 
 - **It's there only in apps built with `walletPasses` in angular.json.** Elsewhere it's an empty `<view>`, so show it only where `LynxWalletPasses.canAdd()` is true.
-- **Give it a size with classes or an inline style:** it has none of its own. 48 tall, and 240 wide or more. Apple's button fills it. Google's is never stretched: it's 280 wide, or 240 in a narrower element, and stays in the middle. It takes no children, and has no options for its look.
+- **Give it a size with classes or an inline style:** it has none of its own, so without one it has no height. 48 tall, 240 wide or more, and 8 clear on every side (Google's rules; Apple names no size). Apple's button fills it. Google's is never stretched: it's 280 wide, or 240 in a narrower element, and stays in the middle. It takes no children, and has no options for its look.
 - **On Android, give `accessibility-label` in the person's language:** Google's words are a picture, which a screen reader can't read, so it says "Add to Google Wallet" in English without one. iOS reads Apple's own words.
 - **In specs** find it with `document.querySelector('add-to-wallet-button')`.
 

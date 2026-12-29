@@ -41,6 +41,13 @@ internal object NowPlayingArtwork {
     private const val TIMEOUT_SECONDS = 10L
 
     /**
+     * How long a whole download may take, its redirects and the image too. A
+     * server that sends a byte now and then never reaches the timeouts above,
+     * and the artwork asked for next waits for this one.
+     */
+    private const val DOWNLOAD_LIMIT_MS = 30_000L
+
+    /**
      * The most to read of an image, far above any artwork's size: the address
      * comes from another app, and nothing says it ends.
      */
@@ -180,11 +187,17 @@ internal object NowPlayingArtwork {
         null
     }
 
-    /** The bytes a server answers with, as it would to anyone. */
-    fun download(address: String): ByteArray? =
-        http.newCall(Request.Builder().url(address).build()).execute().use { response ->
+    /**
+     * The bytes a server answers with, as it would to anyone. Throws an
+     * IOException for one that takes longer than [limitMs].
+     */
+    fun download(address: String, limitMs: Long = DOWNLOAD_LIMIT_MS): ByteArray? {
+        val call = http.newCall(Request.Builder().url(address).build())
+        call.timeout().timeout(limitMs, TimeUnit.MILLISECONDS)
+        return call.execute().use { response ->
             if (response.isSuccessful) response.body?.byteStream()?.let(::readAll) else null
         }
+    }
 
     private fun readAll(stream: InputStream): ByteArray? {
         val bytes = ByteArrayOutputStream()

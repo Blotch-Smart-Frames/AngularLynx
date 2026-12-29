@@ -6,12 +6,18 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
+import java.io.OutputStream
 import java.net.CookieHandler
 import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
+
+/** What a server does with a request: its lines, and where to answer. */
+private typealias Answer = (request: String, out: OutputStream) -> Unit
 
 /** Which of the addresses another app gives for its artwork this app opens, and as whom. */
 class NowPlayingArtworkTest {
@@ -130,22 +136,69 @@ class NowPlayingArtworkTest {
         serve("404 Not Found") { assertNull(NowPlayingArtwork.download(it)) }
     }
 
+    @Test
+    fun givesUpOnADownloadThatNeverEnds() {
+        // Each part comes well within the limit, and the whole never does.
+        val slowly: Answer = { _, out ->
+            out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray())
+            repeat(40) {
+                Thread.sleep(50)
+                out.write(1)
+            }
+        }
+        val elsewhere: Answer = { _, out ->
+            Thread.sleep(200)
+            out.write(
+                "HTTP/1.1 302 Found\r\nLocation: /large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                    .toByteArray(),
+            )
+        }
+        val atOnce: Answer = { _, out ->
+            out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\ncover".toByteArray())
+        }
+        serve(slowly) { assertThrows(IOException::class.java) { NowPlayingArtwork.download(it, 500) } }
+        // A redirect doesn't start the time again. The same ones are read with more.
+        val redirects = arrayOf(elsewhere, elsewhere, elsewhere, elsewhere, atOnce)
+        serve(*redirects) { assertThrows(IOException::class.java) { NowPlayingArtwork.download(it, 500) } }
+        serve(*redirects) { assertEquals("cover", NowPlayingArtwork.download(it, 20_000)?.decodeToString()) }
+    }
+
+    @Test
+    fun givesUpOnAnImageThatIsTooLarge() {
+        val part = ByteArray(1024 * 1024)
+        serve({ _, out ->
+            out.write("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".toByteArray())
+            repeat(64) { out.write(part) }
+        }) { assertNull(NowPlayingArtwork.download(it)) }
+    }
+
     /** A server that answers one request with what the request said. */
-    private fun serve(status: String, test: (address: String) -> Unit) {
+    private fun serve(status: String, test: (address: String) -> Unit) = serve({ request, out ->
+        out.write(
+            (
+                "HTTP/1.1 $status\r\nSet-Cookie: other=1\r\nConnection: close\r\n" +
+                    "Content-Length: ${request.length}\r\n\r\n$request"
+                ).toByteArray(),
+        )
+    }, test = test)
+
+    /** A server that answers a request with each of [answers], in turn. */
+    private fun serve(vararg answers: Answer, test: (address: String) -> Unit) {
         ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { server ->
             val answering = thread {
-                server.accept().use { socket ->
-                    val lines = socket.getInputStream().bufferedReader().lineSequence()
-                    val request = lines.takeWhile { it.isNotEmpty() }.joinToString("\n")
-                    socket.getOutputStream().write(
-                        (
-                            "HTTP/1.1 $status\r\nSet-Cookie: other=1\r\nConnection: close\r\n" +
-                                "Content-Length: ${request.length}\r\n\r\n$request"
-                            ).toByteArray(),
-                    )
+                try {
+                    for (answer in answers) {
+                        server.accept().use { socket ->
+                            val lines = socket.getInputStream().bufferedReader().lineSequence()
+                            answer(lines.takeWhile { it.isNotEmpty() }.joinToString("\n"), socket.getOutputStream())
+                        }
+                    }
+                } catch (_: IOException) {
+                    // The app hung up, or the test is over.
                 }
             }
             test("http://127.0.0.1:${server.localPort}/cover")
+            server.close()
             answering.join()
         }
     }

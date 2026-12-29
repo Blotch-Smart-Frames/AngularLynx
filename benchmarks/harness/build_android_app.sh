@@ -100,6 +100,7 @@ case "$app" in
     # --release takes a key to sign with; the debug key, as the others. Gradle
     # makes that key the first time it signs a build with it, which this one
     # doesn't ask it to, so a Mac that hasn't built an Android app has none.
+    # cspell:ignore genkeypair storepass keyalg keysize
     if [ ! -f "$HOME/.android/debug.keystore" ]; then
       mkdir -p "$HOME/.android"
       "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -genkeypair -keystore "$HOME/.android/debug.keystore" \

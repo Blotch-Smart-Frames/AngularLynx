@@ -163,9 +163,11 @@ export const PERMISSION_MAP: Record<
   },
   // Reading the person's reminders with LynxReminders. iOS 17 asks with the
   // full-access reason, the only access reminders have, and earlier versions
-  // with NSRemindersUsageDescription, which gets the same reason. Android has
-  // no reminders of the system's own, so it declares nothing. The iOS shell's
-  // reminders module is only in apps that ask for this.
+  // with NSRemindersUsageDescription, which gets the same reason. The iOS
+  // shell's reminders module is only in apps that ask for this. Android has
+  // no reminders of the system's own, and so no permission: its module reads
+  // Google Tasks, which Google asks the person about on a screen of its own,
+  // and is only in apps that set `googleTasks`.
   reminders: {
     ios: [
       'NSRemindersFullAccessUsageDescription',

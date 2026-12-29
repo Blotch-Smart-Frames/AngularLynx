@@ -197,11 +197,13 @@ export type {
 export {
   setReminderLists,
   setReminders,
+  setRemindersError,
   setRemindersPermission,
 } from './reminders.js';
 export type {
   FakeReminder,
   FakeReminderList,
+  FakeRemindersError,
   FakeRemindersPermission,
 } from './reminders.js';
 export {

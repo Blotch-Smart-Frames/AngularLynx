@@ -27,13 +27,21 @@ import {
  * It covers the screen, like fonts.ts, and is opened from the places page's
  * "Open passes". The button is far enough from the top for a tap to miss the
  * status bar on CI's small Android screen.
+ *
+ * The page is a view of its own (`flatten`), at the left edge and a little
+ * narrower than that screen, for the flow's Tab on Android. Tab goes through
+ * the views in the root by their left edges, and the narrower first of two
+ * that share one. As wide as the screen, this page would come after the
+ * counter page under it, whose text field opens the on-screen keyboard over
+ * the buttons.
  */
 @Component({
   selector: 'app-wallet-passes',
   imports: [LYNX_ELEMENTS],
   template: `
     <view
-      style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999; display: flex; flex-direction: column; background-color: white; padding-top: calc(env(safe-area-inset-top) + 16px); padding-left: 16px; padding-right: 16px;"
+      [flatten]="false"
+      style="position: fixed; top: 0; left: 0; width: 312px; height: 100vh; z-index: 999; display: flex; flex-direction: column; background-color: white; padding-top: calc(env(safe-area-inset-top) + 16px); padding-left: 16px; padding-right: 16px;"
     >
       <text flatten="false">Passes: {{ passes() }}, module {{ module() }}</text>
       <text flatten="false" style="margin-top: 8px;">Taps: {{ taps() }}</text>

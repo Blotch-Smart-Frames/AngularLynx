@@ -12,6 +12,11 @@
 # (AddToWalletButton.swift). The second button is turned off, and is pressed
 # first: a tap from it would make two.
 #
+# On Android a keyboard presses it too: Tab reaches the button and Enter sends
+# one tap more. Tab also reaches the button that's off, as it does any element
+# with user-interaction-enabled off, and Enter there sends none. The flow
+# presses no keys on iOS, so it says nothing about a keyboard there.
+#
 # What a press offers isn't a pass, and add() must say so without ending the
 # app. Where the phone has a wallet that's "invalid": PassKit's own answer on
 # iOS, and the runtime's on Android, which never hands Google a text that isn't
@@ -67,3 +72,47 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       - assertVisible: 'Passes: yes, module here'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Tab stops at the page's texts too, as Lynx lets them take the focus, and
+      # the first may only take the phone out of touch mode.
+      - repeat:
+          times: 8
+          while:
+            notVisible:
+              text: Add to Google Wallet
+              focused: true
+          commands:
+            - pressKey: Tab
+      - assertVisible:
+          text: Add to Google Wallet
+          focused: true
+          label: Tab reaches the button, which says that it has the focus
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: 'Taps: 2'
+          timeout: 10000
+          label: 'Enter sends one tap more ("Taps: 1" means none, 3 that it sent two)'
+      - pressKey: Tab
+      - assertVisible:
+          text: Add to Google Wallet
+          focused: true
+          below:
+            text: Add to Google Wallet
+            index: 0
+          label: Tab goes on to the button that is off
+      - pressKey: Enter
+      - assertVisible:
+          text: 'Taps: 2'
+          label: Enter sends none while it is off
+      # Nothing shows that the Enter has been and gone. A touch does: the app
+      # hears of the two in order, so a tap for the Enter makes this four.
+      - tapOn:
+          text: Add to Google Wallet
+          index: 0
+      - extendedWaitUntil:
+          visible: 'Taps: 3'
+          timeout: 10000
+          label: 'The touch is the only tap since ("Taps: 4" means the button that is off sent one)'

@@ -153,8 +153,6 @@ const median = (values: readonly (number | undefined)[]) => {
   return measured.length > 0 ? percentile(measured, 0.5) : undefined;
 };
 
-const ms = (value: number) => `${Math.round(value).toLocaleString('en-US')} ms`;
-
 const mb = (value: number) => `${Math.round(value)} MB`;
 
 /**
@@ -226,20 +224,3 @@ export const AndroidScrollTable = () => {
     />
   );
 };
-
-/**
- * Each screen of many elements, from it starting to render to it being
- * complete: the framework's own work, without the app's launch.
- */
-export const AndroidMountTable = () => (
-  <MedianTable
-    columns={(['view', 'text', 'image'] as const).map((kind) => ({
-      name: `5,000 ${KINDS[kind]}`,
-      values: (app: string) =>
-        mountLaunches(kind, 5000)
-          .filter((launch) => launch.app === app)
-          .map((launch) => launch.mountMs),
-      format: ms,
-    }))}
-  />
-);

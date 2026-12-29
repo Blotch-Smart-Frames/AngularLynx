@@ -28,8 +28,6 @@ export type AndroidLaunch = {
   readonly run: number;
   readonly firstFrameMs?: number;
   readonly fullyDrawnMs?: number;
-  /** From the screen starting to render to it being complete, a mount screen's alone. */
-  readonly mountMs?: number;
   /** PSS, with a WebView's renderer process added to its app's. */
   readonly memoryMb?: number;
 };
@@ -43,7 +41,6 @@ const readLaunches = (text: string): AndroidLaunch[] =>
     | 'run'
     | 'first_frame_ms'
     | 'fully_drawn_ms'
-    | 'mount_ms'
     | 'memory_mb'
   >(text).map((row) => ({
     app: row.app,
@@ -53,7 +50,6 @@ const readLaunches = (text: string): AndroidLaunch[] =>
     run: Number(row.run),
     firstFrameMs: number(row.first_frame_ms),
     fullyDrawnMs: number(row.fully_drawn_ms),
-    mountMs: number(row.mount_ms),
     memoryMb: number(row.memory_mb),
   }));
 

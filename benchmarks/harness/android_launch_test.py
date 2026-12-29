@@ -4,6 +4,7 @@ mount's duration (python3 -m unittest discover -s benchmarks/harness -p
 
 import os
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -155,6 +156,19 @@ class LaunchTest(unittest.TestCase):
     def test_longer_for_a_screen_that_takes_longer(self):
         self.assertEqual(self.waits_until(10, 40), 40)
 
+
+class RecordedLaunchesTest(unittest.TestCase):
+    def test_the_launches_a_stopped_session_made(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "launch.csv")
+            with open(path, "w") as out:
+                out.write("timestamp,app,run\nt,angular-lynx,1\nt,flutter,1\nt,flutter,2\n")
+            self.assertEqual(
+                android_launch.recorded_launches(path), {("angular-lynx", 1), ("flutter", 1), ("flutter", 2)}
+            )
+
+    def test_none_before_the_first_session(self):
+        self.assertEqual(android_launch.recorded_launches("/nonexistent/launch.csv"), set())
 
 
 if __name__ == "__main__":

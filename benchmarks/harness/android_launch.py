@@ -324,6 +324,14 @@ def run_order(apps, run):
     return list(apps) if run % 2 else list(reversed(apps))
 
 
+def recorded_launches(path):
+    """The (app, run) pairs a CSV of this harness's already has."""
+    if not os.path.exists(path):
+        return set()
+    with open(path, newline="") as rows:
+        return {(row["app"], int(row["run"])) for row in csv.DictReader(rows)}
+
+
 def wait_for_load(max_load):
     """Waits until the Mac's 1-minute load average is at most max_load."""
     waiting_since = None
@@ -395,6 +403,11 @@ def main():
         help="name=screen, such as angular-lynx='mount?kind=view&count=1500': the screen that app opens on",
     )
     parser.add_argument("--runs", type=int, default=20, help="launches per app")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="carry on a session that was stopped: make only the launches --out doesn't have yet",
+    )
     parser.add_argument("--seconds", type=float, default=10, help="how long each launch runs before it's stopped")
     parser.add_argument("--out", required=True, help="the CSV to append to")
     parser.add_argument(
@@ -444,6 +457,7 @@ def main():
                 f"{args.out} has other columns than this harness writes: name a new --out\n"
                 f"  its columns: {','.join(header)}\n  these: {','.join(FIELDS)}"
             )
+    recorded = recorded_launches(args.out) if args.resume else set()
     out = open(args.out, "a", newline="")
     writer = csv.DictWriter(out, fieldnames=FIELDS)
     if new_file:
@@ -479,6 +493,8 @@ def main():
                 time.sleep(args.rest)
         for run in range(1, args.runs + 1):
             for app, package in run_order(apps, run):
+                if (app, run) in recorded:
+                    continue
                 while True:
                     if args.max_load:
                         wait_for_load(args.max_load)

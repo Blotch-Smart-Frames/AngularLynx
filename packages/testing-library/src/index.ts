@@ -149,6 +149,7 @@ export {
   setActivityRings,
   setHealthLocked,
   setHealthPermission,
+  setHealthReadableFrom,
   setHealthReadings,
   setHealthRefused,
   setSleepStages,

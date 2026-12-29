@@ -16,10 +16,12 @@
 # Then, on Android, "Health data" asks for the data on Health Connect's own
 # screen, which the flow allows, as motion.yaml does for the steps alone, and
 # reads today's of each from it: the emulator has none, so it reads nothing
-# without an error, and nothing is refused. iOS isn't asked: simctl can't
-# grant Health data, and iOS draws the sheet in a process of its own, which
-# can stay over the app for the flows after this one (see
-# calendar-events.yaml).
+# without an error, and nothing is refused. A read of the last years rejects,
+# since the app doesn't ask for `history`, and one from the time its error
+# gives works: 30 days back, or more on an emulator where an earlier run
+# asked days ago. iOS isn't asked: simctl can't grant Health data, and iOS
+# draws the sheet in a process of its own, which can stay over the app for the
+# flows after this one (see calendar-events.yaml).
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -69,6 +71,6 @@ appId: ${APP_ID}
           timeout: 60000
           label: Wait for LynxHealth to ask and read
       - assertVisible:
-          text: 'Health data: asked, read \d+/\d+/\d+/\d+, refused 0'
+          text: 'Health data: asked, read \d+/\d+/\d+/\d+, refused 0, history \d+ days'
           label: 'LynxHealth read from Health Connect (on failure the "Health data:" line in the screenshot says which read could not, and why)'
 - takeScreenshot: health

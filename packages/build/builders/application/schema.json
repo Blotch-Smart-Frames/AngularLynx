@@ -449,7 +449,7 @@
                 },
                 "history": {
                   "type": "boolean",
-                  "description": "Whether the Android app asks to read data from more than 30 days before the person first allowed it to read any (READ_HEALTH_DATA_HISTORY), which Google Play asks a reason for. Defaults to false. iOS reads it without asking."
+                  "description": "Whether the Android app asks to read data from more than 30 days before the person first allowed it to read any (READ_HEALTH_DATA_HISTORY), which Google Play asks a reason for. Defaults to false: a read that starts earlier is then refused. iOS reads it without asking."
                 },
                 "background": {
                   "type": "boolean",

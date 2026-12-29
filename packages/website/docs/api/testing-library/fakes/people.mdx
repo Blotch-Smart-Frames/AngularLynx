@@ -369,6 +369,22 @@ Has the person refuse `data`, on a phone that says so, as Android does. `refused
 setHealthRefused(['sleep']);
 ```
 
+### `setHealthReadableFrom()`
+
+```typescript
+function setHealthReadableFrom(from: Date | undefined): void;
+```
+
+Has the phone let the app read only what's from `from` on, [as Android does](/api/angular-lynx/media/health#data-from-before-the-app). A read that starts earlier rejects with `unavailable`, and the error's `readableFrom` is `from`. Each test starts without a limit, as on iOS.
+
+```typescript
+setHealthReadableFrom(new Date(2026, 10, 24));
+await render(LastYear);
+await waitForUpdate();
+
+expect(screen.getByText('Since November 24')).toBeInTheDocument();
+```
+
 ### `setHealthLocked()`
 
 ```typescript

@@ -108,15 +108,16 @@ export class Today {
 
 ### What differs
 
-| Data                                                   | iOS                                    | Android                                                                               |
-| ------------------------------------------------------ | -------------------------------------- | ------------------------------------------------------------------------------------- |
-| `activityRings`, `standTime`, `timeInDaylight`         | From an Apple Watch                    | None: the reads reject with `unavailable`                                             |
-| `heartRateVariability`                                 | SDNN                                   | RMSSD, another measure: see [`measure`](#readingsquery)                               |
-| `distance`                                             | Walked and run                         | Every way of moving, such as a bike ride                                              |
-| `exerciseTime`                                         | The minutes a Watch counts as exercise | How long the person's workouts lasted                                                 |
-| A night's `inBed`                                      | Yes                                    | None                                                                                  |
-| A workout's `energy` and `distance`                    | With the workout                       | Only once the person allowed `activeEnergy` and `distance` too                        |
-| The same `water`, `weight` or heart rate from two apps | Counted once                           | Counted twice. The metrics of moving count once, by the apps' order in Health Connect |
+| Data                                                   | iOS                                    | Android                                                                                             |
+| ------------------------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `activityRings`, `standTime`, `timeInDaylight`         | From an Apple Watch                    | None: the reads reject with `unavailable`                                                           |
+| `heartRateVariability`                                 | SDNN                                   | RMSSD, another measure: see [`measure`](#readingsquery)                                             |
+| `distance`                                             | Walked and run                         | Every way of moving, such as a bike ride                                                            |
+| `exerciseTime`                                         | The minutes a Watch counts as exercise | How long the person's workouts lasted                                                               |
+| A night's `inBed`                                      | Yes                                    | None                                                                                                |
+| A workout's `energy` and `distance`                    | With the workout                       | Only once the person allowed `activeEnergy` and `distance` too                                      |
+| Data from before the app                               | All of it                              | From 30 days before the person first allowed it, or all with [`history`](#data-from-before-the-app) |
+| The same `water`, `weight` or heart rate from two apps | Counted once                           | Counted twice. The metrics of moving count once, by the apps' order in Health Connect               |
 
 ### Asking again
 
@@ -124,7 +125,31 @@ On iOS, `requestPermission()` asks about each kind of data once. Android asks ag
 
 ### Data from before the app
 
-**Health Connect lets an app read from 30 days before the person first allowed it.** Older data is left out, without an error. For more, set `"history": true`: `requestPermission()` then asks for that too, on phones whose Health Connect can.
+**Health Connect lets an app read only from 30 days before the person first allowed it.** A read that starts earlier rejects with `unavailable`, so you never get a part of the range that looks like all of it. The error's `readableFrom` is when the app can read from:
+
+```typescript
+async lastYear() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setFullYear(end.getFullYear() - 1);
+  const query = { metric: 'steps', end } as const;
+  try {
+    return await this.#health.readings({ ...query, start });
+  } catch (error) {
+    if (!(error instanceof HealthError && error.readableFrom)) throw error;
+    // Say so in the app: earlier days aren't days without steps.
+    this.since.set(error.readableFrom);
+    return this.#health.readings({ ...query, start: error.readableFrom });
+  }
+}
+```
+
+- **Handle it in an app that reads more than the last 30 days,** which a calendar month can be. Your own phone may have allowed the app long ago, and read it all. Someone who installs it today can't. Use [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) to test it.
+- **For older data, set `"history": true`.** `requestPermission()` then asks for that too, as does a read that needs it. The person can refuse it, and an older Health Connect doesn't have it, so handle the error all the same.
+- **A range can start up to 10 minutes too early,** so that "the last 30 days" also works in the read that asks for the permission. A night or a workout that was under way at `readableFrom` is left out.
+- **The 30 days start over** when the person takes back all the app's permissions, or installs it again.
+
+iOS has no such limit, and never sets `readableFrom`.
 
 ### In the background
 
@@ -271,12 +296,14 @@ The phone doesn't run the app in the background for it, so read again as the app
 
 The calls reject with it. Its `code` is:
 
-| Code                | When                                                                                                                |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `unavailable`       | The host has no such data, as for the `unsupported` permission. The message says what's missing                     |
-| `locked`            | The iPhone is locked                                                                                                |
-| `permission-denied` | The person closed iOS's sheet without choosing, or the Android app is in the background and they haven't been asked |
-| `failed`            | Anything else, such as a read in the background without `background`. The message says why                          |
+| Code                | When                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The host has no such data, as for the `unsupported` permission, or the range starts [too early on Android](#data-from-before-the-app). The message says which |
+| `locked`            | The iPhone is locked                                                                                                                                          |
+| `permission-denied` | The person closed iOS's sheet without choosing, or the Android app is in the background and they haven't been asked                                           |
+| `failed`            | Anything else, such as a read in the background without `background`. The message says why                                                                    |
+
+Its `readableFrom` is a `Date` for a range that starts too early, and `undefined` for every other error.
 
 Health Connect limits how often an app reads. An app that reads thousands of times in a quarter of an hour gets `failed`.
 
@@ -284,7 +311,7 @@ A range that ends before it starts, or data `LynxHealth` doesn't know, throws a 
 
 ## Testing
 
-[`setHealthReadings()`](/api/testing-library/fakes/people#sethealthreadings), [`setSleepStages()`](/api/testing-library/fakes/people#setsleepstages), [`setActivityRings()`](/api/testing-library/fakes/people#setactivityrings), [`setWorkouts()`](/api/testing-library/fakes/people#setworkouts), [`setHealthPermission()`](/api/testing-library/fakes/people#sethealthpermission), [`setHealthRefused()`](/api/testing-library/fakes/people#sethealthrefused) and [`setHealthLocked()`](/api/testing-library/fakes/people#sethealthlocked) set up the person's health data:
+[`setHealthReadings()`](/api/testing-library/fakes/people#sethealthreadings), [`setSleepStages()`](/api/testing-library/fakes/people#setsleepstages), [`setActivityRings()`](/api/testing-library/fakes/people#setactivityrings), [`setWorkouts()`](/api/testing-library/fakes/people#setworkouts), [`setHealthPermission()`](/api/testing-library/fakes/people#sethealthpermission), [`setHealthRefused()`](/api/testing-library/fakes/people#sethealthrefused), [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) and [`setHealthLocked()`](/api/testing-library/fakes/people#sethealthlocked) set up the person's health data:
 
 ```typescript
 import {

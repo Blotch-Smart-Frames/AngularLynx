@@ -21,6 +21,7 @@ import {
   setActivityRings,
   setHealthLocked,
   setHealthPermission,
+  setHealthReadableFrom,
   setHealthReadings,
   setHealthRefused,
   setSleepStages,
@@ -49,6 +50,7 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
     <view (click)="check()"><text>Check</text></view>
     <view (click)="listRefused()"><text>List refused</text></view>
     <view (click)="loadVariability()"><text>Load variability</text></view>
+    <view (click)="loadWhatItCan()"><text>Load what it can</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -102,6 +104,21 @@ class Today {
       ...DAY,
     });
     this.status.set(`${reading?.value} ms ${reading?.measure}`);
+  }
+
+  async loadWhatItCan(): Promise<void> {
+    const query = { metric: 'steps', ...DAY } as const;
+    const values = async (start: Date) =>
+      (await this.#health.readings({ ...query, start })).map(
+        ({ value }) => value,
+      );
+    try {
+      this.status.set(`all ${await values(query.start)}`);
+    } catch (error) {
+      const { code, readableFrom } = error as HealthError;
+      const rest = readableFrom && (await values(readableFrom));
+      this.status.set(`${code}, from ${readableFrom?.getHours()}: ${rest}`);
+    }
   }
 
   async loadNoTime(): Promise<void> {
@@ -274,6 +291,49 @@ describe('LynxHealth under the testing library', () => {
     fireEvent.tap(screen.getByText('List refused'));
     await settle();
     expect(screen.getByText('refused undefined')).toBeInTheDocument();
+  });
+
+  it('refuses a range that starts before the app can read, and says from when it can', async () => {
+    const hour = (from: number) => ({
+      start: new Date(2026, 11, 24, from),
+      end: new Date(2026, 11, 24, from + 1),
+    });
+    setHealthReadings('steps', [
+      { ...hour(8), value: 800 },
+      { ...hour(13), value: 1300 },
+    ]);
+    await render(Today);
+    const loadWhatItCan = async () => {
+      fireEvent.tap(screen.getByText('Load what it can'));
+      await settle();
+    };
+    await loadWhatItCan();
+    expect(screen.getByText('all 800,1300')).toBeInTheDocument();
+
+    setHealthReadableFrom(new Date(2026, 11, 24, 12));
+    await loadWhatItCan();
+    expect(screen.getByText('unavailable, from 12: 1300')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Load each'));
+    await settle();
+    expect(
+      screen.getByText(
+        'Each: unavailable, unavailable, unavailable, unavailable',
+      ),
+    ).toBeInTheDocument();
+    // An empty range has nothing in it that's too old.
+    setHealthReadableFrom(new Date(2026, 11, 25));
+    fireEvent.tap(screen.getByText('Load no time'));
+    await settle();
+    expect(screen.getByText('0 days of rings')).toBeInTheDocument();
+    // Nor has what the person refused.
+    setHealthRefused(['steps']);
+    await loadWhatItCan();
+    expect(screen.getByText('all')).toBeInTheDocument();
+
+    setHealthRefused(undefined);
+    setHealthReadableFrom(undefined);
+    await loadWhatItCan();
+    expect(screen.getByText('all 800,1300')).toBeInTheDocument();
   });
 
   it("gives a heart rate's variability in iOS's measure, or the one it says", async () => {

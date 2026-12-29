@@ -331,11 +331,33 @@ export class ContactsRoute {
       step = 'workouts';
       const workouts = await this.#health.workouts(today);
       const refused = await this.#health.refused(data);
+      step = 'history';
+      const history = await this.#readHistory();
       this.healthData.set(
-        `${permission}, read ${[steps, variability, sleep, workouts].map(({ length }) => length).join('/')}, refused ${refused?.length ?? 'unknown'}`,
+        `${permission}, read ${[steps, variability, sleep, workouts].map(({ length }) => length).join('/')}, refused ${refused?.length ?? 'unknown'}, history ${history}`,
       );
     } catch (error) {
       this.healthData.set(`${step}: ${healthProblem(error)}`);
+    }
+  }
+
+  /**
+   * How many days back the phone lets the app read, by a read of more, and
+   * then of all it lets it.
+   */
+  async #readHistory(): Promise<string> {
+    const day = 24 * 60 * 60 * 1000;
+    const end = new Date();
+    const read = (start: Date) =>
+      this.#health.readings({ metric: 'steps', start, end });
+    try {
+      await read(new Date(end.getTime() - 3650 * day));
+      return 'all';
+    } catch (error) {
+      if (!(error instanceof HealthError && error.readableFrom)) throw error;
+      await read(error.readableFrom);
+      const back = end.getTime() - error.readableFrom.getTime();
+      return `${Math.round(back / day)} days`;
     }
   }
 

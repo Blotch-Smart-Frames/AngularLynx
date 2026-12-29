@@ -219,10 +219,12 @@ class StepHistory internal constructor(
 
     private class HealthConnect(private val context: Context) : Health {
         private val client by lazy { HealthConnectClient.getOrCreate(context) }
+        private val since = AllowedSince(context)
 
         override fun unavailable(): String? = healthConnectUnavailable(context)
 
-        override suspend fun granted(): Set<String> = client.permissionController.getGrantedPermissions()
+        override suspend fun granted(): Set<String> =
+            client.permissionController.getGrantedPermissions().also(since::note)
 
         override suspend fun steps(start: Long, end: Long): Long =
             client.aggregate(

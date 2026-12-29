@@ -37,12 +37,18 @@ class HealthReaderTest {
     private val told = mutableListOf<Int>()
     private var zone = ZoneId.of("Europe/London")
     private var inFront = true
+
+    // As the reader first sees a permission. By default, the 30 days before
+    // it reach back to 1970, so nothing's too old.
+    private var now = Instant.EPOCH + HealthReader.READABLE_BEFORE
     private lateinit var file: File
+    private lateinit var allowedFile: File
     private lateinit var reader: HealthReader
 
     @Before
     fun makeFile() {
         file = File(folder.root, "asked")
+        allowedFile = File(folder.root, "allowed")
     }
 
     // Permissions.
@@ -240,6 +246,121 @@ class HealthReaderTest {
         val read = answer { steps() }
         assertEquals("failed", read.getString("error"))
         assertEquals("Read too often.", read.getString("message"))
+    }
+
+    // How far back it reads.
+
+    @Test
+    fun aReadFromBeforeTheAppMayReadSaysFromWhenItMay() = test {
+        store.granted += setOf(STEPS, SLEEP, EXERCISE)
+        store.amounts = { _, _ -> Amount(1.0) }
+        now = at("2026-06-30T12:00")
+        val (early, end) = millis("2026-05-01T00:00") to millis("2026-07-01T00:00")
+        val reads = listOf(
+            answer { reader.readings("steps", early, end, false, it) },
+            answer { reader.sleep(early, end, it) },
+            answer { reader.workouts(early, end, it) },
+        )
+        for (read in reads) {
+            assertEquals("unavailable", read.getString("error"))
+            assertEquals(at("2026-05-31T12:00"), from(read))
+            assertTrue(read.getString("message").contains("\"history\": true"))
+        }
+        // Rather than what's left of the range, which would look like all.
+        assertEquals(0, store.reads)
+
+        // It can read from there on, also once the app starts anew: what it
+        // may read doesn't move on with the days.
+        now = at("2026-07-20T12:00")
+        reader.close()
+        start()
+        assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-05-01T00:00")))
+        assertFalse(readSteps("2026-05-31T12:00").hasKey("error"))
+        // Other errors have no time to read from.
+        store.failure = IllegalStateException("Read too often.")
+        assertFalse(readSteps("2026-05-31T12:00").hasKey("readableFrom"))
+    }
+
+    @Test
+    fun theLast30DaysCanBeReadHoweverLongThePersonTakesToAllowIt() = test {
+        now = at("2026-06-30T12:00")
+        val read = mutableListOf<JavaOnlyMap>()
+        reader.readings("steps", millis("2026-05-31T12:00"), millis("2026-06-30T12:00"), false) { read += it }
+        runCurrent()
+        now = at("2026-06-30T12:05")
+        host.answer(STEPS)
+        runCurrent()
+        assertFalse(read.single().hasKey("error"))
+        // The day before is another matter, half of which would be missing.
+        assertEquals("unavailable", readSteps("2026-05-31T00:00").getString("error"))
+    }
+
+    @Test
+    fun aReadFromFurtherBackAsksForTheHistory() = test {
+        store.granted += STEPS
+        store.asked(STEPS)
+        store.declared += HealthReader.HISTORY
+        store.known = setOf(HealthReader.HISTORY)
+        now = at("2026-06-30T12:00")
+        val read = mutableListOf<JavaOnlyMap>()
+        reader.readings("steps", millis("2026-01-01T00:00"), millis("2026-06-30T12:00"), false) { read += it }
+        runCurrent()
+        assertEquals(listOf(setOf(HealthReader.HISTORY)), host.requests)
+        host.answer(HealthReader.HISTORY)
+        runCurrent()
+        assertFalse(read.single().hasKey("error"))
+        assertFalse(readSteps("2020-01-01T00:00").hasKey("error"))
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
+    fun aHistoryThePersonRefusedIsNotAskedForByTheNextRead() = test {
+        store.granted += STEPS
+        store.asked(STEPS, HealthReader.HISTORY)
+        // Though Android would show it once more, for an app that requests it.
+        host.shownAgain += HealthReader.HISTORY
+        store.declared += HealthReader.HISTORY
+        store.known = setOf(HealthReader.HISTORY)
+        now = at("2026-06-30T12:00")
+        val refused = readSteps("2026-01-01T00:00")
+        assertEquals(at("2026-05-31T12:00"), from(refused))
+        assertTrue(refused.getString("message").contains("didn't allow"))
+
+        // An older Health Connect has no such permission to ask for.
+        store.known = emptySet()
+        assertTrue(readSteps("2026-01-01T00:00").getString("message").contains("This phone"))
+        assertEquals(0, host.requests.size)
+    }
+
+    @Test
+    fun whatIsNotThereToReadIsNotTooOld() = test {
+        now = at("2026-06-30T12:00")
+        // What the person refused reads as nothing, however old it is.
+        store.asked(STEPS)
+        store.granted += SLEEP
+        assertEquals(0, readSteps("2026-01-01T00:00").getArray("readings").size())
+        store.granted += STEPS
+        assertEquals(0, readSteps("2026-01-01T00:00", "2026-01-01T00:00").getArray("readings").size())
+    }
+
+    @Test
+    fun the30DaysStartOverOnceTheAppHasNoPermissionLeft() = test {
+        store.granted += setOf(STEPS, SLEEP)
+        store.asked(STEPS, SLEEP)
+        now = at("2026-03-01T12:00")
+        assertFalse(readSteps("2026-02-01T00:00").hasKey("error"))
+
+        // One that's left keeps the time.
+        store.granted -= STEPS
+        permission("steps")
+        now = at("2026-06-30T12:00")
+        store.granted += STEPS
+        assertFalse(readSteps("2026-02-01T00:00").hasKey("error"))
+
+        store.granted.clear()
+        permission("steps")
+        store.granted += STEPS
+        assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-02-01T00:00")))
     }
 
     // Hours and days.
@@ -543,6 +664,7 @@ class HealthReaderTest {
         reader = HealthReader(
             store = store,
             asked = AskedPermissions(file),
+            since = AllowedSince(allowedFile) { now.toEpochMilli() },
             host = host,
             main = Executor { it.run() },
             dispatcher = StandardTestDispatcher(testScheduler),
@@ -565,6 +687,12 @@ class HealthReaderTest {
     }
 
     private fun steps() = read("steps")
+
+    private fun TestScope.readSteps(start: String, end: String = "2026-07-20T12:00") =
+        answer { reader.readings("steps", millis(start), millis(end), false, it) }
+
+    /** When an answer says that what the app may read starts. */
+    private fun from(answer: JavaOnlyMap) = Instant.ofEpochMilli(answer.getDouble("readableFrom").toLong())
 
     private fun request(vararg data: String) = reader.requestPermission(data.toList()) {}
 

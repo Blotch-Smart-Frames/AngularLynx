@@ -54,7 +54,8 @@ import kotlinx.coroutines.Dispatchers
  * What the person refused reads as data they don't have, as on iOS. The
  * others answer `{ error, message }` instead when they can't: `unavailable`
  * (as `unsupported`), `permission-denied` (nobody has asked, and nothing can
- * in the background) or `failed`.
+ * in the background) or `failed`. A read that starts before Health Connect
+ * lets the app read is `unavailable` too, with `readableFrom`, when that is.
  *
  * Only an app whose angular.json names some data Android has, in
  * `permissions.health.data`, has this module: the generator deletes it, and
@@ -72,6 +73,7 @@ class HealthModule(context: LynxContext, param: Any?) : LynxContextModule(contex
         HealthReader(
             store = HealthConnectStore(app),
             asked = AskedPermissions(File(app.noBackupFilesDir, "angular-lynx-health-asked")),
+            since = AllowedSince(app),
             host = param as? PermissionHost,
             main = ContextCompat.getMainExecutor(app),
             dispatcher = Dispatchers.Default,

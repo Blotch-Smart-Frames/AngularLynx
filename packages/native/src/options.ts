@@ -560,8 +560,8 @@ export type HealthOptions = {
   readonly data?: readonly HealthData[];
   /**
    * Whether the Android app asks to read data from more than 30 days before
-   * the person first allowed it to read any. Off by default. iOS reads it
-   * without asking.
+   * the person first allowed it to read any. Off by default, and a read that
+   * starts earlier is then refused. iOS reads it without asking.
    */
   readonly history?: boolean;
   /**

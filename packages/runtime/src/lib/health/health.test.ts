@@ -121,6 +121,31 @@ describe('LynxHealth.permission and requestPermission', () => {
   });
 });
 
+describe('HealthError.readableFrom', () => {
+  it('says from when the app can read, for a range that starts too early', async () => {
+    const readableFrom = Date.UTC(2026, 11, 1);
+    const answer = { error: 'unavailable', message: 'Too old.', readableFrom };
+    stubModule({ readings: answer, sleep: answer, workouts: answer });
+    for (const read of [
+      health().readings({ metric: 'steps', ...DAY }),
+      health().sleep(DAY),
+      health().workouts(DAY),
+    ]) {
+      const error = await rejection(read);
+      expect(error.code).toBe('unavailable');
+      expect(error.readableFrom).toEqual(new Date(readableFrom));
+    }
+  });
+
+  it('is undefined for every other error', async () => {
+    stubModule({ readings: { error: 'unavailable' } });
+    const error = await rejection(
+      health().readings({ metric: 'steps', ...DAY }),
+    );
+    expect(error.readableFrom).toBeUndefined();
+  });
+});
+
 describe('LynxHealth.refused', () => {
   it('names what the person refused, where the phone says', async () => {
     const module = stubModule({ refused: { refused: ['sleep', 'mood'] } });

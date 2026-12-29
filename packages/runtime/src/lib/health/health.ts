@@ -204,7 +204,8 @@ export type HealthPermission = 'undetermined' | 'asked' | 'unsupported';
 /**
  * Why a {@link LynxHealth} call failed:
  * - `unavailable`: the host has no such data, as for the `unsupported`
- *   {@link HealthPermission}.
+ *   {@link HealthPermission}, or on Android the range starts before the app
+ *   may read, which {@link HealthError.readableFrom} tells apart.
  * - `locked`: the phone is locked, and iOS encrypts the data until the
  *   person unlocks it. Read again then. iOS only.
  * - `permission-denied`: the person closed iOS's sheet without choosing, or
@@ -224,6 +225,15 @@ export class HealthError extends Error {
   constructor(
     readonly code: HealthErrorCode,
     message: string,
+    /**
+     * For a range that starts too early on Android: when what the app may read
+     * starts, so it can read again from there. Health Connect gives an app
+     * nothing older than 30 days before the person first allowed it, unless
+     * they allow angular.json's `history` too. A range can start a few minutes
+     * before it, for the time they take to answer. Undefined for every other
+     * error, and always on iOS, which has no such limit.
+     */
+    readonly readableFrom?: Date,
   ) {
     super(message);
     this.name = 'HealthError';
@@ -240,6 +250,7 @@ type Answer = {
   readonly refused?: unknown;
   readonly error?: string;
   readonly message?: string;
+  readonly readableFrom?: unknown;
 };
 
 /** A value with fields to check, as the native module sends each item. */
@@ -475,7 +486,11 @@ const callModule = async (
     const code = (
       CODES.has(answer.error) ? answer.error : 'failed'
     ) as HealthErrorCode;
-    throw new HealthError(code, answer.message ?? MESSAGES[code]);
+    throw new HealthError(
+      code,
+      answer.message ?? MESSAGES[code],
+      isNumber(answer.readableFrom) ? new Date(answer.readableFrom) : undefined,
+    );
   }
   return answer ?? {};
 };
@@ -528,10 +543,13 @@ const readPermission = async (
  * HealthKit capability, so the developer team that signs the app needs it.
  *
  * On Android, `history` is for data from more than 30 days before the person
- * first allowed the app to read any, which is left out without it, and
- * `background` for reading in {@link provideBackgroundRefresh}. Both are
- * permissions of their own, which {@link requestPermission} asks for with the
- * data. iOS needs neither.
+ * first allowed the app to read any, and `background` for reading in
+ * {@link provideBackgroundRefresh}. Both are permissions of their own, which
+ * {@link requestPermission} asks for with the data. iOS needs neither. Without
+ * `history`, or when the person refuses it, a read that starts earlier rejects
+ * with `unavailable`, rather than give a part of the range that looks like all
+ * of it: {@link HealthError.readableFrom} says from when the app can read. So
+ * handle that in an app that reads more than the last 30 days.
  *
  * Android 14 and later have Health Connect built in. On Android 9 to 13 it's
  * an app from Google Play, and this is `unsupported` until the person has it.
@@ -540,8 +558,8 @@ const readPermission = async (
  * the host lacks the data, {@link permission} resolves `unsupported` and the
  * reads reject with `unavailable`. The testing library's
  * `setHealthReadings()`, `setSleepStages()`, `setActivityRings()`,
- * `setWorkouts()`, `setHealthPermission()`, `setHealthRefused()` and
- * `setHealthLocked()` steer it in specs.
+ * `setWorkouts()`, `setHealthPermission()`, `setHealthRefused()`,
+ * `setHealthReadableFrom()` and `setHealthLocked()` steer it in specs.
  *
  * Apple and Google both have rules for this data: say in the app and its
  * privacy policy what it's used for, and don't use it for advertising or sell
@@ -638,7 +656,9 @@ export class LynxHealth {
    * `weight` or heart rate there count twice.
    *
    * Asks about the metric first if the person hasn't been. Rejects with a
-   * {@link HealthError}, such as `locked` while the phone is.
+   * {@link HealthError}, such as `locked` while the phone is, or `unavailable`
+   * for a range that starts before Android lets the app read
+   * ({@link HealthError.readableFrom}).
    */
   async readings(query: HealthQuery): Promise<readonly HealthReading[]> {
     const { metric, every = 'day' } = query;

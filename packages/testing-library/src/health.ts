@@ -86,6 +86,8 @@ type FakeHealthModule = FakeWatches<DataOptions> & {
   readonly asked: Set<string>;
   /** What the person refused, on a phone that says so. */
   refusedData?: ReadonlySet<string>;
+  /** When what the app may read starts, on a phone with a limit. */
+  readableFrom?: Date;
   /** Whether the phone is locked, so nothing can be read. */
   locked: boolean;
   /** The readings of each metric. */
@@ -119,12 +121,13 @@ const permissionFor = (
     : access;
 
 /**
- * Answers `done` with why `data` can't be read, or returns true when it can.
- * The person answers an app that asks, as the fake's sheet does.
+ * Answers `done` with why `range` of `data` can't be read, or returns true
+ * when it can. The person answers an app that asks, as the fake's sheet does.
  */
 const readable = (
   module: FakeHealthModule,
   data: string,
+  { start, end }: Range,
   done: Done,
 ): boolean => {
   if (module.access === 'unsupported') {
@@ -138,6 +141,22 @@ const readable = (
   module.asked.add(data);
   if (module.locked) {
     done({ error: 'locked', message: 'The fake phone is locked.' });
+    return false;
+  }
+  const from = module.readableFrom?.getTime();
+  // As on Android, where data the person refused, or a range without any time
+  // in it, reads as nothing, however old it is.
+  if (
+    from !== undefined &&
+    start < from &&
+    start < end &&
+    !module.refusedData?.has(data)
+  ) {
+    done({
+      error: 'unavailable',
+      message: `The fake phone lets the app read only what's from ${new Date(from).toISOString()} on, as Android does without permissions.health's history.`,
+      readableFrom: from,
+    });
     return false;
   }
   return true;
@@ -215,16 +234,16 @@ export const installHealthModule = (threadGlobals: {
       );
     },
     readings(options, done) {
-      if (!readable(this, options.metric, done)) return;
+      if (!readable(this, options.metric, options, done)) return;
       const readings = this.readingsOf.get(options.metric) ?? [];
       done({ readings: within(this, options.metric, readings, options) });
     },
     sleep(range, done) {
-      if (!readable(this, 'sleep', done)) return;
+      if (!readable(this, 'sleep', range, done)) return;
       done({ stages: within(this, 'sleep', this.stages, range) });
     },
     activityRings(range, done) {
-      if (!readable(this, 'activityRings', done)) return;
+      if (!readable(this, 'activityRings', range, done)) return;
       // An empty range has no day in it, even one inside a day.
       if (range.start === range.end) {
         done({ rings: [] });
@@ -246,7 +265,7 @@ export const installHealthModule = (threadGlobals: {
       });
     },
     workouts(range, done) {
-      if (!readable(this, 'workouts', done)) return;
+      if (!readable(this, 'workouts', range, done)) return;
       done({ workouts: within(this, 'workouts', this.workoutList, range) });
     },
   };
@@ -315,6 +334,26 @@ export const setHealthRefused = (
   data: readonly FakeHealthData[] | undefined,
 ): void => {
   fakeModule('setHealthRefused').refusedData = data && new Set(data);
+};
+
+/**
+ * Has the phone let the app read only what's from `from` on, as Android does
+ * without angular.json's `history`: 30 days before the person first allowed
+ * it. A read that starts earlier rejects with `unavailable`, and the error's
+ * `readableFrom` is `from`. Each test starts without a limit, as on iOS, and
+ * so does `setHealthReadableFrom(undefined)`.
+ *
+ * @example
+ * ```ts
+ * setHealthReadableFrom(new Date(2026, 10, 24));
+ * await render(LastYear);
+ * await waitForUpdate();
+ *
+ * expect(screen.getByText('Since November 24')).toBeInTheDocument();
+ * ```
+ */
+export const setHealthReadableFrom = (from: Date | undefined): void => {
+  fakeModule('setHealthReadableFrom').readableFrom = from;
 };
 
 /**

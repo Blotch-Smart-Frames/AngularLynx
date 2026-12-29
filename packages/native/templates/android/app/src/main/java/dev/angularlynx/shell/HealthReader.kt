@@ -65,6 +65,7 @@ internal class AskedPermissions(private val file: File) {
 internal class HealthReader(
     private val store: HealthStore,
     private val asked: AskedPermissions,
+    private val since: AllowedSince,
     // Null without an activity, during a refresh in the background: nothing
     // can ask there.
     private val host: PermissionHost?,
@@ -82,7 +83,12 @@ internal class HealthReader(
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
 
     /** Why a call can't be answered, with one of LynxHealth's codes. */
-    private class Refusal(val code: String, override val message: String) : Exception(message)
+    private class Refusal(
+        val code: String,
+        override val message: String,
+        /** For a read of what's too old: when what the app may read starts. */
+        val readableFrom: Instant? = null,
+    ) : Exception(message)
 
     // One request at a time. A read that waits for another's finds its own
     // data asked about.
@@ -122,7 +128,7 @@ internal class HealthReader(
     fun refused(data: List<String>, done: (JavaOnlyMap) -> Unit) = answer(done) {
         // Nobody can refuse what the phone doesn't have.
         if (readable(data).isEmpty()) return@answer JavaOnlyMap()
-        val granted = store.granted()
+        val granted = granted()
         val refused = data.filter { name ->
             val permission = readable(listOf(name)).singleOrNull()
             permission != null && permission !in granted && wasAsked(permission)
@@ -134,8 +140,9 @@ internal class HealthReader(
 
     fun readings(metric: String, start: Long, end: Long, hourly: Boolean, done: (JavaOnlyMap) -> Unit) =
         answer(done) {
-            val readings = read(metric) {
-                val buckets = buckets(Instant.ofEpochMilli(start), Instant.ofEpochMilli(end), hourly, zone())
+            val (from, to) = Instant.ofEpochMilli(start) to Instant.ofEpochMilli(end)
+            val readings = read(metric, from, to) {
+                val buckets = buckets(from, to, hourly, zone())
                 if (metric == VARIABILITY) variability(buckets) else amounts(metric, buckets)
             }
             list("readings", readings) { (bucket, amount) ->
@@ -151,7 +158,7 @@ internal class HealthReader(
 
     fun sleep(start: Long, end: Long, done: (JavaOnlyMap) -> Unit) = answer(done) {
         val (from, to) = Instant.ofEpochMilli(start) to Instant.ofEpochMilli(end)
-        val parts = read("sleep") {
+        val parts = read("sleep", from, to) {
             started(from, to) { early, late -> store.nights(early, late) }
                 .flatMap { night -> parts(night).map { it to night.source } }
                 .filter { (part) -> part.end > from && part.start < to }
@@ -166,8 +173,8 @@ internal class HealthReader(
 
     fun workouts(start: Long, end: Long, done: (JavaOnlyMap) -> Unit) = answer(done) {
         val (from, to) = Instant.ofEpochMilli(start) to Instant.ofEpochMilli(end)
-        val sessions = read("workouts") {
-            val granted = store.granted()
+        val sessions = read("workouts", from, to) {
+            val granted = granted()
             started(from, to) { early, late -> store.sessions(early, late, granted) }
                 .filter { it.end > from && it.start < to }
                 .sortedBy { it.start }
@@ -188,6 +195,9 @@ internal class HealthReader(
 
     // What the person is asked.
 
+    /** The permissions the app has, noting since when it has had one. */
+    private suspend fun granted(): Set<String> = store.granted().also(since::note)
+
     /** The permissions of those of [data] the app can read on this phone. */
     private fun readable(data: List<String>): Set<String> {
         if (store.unavailable() != null) return emptySet()
@@ -198,7 +208,7 @@ internal class HealthReader(
         val wanted = readable(data)
         val permission = when {
             wanted.isEmpty() -> "unsupported"
-            unasked(wanted, store.granted()).isEmpty() -> "asked"
+            unasked(wanted, granted()).isEmpty() -> "asked"
             else -> "undetermined"
         }
         return JavaOnlyMap().apply { putString("permission", permission) }
@@ -227,13 +237,18 @@ internal class HealthReader(
      * Shows Health Connect's screen for those of [wanted] the person hasn't
      * been asked about. With [made], for an app that asks again, also for
      * those they refused, but for one they were asked for since then.
+     * [withExtras] asks for the [extras] even when that's all there is to ask.
      *
      * Health Connect shows nothing, for any of them, when one has been refused
      * for good. So those Android says it would show again go with the new
      * ones, and those it can't tell about only by themselves.
      */
-    private suspend fun ask(wanted: Set<String>, made: Int? = null) = asking.withLock {
-        val granted = store.granted()
+    private suspend fun ask(
+        wanted: Set<String>,
+        made: Int? = null,
+        withExtras: Boolean = made != null,
+    ) = asking.withLock {
+        val granted = granted()
         val missing = wanted - granted
         val isRefusedBefore = { name: String -> made != null && (closings[name] ?: 0) <= made }
         val wouldShow = { name: String ->
@@ -241,8 +256,7 @@ internal class HealthReader(
         }
         var data = missing.filter(wouldShow).toSet()
         val others = (extras() - granted).filter(wouldShow).toSet()
-        // A read never asks for these alone: what it needs is there.
-        val isForOthers = made != null && others.isNotEmpty() && wanted.any { it in granted }
+        val isForOthers = withExtras && others.isNotEmpty() && wanted.any { it in granted }
         if (data.isEmpty() && !isForOthers) data = missing.filter(isRefusedBefore).toSet()
         if (data.isEmpty() && !isForOthers) return@withLock
         val names = data + others
@@ -291,10 +305,15 @@ internal class HealthReader(
     // What it reads.
 
     /**
-     * What [work] reads of [data], or nothing when the person refused it, as
-     * on iOS, which doesn't say that they did.
+     * What [work] reads of [data] from [start] to [end], or nothing when the
+     * person refused it, as on iOS, which doesn't say that they did.
      */
-    private suspend fun <T> read(data: String, work: suspend () -> List<T>): List<T> {
+    private suspend fun <T> read(
+        data: String,
+        start: Instant,
+        end: Instant,
+        work: suspend () -> List<T>,
+    ): List<T> {
         store.unavailable()?.let { throw Refusal(UNAVAILABLE, it) }
         val permission = HEALTH_PERMISSIONS[data] ?: throw Refusal(UNAVAILABLE, missing(data))
         if (permission !in store.declared) {
@@ -304,16 +323,46 @@ internal class HealthReader(
             )
         }
         ask(setOf(permission))
-        if (permission !in store.granted()) return emptyList()
+        if (permission !in granted()) return emptyList()
+        if (start < end) reachBack(start, permission)
         return try {
             work()
         } catch (_: SecurityException) {
             // Health Connect throws the same for two things: the person took
             // the permission back since the check above, or the app is in the
             // background without the permission to read there.
-            if (permission in store.granted()) throw Refusal(FAILED, NOT_IN_FRONT)
+            if (permission in granted()) throw Refusal(FAILED, NOT_IN_FRONT)
             emptyList()
         }
+    }
+
+    /**
+     * Refuses to read from [start] when that's before the app may read. Health
+     * Connect would leave out what's older and say nothing, so days with data
+     * would look like days without. First asks for [HISTORY], if the app
+     * declares it and nobody has: this read needs it.
+     */
+    private suspend fun reachBack(start: Instant, permission: String) {
+        if (start >= (readableFrom() ?: return) - ANSWER_TIME) return
+        if (HISTORY in extras() && !wasAsked(HISTORY)) ask(setOf(permission), withExtras = true)
+        val from = readableFrom() ?: return
+        val why = when (HISTORY) {
+            !in store.declared -> "Reading further back needs \"history\": true in angular.json's permissions.health, and the person's permission for it."
+            !in store.known() -> "This phone's Health Connect can't let it read further back."
+            else -> "The person didn't allow it to read further back."
+        }
+        throw Refusal(
+            UNAVAILABLE,
+            "Health Connect lets the app read only what's from $from on, 30 days before the person first allowed it. $why",
+            from,
+        )
+    }
+
+    /** When what the app may read starts, or null when nothing's too old. */
+    private suspend fun readableFrom(): Instant? {
+        val granted = granted()
+        if (HISTORY in granted) return null
+        return since.note(granted)?.let(Instant::ofEpochMilli)?.minus(READABLE_BEFORE)
     }
 
     /** An hour or a day of the person's, and the part of it the range covers. */
@@ -484,7 +533,7 @@ internal class HealthReader(
 
     private suspend fun isChanged(watch: Watch): Boolean {
         val permissions = readable(watch.data.toList())
-        val granted = if (permissions.isEmpty()) emptySet() else store.granted()
+        val granted = if (permissions.isEmpty()) emptySet() else granted()
         if ((permissions - granted).any { !wasAsked(it) }) return false
         val before = watch.readable
         val now = watch.data.filter { HEALTH_PERMISSIONS[it] in permissions intersect granted }.toSet()
@@ -507,7 +556,9 @@ internal class HealthReader(
                 } catch (error: CancellationException) {
                     throw error
                 } catch (refusal: Refusal) {
-                    failure(refusal.code, refusal.message)
+                    failure(refusal.code, refusal.message).apply {
+                        refusal.readableFrom?.let { putDouble("readableFrom", it.toEpochMilli().toDouble()) }
+                    }
                 } catch (error: Exception) {
                     failure(FAILED, error.message ?: "Health Connect couldn't read the data.")
                 },
@@ -544,6 +595,17 @@ internal class HealthReader(
 
         /** How long to wait for another permission's prompt, in milliseconds. */
         const val PROMPT_WAIT_MS = 250L
+
+        /** How long before its first permission Health Connect lets an app read. */
+        val READABLE_BEFORE: Duration = Duration.ofDays(30)
+
+        /**
+         * How much earlier than that a read may still start. An app that wants
+         * the last 30 days works out the start before Health Connect's screen
+         * opens, and the person takes a while to answer it, which would make
+         * the very first read start too early.
+         */
+        val ANSWER_TIME: Duration = Duration.ofMinutes(10)
 
         /** Fewer than the 5000 Health Connect gives in one read. */
         const val MOST_BUCKETS = 1000

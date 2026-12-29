@@ -794,7 +794,7 @@ python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
 python3 harness/android_mount.py --device <serial> --rival react-lynx --runs 10 \
   --no-build --phone --max-load 0 --out-dir results/android-<phone>
 
-# Scrolling
+# Scrolling. With Flutter among the apps, add --buffers flutter
 python3 harness/android_scroll.py --device <serial> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
@@ -824,7 +824,10 @@ flings the list up eleven times, four seconds apart; the first swipe is a
 warm-up. For each of the app's frames it reads when it was expected on
 screen and when the app had it ready for SurfaceFlinger (the app's side of
 the frame timeline, not when the screen showed it; a frame SurfaceFlinger
-dropped isn't counted). Each swipe is bounded by its finger, from the
+dropped isn't counted). Flutter draws into a surface of its own that has no
+frame timeline, so `--buffers flutter` reads its frames from the buffers it
+hands SurfaceFlinger instead: its rates compare, and its late frames are a
+lower bound. Each swipe is bounded by its finger, from the
 system's touch down for the app's window to the next swipe's, so a stall
 inside a swipe stays in it; a run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its

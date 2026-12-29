@@ -220,6 +220,16 @@ export type NativeAppOptions = {
    * apps.
    */
   readonly backgroundRefresh?: boolean;
+  /**
+   * Whether the iOS app reads the weather with Apple's WeatherKit framework,
+   * for the runtime's `LynxWeather`: its module, and the
+   * `com.apple.developer.weatherkit` entitlement, for which WeatherKit has to
+   * be turned on for the App ID, in a paid Apple Developer account. Off by
+   * default, which leaves both out. The Android app has no native code for it
+   * either way: it asks Apple's web API, with the token the app gives
+   * `provideWeatherToken()`.
+   */
+  readonly weather?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -914,6 +924,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1246,6 +1257,12 @@ export const resolveAppOptions = (
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
   );
+  // An entitlement too, as signInWithApple is.
+  const weather = resolveSwitch(
+    'weather',
+    rawOptions.weather,
+    "to read the weather with LynxWeather, through Apple's WeatherKit on iOS",
+  );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
   // Android a permission, that no code uses, which App Review asks about.
@@ -1485,6 +1502,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    weather,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,

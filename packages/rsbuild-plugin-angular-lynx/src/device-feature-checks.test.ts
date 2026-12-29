@@ -658,6 +658,63 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  describe('LynxWeather', () => {
+    const file = '/app/src/app.config.ts';
+    const usesOf = (code: string) => {
+      const collector = createDeviceFeatureUsageCollector();
+      collector.record(file, code);
+      return collector.usesIn([file]);
+    };
+    const weather = `import { LynxWeather } from '@blotch/angular-lynx';
+export const uses = [LynxWeather];`;
+    const withToken = `import { LynxWeather, provideWeatherToken } from '@blotch/angular-lynx';
+export const uses = [LynxWeather, provideWeatherToken(() => token())];`;
+    const messages = (
+      code: string,
+      options: Record<string, unknown>,
+      ...apps: ('ios' | 'android')[]
+    ) => deviceFeatureCheckMessages(usesOf(code), options, '/app', apps);
+
+    it('asks an iOS build for the setting, when the app gives no token either', () => {
+      expect(messages(weather, {}, 'ios')).toEqual([
+        `LynxWeather is used in src/app.config.ts, but angular.json's build options have no weather, so the iOS app leaves out its native code: forecast() rejects with unavailable. To fix it, add "weather": true to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      ]);
+      expect(messages(weather, { weather: true }, 'ios')).toEqual([]);
+      expect(messages(withToken, {}, 'ios')).toEqual([]);
+    });
+
+    it('asks an Android build for the token, whatever the setting', () => {
+      for (const options of [{}, { weather: true }]) {
+        expect(messages(weather, options, 'android')).toEqual([
+          `LynxWeather is used in src/app.config.ts, but the app never calls provideWeatherToken(), so in the Android app forecast() rejects with unavailable. To fix it, add provideWeatherToken(() => …) to the app's providers. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+        ]);
+      }
+      expect(messages(withToken, {}, 'android')).toEqual([]);
+    });
+
+    it('asks for both without a platform, each for its own app', () => {
+      expect(messages(weather, {}, 'ios', 'android')).toEqual([
+        expect.stringContaining('add "weather": true to the build options'),
+        expect.stringContaining("to the app's providers"),
+      ]);
+      expect(messages(weather, { weather: true }, 'ios', 'android')).toEqual([
+        expect.stringContaining('provideWeatherToken()'),
+      ]);
+    });
+
+    it('says nothing of a token alone', () => {
+      expect(
+        messages(
+          `import { provideWeatherToken } from '@blotch/angular-lynx';
+export const uses = provideWeatherToken(() => token());`,
+          {},
+          'ios',
+          'android',
+        ),
+      ).toEqual([]);
+    });
+  });
+
   it('says nothing about the apps the build options no longer decide', () => {
     // An Android build, or an ejected iOS project, has no use for Sign in
     // with Apple's setting.
@@ -966,6 +1023,14 @@ describe('DEVICE_FEATURE_RULES', () => {
       expect(methodsOf(rule.service), rule.service).toEqual(
         expect.arrayContaining([...(rule.methods ?? [])]),
       );
+      if (rule.provider) {
+        const { name } = rule.provider;
+        expect(classes.get(name)?.exported, name).toBe(true);
+        // Looked for by a rule of its own.
+        expect(DEVICE_FEATURE_RULES.map(({ service }) => service)).toContain(
+          name,
+        );
+      }
     }
   });
 

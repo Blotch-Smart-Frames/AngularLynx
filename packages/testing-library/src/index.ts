@@ -161,6 +161,8 @@ export type {
   FakeSleepStage,
   FakeWorkout,
 } from './health.js';
+export { setWeather } from './weather.js';
+export type { FakeWeather } from './weather.js';
 export {
   setAppleHomePermission,
   setHomeAccessories,

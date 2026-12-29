@@ -206,6 +206,7 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addWeather(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1146,6 +1147,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'weather.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1251,6 +1253,10 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'weather',
+    loadComponent: () => import('./weather').then((m) => m.WeatherRoute),
   },
 ];
 `,
@@ -1716,6 +1722,48 @@ const addBackgroundRefresh = (appDir: string) => {
   writeFileSync(
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
+  );
+};
+
+/**
+ * Turns on angular.json's `weather`, so the iOS build keeps the shell's module
+ * that asks WeatherKit and has its entitlement, and gives
+ * provideWeatherToken() a token for the web API that Android asks. The token
+ * is made up, as only a team in the paid Apple Developer Program can sign one:
+ * native/weather.yaml checks what the weather page (fixtures/weather.ts) makes
+ * of Apple's refusal. compile-features.ts builds the shells without `weather`,
+ * as most apps get them.
+ */
+const addWeather = (appDir: string) => {
+  step('Layer 2: ask for the weather, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWeather() in packages/e2e/src/scaffold.ts.",
+  );
+  options['weather'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+
+  const configPath = path.join(appDir, 'src/app/app.config.ts');
+  const config = readFileSync(configPath, 'utf8').replace(
+    '    provideHttpClient(),\n',
+    "    provideHttpClient(),\n    provideWeatherToken(async () => 'made.up.token'),\n",
+  );
+  check(
+    config.includes('provideWeatherToken('),
+    "Couldn't add provideWeatherToken() to src/app/app.config.ts; the config has changed shape since provideHttpClientInApp(). Update addWeather() in packages/e2e/src/scaffold.ts.",
+  );
+  writeFileSync(
+    configPath,
+    `import { provideWeatherToken } from '@blotch/angular-lynx';\n${config}`,
   );
 };
 

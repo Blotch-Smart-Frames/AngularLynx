@@ -1,0 +1,58 @@
+# Layer 6, the app's own builds only: LynxWeather. The harness sets
+# angular.json's `weather`, which keeps the module that asks WeatherKit in the
+# iOS shell and signs the app with its entitlement, and gives
+# provideWeatherToken() a made-up token (addWeather in src/scaffold.ts). The
+# weather page (fixtures/weather.ts) can't get a forecast: only a team in the
+# paid Apple Developer Program can.
+#
+# On iOS "there" proves that the shell registered the module by name
+# (LynxViewController.swift), and "Weather" that it answers with one of
+# LynxWeather's codes. Which one is up to iOS: the Simulator's app isn't
+# signed for WeatherKit. Android has no module, so "Weather" proves the whole
+# way over the web: the token's function ran, the request reached Apple, and
+# its refusal came back as `refused`. `network` passes too, so the flow doesn't
+# need Apple's server.
+#
+# On both, `<lynx-weather-attribution>` is on the page, as one link with a
+# name for screen readers.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open refresh
+- tapOn: Open weather
+- extendedWaitUntil:
+    visible: 'Weather module: (there|missing)'
+    timeout: 20000
+    label: Wait for the page to look for the native module
+- tapOn: 'Weather: tap'
+- extendedWaitUntil:
+    visible: 'Weather: \w+[,:] .*'
+    timeout: 60000
+    label: Wait for LynxWeather to answer
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: 'Weather module: there'
+          label: The iOS shell has the weather module
+      - assertVisible:
+          text: 'Weather: (refused|network|failed|forecast), .*'
+          label: 'LynxWeather answered (on failure the "Weather:" line in the screenshot says what instead)'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          text: 'Weather module: missing'
+          label: The Android shell has no weather module
+      - assertVisible:
+          text: 'Weather: (refused|network), .*'
+          label: 'Apple refused the made-up token (on failure the "Weather:" line in the screenshot says what happened instead)'
+- assertVisible:
+    text: 'Apple Weather, Other data sources'
+    label: The attribution is there, by its name for screen readers
+- takeScreenshot: weather

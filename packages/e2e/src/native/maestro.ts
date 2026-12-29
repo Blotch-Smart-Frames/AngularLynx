@@ -1258,6 +1258,17 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'weather.yaml',
+    // A guess until it has run in CI: websocket.yaml's way to a page as deep,
+    // and one answer from the network.
+    seconds: 24,
+    description:
+      "asks for a forecast with LynxWeather, which answers with one of its codes, and shows the service's name",
+    // Only the app's own builds send the phone's time zone, and only iOS's has
+    // the module, with angular.json's weather, which the harness sets.
+    only: { host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:

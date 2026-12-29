@@ -80,16 +80,19 @@ export const readAll = <T>(
 
 /**
  * Throws a `RangeError` for an option that isn't a whole number from `least`
- * up, which the phone would crash on or read as something else.
+ * up, to `most` if there is one, which the phone would crash on or read as
+ * something else.
  */
 export const checkWhole = (
   name: string,
   value: number,
   least: number,
+  most = Infinity,
 ): void => {
-  if (!Number.isInteger(value) || value < least) {
+  if (!Number.isInteger(value) || value < least || value > most) {
+    const range = most === Infinity ? `from ${least}` : `${least} to ${most}`;
     throw new RangeError(
-      `${name} has to be a whole number from ${least}, not ${value}.`,
+      `${name} has to be a whole number ${range}, not ${value}.`,
     );
   }
 };

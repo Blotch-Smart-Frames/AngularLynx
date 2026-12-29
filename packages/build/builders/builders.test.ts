@@ -2529,6 +2529,7 @@ describe('unit-test builder', () => {
       'backgroundLocation',
       'backgroundRecording',
       'backgroundRefresh',
+      'weather',
       'deepLinkSchemes',
       'appLinkDomains',
       'webCredentialDomains',

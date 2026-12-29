@@ -62,6 +62,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in#turn-it-on) (`LynxGoogleSignIn`)                                              | `"googleSignIn": { "webClientId": "…", "iosClientId": "…" }`                                   | No               | iOS, Android     |
 | [Store review](/api/angular-lynx/accounts/store-review#turn-it-on) (`LynxStoreReview`)                                                        | `"storeReview": true`                                                                          | No               | iOS, Android     |
 | [Tracking](/api/angular-lynx/accounts/tracking#turn-it-on) (`LynxTracking`)                                                                   | `permissions.tracking`                                                                         | No               | iOS, Android     |
+| [Weather](/api/angular-lynx/device/weather#turn-it-on) (`LynxWeather`)                                                                        | `"weather": true` on iOS. Android needs no setting, but a token from your server               | Yes              | iOS, Android     |
 | [Wi-Fi: join a network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `join()`, `leave()`)                                        | `"wifi": { "join": true }`                                                                     | Yes              | iOS, Android 10+ |
 | [Wi-Fi: read the network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `currentNetwork()`)                                       | `"wifi": { "readCurrentNetwork": true }`, `permissions.location`                               | Yes              | iOS, Android     |
 
@@ -124,6 +125,7 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 - **It checks every feature in the table above but three:** `backgroundAudio`, `backgroundRecording` and `fileSharing`, which change how a feature works rather than turn it on.
 - **It checks the methods that need a setting of their own,** such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
 - **It checks the apps angular.json decides:** the one `ng build --platform` builds or `ng serve --platform` opens, or both without it. It leaves out an [ejected](#ejected-apps) app, which keeps the features it was ejected with.
+- **For `LynxWeather` on Android it looks for `provideWeatherToken()`,** which does there what `weather` does on iOS.
 - **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.stepHistory` for `stepsBetween()` on Android.
 - **It finds a method call on a service you get with `inject()`:** in a field, a variable, or `inject(LynxWifi).join()`. It doesn't see a call on a constructor parameter, on a field or variable your code also sets to something else, or one whose options are in a variable.
 - **It reads your own code,** not packages'.
@@ -141,6 +143,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 | `shareTarget`             | App Groups              |
 | `wifi.join`               | Hotspot Configuration   |
 | `wifi.readCurrentNetwork` | Access WiFi Information |
+| `weather`                 | WeatherKit              |
 | `appLinkDomains`          | Associated Domains      |
 | `webCredentialDomains`    | Associated Domains      |
 
@@ -150,7 +153,7 @@ A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run th
 - **The iOS Simulator needs no team.** It has no NFC reader, though.
 - **Or leave the feature out** of the [configuration](/guide/native-apps/app-identity#per-environment-values) you build for that iPhone.
 - **`shareTarget` adds a [Share Extension](/guide/glossary#share-extension)** to the iOS app. It hands each share to the app through an [App Group](/guide/glossary#app-group), the capability that needs the paid team.
-- **Android has no entitlements.** These features need no paid account there.
+- **Android has no entitlements.** These features need no paid account there, except [`LynxWeather`](/api/angular-lynx/device/weather#on-android), whose weather is Apple's on both.
 
 ## Lynx Explorer and the web preview
 

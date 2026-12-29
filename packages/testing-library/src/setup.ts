@@ -55,6 +55,7 @@ import {
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
 import { installTrackingModule } from './tracking.js';
+import { installWeatherModule } from './weather.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
@@ -192,6 +193,8 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // setHealthReadings(), setSleepStages(), setActivityRings() and
   // setWorkouts() fill (see health.ts).
   installHealthModule(threadGlobals);
+  // LynxWeather's weather, which setWeather() sets (see weather.ts).
+  installWeatherModule(threadGlobals);
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);

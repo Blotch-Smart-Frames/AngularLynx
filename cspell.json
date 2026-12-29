@@ -703,6 +703,7 @@
     "xctrace",
     "applinks",
     "webcredentials",
+    "weatherkit",
     "webauthn",
     "creds",
     "googlegmail",

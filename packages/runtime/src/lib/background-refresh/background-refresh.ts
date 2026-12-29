@@ -275,7 +275,12 @@ class BackgroundRefreshRunner {
       await runInInjectionContext(this.#injector, refresh);
       return true;
     } catch (error) {
-      this.#errorHandler.handleError(error);
+      try {
+        this.#errorHandler.handleError(error);
+      } catch {
+        // An ErrorHandler that throws: its own error has nowhere left to go,
+        // and the phone still waits for the refresh to end.
+      }
       return false;
     }
   }

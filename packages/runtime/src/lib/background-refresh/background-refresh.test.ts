@@ -157,6 +157,19 @@ describe('provideBackgroundRefresh', () => {
     expect(module.finish.mock.calls[0]!.slice(0, 2)).toEqual([1, false]);
   });
 
+  it("ends the refresh when the app's ErrorHandler throws too", async () => {
+    const module = stubModule([1]);
+    const { handleError } = start([
+      () => Promise.reject(new Error('Offline.')),
+    ]);
+    handleError.mockImplementation((error) => {
+      throw error;
+    });
+    await settle();
+    expect(handleError).toHaveBeenCalledTimes(1);
+    expect(module.finish.mock.calls[0]!.slice(0, 2)).toEqual([1, false]);
+  });
+
   it("waits for the app's initializers", async () => {
     stubModule([1]);
     let signedIn!: () => void;

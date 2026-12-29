@@ -66,6 +66,7 @@ type FakePhotoAlbumsModule = FakeWatches & {
   held: readonly HeldAlbum[];
   permission(done: Done): void;
   requestPermission(done: Done): void;
+  changeSelection(done: Done): void;
   albums(done: Done): void;
   photos(
     options: {
@@ -108,7 +109,7 @@ const allowed = (module: FakePhotoAlbumsModule, done: Done): boolean => {
       : {
           error: 'unavailable',
           message:
-            "The fake photo albums are set to 'unsupported', as on Android or in an app without permissions.photos.",
+            "The fake photo albums are set to 'unsupported', as in an app without permissions.photos, or without its android on Android.",
         },
   );
   return false;
@@ -181,10 +182,10 @@ const toBase64 = (content: string | Uint8Array): string => {
 
 /**
  * Gives the environment's background thread an `AngularLynxPhotoAlbums`
- * module, as the iOS apps `ng build --platform ios` makes with
- * angular.json's `permissions.photos` have. `LynxPhotoAlbums` reaches it
- * through the background thread, as it reaches the shell's module, so specs
- * see the runtime's own behavior.
+ * module, as the apps `ng build --platform` makes with angular.json's
+ * `permissions.photos` have. `LynxPhotoAlbums` reaches it through the
+ * background thread, as it reaches the shell's module, so specs see the
+ * runtime's own behavior. Its albums are an iPhone's, which has every kind.
  *
  * It runs each time the environment injects the background thread's
  * globals: when it's created, and on the reset after each test, so each test
@@ -202,6 +203,10 @@ export const installPhotoAlbumsModule = (threadGlobals: {
     },
     requestPermission(done) {
       if (this.access === 'undetermined') this.access = 'granted';
+      done({ permission: this.access });
+    },
+    // The person closes the phone's screen, with what the spec has set.
+    changeSelection(done) {
       done({ permission: this.access });
     },
     albums(done) {
@@ -301,7 +306,12 @@ const fakeModule = (name: string): FakePhotoAlbumsModule => {
  * what its calls find. Each test starts `undetermined`, where the person
  * allows an app that asks. `limited` leaves out their own albums and the
  * shared ones, as iOS does. `unsupported` is a host that can't read albums,
- * such as Android: the calls reject with `unavailable`.
+ * such as an app without `permissions.photos`: the reads reject with
+ * `unavailable`, and `requestPermission()` and `changeSelection()` resolve
+ * with `unsupported`.
+ *
+ * Set it again before `LynxPhotoAlbums.changeSelection()`, to what the
+ * person changes it to.
  *
  * `LynxPhotoAlbums` reads it when it's created, and again when the app comes
  * back to the foreground, so set it before `render()`.

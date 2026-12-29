@@ -104,6 +104,35 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.photos` as iOS needs it: the reason alone. */
+const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
+
+/** `permissions.photos`, with the `android` that Android needs beside a reason. */
+const PHOTOS: Setting = {
+  ...PHOTOS_ON_IOS,
+  add: '"permissions": { "photos": { "reason": "Shows the album you choose", "android": true } }',
+};
+
+/**
+ * Whether an app that has {@link PHOTOS} says if Android reads them too: one
+ * without it hears about it already. `false` is an answer. Google Play
+ * reviews an app that reads the photos, so one may well leave them out there.
+ */
+const PHOTOS_ANDROID: Setting = {
+  name: 'permissions.photos.android',
+  add: PHOTOS.add,
+  on: (options) => {
+    if (!PHOTOS.on(options)) return true;
+    const { photos } = options['permissions'] as BuildOptions;
+    return isRecord(photos) && photos['android'] !== undefined;
+  },
+};
+
+const PHOTOS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
+
+const PHOTOS_ANDROID_EFFECT = `${PHOTOS_EFFECT}. Google Play reviews an app that reads the photos, so "android": false leaves them out of the Android app, without this message`;
+
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
  */
@@ -149,6 +178,12 @@ type Rule = {
   readonly platforms?: readonly App[];
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
+  /**
+   * What to add, and the effect, when only the iOS app is affected and needs
+   * less than Android does. An iOS build that said to add Android's part too
+   * would have the app ask for a permission there that Google Play reviews.
+   */
+  readonly iosAlone?: { readonly add: string; readonly effect: string };
 };
 
 /** A native app `ng build --platform` builds. */
@@ -346,10 +381,15 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxPhotoAlbums',
-    needs: [permission('photos', 'Shows the album you choose')],
-    platforms: ['ios'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    needs: [PHOTOS],
+    effect: PHOTOS_ANDROID_EFFECT,
+    iosAlone: { add: PHOTOS_ON_IOS.add, effect: PHOTOS_EFFECT },
+  },
+  {
+    service: 'LynxPhotoAlbums',
+    needs: [PHOTOS_ANDROID],
+    platforms: ['android'],
+    effect: PHOTOS_ANDROID_EFFECT,
   },
   {
     service: 'LynxReminders',
@@ -987,9 +1027,12 @@ export const deviceFeatureCheckMessages = (
         ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
         : names.join(', ');
     const missing = either(rule.needs.map((setting) => setting.name));
-    const fix = either(rule.needs.map((setting) => setting.add));
+    const iosAlone = affected.includes('android') ? undefined : rule.iosAlone;
+    const fix =
+      iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));
+    const effect = iosAlone?.effect ?? rule.effect;
     return [
-      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${rule.effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
     ];
   });
 };

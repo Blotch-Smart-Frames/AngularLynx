@@ -584,20 +584,43 @@ export type PhotosOptions = Exclude<PermissionOption, string> & {
 };
 
 /**
+ * `permissions.reminders` with where Android reads them from. Android has no
+ * reminders of the system's own, as iOS has, so its app reads Google Tasks,
+ * which takes Google's library and a Google Cloud project of the
+ * developer's. An app turns that on by name, rather than getting it with the
+ * reason it gives for iOS.
+ */
+export type RemindersOptions = {
+  /** Why the app reads the reminders, which iOS shows as it asks. */
+  readonly reason: string;
+  /**
+   * Whether the Android app reads the person's Google Tasks. Off by default,
+   * and `LynxReminders` is `unsupported` on Android without it. iOS reads
+   * Apple's Reminders either way.
+   */
+  readonly googleTasks?: boolean;
+};
+
+/**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
  * {@link PermissionOption}), `photos` with whether Android reads them too
- * (see {@link PhotosOptions}), `health`'s with what the app reads (see
- * {@link HealthOptions}), and `preciseLocation`'s reasons for asking iOS
+ * (see {@link PhotosOptions}), `health` with what the app reads (see
+ * {@link HealthOptions}), `reminders` with where Android reads them from (see
+ * {@link RemindersOptions}), and `preciseLocation`'s reasons for asking iOS
  * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Exclude<Permission, 'photos' | 'health'>, PermissionOption>
+  Record<
+    Exclude<Permission, 'photos' | 'health' | 'reminders'>,
+    PermissionOption
+  >
 > & {
   readonly photos?: string | PhotosOptions;
   readonly health?: string | HealthOptions;
+  readonly reminders?: string | RemindersOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -934,6 +957,11 @@ export type ResolvedApp = {
    */
   readonly photosOnAndroid: boolean;
   /**
+   * {@link RemindersOptions.googleTasks}: whether the Android app has the
+   * reminders module and Google's library.
+   */
+  readonly googleTasks: boolean;
+  /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
    * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
@@ -1161,19 +1189,24 @@ export const resolveAppOptions = (
   const {
     preciseLocation: rawPreciseLocation,
     health: rawHealth,
+    reminders: rawReminders,
     ...otherPermissions
   } = options.permissions ?? {};
   // Read from the options as given: compact() drops an empty object, so a
-  // `data` or a `history` of `{}` would read as left out rather than be
+  // `data` or a `googleTasks` of `{}` would read as left out rather than be
   // rejected.
   const healthConnectPermissions = resolveHealthConnect(
     rawOptions.permissions?.health,
   );
-  // Its reason is checked with the others'.
+  const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
+  // Their reasons are checked with the others'.
   const rawPermissions: Record<string, PermissionOption | undefined> = {
     ...otherPermissions,
     ...(rawHealth !== undefined && {
       health: isObject(rawHealth) ? rawHealth.reason : rawHealth,
+    }),
+    ...(rawReminders !== undefined && {
+      reminders: isObject(rawReminders) ? rawReminders.reason : rawReminders,
     }),
   };
   const permissions: Partial<Record<Permission, string>> = {};
@@ -1550,6 +1583,7 @@ export const resolveAppOptions = (
     requiredHardware,
     healthConnectPermissions,
     photosOnAndroid,
+    googleTasks,
     preciseLocation,
     filePicker,
     fileSharing,
@@ -1948,6 +1982,31 @@ const resolveHealthConnect = (value: unknown): readonly string[] => {
   // `exerciseTime` and `workouts` are both the exercise sessions'.
   const reads = [...new Set(permissions)].filter((name) => name !== undefined);
   return reads.length > 0 ? [...reads, ...extras] : [];
+};
+
+const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
+
+/**
+ * Whether `permissions.reminders` has the Android app read Google Tasks,
+ * which takes the object form: the reason alone, as an app wrote it for iOS,
+ * leaves Android as it is.
+ */
+const resolveGoogleTasks = (value: unknown): boolean => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return false;
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !REMINDERS_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.reminders option "${key}". Supported: ${REMINDERS_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  return resolveSwitch(
+    'permissions.reminders.googleTasks',
+    (value as RemindersOptions).googleTasks,
+    "to read the person's Google Tasks with LynxReminders on Android",
+  );
 };
 
 /**

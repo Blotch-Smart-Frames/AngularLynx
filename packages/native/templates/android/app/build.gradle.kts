@@ -228,6 +228,14 @@ dependencies {
     // shell's Kotlin 2.2 compiler can't read.
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     // /angular-lynx:google-sign-in
+    // Google's Authorization API, which GoogleTasksAccess asks for access to
+    // the person's Google Tasks with. The tasks themselves come from Google's
+    // web API, through OkHttp. Only an app whose angular.json sets
+    // permissions.reminders.googleTasks keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:google-tasks
+    implementation("com.google.android.gms:play-services-auth:22.0.0")
+    // /angular-lynx:google-tasks
     // Google Play's Billing Library, which PurchasesModule sells the app's
     // products and reads the person's purchases with. It declares the
     // BILLING permission. Only an app whose angular.json sets inAppPurchases
@@ -266,6 +274,9 @@ dependencies {
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
+    // The JSON classes GoogleTasks reads with: the android.jar the unit tests
+    // run against only has stubs of them, which throw.
+    testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // /angular-lynx:unit-tests
 

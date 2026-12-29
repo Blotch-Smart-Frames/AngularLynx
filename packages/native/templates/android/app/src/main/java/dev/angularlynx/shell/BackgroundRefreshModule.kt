@@ -76,6 +76,7 @@ internal object BackgroundRefresh {
         "AngularLynxHealth" to "HealthModule",
         "AngularLynxNotifications" to "NotificationsModule",
         "AngularLynxPedometer" to "PedometerModule",
+        "AngularLynxReminders" to "RemindersModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
     )
 

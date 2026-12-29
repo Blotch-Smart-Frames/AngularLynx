@@ -1,5 +1,10 @@
 package dev.angularlynx.shell
 
+import com.google.android.gms.common.Feature
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
+import com.google.android.gms.common.api.Status
+import com.google.android.gms.common.api.UnsupportedApiCallException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -186,5 +191,32 @@ class TasksAccessTest {
 
         assertEquals("allowed", file.readText())
         assertEquals(listOf("access"), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun aPhoneWhosePlayServicesIsTooOldHasNoReminders() {
+        google.failure = playServicesFailure(UnsupportedApiCallException(Feature("authorize", 1)), "com.example.app")
+
+        assertEquals("unsupported", access().permission())
+        assertEquals("unavailable", refusal { access().token() })
+    }
+
+    @Test
+    fun tellsPlayServicesErrorsApart() {
+        fun code(status: Int) = playServicesFailure(ApiException(Status(status)), "com.example.app").code
+
+        assertEquals("unavailable", code(CommonStatusCodes.API_NOT_CONNECTED))
+        assertEquals("network", code(CommonStatusCodes.NETWORK_ERROR))
+        assertEquals("network", code(CommonStatusCodes.TIMEOUT))
+        assertEquals("failed", code(CommonStatusCodes.INTERNAL_ERROR))
+        assertEquals("failed", playServicesFailure(IllegalStateException(), "com.example.app").code)
+    }
+
+    @Test
+    fun saysWhatADeveloperHasToSetUpWhenGoogleDoesNotKnowTheApp() {
+        val failure = playServicesFailure(ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR)), "com.example.app")
+
+        assertEquals("failed", failure.code)
+        assertTrue(failure.message, "com.example.app" in failure.message && "SHA-1" in failure.message)
     }
 }

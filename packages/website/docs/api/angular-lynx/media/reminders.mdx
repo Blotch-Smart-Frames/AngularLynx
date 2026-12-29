@@ -164,7 +164,7 @@ The first read, or `requestPermission()`, opens Google's own screen over the app
 
 - **The token stays in native code.** Google Play services keeps it. AngularLynx doesn't store it, log it or give it to your JavaScript.
 - **They can take it back** in their [Google Account](https://myaccount.google.com/connections). The next read rejects with `permission-denied`.
-- **The phone needs Google Play services.** On one sold without Google's apps, `permission` is `unsupported`.
+- **The phone needs Google Play services.** On one sold without Google's apps, or whose Play services is too old for this, `permission` is `unsupported`.
 - **Signing in with [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) is separate.** Someone who's signed in is still asked about their tasks, for that same account. Its `signOut()` can end the access too: call `requestPermission()` again after.
 
 ## API

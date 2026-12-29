@@ -17,6 +17,7 @@ import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
+import com.google.android.gms.common.api.UnsupportedApiCallException
 import com.google.android.gms.tasks.Task
 import com.google.android.gms.tasks.Tasks
 import java.io.File
@@ -270,7 +271,7 @@ internal class PlayServicesAuthorization(
             // The person can go on without what the app asked for.
             if (READ_TASKS in result.grantedScopes) token(result) else null
         } catch (error: ApiException) {
-            if (error.statusCode == CommonStatusCodes.CANCELED) null else throw failure(error)
+            if (error.statusCode == CommonStatusCodes.CANCELED) null else throw playServicesFailure(error, context.packageName)
         }
     }
 
@@ -281,36 +282,44 @@ internal class PlayServicesAuthorization(
     private fun <T> finish(task: Task<T>): T = try {
         Tasks.await(task, TIMEOUT_SECONDS, TimeUnit.SECONDS)
     } catch (error: ExecutionException) {
-        val cause = error.cause
-        throw if (cause is ApiException) {
-            failure(cause)
-        } else {
-            RemindersFailure(RemindersFailure.FAILED, "Google Play services failed: ${cause?.javaClass?.simpleName}")
-        }
+        throw playServicesFailure(error.cause, context.packageName)
     } catch (_: TimeoutException) {
         throw RemindersFailure(RemindersFailure.NETWORK, "Google took too long to answer.")
-    }
-
-    private fun failure(error: ApiException): RemindersFailure {
-        val code = error.statusCode
-        val name = "${CommonStatusCodes.getStatusCodeString(code)} ($code)"
-        return when (code) {
-            CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT ->
-                RemindersFailure(RemindersFailure.NETWORK, "Google couldn't be reached. Is the phone online?")
-            CommonStatusCodes.API_NOT_CONNECTED ->
-                RemindersFailure(RemindersFailure.UNAVAILABLE, "Google Play services on this phone can't give access to Google Tasks: $name")
-            CommonStatusCodes.DEVELOPER_ERROR -> RemindersFailure(
-                RemindersFailure.FAILED,
-                "Google doesn't know this app: $name. Its Google Cloud project needs an Android OAuth client with this app's package name, ${context.packageName}, and the SHA-1 of the certificate this build is signed with.",
-            )
-            else -> RemindersFailure(RemindersFailure.FAILED, "Google Play services refused: $name")
-        }
     }
 
     private companion object {
         /** To see the person's tasks, and no more. */
         const val READ_TASKS = "https://www.googleapis.com/auth/tasks.readonly"
         const val TIMEOUT_SECONDS = 30L
+    }
+}
+
+/** What [error] from Play services means for [app], a package name. */
+internal fun playServicesFailure(error: Throwable?, app: String): RemindersFailure {
+    // Not an ApiException: Play services is there, and older than the call.
+    // Asking whether it's available doesn't tell, since that looks only for
+    // the oldest version the library can talk to at all.
+    if (error is UnsupportedApiCallException) {
+        return RemindersFailure(
+            RemindersFailure.UNAVAILABLE,
+            "Google Tasks needs a newer version of Google Play services than this phone has.",
+        )
+    }
+    if (error !is ApiException) {
+        return RemindersFailure(RemindersFailure.FAILED, "Google Play services failed: ${error?.javaClass?.simpleName}")
+    }
+    val code = error.statusCode
+    val name = "${CommonStatusCodes.getStatusCodeString(code)} ($code)"
+    return when (code) {
+        CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT ->
+            RemindersFailure(RemindersFailure.NETWORK, "Google couldn't be reached. Is the phone online?")
+        CommonStatusCodes.API_NOT_CONNECTED ->
+            RemindersFailure(RemindersFailure.UNAVAILABLE, "Google Play services on this phone can't give access to Google Tasks: $name")
+        CommonStatusCodes.DEVELOPER_ERROR -> RemindersFailure(
+            RemindersFailure.FAILED,
+            "Google doesn't know this app: $name. Its Google Cloud project needs an Android OAuth client with this app's package name, $app, and the SHA-1 of the certificate this build is signed with.",
+        )
+        else -> RemindersFailure(RemindersFailure.FAILED, "Google Play services refused: $name")
     }
 }
 

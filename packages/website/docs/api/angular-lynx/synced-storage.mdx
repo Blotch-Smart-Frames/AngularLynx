@@ -6,7 +6,7 @@ Storage that **follows the person**: what your app saves on one of their phones 
 
 - **iOS:** iCloud's key-value store. The person needs to be signed in to iCloud, and sees no prompt.
 - **Android:** a hidden folder for your app in the person's **Google Drive**. They [allow it once](#what-the-person-sees), on Google's screen.
-- **It's for settings and small things:** 1,024 keys and 1 MB in all, on both. It isn't for files.
+- **It's for settings and small things:** 1,024 keys and 1 MB in all, on both. On iOS, each of the person's phones takes one of those keys. It isn't for files.
 - **It isn't for secrets.** iOS keeps it unencrypted. Use [`LynxSecureStorage`](/api/angular-lynx/persistent-storage#lynxsecurestorage) for a token.
 
 :::warning Save only what the person changed
@@ -142,10 +142,28 @@ Each key is on its own, so one phone's change to `units` never touches the other
 
 ## When the person changes account
 
-- **iOS** replaces the values with those of the new Apple account.
-- **Android** keeps the values of each Google account apart, on the phone too. What the app saved before anyone allowed it goes to the first account that does.
+Values belong to the account they were saved under, and AngularLynx sends them to no other. After somebody else signs in, your app gets **their** values. The old ones wait on the phone, out of your app's sight, and come back when the first person does.
 
-`changes` emits the keys that differ after either.
+`changes` emits the keys that differ. **Load your values again then,** before you save something made from the old ones, such as a list with one item added.
+
+- **Android** knows the Google account. What the app saved before anyone allowed it goes to the first account that does.
+- **iOS doesn't tell an app whose iCloud it has.** So AngularLynx leaves a mark of its own in iCloud, and goes by that:
+
+| iCloud on the phone has       | What your app sees                              | Does it sync? |
+| ----------------------------- | ----------------------------------------------- | ------------- |
+| This phone's mark             | The values                                      | Yes           |
+| Your app's values, but no mark | Those values. The old ones are set aside        | Yes           |
+| Nothing from your app         | The values from before, and what it saves now   | **No**        |
+
+The last row is a person who signed out, or somebody new whose iCloud has nothing from your app yet. The phone can't tell which, so it keeps everything and sends nothing.
+
+- **Your app can't see that syncing is off.** `permission` is still `granted`, and `sync()` still says `unknown`.
+- **It ends** when the first person is back, when iCloud brings somebody's values, or when iOS says that the account is new.
+- **Until then, somebody new can see the old values.** Don't keep here what the next person to use the phone mustn't see.
+- **A person who never signed in** loses nothing. What the app saved goes along once they do.
+- **A new phone set up from a backup** has the values at once. It syncs once iCloud has arrived there too.
+
+It relies on iOS taking the old account's data off the phone, as [Apple says](https://developer.apple.com/documentation/foundation/nsubiquitouskeyvaluestoreaccountchange) it does.
 
 ## Set up Google Cloud
 
@@ -192,7 +210,7 @@ class LynxSyncedStorage {
 }
 ```
 
-A key is 1 to 64 bytes long, or the call rejects with a `RangeError`. Letters and digits take one byte each, and an emoji four. The calls run in the order you make them.
+A key is 1 to 64 bytes long, or the call rejects with a `RangeError`. Letters and digits take one byte each, and an emoji four. It can't start with `angular-lynx-phone:`, which iPhones use themselves. The calls run in the order you make them.
 
 ### `getItem()`
 
@@ -227,7 +245,7 @@ Asks the person, if the app may not sync yet, and resolves with `permission` aft
 
 ### `changes`
 
-An `Observable` that emits the keys another phone changed, once this phone has the new values. It doesn't emit your own changes. It never errors, and completes when the app is destroyed.
+An `Observable` that emits the keys another phone changed, once this phone has the new values. After somebody else signs in, it emits [every key that differs](#when-the-person-changes-account). It doesn't emit your own changes. It never errors, and completes when the app is destroyed.
 
 ### `syncError`
 

@@ -99,26 +99,17 @@ export const resolveIosSigning = (
 };
 
 /**
- * The arguments that say what Xcode builds the app for. An ejected project can
- * have a watch app's target, which `-sdk` would build for the phone too, so
- * only `-destination` says it there, and Xcode picks each target's SDK.
- */
-const destination = (
-  project: Pick<PreparedProject, 'ejected'>,
-  sdk: 'iphoneos' | 'iphonesimulator',
-  device: string,
-): string[] => [
-  ...(project.ejected ? [] : ['-sdk', sdk]),
-  '-destination',
-  device,
-];
-
-/**
  * Builds the iOS shell: a simulator `.app`, plus an `.ipa` when signing
  * says how to export one. With `device`, only a development-signed `.app` for
  * that iPhone instead, which is all `--run` installs there: the simulator app
  * would be thrown away, and archiving the `.ipa` takes minutes a Personal
  * Team's run would spend failing. Returns the artifacts' paths.
+ *
+ * Only `-destination` says what Xcode builds for, never `-sdk`: Xcode then
+ * picks each target's own SDK. `-sdk` applies to every target, so it would
+ * build a watch app's for the phone. In a simulator build it also builds the
+ * tools a Swift package runs on the Mac for the simulator, and the build
+ * fails looking for the Mac's.
  */
 export const buildIos = async ({
   project,
@@ -229,7 +220,8 @@ export const buildIos = async ({
       // The phone itself rather than generic/platform=iOS, so automatic
       // signing knows which device the development profile must list, and
       // -allowProvisioningDeviceRegistration adds it to the team if it's new.
-      ...destination(project, 'iphoneos', `id=${device.udid}`),
+      '-destination',
+      `id=${device.udid}`,
       '-derivedDataPath',
       buildDir,
       ...auth(signing.apiKey),
@@ -259,11 +251,8 @@ export const buildIos = async ({
     ...common,
     '-configuration',
     configuration,
-    ...destination(
-      project,
-      'iphonesimulator',
-      simulator ? `id=${simulator.udid}` : 'generic/platform=iOS Simulator',
-    ),
+    '-destination',
+    simulator ? `id=${simulator.udid}` : 'generic/platform=iOS Simulator',
     '-derivedDataPath',
     buildDir,
   ]);

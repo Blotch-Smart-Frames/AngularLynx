@@ -71,11 +71,10 @@ describe('buildIos', () => {
       path.join(bin, 'xcodebuild'),
       `echo "$@" >> "${calls}"
 [ -n "$XCODEBUILD_FAILS" ] && [ "\${XCODEBUILD_FAILS_ON:-$1}" = "$1" ] && { echo "$XCODEBUILD_FAILS" >&2; exit 65; }
-dd=""; archive=""; export_path=""; sdk=""; destination=""; configuration=""; prev=""
+dd=""; archive=""; export_path=""; destination=""; configuration=""; prev=""
 for arg in "$@"; do
   case "$prev" in
     -derivedDataPath) dd="$arg" ;;
-    -sdk) sdk="$arg" ;;
     -destination) destination="$arg" ;;
     -configuration) configuration="$arg" ;;
     -archivePath) archive="$arg" ;;
@@ -83,9 +82,7 @@ for arg in "$@"; do
   esac
   prev="$arg"
 done
-if [ -z "$sdk" ]; then
-  case "$destination" in *Simulator*) sdk=iphonesimulator ;; *) sdk=iphoneos ;; esac
-fi
+case "$destination" in *Simulator*|id=SIM-*) sdk=iphonesimulator ;; *) sdk=iphoneos ;; esac
 case "$1" in
   build) mkdir -p "$dd/Build/Products/$configuration-$sdk/MyApp.app" && echo "$configuration $sdk" > "$dd/Build/Products/$configuration-$sdk/MyApp.app/MyApp" ;;
   archive) mkdir -p "$archive" ;;
@@ -272,17 +269,28 @@ esac`,
     });
   });
 
-  it("lets Xcode pick each target's SDK in an ejected project, which can have a watch app's", async () => {
+  it("never passes -sdk, which would build a watch app's target for the phone too", async () => {
     const options = setup();
+    const signing = { teamId: 'TEAM', export: 'release-testing' } as const;
+    // The simulator app and the archive, then an iPhone's app.
+    await buildIos({ ...options, app: app(), signing });
     await buildIos({
       ...options,
-      project: { ...options.project, ejected: true },
       app: app(),
-      signing: undefined,
+      signing,
+      device: { udid: '00008120-0001', name: 'Phone' },
     });
-    expect(readFileSync(calls, 'utf8')).toBe(
-      `build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}\n`,
-    );
+    const builds = readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((call) => /^(build|archive) /.test(call));
+    expect(
+      builds.map((call) => /-destination (.+?) -\w+Path/.exec(call)?.[1]),
+    ).toEqual([
+      'generic/platform=iOS Simulator',
+      'generic/platform=iOS',
+      'id=00008120-0001',
+    ]);
+    for (const call of builds) expect(call).not.toContain('-sdk');
   });
 
   it('builds the simulator app and links the frameworks', async () => {
@@ -305,7 +313,7 @@ esac`,
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readlinkSync(link)).toBe(options.frameworksDir);
     expect(readFileSync(calls, 'utf8')).toContain(
-      `build -project App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}`,
+      `build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}`,
     );
     expect(messages).toContain(
       'Skipping the .ipa: set ios.teamId and ios.signing in angular.json to build one.',
@@ -326,7 +334,7 @@ esac`,
       'Debug iphonesimulator\n',
     );
     expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual([
-      `build -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination id=SIM-UDID -derivedDataPath ${options.buildDir}`,
+      `build -project App.xcodeproj -scheme App -configuration Debug -destination id=SIM-UDID -derivedDataPath ${options.buildDir}`,
     ]);
   });
 
@@ -427,7 +435,7 @@ esac`,
         'Release iphoneos\n',
       );
       expect(readFileSync(calls, 'utf8')).toBe(
-        `build -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination id=00008120-0001 -derivedDataPath ${options.buildDir} -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=TEAM\n`,
+        `build -project App.xcodeproj -scheme App -configuration Release -destination id=00008120-0001 -derivedDataPath ${options.buildDir} -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=TEAM\n`,
       );
       expect(messages).toEqual(['Building the iOS app for Dolan’s iPhone']);
     });
@@ -445,7 +453,7 @@ esac`,
         'Debug iphoneos\n',
       );
       expect(readFileSync(calls, 'utf8')).toContain(
-        '-configuration Debug -sdk iphoneos -destination id=00008120-0001',
+        '-configuration Debug -destination id=00008120-0001',
       );
     });
 

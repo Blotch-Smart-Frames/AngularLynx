@@ -61,12 +61,20 @@ import {
     @switch (reminders.permission()) {
       @case ('denied') {
         <text>This app can't see your reminders.</text>
-        <view (click)="reminders.requestPermission()"
-          ><text>Ask me again</text></view
+        <view
+          role="button"
+          aria-label="Ask me again"
+          (click)="reminders.requestPermission()"
         >
-        <view (click)="linking.openAppSettings()"
-          ><text>Open Settings</text></view
+          <text aria-hidden="true">Ask me again</text>
+        </view>
+        <view
+          role="button"
+          aria-label="Open Settings"
+          (click)="linking.openAppSettings()"
         >
+          <text aria-hidden="true">Open Settings</text>
+        </view>
       }
       @case ('unsupported') {
         <text>This phone has no reminders to show.</text>
@@ -75,11 +83,13 @@ import {
     @if (offline()) {
       <text>You're offline.</text>
     }
-    <view (click)="loadLists()"><text>Choose a list</text></view>
+    <view role="button" aria-label="Choose a list" (click)="loadLists()">
+      <text aria-hidden="true">Choose a list</text>
+    </view>
     @for (list of lists(); track list.id) {
-      <view (click)="open(list)"
-        ><text>{{ list.title }}</text></view
-      >
+      <view role="button" [aria-label]="list.title" (click)="open(list)">
+        <text aria-hidden="true">{{ list.title }}</text>
+      </view>
     }
     @for (item of items(); track item.id) {
       <text>{{ item.title }}</text>

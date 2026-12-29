@@ -5,6 +5,10 @@ import UIKit
 /// it, so the shell never pushes another view controller.
 final class LynxViewController: UIViewController, LynxViewLifecycle {
   private var lynxView: LynxView?
+  /// Whether the app runs with no screen, for a refresh in the background
+  /// (BackgroundRefreshModule): the runtime starts its providers and makes no
+  /// component. Set before the view loads.
+  var isHeadless = false
   /// This controller's LynxView, as BundledFonts counts them, for ShellModule.
   private(set) var fontsView = 0
   /// The font scale the LynxView was built with, which Lynx gives each engine
@@ -249,6 +253,15 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let reminders = NSClassFromString("AngularLynxRemindersModule") as? LynxModule.Type {
       config.register(reminders)
     }
+    // The refreshes in the background behind LynxBackgroundRefresh
+    // (BackgroundRefreshModule), by name too: the generator leaves its source
+    // out of an app whose angular.json doesn't set backgroundRefresh, with
+    // the background mode it needs.
+    if let backgroundRefresh = NSClassFromString("AngularLynxBackgroundRefreshModule")
+      as? LynxModule.Type
+    {
+      config.register(backgroundRefresh)
+    }
     // The Music app behind LynxAppleMusic (AppleMusicModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
     // set permissions.appleMusic, since iOS ends an app that reads the music
@@ -346,8 +359,11 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     self.lynxView = lynxView
     lynxView.addLifecycleClient(self)
     // Who hears that a shortcut ran, or a link arrived, while the app is open.
-    ShortcutCenter.shared.lynxView = lynxView
-    LinkCenter.shared.lynxView = lynxView
+    // Not the headless one, which could outlast the scene's connecting.
+    if !isHeadless {
+      ShortcutCenter.shared.lynxView = lynxView
+      LinkCenter.shared.lynxView = lynxView
+    }
 
     layoutLynxView()
     lynxView.updateGlobalProps(with: globalProps())
@@ -359,7 +375,7 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // drawn: iOS takes its own down at the first frame, which is the empty
     // LynxView (SplashScreen.swift). The development build's messages go
     // over it.
-    SplashScreen.shared.show(over: view)
+    if !isHeadless { SplashScreen.shared.show(over: view) }
     DevServer.shared.attach(to: view) { [weak self] in
       // A new app starts from the phone's color scheme, as the runtime does,
       // until it chooses one itself.
@@ -661,6 +677,9 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // option's Intl.DateTimeFormat formats in the device's zone by default,
     // which it reads from the engine's local time, and names it with this.
     props["appTimeZone"] = TimeZone.current.identifier
+    if isHeadless {
+      props["headless"] = true
+    }
     // The link that started the app, which the router starts at. In every
     // update, since each sends the whole set.
     if let url = LinkCenter.shared.initialURL {

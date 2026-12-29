@@ -130,6 +130,11 @@ export const androidGenerator: PlatformGenerator = {
     );
     manifest = replaceMarker(
       manifest,
+      'background-refresh',
+      backgroundRefreshEntries(app),
+    );
+    manifest = replaceMarker(
+      manifest,
       'location-regions',
       locationRegionEntries(app),
     );
@@ -521,6 +526,16 @@ export const androidGenerator: PlatformGenerator = {
     if (!app.backgroundLocation) {
       removeTemplateFiles(dir, ANDROID_LOCATION_SERVICE_SOURCES);
     }
+    // As on iOS, only an app with `backgroundRefresh` has the code that runs
+    // it in the background: the module, its job, which the manifest names,
+    // and MainActivity's lines (`// angular-lynx:background-refresh`).
+    if (!app.backgroundRefresh) {
+      removeTemplateFiles(dir, [ANDROID_BACKGROUND_REFRESH_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'background-refresh',
+      );
+    }
     // The photo library module, and the lines that register it, are only
     // for an app that asks for savePhotos.
     if (!app.permissions.savePhotos) {
@@ -766,6 +781,20 @@ const NOTIFICATION_ICON_PNG_DIR = 'app/src/main/res/drawable-nodpi';
 export const ANDROID_LOCATION_SERVICE_SOURCES = [
   `${SHELL_SOURCES}/LocationService.kt`,
   'app/src/main/res/drawable/ic_location_notification.xml',
+] as const;
+
+/**
+ * The code behind `LynxBackgroundRefresh` and `provideBackgroundRefresh()`,
+ * with the job Android runs, which only `backgroundRefresh` keeps.
+ */
+export const ANDROID_BACKGROUND_REFRESH_SOURCE = `${SHELL_SOURCES}/BackgroundRefreshModule.kt`;
+
+/**
+ * The permission that lets the job come back after the phone restarts,
+ * granted at install.
+ */
+const BACKGROUND_REFRESH_PERMISSIONS = [
+  'android.permission.RECEIVE_BOOT_COMPLETED',
 ] as const;
 
 /**
@@ -1153,6 +1182,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
       ...(app.backgroundRecording ? BACKGROUND_RECORDING_PERMISSIONS : []),
+      ...(app.backgroundRefresh ? BACKGROUND_REFRESH_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>
@@ -1355,6 +1385,21 @@ export const backgroundLocationEntries = (app: ResolvedApp): string =>
         '    android:exported="false"',
         '    android:stopWithTask="true"',
         '    android:foregroundServiceType="location" />',
+      ].join('\n')
+    : '';
+
+/**
+ * angular.json's `backgroundRefresh`: the job service Android runs now and
+ * then (BackgroundRefreshModule.kt). Only Android itself can start it, which
+ * is what BIND_JOB_SERVICE asks of the caller.
+ */
+export const backgroundRefreshEntries = (app: ResolvedApp): string =>
+  app.backgroundRefresh
+    ? [
+        '<service',
+        '    android:name=".BackgroundRefreshService"',
+        '    android:exported="false"',
+        '    android:permission="android.permission.BIND_JOB_SERVICE" />',
       ].join('\n')
     : '';
 

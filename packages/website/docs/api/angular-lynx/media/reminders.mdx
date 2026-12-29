@@ -134,7 +134,7 @@ constructor() {
 }
 ```
 
-It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too, or in a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data).
 
 ### `lists()`
 

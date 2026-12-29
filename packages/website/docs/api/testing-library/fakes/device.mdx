@@ -66,6 +66,50 @@ expect(screen.getByText('Today: 2 January')).toBeInTheDocument();
 - **It arrives as a change to the host's [global props](/guide/glossary#globaldata)**, as on a phone. Wait for it with `waitForUpdate()`.
 - **Wait between two states too.** Otherwise an `effect()` runs once for both, and never sees the app leave.
 
+## Background refresh
+
+Fakes the phone behind [`LynxBackgroundRefresh`](/api/angular-lynx/device/background-refresh). Each test starts `available`, with the refreshes off.
+
+### `runBackgroundRefresh()`
+
+```typescript
+function runBackgroundRefresh(): Promise<boolean>;
+```
+
+Runs what the app gives `provideBackgroundRefresh()`, as the phone does now and then. It resolves once that has ended, with `false` if any of it threw or rejected.
+
+```typescript
+await render(Home, {
+  providers: [provideBackgroundRefresh(() => inject(Forecast).update())],
+});
+
+expect(await runBackgroundRefresh()).toBe(true);
+await waitForUpdate();
+expect(screen.getByText('12°')).toBeInTheDocument();
+```
+
+- **It runs whether or not the app called `start()`,** so a spec can check the function alone.
+- **It rejects when nothing takes the refresh:** the providers `render()` got have no `provideBackgroundRefresh()`.
+- **The app is always there.** The fake doesn't start a closed app, which runs without components.
+
+### `backgroundRefreshMinutes()`
+
+```typescript
+function backgroundRefreshMinutes(): number | undefined;
+```
+
+How many minutes the app asked to leave between refreshes, with `start()`, or `undefined` while they're off.
+
+### `setBackgroundRefreshStatus()`
+
+```typescript
+function setBackgroundRefreshStatus(
+  status: 'available' | 'denied' | 'unsupported',
+): void;
+```
+
+Sets what `status()` reads, as if the person had changed it in Settings. Call it before `render()`: the service reads it as it's made, and as the app comes back to the foreground.
+
 ## Network
 
 Fakes what [`LynxNetwork`](/api/angular-lynx/device/network) reports. Each test starts online.

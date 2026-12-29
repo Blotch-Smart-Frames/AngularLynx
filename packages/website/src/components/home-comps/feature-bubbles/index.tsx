@@ -123,6 +123,11 @@ const features: { label: string; link: string; size: Size }[] = [
   { label: 'Deep links', link: '/guide/deep-links', size: 'medium' },
   { label: 'Share sheet', link: '/guide/share', size: 'small' },
   {
+    label: 'Background refresh',
+    link: '/api/angular-lynx/device/background-refresh',
+    size: 'medium',
+  },
+  {
     label: 'In-app purchases',
     link: '/api/angular-lynx/accounts/purchases',
     size: 'large',

@@ -209,6 +209,17 @@ export type NativeAppOptions = {
    * Play asks what the foreground service is for.
    */
   readonly backgroundRecording?: boolean;
+  /**
+   * Whether the phone may run the app now and then while nobody has it open,
+   * for the function the runtime's `provideBackgroundRefresh()` gives, once
+   * `LynxBackgroundRefresh.start()` has turned it on: iOS's `fetch`
+   * background mode (Info.plist's `UIBackgroundModes`) with a
+   * `BGAppRefreshTask`, and on Android a `JobScheduler` job with
+   * `RECEIVE_BOOT_COMPLETED`, which keeps it after a restart. The person
+   * sees no prompt. Off by default, which leaves the native code out of both
+   * apps.
+   */
+  readonly backgroundRefresh?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -902,6 +913,7 @@ export type ResolvedApp = {
   readonly backgroundAudio: boolean;
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
+  readonly backgroundRefresh: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1228,6 +1240,12 @@ export const resolveAppOptions = (
       'backgroundRecording needs permissions.microphone too: the recording that goes on in the background is a LynxAudioRecorder recording, which asks for the microphone. Add the reason iOS shows, e.g. "permissions": { "microphone": "Records your meetings" }.',
     );
   }
+  // As for backgroundAudio.
+  const backgroundRefresh = resolveSwitch(
+    'backgroundRefresh',
+    rawOptions.backgroundRefresh,
+    'to run provideBackgroundRefresh() now and then in the background',
+  );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
   // Android a permission, that no code uses, which App Review asks about.
@@ -1466,6 +1484,7 @@ export const resolveAppOptions = (
     backgroundAudio,
     backgroundLocation,
     backgroundRecording,
+    backgroundRefresh,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,

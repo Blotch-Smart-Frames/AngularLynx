@@ -34,6 +34,7 @@ import {
   IOS_CRYPTO_SOURCE,
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
+  IOS_BACKGROUND_REFRESH_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
   IOS_PURCHASES_SOURCE,
   IOS_SCHEME,
@@ -977,6 +978,47 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
+  });
+
+  it('keeps the background refresh, and the line that registers it, only in an app with backgroundRefresh', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_BACKGROUND_REFRESH_SOURCE)),
+        delegate: readFileSync(path.join(dir, 'App/AppDelegate.swift'), 'utf8'),
+      };
+    };
+    const on = generate({ backgroundRefresh: true });
+    expect(on.module).toBe(true);
+    // Once, since iOS ends an app that registers it again, and before the app
+    // finishes launching, when iOS has to know what to run.
+    const [before, ...after] = on.delegate.split(
+      'BackgroundRefresh.shared.register()',
+    );
+    expect(after).toHaveLength(1);
+    expect(before).not.toContain('return true');
+    expect(after[0]).toContain('return true');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.delegate).not.toContain('BackgroundRefresh');
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_BACKGROUND_REFRESH_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxBackgroundRefreshModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxBackgroundRefreshModule")');
   });
 
   it('keeps the purchases module only in an app with inAppPurchases', () => {
@@ -2468,6 +2510,20 @@ describe('iosGenerator and the file picker', () => {
     );
     expect(both.match(/UIBackgroundModes/g)).toHaveLength(1);
     expect(infoPlistEntries(app(location))).not.toContain('UIBackgroundModes');
+  });
+
+  it("writes the fetch mode and the task's identifier only with backgroundRefresh", () => {
+    const entries = infoPlistEntries(
+      app({ backgroundRefresh: true, backgroundAudio: true }),
+    );
+    expect(entries).toContain(
+      '<key>UIBackgroundModes</key>\n<array>\n\t<string>audio</string>\n\t<string>fetch</string>\n</array>',
+    );
+    // The one BackgroundRefreshModule registers.
+    expect(entries).toContain(
+      '<key>BGTaskSchedulerPermittedIdentifiers</key>\n<array>\n\t<string>$(PRODUCT_BUNDLE_IDENTIFIER).background-refresh</string>\n</array>',
+    );
+    expect(infoPlistEntries(app({}))).not.toMatch(/fetch|BGTaskScheduler/);
   });
 
   it("writes the Always reason with the location's for permissions.locationAlways", () => {

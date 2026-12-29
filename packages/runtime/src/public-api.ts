@@ -429,6 +429,14 @@ export type {
   ShareTargetHandler,
 } from './lib/share-target';
 export { LynxStoreReview } from './lib/store-review';
+export {
+  LynxBackgroundRefresh,
+  provideBackgroundRefresh,
+} from './lib/background-refresh';
+export type {
+  BackgroundRefreshOptions,
+  BackgroundRefreshStatus,
+} from './lib/background-refresh';
 export { LynxPurchases, PurchaseError } from './lib/purchases';
 export type {
   FinishPurchaseOptions,

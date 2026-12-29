@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { Observable, type Subscriber } from 'rxjs';
 import { completeSubscribers } from '../complete-subscribers';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import {
   type Answer,
@@ -251,7 +252,7 @@ export class LynxPushNotifications {
    * made by itself.
    */
   async #take(): Promise<void> {
-    if (this.#destroyed) return;
+    if (this.#destroyed || isHeadless()) return;
     const unregistered = this.#unregistered;
     let answer: Answer | typeof NO_MODULE;
     try {

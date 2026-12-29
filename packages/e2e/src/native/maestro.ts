@@ -1249,6 +1249,15 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'background-refresh.yaml',
+    seconds: 16,
+    description:
+      'turns background refreshes on with LynxBackgroundRefresh, which iOS allows the app',
+    // On Android the harness runs them too (background-refresh.ts). Lynx
+    // Explorer has no module.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:

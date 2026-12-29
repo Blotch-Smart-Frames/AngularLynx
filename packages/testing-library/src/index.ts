@@ -102,6 +102,11 @@ export type {
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
 export { receiveShare } from './share-target.js';
+export {
+  backgroundRefreshMinutes,
+  runBackgroundRefresh,
+  setBackgroundRefreshStatus,
+} from './background-refresh.js';
 export type { FakeShare } from './share-target.js';
 export { reviewRequests } from './store-review.js';
 export {

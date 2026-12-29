@@ -1,0 +1,168 @@
+# LynxBackgroundRefresh
+
+Runs a function of yours **now and then while nobody has the app open**, so what it shows, or what it sends to your server, stays up to date. `import { LynxBackgroundRefresh, provideBackgroundRefresh } from '@blotch/angular-lynx';`
+
+Use it to download the news before breakfast, or to send your server the steps the person walked today.
+
+- **The phone decides when.** You say about how long to leave between refreshes, and it waits longer when it sees fit: for the battery, the connection, or an app the person rarely opens.
+- **So don't count on it.** Refresh as the app opens too, and use a [push](/api/angular-lynx/device/push-notifications) for something the person has to hear on time.
+
+## Turn it on
+
+Add `backgroundRefresh` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "backgroundRefresh": true
+}
+```
+
+What it adds:
+
+- **iOS:** the `fetch` background mode, with a `BGAppRefreshTask`.
+- **Android:** a `JobScheduler` job, with the `RECEIVE_BOOT_COMPLETED` permission, which keeps it after the phone restarts. The person sees no prompt.
+
+Without it, that code is left out of the app. `status()` is then `unsupported` and nothing runs.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+Give the app its function, in the app's own providers:
+
+```typescript title="src/app/app.config.ts"
+import { type ApplicationConfig, inject } from '@angular/core';
+import {
+  provideBackgroundRefresh,
+  provideRenderer,
+} from '@blotch/angular-lynx';
+import { Forecast } from './forecast';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideRenderer(),
+    provideBackgroundRefresh(() => inject(Forecast).update()),
+  ],
+};
+```
+
+Then turn the refreshes on, such as from a switch in the app's settings:
+
+```typescript
+import { Component, inject } from '@angular/core';
+import { LYNX_ELEMENTS, LynxBackgroundRefresh } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-settings',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (click)="refresh.start({ every: 60 })"
+      ><text>Keep the forecast up to date</text></view
+    >
+    @if (refresh.status() === 'denied') {
+      <text>Turn on background refresh for this app in Settings.</text>
+    }
+  `,
+})
+export class Settings {
+  readonly refresh = inject(LynxBackgroundRefresh);
+}
+```
+
+- **Return a promise that settles when the work is done.** The phone lets the app run until then, or until its time is up: up to about half a minute on iOS.
+- **Call `start()` each time the app opens too,** if the person wants the refreshes: keep their choice, such as in `LynxLocalStorage`, so the app doesn't undo a `stop()`. It doesn't start the wait again, and it brings them back after the person force-stops the app in Android's Settings.
+- **Save what you did.** The phone may end the app straight after, so keep results in [`LynxLocalStorage`](/api/angular-lynx/persistent-storage) or on your server.
+
+### When the app is closed
+
+The phone often ends an app it needs the memory of. It then starts the app for the refresh, **with no screen**:
+
+- **Your providers and app initializers run.** No component is made and no route opens, so put the function in the app's own providers, not a route's.
+- **`inject()` works as usual,** and so do `HttpClient`, `LynxLocalStorage` and `LynxSecureStorage`.
+- **On Android, only what needs no screen is there:** storage, networking, the calendar, contacts, the location, notifications and the step counter. The other services act as they do on a host without them, and so do your own [native plugins](/guide/native-plugins/).
+
+On iOS, closing the app in the app switcher stops the refreshes until the person opens it again.
+
+### Read the person's data
+
+A refresh can read the [calendar](/api/angular-lynx/media/calendar), [reminders](/api/angular-lynx/media/reminders) or [Health data](/api/angular-lynx/media/health) and send it on:
+
+- **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh.
+- **Read, and catch what it rejects with,** rather than check a service's `permission()` first. In an app the phone has just started, that isn't known yet.
+- **The [location](/api/angular-lynx/hardware/geolocation) needs permission for all the time,** with `permissions.locationAlways` and `requestPermission({ always: true })`. The usual one covers only an app that's on the screen.
+- **Health data can't be read while the phone is locked.** The read rejects with `locked`: send what you have, and leave the rest to the next refresh.
+
+## API
+
+### `provideBackgroundRefresh(refresh)`
+
+```typescript
+function provideBackgroundRefresh(refresh: () => unknown): EnvironmentProviders;
+```
+
+Gives the app the function that runs in each refresh, in an [injection context](https://angular.dev/guide/di/dependency-injection-context). Use it more than once to give several: they run together, and the refresh ends with the last.
+
+An error, or a promise that rejects, goes to the app's `ErrorHandler`, and tells iOS that the refresh failed.
+
+### `LynxBackgroundRefresh`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxBackgroundRefresh {
+  readonly status: Signal<BackgroundRefreshStatus>;
+  start(options?: BackgroundRefreshOptions): Promise<BackgroundRefreshStatus>;
+  stop(): Promise<void>;
+}
+```
+
+### `status`
+
+Whether the phone can run the app in the background now. It's read as `LynxBackgroundRefresh` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile.
+
+| Value         | Meaning                                                                                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `available`   | It can                                                                                                                                                        |
+| `denied`      | The person turned it off: Background App Refresh on iOS, or the app's battery use restricted on Android                                                       |
+| `unsupported` | The host can't: an app without `backgroundRefresh`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview. Also until the first read has answered |
+
+### `start(options)`
+
+Turns the refreshes on, and resolves with `status`. They stay on after the app or the phone restarts.
+
+| Option  | Type     | Default | Description                                                                                                                     |
+| ------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `every` | `number` | `60`    | About how many minutes to leave between refreshes. A whole number from 15, the least Android takes, or it throws a `RangeError` |
+
+The phone often waits longer. Android runs one in each stretch of that many minutes, early or late in it, so two can also come closer together.
+
+While the person has them off, it resolves `denied`. The refreshes start by themselves the next time the app opens after they turn them on.
+
+### `stop()`
+
+Turns the refreshes off. One that's running goes on to its end.
+
+## Try it
+
+You can't make a phone run a refresh from the app. Ask for one yourself:
+
+- **On Android,** with the app installed on a phone or an emulator and `start()` called:
+
+  ```bash
+  adb shell cmd jobscheduler run -f com.example.app -16716
+  ```
+
+  To see it with the app closed, press the home button and run `adb shell am kill com.example.app` first.
+
+- **On iOS,** on an iPhone, since the Simulator has no background refreshes. Run the app from Xcode, call `start()`, pause it in the debugger, and enter:
+
+  ```text
+  e -l objc -- (void)[[BGTaskScheduler sharedScheduler] _simulateLaunchForTaskWithIdentifier:@"com.example.app.background-refresh"]
+  ```
+
+In a spec, the testing library's [`runBackgroundRefresh()`](/api/testing-library/fakes/device#runbackgroundrefresh) runs one.
+
+## Related
+
+- [App state](/api/angular-lynx/device/app-state): read again when the app comes back
+- [Push notifications](/api/angular-lynx/device/push-notifications): tell the person something on time
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

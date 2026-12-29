@@ -8,6 +8,7 @@ import {
 import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
 import { completeSubscribers } from '../complete-subscribers';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import type { PlatformType } from '../system-info/system-info';
 
@@ -519,7 +520,7 @@ export class LynxLinking {
    * Asks the shell for the links that arrived since the last time.
    */
   async #take(): Promise<void> {
-    if (this.#destroyed) return;
+    if (this.#destroyed || isHeadless()) return;
     let result: TakeURLsResult | undefined;
     try {
       result = (await callOnBackground(

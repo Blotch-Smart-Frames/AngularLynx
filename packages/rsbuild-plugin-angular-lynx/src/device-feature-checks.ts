@@ -129,7 +129,7 @@ type ArgumentProperty = {
 
 /** A use of a device API, and the settings any one of which turns it on. */
 type Rule = {
-  /** The runtime's export: `LynxNfc`. */
+  /** The runtime's export: `LynxNfc`, or a provider function. */
   readonly service: string;
   /**
    * The methods the rule is about. Without them, any use of the service
@@ -179,6 +179,17 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     needs: [MICROPHONE],
     effect:
       'its permission is unsupported and start() rejects with unavailable',
+  },
+  {
+    service: 'LynxBackgroundRefresh',
+    needs: [toggle('backgroundRefresh')],
+    effect: 'its status is unsupported and no refresh runs',
+  },
+  {
+    // Often in the app's config, away from what turns the refreshes on.
+    service: 'provideBackgroundRefresh',
+    needs: [toggle('backgroundRefresh')],
+    effect: 'nothing runs its function',
   },
   {
     service: 'LynxBarcodeScanner',

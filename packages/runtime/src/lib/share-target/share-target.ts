@@ -8,6 +8,7 @@ import {
 import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
 import { completeSubscribers } from '../complete-subscribers';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import { base64ToBytes } from '../network/base64';
 import { installBlob } from '../network/index';
@@ -373,6 +374,7 @@ export class LynxShareTarget {
    * has more.
    */
   async #takeOnce(only?: ShareTargetHandler): Promise<boolean> {
+    if (isHeadless()) return false;
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,

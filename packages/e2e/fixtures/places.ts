@@ -34,7 +34,8 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
  *
  * A page of its own, opened from the audio page's "Open places": the pages
  * under the counter page fill CI's 320x640 Android emulator screen.
- * "Open fonts", beside "Stop places", opens fonts.ts.
+ * "Open fonts" and "Open refresh", beside "Stop places", open fonts.ts and
+ * refresh.ts.
  */
 @Component({
   selector: 'app-places',
@@ -50,6 +51,9 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
       <text flatten="false" (bindtap)="stop()">Stop places</text>
       <text flatten="false" style="margin-left: 16px;" routerLink="/fonts"
         >Open fonts</text
+      >
+      <text flatten="false" style="margin-left: 16px;" routerLink="/refresh"
+        >Open refresh</text
       >
     </view>
   `,

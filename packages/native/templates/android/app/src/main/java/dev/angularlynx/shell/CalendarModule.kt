@@ -95,7 +95,9 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
         fun openCalendarEditor(intent: Intent, done: (Int) -> Unit): Boolean
     }
 
-    private val host = param as Host
+    // None in a page without an activity (BackgroundRefresh), which can't
+    // open the editor.
+    private val host = param as? Host
     private val main = Handler(Looper.getMainLooper())
 
     // angular-lynx:calendar-access
@@ -500,6 +502,7 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
             .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, allDay)
         event.text("location")?.let { intent.putExtra(CalendarContract.Events.EVENT_LOCATION, it) }
         event.text("notes")?.let { intent.putExtra(CalendarContract.Events.DESCRIPTION, it) }
+        if (host == null) return callback.invoke(error("unavailable", "The app is in the background."))
         // Lynx calls modules off the main thread, and activities start from it.
         main.post {
             try {

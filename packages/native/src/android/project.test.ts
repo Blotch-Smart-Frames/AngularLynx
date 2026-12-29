@@ -59,12 +59,14 @@ import {
   propertyValue,
   backgroundAudioEntries,
   backgroundLocationEntries,
+  backgroundRefreshEntries,
   backgroundRecordingEntries,
   ANDROID_RECORDING_SERVICE_SOURCES,
   locationRegionEntries,
   notificationChannelsXml,
   notificationsEntries,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
+  ANDROID_BACKGROUND_REFRESH_SOURCE,
   ANDROID_LOCATION_SERVICE_SOURCES,
   shareTargetEntries,
   shareTargetStringsXml,
@@ -1843,6 +1845,42 @@ describe('androidGenerator', () => {
     expect(pathsKept).toContain('angular-lynx-share/');
   });
 
+  it('keeps the background refresh, its job and its permission only in an app with backgroundRefresh', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+      return {
+        module: existsSync(path.join(dir, ANDROID_BACKGROUND_REFRESH_SOURCE)),
+        activity: read(
+          'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+        ),
+        manifest: read('app/src/main/AndroidManifest.xml'),
+      };
+    };
+    const permission =
+      '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />';
+
+    const on = generate({ backgroundRefresh: true });
+    expect(on.module).toBe(true);
+    expect(on.activity).toContain('registerModule(BackgroundRefreshModule');
+    expect(on.manifest).toContain(permission);
+    expect(on.manifest).toContain('android:name=".BackgroundRefreshService"');
+
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.activity).not.toContain('BackgroundRefresh');
+    expect(off.manifest).not.toContain(permission);
+    expect(off.manifest).not.toContain('BackgroundRefreshService');
+  });
+
   it('keeps the location service, its icon and its permissions only in an app with backgroundLocation', () => {
     const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
     const generate = (options: object) => {
@@ -2860,6 +2898,7 @@ describe('androidGenerator.leaveOut', () => {
       stepHistory: 'Shows your steps today',
     },
     filePicker: true,
+    backgroundRefresh: true,
     storeReview: true,
     inAppPurchases: true,
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
@@ -3101,6 +3140,23 @@ describe('backgroundLocationEntries', () => {
         '    android:exported="false"',
         '    android:stopWithTask="true"',
         '    android:foregroundServiceType="location" />',
+      ].join('\n'),
+    );
+  });
+});
+
+describe('backgroundRefreshEntries', () => {
+  it('writes nothing for an app without backgroundRefresh', () => {
+    expect(backgroundRefreshEntries(app())).toBe('');
+  });
+
+  it('declares the job, which only Android can start', () => {
+    expect(backgroundRefreshEntries(app({ backgroundRefresh: true }))).toBe(
+      [
+        '<service',
+        '    android:name=".BackgroundRefreshService"',
+        '    android:exported="false"',
+        '    android:permission="android.permission.BIND_JOB_SERVICE" />',
       ].join('\n'),
     );
   });

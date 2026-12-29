@@ -1,0 +1,24 @@
+# Layer 6, iOS's own build only: LynxBackgroundRefresh. The harness sets
+# angular.json's `backgroundRefresh` (addBackgroundRefresh in
+# src/scaffold.ts), which keeps the module in the shell, the line of
+# AppDelegate that registers the refresh with iOS before the app has launched,
+# which iOS ends the app over when Info.plist doesn't name it, and the
+# background mode. The refresh page (fixtures/refresh.ts) turns the refreshes
+# on as it opens, and shows whether iOS can run them.
+#
+# It doesn't run one: iOS decides when, only a debugger can ask for one, and
+# the Simulator has none. On Android, adb can, and the harness does
+# (src/native/background-refresh.ts).
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open refresh
+- extendedWaitUntil:
+    # `denied` is a Simulator whose Background App Refresh is off.
+    visible: 'Refresh: (available|denied)'
+    timeout: 20000
+    label: 'The module said whether iOS can run the app in the background (on failure the "Refresh:" line in the screenshot says what it answered)'
+- takeScreenshot: background-refresh

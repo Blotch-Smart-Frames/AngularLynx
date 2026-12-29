@@ -743,6 +743,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // and these lines.
             registerModule(GeolocationModule.NAME, GeolocationModule::class.java, permissionHost)
             // /angular-lynx:geolocation
+            // angular-lynx:background-refresh
+            // The refreshes in the background behind LynxBackgroundRefresh
+            // (BackgroundRefreshModule.kt). An app whose angular.json doesn't
+            // set backgroundRefresh is built without the module and these
+            // lines.
+            registerModule(BackgroundRefreshModule.NAME, BackgroundRefreshModule::class.java, null)
+            // /angular-lynx:background-refresh
             // angular-lynx:contacts
             // The address book behind LynxContacts.getAll() (ContactsModule.kt),
             // which asks for READ_CONTACTS through this activity's prompt. An
@@ -822,6 +829,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // shell's own modules that need one do.
             AngularLynxPlugins.register(this, this@MainActivity)
         }.build(this)
+        // angular-lynx:background-refresh
+        // Where a refresh runs while the app is in memory.
+        BackgroundRefresh.page = BackgroundRefresh.Page(lynxView) { resumed }
+        // /angular-lynx:background-refresh
         // The LynxView is focusable, so it takes focus whenever the window
         // isn't in touch mode: after any key press, from a hardware keyboard,
         // a D-pad, the keyboard's Enter, or a key sent with adb.
@@ -1326,6 +1337,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // As for the shares.
         if (PushModule.arrived === pushArrived) PushModule.arrived = null
         // /angular-lynx:push-notifications
+        // angular-lynx:background-refresh
+        // As for the shares.
+        if (BackgroundRefresh.page?.lynxView === lynxView) BackgroundRefresh.page = null
+        // /angular-lynx:background-refresh
         engineThreadHint?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)

@@ -49,13 +49,14 @@ object DevServer {
     private val retry = Runnable { reload?.invoke() }
 
     /** The URL MainActivity renders, or null when it was never given one. */
-    fun bundleUrl(activity: Activity): String? {
-        val preferences = activity.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
-        val launched = activity.intent?.getStringExtra(EXTRA_URL)
+    fun bundleUrl(context: Context): String? {
+        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+        val intent = (context as? Activity)?.intent
+        val launched = intent?.getStringExtra(EXTRA_URL)
         if (launched != null) {
             preferences.edit()
                 .putString(EXTRA_URL, launched)
-                .putString(EXTRA_ORIGIN, activity.intent.getStringExtra(EXTRA_ORIGIN))
+                .putString(EXTRA_ORIGIN, intent.getStringExtra(EXTRA_ORIGIN))
                 .apply()
         }
         bundle = preferences.getString(EXTRA_URL, null)

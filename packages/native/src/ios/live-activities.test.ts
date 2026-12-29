@@ -174,6 +174,21 @@ describe('the iOS live activities', () => {
     ]);
   });
 
+  it("have an extension that isn't signed with the app's entitlements", () => {
+    generate({ signInWithApple: true, liveActivities: [{ kind: 'timer' }] });
+    // The extension's target reads this file too.
+    expect(read('Config/App.xcconfig')).toContain(
+      'CODE_SIGN_ENTITLEMENTS = Config/App.entitlements\n',
+    );
+    const configurations = read('App.xcodeproj/project.pbxproj')
+      .split('isa = XCBuildConfiguration;')
+      .filter((settings) => settings.includes('.WidgetKitExtension"'));
+    expect(configurations).toHaveLength(2);
+    for (const settings of configurations) {
+      expect(settings).toContain('CODE_SIGN_ENTITLEMENTS = "";');
+    }
+  });
+
   it('are apart from the widgets a locked phone hides', () => {
     swift({
       'DeliveryActivity.swift': ACTIVITY,

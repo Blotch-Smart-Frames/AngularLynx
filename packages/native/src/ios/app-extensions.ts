@@ -181,9 +181,9 @@ export const withAppExtensions = (
     `\t\t\tbaseConfigurationReference = ${TEMPLATE_IDS.xcconfig} /* Config/App.xcconfig */;`,
     '\t\t\tbuildSettings = {',
     '\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;',
-    ...(entitlements
-      ? [`\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${entitlements};`]
-      : []),
+    // Always there: without it, the target takes the app's own from
+    // App.xcconfig, and asks Apple for what only the app may do.
+    `\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${entitlements ?? '""'};`,
     '\t\t\t\tCODE_SIGN_STYLE = Automatic;',
     '\t\t\t\tGENERATE_INFOPLIST_FILE = NO;',
     `\t\t\t\tINFOPLIST_FILE = ${dir}/Info.plist;`,

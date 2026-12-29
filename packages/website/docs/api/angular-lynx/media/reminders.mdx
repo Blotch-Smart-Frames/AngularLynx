@@ -52,6 +52,7 @@ import {
   type Reminder,
   type ReminderList,
   RemindersError,
+  type RemindersErrorCode,
 } from '@blotch/angular-lynx';
 
 @Component({
@@ -80,8 +81,13 @@ import {
         <text>This phone has no reminders to show.</text>
       }
     }
-    @if (offline()) {
-      <text>You're offline.</text>
+    @switch (problem()) {
+      @case ('network') {
+        <text>You're offline.</text>
+      }
+      @case ('rate-limited') {
+        <text>Google has had too many requests. Try again later.</text>
+      }
     }
     <view role="button" aria-label="Choose a list" (click)="loadLists()">
       <text aria-hidden="true">Choose a list</text>
@@ -101,10 +107,10 @@ export class Reminders {
   readonly reminders = inject(LynxReminders);
   readonly lists = signal<readonly ReminderList[]>([]);
   readonly items = signal<readonly Reminder[]>([]);
-  readonly offline = signal(false);
+  readonly problem = signal<RemindersErrorCode | undefined>(undefined);
 
   async loadLists() {
-    this.offline.set(false);
+    this.problem.set(undefined);
     try {
       // Asks the person the first time.
       this.lists.set(await this.reminders.lists());
@@ -112,8 +118,9 @@ export class Reminders {
       if (!(error instanceof RemindersError) || error.code === 'failed') {
         throw error;
       }
-      // The template shows a refusal, and a host without reminders.
-      this.offline.set(error.code === 'network');
+      // The template says why. A refusal, and a host without reminders, it
+      // shows by the permission.
+      this.problem.set(error.code);
     }
   }
 

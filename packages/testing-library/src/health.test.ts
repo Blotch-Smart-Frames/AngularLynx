@@ -293,6 +293,15 @@ describe('LynxHealth under the testing library', () => {
     expect(screen.getByText('refused undefined')).toBeInTheDocument();
   });
 
+  it('has been asked about what the person refused, also once they allow it', async () => {
+    setHealthRefused(['steps', 'sleep']);
+    setHealthRefused([]);
+    await render(Today);
+    fireEvent.tap(screen.getByText('Check'));
+    await settle();
+    expect(screen.getByText('both asked')).toBeInTheDocument();
+  });
+
   it('refuses a range that starts before the app can read, and says from when it can', async () => {
     const hour = (from: number) => ({
       start: new Date(2026, 11, 24, from),

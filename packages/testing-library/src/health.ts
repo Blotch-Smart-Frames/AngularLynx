@@ -333,7 +333,10 @@ export const setHealthPermission = (permission: FakeHealthPermission): void => {
 export const setHealthRefused = (
   data: readonly FakeHealthData[] | undefined,
 ): void => {
-  fakeModule('setHealthRefused').refusedData = data && new Set(data);
+  const module = fakeModule('setHealthRefused');
+  module.refusedData = data && new Set(data);
+  // They were asked to refuse it, also once they allow it after all.
+  for (const name of data ?? []) module.asked.add(name);
 };
 
 /**

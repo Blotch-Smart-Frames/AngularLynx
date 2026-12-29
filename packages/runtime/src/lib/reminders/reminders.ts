@@ -58,7 +58,7 @@ export type Reminder = {
   /**
    * Whether {@link due} is a day, without a time. On Android it always is,
    * even for a reminder the person gave a time: Google tells apps only the
-   * day.
+   * day. `false` for a reminder that isn't due on any.
    */
   readonly allDay: boolean;
   /** How important it is. */

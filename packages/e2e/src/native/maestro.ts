@@ -1734,6 +1734,12 @@ export type FlowRunOptions = {
    */
   readonly recover?: () => Promise<void>;
   /**
+   * Puts back what a flow changes on the device outside the app, before every
+   * Maestro session: the first, and each that runs flows again. Unlike
+   * {@link recover}, that's also after a session that hung.
+   */
+  readonly beforeSession?: () => Promise<void>;
+  /**
    * Whether the device has shut down, asked after a session that didn't pass
    * every flow (see {@link SIMULATOR_OFF_RETRIES}). The iOS Simulator also
    * saves CoreSimulator's log when it finds itself off, since why it shut
@@ -2650,6 +2656,7 @@ export const runFlows = async (
     // logged would otherwise rerun a flow that failed this time with WebKit
     // starting normally.
     const appLogStart = options.appLog?.().length ?? 0;
+    await options.beforeSession?.();
     const result = await runMaestro(
       pending,
       options,

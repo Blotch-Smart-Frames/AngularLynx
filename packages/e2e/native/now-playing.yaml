@@ -7,10 +7,10 @@
 # On Android asking opens the app's notification access in Settings, and answers
 # once the person is back. The flow comes back without it first, which has to
 # read "denied", then asks again and turns it on. The harness takes it away
-# before each run (src/native/android.ts). Its switch and its dialog are Android
-# 14's Settings, which CI's emulator has. On iOS the harness grants the access
-# to the Music app before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS
-# shows no prompt.
+# before each attempt (src/native/android.ts). Its switch and its dialog are
+# Android 14's Settings, which CI's emulator has. On iOS the harness grants the
+# access to the Music app before the app runs (IOS_GRANTS in
+# src/native/ios.ts), so iOS shows no prompt.
 #
 # Neither a simulator nor CI's emulator plays anything: "granted, nothing
 # playing" proves that the shell registered the module, since without it the line

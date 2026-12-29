@@ -1,20 +1,36 @@
 /** The shells' event for a change to data a module reads. */
 const EVENT = 'angularLynxDataChange';
 
+/** The part of `@lynx-js/testing-environment`'s environment this uses. */
+type TestingEnvironment = {
+  readonly backgroundThread: {
+    readonly globalThis: {
+      readonly lynx: {
+        getJSModule(name: string): {
+          emit(event: string, args: readonly unknown[]): void;
+        };
+      };
+    };
+  };
+  switchToBackgroundThread(): void;
+  switchToMainThread(): void;
+};
+
 /**
  * What a fake module that reads the person's data has for its service's
- * `changes`: the watches the app has open, by id.
+ * `changes`: the watches the app has open, by id, each with the options the
+ * service gives it.
  */
-export type FakeWatches = {
-  readonly watches: Map<number, unknown>;
-  watch(id: number, options?: unknown): void;
+export type FakeWatches<Options = unknown> = {
+  readonly watches: Map<number, Options>;
+  watch(id: number, options: Options): void;
   unwatch(id: number): void;
 };
 
 /**
  * Makes a fake module's {@link FakeWatches}, to spread into it.
  */
-export const fakeWatches = (): FakeWatches => ({
+export const fakeWatches = <Options = unknown>(): FakeWatches<Options> => ({
   watches: new Map(),
   watch(id, options) {
     this.watches.set(id, options);
@@ -30,12 +46,13 @@ export const fakeWatches = (): FakeWatches => ({
  * background thread, whose listener calls the app's on the main thread, so
  * it's sent from there.
  */
-export const tellWatches = (
+export const tellWatches = <Options>(
   name: string,
-  module: FakeWatches,
-  concerns: (options: any) => boolean = () => true,
+  module: FakeWatches<Options>,
+  concerns: (options: Options) => boolean = () => true,
 ): void => {
-  const env = (globalThis as any).lynxTestingEnv;
+  const env = (globalThis as unknown as { lynxTestingEnv: TestingEnvironment })
+    .lynxTestingEnv;
   for (const [id, options] of Array.from(module.watches)) {
     if (!concerns(options)) continue;
     env.switchToBackgroundThread();

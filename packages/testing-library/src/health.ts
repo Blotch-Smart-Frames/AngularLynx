@@ -70,7 +70,7 @@ type Range = { readonly start: number; readonly end: number };
 
 type DataOptions = { readonly data: readonly string[] };
 
-type FakeHealthModule = FakeWatches & {
+type FakeHealthModule = FakeWatches<DataOptions> & {
   /** What the spec set, for all the data. */
   access: FakeHealthPermission;
   /** The data the app has asked about, or read, since. */
@@ -174,7 +174,7 @@ export const installHealthModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeHealthModule = {
-    ...fakeWatches(),
+    ...fakeWatches<DataOptions>(),
     access: 'undetermined',
     asked: new Set(),
     locked: false,

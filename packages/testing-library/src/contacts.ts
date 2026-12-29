@@ -187,7 +187,7 @@ export const installContactsModule = (threadGlobals: {
     },
   };
   const contacts = {
-    watch: (id: number) => state.changes.watch(id),
+    watch: (id: number, options: unknown) => state.changes.watch(id, options),
     unwatch: (id: number) => state.changes.unwatch(id),
     permission: (done: Done) => done({ permission: state.permissionState }),
     requestPermission: (done: Done) => {

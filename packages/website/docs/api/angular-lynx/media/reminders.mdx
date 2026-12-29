@@ -1,0 +1,200 @@
+# LynxReminders
+
+Reads the person's **reminders from Apple's Reminders app**, with their permission. `import { LynxReminders } from '@blotch/angular-lynx';`
+
+Use it to show what's due today beside their events, or to let them pick a list your app works with.
+
+- **iOS only.** Android has no reminders of the system's own: each reminders app keeps its own. There, `permission()` is `unsupported` and every read rejects with `unavailable`.
+- **It only reads.** It can't add a reminder or tick one off.
+
+## Turn it on
+
+Add `permissions.reminders` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "reminders": "Shows what is due today" }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that reads reminders, with `NSRemindersFullAccessUsageDescription`, and `NSRemindersUsageDescription` for iOS 16 and earlier.
+- **Android:** nothing.
+
+Without it, the code that reads reminders is left out of the app, since iOS ends an app that asks for them without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+**iOS has no read-only access to reminders.** Its prompt asks to "access your reminders", and doesn't say that your app only reads them. Say so in the reason.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+Let the person choose a list, then show what's in it:
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxReminders,
+  type Reminder,
+  type ReminderList,
+  RemindersError,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-reminders',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @switch (reminders.permission()) {
+      @case ('denied') {
+        <text>Allow Reminders in Settings to see them here.</text>
+      }
+      @case ('unsupported') {
+        <text>Your reminders show here in the iPhone app.</text>
+      }
+    }
+    <view (click)="loadLists()"><text>Choose a list</text></view>
+    @for (list of lists(); track list.id) {
+      <view (click)="open(list)"
+        ><text>{{ list.title }}</text></view
+      >
+    }
+    @for (item of items(); track item.id) {
+      <text>{{ item.title }}</text>
+    }
+  `,
+})
+export class Reminders {
+  readonly reminders = inject(LynxReminders);
+  readonly lists = signal<readonly ReminderList[]>([]);
+  readonly items = signal<readonly Reminder[]>([]);
+
+  async loadLists() {
+    try {
+      // Asks the person the first time.
+      this.lists.set(await this.reminders.lists());
+    } catch (error) {
+      // The template shows a refusal, and a host without reminders.
+      if (!(error instanceof RemindersError) || error.code === 'failed') {
+        throw error;
+      }
+    }
+  }
+
+  async open(list: ReminderList) {
+    this.items.set(await this.reminders.reminders({ lists: [list.id] }));
+  }
+}
+```
+
+- **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: iOS won't ask again.
+- **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the reminders.
+- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a change.
+
+## API
+
+### `LynxReminders`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxReminders {
+  readonly permission: Signal<RemindersPermission>;
+  requestPermission(): Promise<RemindersPermission>;
+  lists(): Promise<readonly ReminderList[]>;
+  reminders(options?: GetRemindersOptions): Promise<readonly Reminder[]>;
+}
+```
+
+### `permission`
+
+Whether the app may read the person's reminders. It's read as `LynxReminders` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile.
+
+| Value          | Meaning                                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read them                                                                                                                             |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                             |
+| `undetermined` | They haven't been asked                                                                                                                           |
+| `unsupported`  | The host can't read reminders: Android, an app without `permissions.reminders`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+
+### `requestPermission()`
+
+Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read reminders, it resolves `unsupported`.
+
+### `lists()`
+
+Reads the person's reminder lists, from every account. Asks for permission first.
+
+### `reminders(options)`
+
+Reads the reminders, sorted by when they're due, those without a date last. A repeating reminder is read once, with the date it's next due. Asks for permission first.
+
+| Option             | Type                | Default   | Description                                                                                                    |
+| ------------------ | ------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
+| `lists`            | `readonly string[]` | All lists | The `id`s of the lists to read. One the person has deleted is left out, and an empty array reads nothing       |
+| `includeCompleted` | `boolean`           | `false`   | Read the completed reminders too. The phone keeps every one the person ever ticked off, which can be thousands |
+
+### `ReminderList`
+
+| Field     | Type     | Description                                                              |
+| --------- | -------- | ------------------------------------------------------------------------ |
+| `id`      | `string` | The phone's id for the list                                              |
+| `title`   | `string` | What the person called it                                                |
+| `account` | `string` | The account it's in, such as "iCloud". Tells apart two lists of one name |
+| `color`   | `string` | The color the person gave it, as `#rrggbb`                               |
+
+`account` and `color` are left out of a list without one.
+
+### `Reminder`
+
+| Field       | Type                                    | Description                                                           |
+| ----------- | --------------------------------------- | --------------------------------------------------------------------- |
+| `id`        | `string`                                | The phone's id for the reminder                                       |
+| `listId`    | `string`                                | The `id` of its list                                                  |
+| `title`     | `string`                                | What to remember                                                      |
+| `notes`     | `string`                                | The notes under it. Left out when there are none                      |
+| `due`       | `Date`                                  | When it's due. Left out when it has no date                           |
+| `allDay`    | `boolean`                               | Whether `due` is a day without a time: that day's start, on the phone |
+| `priority`  | `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it                                    |
+| `completed` | `boolean`                               | Whether it's ticked off                                               |
+
+### `RemindersError`
+
+`lists()` and `reminders()` reject with it. Its `code` is:
+
+| Code                | When                                                               |
+| ------------------- | ------------------------------------------------------------------ |
+| `unavailable`       | The host can't read reminders, as for the `unsupported` permission |
+| `permission-denied` | The person refused                                                 |
+| `failed`            | Anything else. The message says why                                |
+
+## Testing
+
+[`setReminders()`](/api/testing-library/fakes/people#setreminders), [`setReminderLists()`](/api/testing-library/fakes/people#setreminderlists) and [`setRemindersPermission()`](/api/testing-library/fakes/people#setreminderspermission) set up the person's reminders:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setReminderLists,
+  setReminders,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setReminderLists([{ title: 'Groceries' }]);
+setReminders([{ title: 'Buy milk' }]);
+await render(Reminders);
+fireEvent.tap(screen.getByText('Choose a list'));
+await waitForUpdate();
+fireEvent.tap(screen.getByText('Groceries'));
+await waitForUpdate();
+
+expect(screen.getByText('Buy milk')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxCalendar`](/api/angular-lynx/media/calendar): the person's events
+- [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
+- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

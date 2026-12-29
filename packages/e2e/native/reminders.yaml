@@ -1,0 +1,22 @@
+# Layer 6, iOS's own build only: LynxReminders. The harness asks for
+# angular.json's `permissions.reminders` (addReminders in src/scaffold.ts),
+# which keeps the module that reads reminders in the shell, and grants the
+# access before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no
+# prompt. The contacts page's "Reminders" line (fixtures/contacts.ts) reads the
+# lists and then the reminders. The Simulator has a list of its own and no
+# reminders in it: a list proves the module reads the phone's own database, and
+# "granted" that the shell registered it by name (LynxViewController.swift),
+# since without it the line shows "unsupported, lists: unavailable".
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: 'Reminders: tap'
+- extendedWaitUntil:
+    visible: 'Reminders: (granted|denied|undetermined|unsupported), .+'
+    timeout: 20000
+    label: Wait for the reads to answer
+- assertVisible:
+    text: 'Reminders: granted, [1-9]\d* lists?, \d+ due'
+    label: 'lists() and reminders() read the phone (on failure the "Reminders:" line in the screenshot says which call failed, and why)'
+- takeScreenshot: reminders

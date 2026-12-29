@@ -317,6 +317,13 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The module that reads the reminders, which the variants build without, as
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`.
+ * iOS's alone.
+ */
+const REMINDERS_PROBE = 'App/RemindersModule.swift';
+
+/**
  * The notifications module, which the variants build without, as most apps
  * are: the E2E app sets angular.json's `permissions.notifications` (issue
  * #929). On Android its receivers and MainActivity's lines for it go too, and
@@ -533,7 +540,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, notifications, stepHistory, motion
+          // microphone, contacts, reminders, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -565,6 +572,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'nfc' &&
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
+                  permission !== 'reminders' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
                   (stepCounter || permission !== 'motion') &&
@@ -755,6 +763,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, CONTACTS_PROBES[platform]))) {
           failures.push(
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
+          failures.push(
+            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
           );
         }
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {

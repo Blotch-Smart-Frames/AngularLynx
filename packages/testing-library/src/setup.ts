@@ -34,6 +34,7 @@ import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installContactsModule } from './contacts.js';
+import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
 import { installPushModule } from './push-notifications.js';
@@ -166,6 +167,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxCalendar's events, which calendarEvents() lists and
   // answerCalendarSheet() closes the editor for (see calendar.ts).
   installCalendarModule(threadGlobals);
+  // LynxReminders' lists and reminders, which setReminderLists(),
+  // setReminders() and setRemindersPermission() fill (see reminders.ts).
+  installRemindersModule(threadGlobals);
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);

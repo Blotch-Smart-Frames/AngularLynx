@@ -546,6 +546,15 @@ describe('deviceFeatureCheckMessages', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
     ).toContain('so the iOS app leaves out its native code');
+    const [reminders] = deviceFeatureCheckMessages(
+      [usage('LynxReminders')],
+      {},
+      '/app',
+    );
+    expect(reminders).toContain('so the iOS app leaves out its native code');
+    expect(reminders).toContain(
+      '"permissions": { "reminders": "Shows what is due today" }',
+    );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
     const history = {

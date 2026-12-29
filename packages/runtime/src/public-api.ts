@@ -451,6 +451,15 @@ export type {
   CalendarSheetResult,
   SavedCalendarEvent,
 } from './lib/calendar';
+export { LynxReminders, RemindersError } from './lib/reminders';
+export type {
+  GetRemindersOptions,
+  Reminder,
+  ReminderList,
+  ReminderPriority,
+  RemindersErrorCode,
+  RemindersPermission,
+} from './lib/reminders';
 export { LynxNotifications, NotificationsError } from './lib/notifications';
 export type {
   LynxNotification,

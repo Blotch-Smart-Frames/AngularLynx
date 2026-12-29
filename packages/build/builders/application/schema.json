@@ -399,6 +399,10 @@
           "type": "string",
           "description": "Why the app saves events with LynxCalendar.saveEvent(), without reading any: iOS 17 and later show it when the app asks for write-only calendar access (NSCalendarsWriteOnlyAccessUsageDescription; earlier versions ask for full access with NSCalendarsUsageDescription). Android has one calendar permission prompt, and declares READ_CALENDAR and WRITE_CALENDAR, since its calendar provider lets only an app that reads it find a calendar to save into; the app still can't read events. Needs \"calendar\": true."
         },
+        "reminders": {
+          "type": "string",
+          "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). iOS only: Android has no reminders of the system's own, so it declares nothing there. Without it, the app has no module that reads reminders."
+        },
         "localNetwork": {
           "type": "string",
           "description": "Why the app connects to devices or servers on the local network: iOS asks the first time it does. Android needs no permission."

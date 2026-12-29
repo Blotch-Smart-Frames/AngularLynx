@@ -1,6 +1,6 @@
-# Contact and calendar fakes
+# Contact, calendar and reminder fakes
 
-Pick a contact, fill the address book, answer the calendar's event editor or fill the calendar in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar and the reminders in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
 ## Contacts
 
@@ -198,6 +198,54 @@ expect(savedCalendarEvents()).toEqual([
 ]);
 ```
 
+## Reminders
+
+Fakes the lists and reminders [`LynxReminders`](/api/angular-lynx/media/reminders) reads.
+
+### `setRemindersPermission()`
+
+```typescript
+function setRemindersPermission(permission: FakeRemindersPermission): void;
+```
+
+Sets whether the app may read the reminders, as if the person had answered the prompt or changed it in Settings.
+
+- **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
+- **`unsupported`** is a host that can't read reminders, such as Android: `lists()` and `reminders()` reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setReminderLists()`
+
+```typescript
+function setReminderLists(lists: readonly FakeReminderList[]): void;
+```
+
+Gives the person `lists`, in place of the ones they had. Each test starts with one, "Reminders", whose id is `list-1`.
+
+Each has a `title`, and may have `id`, `account` and `color`. One without an `id` gets one: `list-1` for the first, and so on.
+
+### `setReminders()`
+
+```typescript
+function setReminders(reminders: readonly FakeReminder[]): void;
+```
+
+Fills the lists with `reminders`, in place of what they held. Each test starts with none.
+
+Each has a `title`, and may have `id`, `listId`, `notes`, `due`, `allDay`, `priority` and `completed`. One without a `listId` is in the first list, and one without an `id` gets one: `reminder-1` for the first, and so on.
+
+```typescript
+setReminders([
+  { title: 'Buy milk', due: new Date(2026, 11, 24), allDay: true },
+  { title: 'Call the bank', completed: true },
+]);
+await render(Today);
+await waitForUpdate();
+
+expect(screen.getByText('Buy milk')).toBeInTheDocument();
+expect(screen.queryByText('Call the bank')).toBeNull();
+```
+
 ## Types
 
 | Type                         | Description                                                 |
@@ -213,9 +261,13 @@ expect(savedCalendarEvents()).toEqual([
 | `FakeCalendarPermission`     | What `setCalendarPermission()` takes                        |
 | `FakeCalendarEvent`          | One of the events `setCalendarEvents()` takes               |
 | `FakeSavedCalendarEvent`     | One of `savedCalendarEvents()`                              |
+| `FakeRemindersPermission`    | What `setRemindersPermission()` takes                       |
+| `FakeReminderList`           | One of the lists `setReminderLists()` takes                 |
+| `FakeReminder`               | One of the reminders `setReminders()` takes                 |
 
 ## Related
 
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxContacts`](/api/angular-lynx/media/contacts)
 - [`LynxCalendar`](/api/angular-lynx/media/calendar)
+- [`LynxReminders`](/api/angular-lynx/media/reminders)

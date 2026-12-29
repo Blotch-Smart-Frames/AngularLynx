@@ -160,6 +160,18 @@ export const PERMISSION_MAP: Record<
       'android.permission.WRITE_CALENDAR',
     ],
   },
+  // Reading the person's reminders with LynxReminders. iOS 17 asks with the
+  // full-access reason, the only access reminders have, and earlier versions
+  // with NSRemindersUsageDescription, which gets the same reason. Android has
+  // no reminders of the system's own, so it declares nothing. The iOS shell's
+  // reminders module is only in apps that ask for this.
+  reminders: {
+    ios: [
+      'NSRemindersFullAccessUsageDescription',
+      'NSRemindersUsageDescription',
+    ],
+    android: [],
+  },
   // Connecting to a device or server on the local network, such as a printer,
   // a TV or a server on the Mac during development: iOS (14 and later) asks
   // first, with this reason. Android needs no permission for it.

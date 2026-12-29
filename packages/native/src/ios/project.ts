@@ -77,7 +77,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * unless it has `backgroundRecording`), the geolocation module only in one with
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
- * with `permissions.contacts`, the motion module only in one with `motion`
+ * with `permissions.contacts`, the reminders module only in one with
+ * `permissions.reminders`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
@@ -356,6 +357,13 @@ export const iosGenerator: PlatformGenerator = {
     // name.
     if (!app.permissions.contacts) {
       removeTemplateFiles(dir, [IOS_CONTACTS_SOURCE]);
+    }
+    // The same goes for the reminders module and
+    // NSRemindersFullAccessUsageDescription, which only
+    // `permissions.reminders` writes: iOS ends an app that asks for the
+    // reminders without it. LynxViewController registers the module by name.
+    if (!app.permissions.reminders) {
+      removeTemplateFiles(dir, [IOS_REMINDERS_SOURCE]);
     }
     // Core Location goes with its usage description, which only
     // `permissions.location` writes: App Store Connect flags an app whose
@@ -743,6 +751,9 @@ export const IOS_AUDIO_RECORDER_SOURCE = 'App/AudioRecorderModule.swift';
  * keeps. `ContactPickerModule.swift`, behind `pick()`, is in every app.
  */
 export const IOS_CONTACTS_SOURCE = 'App/ContactsModule.swift';
+
+/** The module behind `LynxReminders`, which only `permissions.reminders` keeps. */
+export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';

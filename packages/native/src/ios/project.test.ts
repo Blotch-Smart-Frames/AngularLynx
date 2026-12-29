@@ -998,13 +998,14 @@ describe('iosGenerator', () => {
     };
     const on = generate({ backgroundRefresh: true });
     expect(on.module).toBe(true);
-    // iOS has to know what to run before the app finishes launching.
-    expect(on.delegate.indexOf('BackgroundRefresh.shared.register()')).toBe(
-      on.delegate.lastIndexOf('BackgroundRefresh.shared.register()'),
+    // Once, since iOS ends an app that registers it again, and before the app
+    // finishes launching, when iOS has to know what to run.
+    const [before, ...after] = on.delegate.split(
+      'BackgroundRefresh.shared.register()',
     );
-    expect(
-      on.delegate.indexOf('BackgroundRefresh.shared.register()'),
-    ).toBeLessThan(on.delegate.indexOf('return true'));
+    expect(after).toHaveLength(1);
+    expect(before).not.toContain('return true');
+    expect(after[0]).toContain('return true');
     const off = generate({});
     expect(off.module).toBe(false);
     expect(off.delegate).not.toContain('BackgroundRefresh');

@@ -371,9 +371,14 @@ private final class HomeAccess: NSObject, HMHomeManagerDelegate, HMHomeDelegate,
   }
 
   func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
-    // The first time is the homes loading, which isn't a change.
-    if loaded { changed() }
-    loaded = true
+    if loaded {
+      changed()
+    } else {
+      // The homes loading isn't a change. They can take longer than `observe`
+      // waits for them, so what observes is started here too.
+      loaded = true
+      follow()
+    }
   }
 
   func homeDidUpdateName(_ home: HMHome) { changed() }

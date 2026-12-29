@@ -1,0 +1,272 @@
+# LynxNowPlaying
+
+Says **what's playing on the phone**, on iOS and Android, with the person's permission. `import { LynxNowPlaying } from '@blotch/angular-lynx';`
+
+Use it to show the song that's on, with its artwork and the app it plays in.
+
+- **On Android, any app.** YouTube Music, Spotify and every other app that shows its player in the notification shade, videos and podcasts included.
+- **On iOS, Apple's Music app alone.** iOS doesn't tell an app what other apps play. When Spotify plays, `current()` resolves `null`.
+- **It only reads.** It can't play, pause or skip. What your own app plays isn't included: use [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player).
+
+## Turn it on
+
+Add `permissions.nowPlaying` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) the person sees:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "nowPlaying": "Shows the song you are playing" }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that reads the Music app, with `NSAppleMusicUsageDescription`. It's the one [`LynxAppleMusic`](/api/angular-lynx/media/apple-music) uses.
+- **Android:** the module that reads the other apps' players, and a notification listener for the person to turn on. See [Notification access on Android](#notification-access-on-android).
+
+Without it, all of that is left out of the app. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+### An app with `permissions.appleMusic`
+
+- **On iOS it needs nothing more.** `LynxNowPlaying` works with either permission. With both, iOS shows `appleMusic`'s reason.
+- **On Android it needs `nowPlaying` too.** `appleMusic` alone never adds the notification listener, so an app doesn't start to ask for notification access because it was updated.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+Show what's playing, and a button until the person allows it:
+
+```typescript
+import { Component, effect, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  LYNX_ELEMENTS,
+  LynxAppState,
+  LynxNowPlaying,
+  type NowPlayingItem,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-song',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (nowPlaying.permission() === 'granted') {
+      @if (item(); as item) {
+        <text>{{ item.title }}</text>
+        <text>{{ item.artist }}</text>
+        <text
+          >{{ item.playing ? 'Playing' : 'Paused' }} in
+          {{ item.app.name }}</text
+        >
+      } @else {
+        <text>Nothing is playing</text>
+      }
+    } @else if (nowPlaying.permission() !== 'unsupported') {
+      <text>
+        Shows the song you're playing. We read its name and artwork, and nothing
+        else. On Android, turn on notification access: we read none of your
+        notifications.
+      </text>
+      <view (click)="allow()"><text>Allow</text></view>
+    }
+  `,
+})
+export class Song {
+  readonly nowPlaying = inject(LynxNowPlaying);
+  readonly item = signal<NowPlayingItem | null>(null);
+
+  constructor() {
+    const appState = inject(LynxAppState);
+    // Reads once it's allowed, and each time the app comes back.
+    effect(() => {
+      if (appState.active() && this.nowPlaying.permission() === 'granted') {
+        void this.refresh();
+      }
+    });
+    this.nowPlaying.changes
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.refresh());
+  }
+
+  async allow() {
+    await this.nowPlaying.requestPermission();
+  }
+
+  async refresh() {
+    try {
+      this.item.set(await this.nowPlaying.current());
+    } catch {
+      // Turned off in Settings meanwhile, which permission() shows.
+      this.item.set(null);
+    }
+  }
+}
+```
+
+- **Only `requestPermission()` asks.** The reads reject with `permission-denied` until the person allows it. Call it from a button: on Android it leaves the app for Settings.
+- **Expect gaps.** An app may leave out the artist, the album, the duration, the position or the artwork.
+
+## What differs between the platforms
+
+The same code runs on both. What it finds depends on the phone:
+
+|                       | iOS                                                                          | Android                                                                 |
+| --------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Whose player it reads | Apple's Music app                                                            | Any app's                                                               |
+| How it asks           | A prompt, once                                                               | A switch in Settings, each time you call `requestPermission()`          |
+| After a refusal       | Only the app's page in Settings changes it: `openAppSettings()`              | Call `requestPermission()` again                                        |
+| With several apps on  | It only knows of one                                                         | The one that's playing, then the one that's paused, the latest first    |
+| `app`                 | Always `{ id: 'com.apple.Music', name: 'Apple Music' }`                      | The app's package, and its name when it offers its player to other apps |
+| What was played last  | [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)'s `recentlyPlayed()` | Android keeps no history an app can read                                |
+| Where it can't        | Lynx Explorer and the web preview                                            | Those, a work profile, and phones with little memory up to Android 10   |
+
+[`openAppSettings()`](/api/angular-lynx/sharing/linking) is `LynxLinking`'s.
+
+## Notification access on Android
+
+Android tells an app about the other apps' players only once the person turns on its **notification access**. There's no smaller permission for it, and no prompt.
+
+- **What the person sees:** the app's own switch in Settings, with your reason beside it. Up to Android 10, it's a list of every app that can ask. Turning it on brings up Android's warning, the same for every app: it says the app can read notifications, reply to messages and change Do Not Disturb.
+- **What the app gets:** no notifications. It has no code that reads one, and it's set up so Android doesn't offer any:
+
+| Android        | What keeps notifications from the app                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------ |
+| 14 and later   | The system never starts the listener                                                                   |
+| 12 and 13      | Every kind of notification is off for it, and Settings can't turn one on. It stops itself as it starts |
+| 11 and earlier | It stops itself as it starts, and has no code that reads a notification                                |
+
+### Tell the person first
+
+Your app does none of what Android's warning says. So before you call `requestPermission()`, which opens Settings, say in the app why it asks for notification access, and that it reads only what's playing.
+
+### Check Google Play's policies
+
+We found no Google Play rule that names notification access, as of December 2026. That doesn't mean Google Play allows it in every app: its general rules apply, and it reviews each app.
+
+Before you publish:
+
+- **Read the [permissions policy](https://support.google.com/googleplay/android-developer/answer/9888170).** Ask only for what a feature people can see in the app needs, and don't use it for anything else.
+- **Read the [user data policy](https://support.google.com/googleplay/android-developer/answer/10144311).** When people may not expect it, the app has to say what it reads, how you use it and who gets it, and let them agree first.
+- **Declare what you send off the phone** in the [Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469). Data that stays on the phone needn't be declared.
+- **Open Play Console's [App content page](https://support.google.com/googleplay/android-developer/answer/9859455)** once you've uploaded the app. It lists the declarations Google wants for it.
+
+### Test an APK
+
+Android 13 and later block notification access for an app installed from a downloaded file, and Settings says it's a restricted setting. The tester opens the app's page in Settings, taps the menu, then **Allow restricted settings** ([Google's steps](https://support.google.com/android/answer/12623953)). An app installed from Google Play doesn't have this step.
+
+## API
+
+### `LynxNowPlaying`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxNowPlaying {
+  readonly permission: Signal<NowPlayingPermission>;
+  readonly changes: Observable<void>;
+  requestPermission(): Promise<NowPlayingPermission>;
+  current(): Promise<NowPlayingItem | null>;
+  artwork(
+    id: string,
+    options?: MusicArtworkOptions,
+  ): Promise<MusicArtwork | null>;
+}
+```
+
+### `permission`
+
+Whether the app may read what's playing. It's read as `LynxNowPlaying` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
+
+| Value          | Meaning                                                                                                                                                                                                           |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read it                                                                                                                                                                                               |
+| `denied`       | The person refused, or came back from Android's Settings without turning it on                                                                                                                                    |
+| `undetermined` | They haven't been asked                                                                                                                                                                                           |
+| `unsupported`  | The host can't read it: an app without `permissions.nowPlaying`, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview, or an Android phone that gives no app notification access (see the table above) |
+
+### `requestPermission()`
+
+Asks the person, and resolves with `permission` after.
+
+- **iOS** shows its prompt once. After that it resolves with the answer they gave.
+- **Android** opens the app's notification access in Settings, unless it's on already. It resolves once the person comes back to the app.
+- **In a [background refresh](/api/angular-lynx/device/background-refresh) on Android,** there's no screen to open, so it resolves with the permission as it is.
+
+Where the host can't read it, it resolves `unsupported`. On an Android phone whose Settings has no such screen, it rejects with `failed`.
+
+### `changes`
+
+An `Observable` that emits after something else starts, or it's paused or goes on, while the app is open. It emits once for several changes close together, and doesn't say what changed: read again. It doesn't emit as the position moves on.
+
+Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. Neither phone keeps the app running in the background for it, so read again as the app comes back too.
+
+### `current()`
+
+Reads what's playing or paused, as a [`NowPlayingItem`](#nowplayingitem), or `null` when nothing is. Never asks.
+
+### `artwork(id, options)`
+
+Gets the artwork of what's playing, by its `id`, as `{ blob, width, height }`, a JPEG. Resolves with `null` when the app gives none, or it isn't on any more. Never asks.
+
+| Option         | Type     | Default | Description                              |
+| -------------- | -------- | ------- | ---------------------------------------- |
+| `maxDimension` | `number` | `600`   | The longest side of the image, in pixels |
+| `quality`      | `number` | `0.85`  | The JPEG's quality, from 0 to 1          |
+
+Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or more, or `quality` isn't from 0 to 1.
+
+Some Android apps give the artwork's address rather than the image:
+
+- **On the web,** your app downloads it, so it can take a moment. When that fails, or takes longer than 30 seconds, `artwork()` resolves with `null`. The request has none of your app's cookies.
+- **On the phone,** your app opens it only when it belongs to the app that's playing, or every app can open it. For anything else, such as one of your app's own files or a contact's photo, `artwork()` resolves with `null`. So another app can't have yours show an image only yours can reach.
+
+### `NowPlayingItem`
+
+| Field             | Type            | Description                                                                                                                          |
+| ----------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`              | `string`        | The phone's id for it, for `artwork()`. The same for as long as it's on                                                              |
+| `title`           | `string`        | Its name                                                                                                                             |
+| `artist`, `album` | `string`        | Who plays it and what it's on. Left out when the app doesn't say                                                                     |
+| `duration`        | `number`        | How long it plays, in seconds. Left out when the app doesn't say, as for live radio                                                  |
+| `playing`         | `boolean`       | Whether it's playing, rather than paused                                                                                             |
+| `position`        | `number`        | How far into it the phone was, in seconds, as it was read. Left out when the app doesn't say                                         |
+| `app`             | `NowPlayingApp` | The app it plays in: its `id`, such as `com.spotify.music`, and its `name`, left out for one that doesn't offer its player to others |
+
+### `NowPlayingError`
+
+The reads reject with it, except for an option out of range, which is a `RangeError`. Its `code` is:
+
+| Code                | When                                                                    |
+| ------------------- | ----------------------------------------------------------------------- |
+| `unavailable`       | The host can't read what's playing, as for the `unsupported` permission |
+| `permission-denied` | The person hasn't allowed it, asked or not. Call `requestPermission()`  |
+| `failed`            | Anything else. The message says why                                     |
+
+## Testing
+
+[`setNowPlayingItem()`](/api/testing-library/fakes/people#setnowplayingitem) and [`setNowPlayingPermission()`](/api/testing-library/fakes/people#setnowplayingpermission) set what's playing:
+
+```typescript
+import {
+  render,
+  screen,
+  setNowPlayingItem,
+  setNowPlayingPermission,
+} from '@blotch/angular-lynx-testing-library';
+
+setNowPlayingPermission('granted');
+setNowPlayingItem({
+  title: 'Clair de Lune',
+  artist: 'Claude Debussy',
+  app: { id: 'com.spotify.music', name: 'Spotify' },
+});
+await render(Song);
+
+expect(await screen.findByText('Claude Debussy')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxAppleMusic`](/api/angular-lynx/media/apple-music): what the person played last in Apple's Music app, on iOS
+- [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player): play the app's own audio
+- [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
+- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

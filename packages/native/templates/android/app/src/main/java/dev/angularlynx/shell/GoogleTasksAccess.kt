@@ -68,20 +68,18 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
     // for the same answer rather than opening another.
     private var asking: FutureTask<String?>? = null
 
-    // How many times the screen has closed, which says whether it did while
-    // Google was being asked.
-    @Volatile private var closed = 0
-
     /** Whether Google's screen is open. */
-    val isAsking: Boolean get() = synchronized(this) { asking != null }
+    val isAsking: Boolean get() = synchronized(TasksAccess) { asking != null }
 
     /** The runtime's `RemindersPermission`. Never asks. */
     fun permission(): String = try {
-        if (grant() is TasksGrant.Allowed) {
-            allowed = true
-        } else if (allowed != null) {
-            // They refused, or took it back.
-            allowed = false
+        settled { grant ->
+            if (grant is TasksGrant.Allowed) {
+                allowed = true
+            } else if (allowed != null) {
+                // They refused, or took it back.
+                allowed = false
+            }
         }
         lastAnswer()
     } catch (failure: RemindersFailure) {
@@ -91,10 +89,7 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
 
     /** Asks the person if the app has no access, also after a refusal. */
     fun request(): String = try {
-        when (val grant = grant()) {
-            is TasksGrant.Allowed -> allowed = true
-            is TasksGrant.NotAllowed -> ask(grant, again = true)
-        }
+        token(again = true)
         lastAnswer()
     } catch (failure: RemindersFailure) {
         if (failure.code != RemindersFailure.UNAVAILABLE) throw failure
@@ -102,13 +97,7 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
     }
 
     /** The token to read with. Asks the person the first time alone. */
-    fun token(): String = when (val grant = grant()) {
-        is TasksGrant.Allowed -> {
-            allowed = true
-            grant.token
-        }
-        is TasksGrant.NotAllowed -> ask(grant, again = false) ?: throw RemindersFailure.refused()
-    }
+    fun token(): String = token(again = false) ?: throw RemindersFailure.refused()
 
     fun forget(token: String) = google.forget(token)
 
@@ -118,46 +107,61 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
     }
 
     /**
-     * What Google says now. It says it again when the person answered
-     * meanwhile: what it said may be from before that, and would pass for them
-     * taking back what they just allowed.
+     * Has [act] note what Google says now, or act on it. Google is asked again
+     * when the person answered meanwhile: what it said may be from before
+     * that, and would pass for them taking back what they just allowed. No
+     * answer comes during [act] either, which has the lock, so it mustn't
+     * wait for one.
      */
-    private fun grant(): TasksGrant {
+    private inline fun <T> settled(act: (TasksGrant) -> T): T {
         while (true) {
-            val before = closed
+            val before = synchronized(TasksAccess) { closed }
             val grant = google.grant()
-            if (grant is TasksGrant.Allowed || closed == before) return grant
+            synchronized(TasksAccess) {
+                if (grant is TasksGrant.Allowed || closed == before) return act(grant)
+            }
         }
     }
 
-    private fun ask(grant: TasksGrant.NotAllowed, again: Boolean): String? {
-        val mine = FutureTask {
-            grant.ask().also { allowed = it != null }
-        }
-        val open = synchronized(this) {
-            asking ?: run {
-                if (!again && allowed != null) {
-                    allowed = false
-                    return null
+    /** The token, or null when they refused. Asks somebody who has refused only [again]. */
+    private fun token(again: Boolean): String? {
+        var isMine = false
+        val screen = settled { grant ->
+            when (grant) {
+                is TasksGrant.Allowed -> {
+                    allowed = true
+                    return grant.token
                 }
-                asking = mine
-                mine
-            }
-        }
-        if (open === mine) {
-            try {
-                mine.run()
-            } finally {
-                synchronized(this) {
-                    asking = null
-                    closed++
+                is TasksGrant.NotAllowed -> asking ?: run {
+                    if (!again && allowed != null) {
+                        allowed = false
+                        return null
+                    }
+                    isMine = true
+                    screenFor(grant).also { asking = it }
                 }
             }
         }
+        if (isMine) screen.run()
         return try {
-            open.get()
+            screen.get()
         } catch (failed: ExecutionException) {
             throw failed.cause ?: failed
+        }
+    }
+
+    /** Google's screen. It closes, and their answer is noted, in one step for the other calls. */
+    private fun screenFor(grant: TasksGrant.NotAllowed) = FutureTask {
+        // Stays null when the screen didn't open, which is no answer.
+        var answer: Boolean? = null
+        try {
+            grant.ask().also { answer = it != null }
+        } finally {
+            synchronized(TasksAccess) {
+                answer?.let { allowed = it }
+                asking = null
+                closed++
+            }
         }
     }
 
@@ -169,27 +173,44 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
 
     /** What the person last answered, or null when nobody has asked them. */
     private var allowed: Boolean?
-        get() = try {
-            when (file.readText()) {
-                ALLOWED -> true
-                REFUSED -> false
-                else -> null
+        get() = synchronized(TasksAccess) {
+            unwritten[file] ?: try {
+                when (file.readText()) {
+                    ALLOWED -> true
+                    REFUSED -> false
+                    else -> null
+                }
+            } catch (_: IOException) {
+                null
             }
-        } catch (_: IOException) {
-            null
         }
-        set(value) {
+        set(value) = synchronized(TasksAccess) {
             try {
                 file.writeText(if (value == true) ALLOWED else REFUSED)
+                unwritten.remove(file)
             } catch (_: IOException) {
-                // A full phone: the person is asked again another time.
+                unwritten[file] = value == true
             }
         }
 
-    private companion object {
-        const val UNSUPPORTED = "unsupported"
-        const val ALLOWED = "allowed"
-        const val REFUSED = "refused"
+    /**
+     * The lock for what the calls note and act on. One for the whole app, as
+     * the file is: a background refresh has a page of its own, with its own
+     * instance, and goes on when the person opens the app meanwhile.
+     */
+    companion object {
+        private const val UNSUPPORTED = "unsupported"
+        private const val ALLOWED = "allowed"
+        private const val REFUSED = "refused"
+
+        // How many times Google's screen has closed, which says whether it did
+        // while Google was being asked.
+        private var closed = 0
+
+        // The answers a full phone couldn't write, by the file they're for.
+        // They last until the app ends, and the person is asked again another
+        // time.
+        private val unwritten = HashMap<File, Boolean>()
     }
 }
 

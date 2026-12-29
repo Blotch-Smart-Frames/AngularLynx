@@ -177,8 +177,20 @@ export const PERMISSION_MAP: Record<
   },
   // Reading what the person plays in Apple's Music app with LynxAppleMusic.
   // Android has no Music app of the system's own, so it declares nothing. The
-  // iOS shell's Apple Music module is only in apps that ask for this.
+  // iOS shell's Apple Music module is only in apps that ask for this or
+  // `nowPlaying`.
   appleMusic: {
+    ios: ['NSAppleMusicUsageDescription'],
+    android: [],
+  },
+  // Reading what's playing with LynxNowPlaying. On iOS that's the Music app
+  // alone, through the same module as `appleMusic`, so an app with either has
+  // both. Android has no permission to declare: the person turns on the app's
+  // notification access in Settings, for the listener in the manifest
+  // (nowPlayingEntries in android/project.ts), where they see this reason.
+  // `appleMusic` doesn't bring it, since notification access is far more to
+  // ask for than the Music app: an app gets it only by naming it here.
+  nowPlaying: {
     ios: ['NSAppleMusicUsageDescription'],
     android: [],
   },

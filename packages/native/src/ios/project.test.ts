@@ -1672,7 +1672,7 @@ describe('iosGenerator', () => {
     expect(source).toContain('AVAudioSession.interruptionNotification');
   });
 
-  it('keeps the Apple Music module only in an app with permissions.appleMusic', () => {
+  it('keeps the Apple Music module only in an app with permissions.appleMusic or permissions.nowPlaying', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
@@ -1698,21 +1698,40 @@ describe('iosGenerator', () => {
       module: true,
       reason: 'Shows your song',
     });
+    expect(
+      generate({ permissions: { nowPlaying: 'Shows what is on' } }),
+    ).toEqual({ module: true, reason: 'Shows what is on' });
+    // appleMusic reads more, so its reason is the one iOS shows, whichever
+    // comes first.
+    for (const permissions of [
+      { nowPlaying: 'Shows what is on', appleMusic: 'Shows your songs' },
+      { appleMusic: 'Shows your songs', nowPlaying: 'Shows what is on' },
+    ]) {
+      expect(generate({ permissions })).toEqual({
+        module: true,
+        reason: 'Shows your songs',
+      });
+    }
     expect(generate({})).toEqual({ module: false, reason: undefined });
-    // LynxViewController finds the module by this name when it's there.
-    const name = 'AngularLynxAppleMusicModule';
-    expect(
-      readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
-        'utf8',
-      ),
-    ).toContain(`@objc(${name})`);
-    expect(
-      readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
-        'utf8',
-      ),
-    ).toContain(`NSClassFromString("${name}")`);
+    // LynxViewController finds the module by these names when it's there, one
+    // for LynxAppleMusic and one for LynxNowPlaying.
+    for (const name of [
+      'AngularLynxAppleMusicModule',
+      'AngularLynxNowPlayingModule',
+    ]) {
+      expect(
+        readFileSync(
+          path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
+          'utf8',
+        ),
+      ).toContain(`@objc(${name})`);
+      expect(
+        readFileSync(
+          path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+          'utf8',
+        ),
+      ).toContain(`NSClassFromString("${name}")`);
+    }
   });
 
   it('keeps the home module only in an app with permissions.appleHome', () => {

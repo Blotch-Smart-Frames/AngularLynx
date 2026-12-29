@@ -90,8 +90,8 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
-    label: 'Apple Music',
-    link: '/api/angular-lynx/media/apple-music',
+    label: 'Now playing',
+    link: '/api/angular-lynx/media/now-playing',
     size: 'small',
   },
   { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },

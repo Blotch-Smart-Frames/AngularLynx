@@ -37,6 +37,7 @@ import { installContactsModule } from './contacts.js';
 import { installHealthModule } from './health.js';
 import { installAppleHomeModule } from './apple-home.js';
 import { installAppleMusicModule } from './apple-music.js';
+import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
@@ -186,6 +187,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxAppleMusic's songs, which setNowPlaying(), setPlayedTracks() and
   // setAppleMusicPermission() fill (see apple-music.ts).
   installAppleMusicModule(threadGlobals);
+  // What LynxNowPlaying finds playing, which setNowPlayingItem() and
+  // setNowPlayingPermission() set (see now-playing.ts).
+  installNowPlayingModule(threadGlobals);
   // LynxPhotoAlbums' albums and photos, which setPhotoAlbums() and
   // setPhotoAlbumsPermission() fill (see photo-albums.ts).
   installPhotoAlbumsModule(threadGlobals);

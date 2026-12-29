@@ -540,6 +540,10 @@ export default defineConfig({
               text: 'LynxAppleMusic',
               link: '/api/angular-lynx/media/apple-music',
             },
+            {
+              text: 'LynxNowPlaying',
+              link: '/api/angular-lynx/media/now-playing',
+            },
             { text: 'LynxHealth', link: '/api/angular-lynx/media/health' },
             {
               text: 'LynxAppleHome',

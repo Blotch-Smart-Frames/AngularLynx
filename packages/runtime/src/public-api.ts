@@ -507,6 +507,13 @@ export type {
   PlayedTrack,
   RecentlyPlayedOptions,
 } from './lib/apple-music';
+export { LynxNowPlaying, NowPlayingError } from './lib/now-playing';
+export type {
+  NowPlayingApp,
+  NowPlayingErrorCode,
+  NowPlayingItem,
+  NowPlayingPermission,
+} from './lib/now-playing';
 export { LynxPhotoAlbums, PhotoAlbumsError } from './lib/photo-albums';
 export type {
   AlbumPhoto,

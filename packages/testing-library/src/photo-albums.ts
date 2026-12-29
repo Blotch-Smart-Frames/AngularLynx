@@ -80,6 +80,14 @@ type FakePhotoAlbumsModule = {
   ): void;
 };
 
+/** The order the shell reads the albums in. */
+const KINDS: readonly PhotoAlbumKind[] = [
+  'recents',
+  'favorites',
+  'album',
+  'shared',
+];
+
 /** The whole library's id. */
 const RECENTS = 'recents';
 
@@ -209,6 +217,7 @@ export const installPhotoAlbumsModule = (threadGlobals: {
           },
           ...albums
             .filter((album) => album !== library)
+            .sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind))
             .map(({ id, title, kind, photos }) => ({
               id,
               title,

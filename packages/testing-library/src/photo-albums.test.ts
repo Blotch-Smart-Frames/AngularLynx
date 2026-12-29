@@ -72,7 +72,7 @@ describe('LynxPhotoAlbums in specs', () => {
     await expect(albums.photos()).resolves.toEqual([]);
   });
 
-  it('reads the albums, the whole library first with each photo once', async () => {
+  it('reads the albums in the order iOS does, the whole library first with each photo once', async () => {
     setPhotoAlbums([
       HOLIDAY,
       { id: 'album-1', title: 'Family', kind: 'shared' },
@@ -81,9 +81,9 @@ describe('LynxPhotoAlbums in specs', () => {
     const albums = await renderAlbums();
     await expect(albums.albums()).resolves.toEqual([
       { id: 'recents', title: 'Recents', kind: 'recents', count: 2 },
+      { id: 'album-3', title: 'Best', kind: 'favorites', count: 1 },
       { id: 'album-2', title: 'Holiday', kind: 'album', count: 2 },
       { id: 'album-1', title: 'Family', kind: 'shared', count: 0 },
-      { id: 'album-3', title: 'Best', kind: 'favorites', count: 1 },
     ]);
   });
 

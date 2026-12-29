@@ -509,7 +509,9 @@ screen's and Choreographer's times are on.
   color on screen, or filled or emptied the first row's heart.
 - **Frame**: when the system expects to present that frame: the first of
   Choreographer's frame timelines whose deadline the commit made.
-- **Stall**: as on iOS, a vsync for each tick.
+- **Stall**: the vsyncs the window drew nothing for on the busy screen, whose
+  sliding box changes every one, from Android's own report of each frame it
+  drew (`Window.OnFrameMetricsAvailableListener`), on a thread of its own.
 
 What changed is read from pixels, not views: Lynx draws several elements into
 one view, and React Native draws a background through a drawable of its own.
@@ -517,6 +519,10 @@ After each frame's commit is timed, the probe draws the window again into a
 bitmap one pixel wide, down the middle of the boxes, and compares it with the
 last. So `changes` counts the boxes on screen, where iOS counts every box the
 app set, seen or not: 27 of the 1,000 for the update screen's third button.
+On the busy screen it does that only from a touch to its change. Drawing the
+window again after every frame lost the Lynx apps about 6 frames in 60 with
+nothing tapped, and React Native's none, so its box seemed to stand still in
+them alone.
 
 For the first tap, `debug.bench.tap=<x>,<y>` names the heart's point, and the
 probe taps it every 50 ms, 60 times, from the app's first window, by handing

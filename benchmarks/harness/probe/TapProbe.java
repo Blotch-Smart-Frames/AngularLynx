@@ -12,20 +12,20 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.Message;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 import android.view.Choreographer;
+import android.view.FrameMetrics;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
-import android.view.WindowInsets;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
-import java.util.Arrays;
 
 /**
  * The tap benchmarks' Android probe (benchmarks/SPEC.md, "Probe"), the
@@ -55,9 +55,9 @@ import java.util.Arrays;
  * deadline the commit made. The vsync ID is the frame's token in a Perfetto
  * trace, which says when it was really presented.
  *
- * <p>- `Stall from=<> to=<> ticks=<n>`: the busy screen's box stood still for
- * one or more vsyncs, or the vsyncs came late (the UI thread was busy), then
- * moved again.
+ * <p>- `Stall from=<> to=<> ticks=<n>`: the app drew nothing for one or more
+ * vsyncs on the busy screen, whose sliding box changes every one, then drew
+ * again. From the system's own report of each frame the window drew.
  *
  * <p>What it watches is pixels, not views: Lynx draws several elements into
  * one view, and React Native a background through a drawable of its own, so no
@@ -65,16 +65,17 @@ import java.util.Arrays;
  * drew, it draws the window again into a bitmap one pixel wide, which goes
  * only through the views that cross it, and looks for the sentinel colors.
  * That's after the commit was timed, so no frame waits for the probe's work
- * on its own change.
+ * on its own change. The busy screen draws every frame, so there it looks only
+ * from a touch to the change it makes: looking at every frame cost the Lynx
+ * apps about 6 in 60 of them, and React Native's none.
  */
 public final class TapProbe extends ContentProvider implements Application.ActivityLifecycleCallbacks {
     private static final String TAG = "TapProbe";
 
-    // The boxes' two colors, the mover's, and the filled heart's
-    // (benchmarks/SPEC.md, "Tap", "Busy"; the heart is every app's #E53935).
+    // The boxes' two colors, and the filled heart's (benchmarks/SPEC.md,
+    // "Tap"; the heart is every app's #E53935).
     private static final int EVEN = 0xFFFE0102;
     private static final int ODD = 0xFF0201FE;
-    private static final int MOVER = 0xFF01FE02;
     private static final int HEART = 0xFFE53935;
 
     private String bench;
@@ -102,9 +103,10 @@ public final class TapProbe extends ContentProvider implements Application.Activ
     @Override
     public void onActivityPostCreated(Activity activity, Bundle state) {
         if (watch != null) return;
-        markTouches(activity.getWindow());
         watch = new Watch(activity.getWindow().getDecorView(), bench);
+        markTouches(activity.getWindow(), watch);
         watch.start();
+        if (bench.equals("busy")) watch.reportStalls(activity.getWindow());
         if (bench.equals("first-tap")) new Taps(activity.getWindow().getDecorView()).start();
     }
 
@@ -114,11 +116,14 @@ public final class TapProbe extends ContentProvider implements Application.Activ
 
     // Window.Callback has a method per kind of event, more in each Android
     // version: a proxy hands every one on, whichever this Android has.
-    private static void markTouches(Window window) {
+    private static void markTouches(Window window, Watch watch) {
         Window.Callback original = window.getCallback();
         window.setCallback((Window.Callback) Proxy.newProxyInstance(
                 TapProbe.class.getClassLoader(), new Class<?>[] {Window.Callback.class}, (proxy, method, args) -> {
-                    if (method.getName().equals("dispatchTouchEvent")) markTouch((MotionEvent) args[0]);
+                    if (method.getName().equals("dispatchTouchEvent")) {
+                        markTouch((MotionEvent) args[0]);
+                        watch.touched();
+                    }
                     try {
                         return method.invoke(original, args);
                     } catch (InvocationTargetException error) {
@@ -149,18 +154,16 @@ public final class TapProbe extends ContentProvider implements Application.Activ
         private long[] deadlines = new long[0];
         private long[] presents = new long[0];
         private long[] vsyncs = new long[0];
-        private long vsync;
-        private long period = 8_333_333;
+        // Read on the thread the frames are reported on too.
+        private volatile long period = 8_333_333;
 
         private boolean sampling;
         private int[] before = new int[0];
 
-        // The busy screen's box: where it was, when it last moved, and the
-        // vsyncs since.
-        private int moverX = -1;
-        private long movedAt;
-        private int still;
-        private boolean moved;
+        // The busy screen: whether a touch's change is still to come.
+        private boolean awaited;
+        // The vsync of the last frame the window drew, on the reports' thread.
+        private long drawn;
 
         Watch(View decor, String bench) {
             this.decor = decor;
@@ -176,7 +179,7 @@ public final class TapProbe extends ContentProvider implements Application.Activ
                 // The frame is about to be drawn. This message runs once the
                 // UI thread is done with it, ahead of any other: at the end
                 // of the commit.
-                if (sampling) return;
+                if (sampling || (bench.equals("busy") && !awaited)) return;
                 sampling = true;
                 Message after = Message.obtain(main, this);
                 after.setAsynchronous(true);
@@ -203,7 +206,11 @@ public final class TapProbe extends ContentProvider implements Application.Activ
                 vsyncs[i] = timelines[from + i].getVsyncId();
             }
             if (count > 1 && presents[1] > presents[0]) period = presents[1] - presents[0];
-            tick(data.getFrameTimeNanos());
+        }
+
+        /** A touch reached the app: its change is to come. */
+        void touched() {
+            awaited = true;
         }
 
         /** The frame's commit has ended: what did it change? */
@@ -211,9 +218,9 @@ public final class TapProbe extends ContentProvider implements Application.Activ
         public void run() {
             long commit = System.nanoTime();
             sampling = false;
-            if (bench.equals("busy")) sampleMover();
             int changes = bench.equals("first-tap") ? heartChanges() : boxChanges();
             if (changes == 0) return;
+            awaited = false;
             if (deadlines.length == 0) return;
             int timeline = 0;
             while (timeline < deadlines.length - 1 && deadlines[timeline] < commit) timeline++;
@@ -292,40 +299,22 @@ public final class TapProbe extends ContentProvider implements Application.Activ
             return ((color >> 16) & 0xFF) - ((color >> 8) & 0xFF);
         }
 
-        private void sampleMover() {
-            WindowInsets insets = decor.getRootWindowInsets();
-            if (insets == null || decor.getWidth() == 0) return;
-            // A row across the middle of the 40px strip under the safe area.
-            int top = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout()).top;
-            int[] row = pixels(0, top + Math.round(20 * density), decor.getWidth(), 1);
-            if (row == null) return;
-            int x = 0;
-            while (x < row.length && row[x] != MOVER) x++;
-            if (x == row.length || x == moverX) return;
-            moverX = x;
-            moved = true;
-        }
-
-        // Once a vsync, about the frame before it: did the box move in it?
-        private void tick(long time) {
-            if (!bench.equals("busy")) return;
-            if (vsync > 0) {
-                // Vsyncs that came while the UI thread was busy were never
-                // handed to it: frames it couldn't draw at all.
-                long late = time - vsync;
-                if (late > period * 3 / 2) still += (int) Math.round((double) late / period) - 1;
-            }
-            if (moved) {
-                if (still > 0 && movedAt > 0) {
-                    Log.i(TAG, "Stall from=" + micros(movedAt) + " to=" + micros(time) + " ticks=" + still);
+        // The vsyncs the window drew nothing for. HWUI reports each frame it
+        // drew, on a thread of its own, so watching costs the app no time on
+        // its UI thread; a frame with nothing new in it isn't drawn, and isn't
+        // reported.
+        void reportStalls(Window window) {
+            HandlerThread thread = new HandlerThread("TapProbe");
+            thread.start();
+            window.addOnFrameMetricsAvailableListener((drawnIn, metrics, dropped) -> {
+                long vsync = metrics.getMetric(FrameMetrics.VSYNC_TIMESTAMP);
+                // Reports the system dropped were of frames that were drawn.
+                int still = drawn == 0 ? 0 : Math.round((float) (vsync - drawn) / period) - 1 - dropped;
+                if (still > 0) {
+                    Log.i(TAG, "Stall from=" + micros(drawn) + " to=" + micros(vsync) + " ticks=" + still);
                 }
-                still = 0;
-                movedAt = time;
-            } else if (moverX >= 0) {
-                still++;
-            }
-            moved = false;
-            vsync = time;
+                drawn = vsync;
+            }, new Handler(thread.getLooper()));
         }
     }
 

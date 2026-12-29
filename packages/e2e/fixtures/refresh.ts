@@ -1,22 +1,28 @@
 import { HttpClient } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
-import { LYNX_ELEMENTS, LynxBackgroundRefresh } from '@blotch/angular-lynx';
+import {
+  LYNX_ELEMENTS,
+  LynxAppState,
+  LynxBackgroundRefresh,
+} from '@blotch/angular-lynx';
 import { firstValueFrom } from 'rxjs';
 
 /**
  * What the app does in a background refresh, which its config gives
  * provideBackgroundRefresh() (addBackgroundRefresh in src/scaffold.ts): a
- * request that says whether it ran in the app's page, or in the app the shell
- * starts without a screen when it's closed. The harness reads it in the
- * server's log (src/native/background-refresh.ts), since nothing on the
- * screen can show either.
+ * request that says where it ran: in the app's page on the screen, in that
+ * page out of sight, or in the app the shell starts without a screen when
+ * it's closed. The harness reads it in the server's log
+ * (src/native/background-refresh.ts), since nothing on the screen can show
+ * the last two.
  */
 export const refreshInBackground = async (): Promise<void> => {
   const http = inject(HttpClient);
   const { headless } = lynx.__globalProps as { headless?: boolean };
+  const page = inject(LynxAppState).active() ? 'screen' : 'hidden';
   await firstValueFrom(
     http.get(
-      `http://localhost:3210/e2e-echo?refresh=${headless ? 'closed' : 'page'}`,
+      `http://localhost:3210/e2e-echo?refresh=${headless ? 'closed' : page}`,
     ),
   );
 };

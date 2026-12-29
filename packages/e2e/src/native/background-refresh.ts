@@ -18,8 +18,8 @@ const TIMEOUT_MS = 45_000;
  * fixtures/refresh.ts makes from there.
  */
 const PLACES = [
-  { name: 'on the screen', request: 'refresh=page' },
-  { name: 'behind the home screen', request: 'refresh=page' },
+  { name: 'on the screen', request: 'refresh=screen' },
+  { name: 'behind the home screen', request: 'refresh=hidden' },
   { name: 'closed', request: 'refresh=closed' },
   // Its process is still there, with the first one's page destroyed.
   { name: 'closed, a second time', request: 'refresh=closed' },
@@ -77,8 +77,10 @@ export const checkBackgroundRefresh = async ({
   for (const { name, request } of PLACES) {
     if (name === 'behind the home screen') {
       await adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
-      // Lynx pauses the page's timers once the app has left the screen.
-      await delay(3_000);
+      // Most often enough for the app to have left. A refresh that ran before
+      // it had says so in its request, which isn't the one waited for, and
+      // the job is run again.
+      await delay(1_000);
     } else if (name === 'closed') {
       // Not a force stop: this ends the process as Android does when it wants
       // the memory, and keeps the job.

@@ -92,9 +92,8 @@ export const installBackgroundRefreshModule = (threadGlobals: {
 const fakeModule = (
   caller: string,
 ): { env: TestingEnvironment; module: FakeBackgroundRefreshModule } => {
-  const env = (globalThis as any).lynxTestingEnv as
-    | TestingEnvironment
-    | undefined;
+  const env = (globalThis as unknown as { lynxTestingEnv?: TestingEnvironment })
+    .lynxTestingEnv;
   const module = env?.backgroundThread.globalThis.NativeModules?.[MODULE] as
     | FakeBackgroundRefreshModule
     | undefined;

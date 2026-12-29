@@ -118,12 +118,13 @@ final class BackgroundRefresh {
   }
 
   /// Asks iOS for the next refresh, once it's due. A request replaces the one
-  /// before, so an app that asks at every start keeps the time it had.
+  /// before, so an app that asks at every start keeps the time it had, also
+  /// one that has passed: iOS often runs a refresh long after it's due.
   private func request(every minutes: Double) {
     guard let identifier else { return }
     let defaults = UserDefaults.standard
-    let kept = defaults.object(forKey: Self.dueKey) as? Date
-    let due = kept.flatMap { $0 > Date() ? $0 : nil } ?? Date(timeIntervalSinceNow: minutes * 60)
+    let due =
+      defaults.object(forKey: Self.dueKey) as? Date ?? Date(timeIntervalSinceNow: minutes * 60)
     defaults.set(due, forKey: Self.dueKey)
     requests.async {
       let request = BGAppRefreshTaskRequest(identifier: identifier)
@@ -147,7 +148,9 @@ final class BackgroundRefresh {
     }
     // iOS runs one at a time. Should it ever start another, the first is over.
     if let run { finish(run.id, succeeded: false) }
-    // The next one first, so an app that's ended during this one has it.
+    // The next one first, so an app that's ended during this one has it. Its
+    // wait starts now.
+    UserDefaults.standard.removeObject(forKey: Self.dueKey)
     request(every: minutes)
 
     lastId += 1

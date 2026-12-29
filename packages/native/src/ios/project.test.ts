@@ -25,6 +25,7 @@ import {
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
+  IOS_SYNCED_STORAGE_SOURCE,
   iosEntitlements,
   IOS_FILE_PICKER_SOURCES,
   IOS_PHOTO_LIBRARY_SOURCES,
@@ -219,6 +220,15 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds iCloud's key-value store's entitlement with syncedStorage", () => {
+    const plist = entitlementsPlist(app({ syncedStorage: true }));
+    expect(plist).toContain(
+      '<key>com.apple.developer.ubiquity-kvstore-identifier</key>\n\t<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>',
+    );
+    // Those are for documents and CloudKit, and Apple has to be told of each.
+    expect(plist).not.toContain('icloud-container');
+  });
+
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     expect(iosEntitlements(app({ wifi: { join: true } }))).toEqual({
@@ -281,6 +291,7 @@ describe('entitlements', () => {
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
       ['permissions.appleHome', 'HomeKit'],
+      ['syncedStorage', 'iCloud'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -978,6 +989,48 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
+  });
+
+  it('keeps the synced storage, its entitlement and the line that starts it only in an app with syncedStorage', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_SYNCED_STORAGE_SOURCE)),
+        entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
+        starts: readFileSync(
+          path.join(dir, 'App/AppDelegate.swift'),
+          'utf8',
+        ).includes('SyncedStorage'),
+      };
+    };
+    expect(generate({ syncedStorage: true })).toEqual({
+      module: true,
+      entitlements: true,
+      starts: true,
+    });
+    expect(generate({})).toEqual({
+      module: false,
+      entitlements: false,
+      starts: false,
+    });
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_SYNCED_STORAGE_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxSyncedStorageModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxSyncedStorageModule")');
   });
 
   it('keeps the background refresh, and the line that registers it, only in an app with backgroundRefresh', () => {

@@ -120,7 +120,7 @@ const memoryStore = (): StringStore => {
  * the browser blocks storage. Elsewhere it's left alone even where it exists,
  * such as in unit tests under jsdom, which stand in for a native host.
  */
-const browserStorage = (): BrowserStorage | undefined => {
+export const browserStorage = (): BrowserStorage | undefined => {
   if (
     typeof SystemInfo === 'undefined' ||
     // The global is typed by `@lynx-js/types`, whose PlatformType leaves out
@@ -151,7 +151,7 @@ const decode = <T>(raw: string): T => {
 /**
  * A value as it's stored: JSON, or a TypeError for one JSON can't hold.
  */
-const encode = (key: string, value: unknown): string => {
+export const encode = (key: string, value: unknown): string => {
   const raw = JSON.stringify(value);
   if (raw === undefined) {
     throw new TypeError(

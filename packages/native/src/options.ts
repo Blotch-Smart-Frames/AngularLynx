@@ -220,6 +220,17 @@ export type NativeAppOptions = {
    * apps.
    */
   readonly backgroundRefresh?: boolean;
+  /**
+   * Whether the app keeps values that follow the person to their other
+   * phones, with the runtime's `LynxSyncedStorage`: in iCloud's key-value
+   * store on iOS, with its entitlement
+   * (`com.apple.developer.ubiquity-kvstore-identifier`), which takes a paid
+   * Apple team, and on Android in the app's own folder in the person's
+   * Google Drive, with Google's authorization library. Google finds the app
+   * by an Android OAuth client in the developer's Google Cloud project. Off
+   * by default, which leaves the native code out of both apps.
+   */
+  readonly syncedStorage?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -957,6 +968,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly syncedStorage: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1307,6 +1319,12 @@ export const resolveAppOptions = (
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
   );
+  // As for backgroundAudio.
+  const syncedStorage = resolveSwitch(
+    'syncedStorage',
+    rawOptions.syncedStorage,
+    'to keep values that follow the person to their other phones with LynxSyncedStorage',
+  );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
   // Android a permission, that no code uses, which App Review asks about.
@@ -1548,6 +1566,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    syncedStorage,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,

@@ -463,6 +463,12 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'isAvailable() resolves false and signIn() rejects with unsupported',
   },
   {
+    service: 'LynxSyncedStorage',
+    needs: [toggle('syncedStorage')],
+    effect:
+      'its permission is unsupported and every other call rejects with unavailable',
+  },
+  {
     service: 'LynxStoreReview',
     needs: [toggle('storeReview')],
     effect: 'request() resolves without showing anything',

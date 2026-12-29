@@ -41,6 +41,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // backgroundRefresh has these lines.
     BackgroundRefresh.shared.register()
     // /angular-lynx:background-refresh
+    // angular-lynx:synced-storage
+    // As the app launches, so it hears what iCloud changed meanwhile, also
+    // that somebody else has signed in (SyncedStorageModule). Only an app
+    // whose angular.json sets syncedStorage has these lines.
+    SyncedStorage.shared.start()
+    // /angular-lynx:synced-storage
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)

@@ -1417,6 +1417,16 @@ describe('RESERVED_TAGS', () => {
   });
 });
 
+describe('the synced storage', () => {
+  it("tests Android's newest entry with the runtime's own cases", () => {
+    const read = (file: string) =>
+      readFileSync(path.join(import.meta.dirname, file), 'utf8');
+    expect(
+      read('../templates/android/app/src/test/resources/newest-cases.json'),
+    ).toBe(read('../../runtime/src/lib/synced-storage/newest-cases.json'));
+  });
+});
+
 /**
  * A file's path from the project root, with `/` between the parts on every
  * system, as the expectations spell them.

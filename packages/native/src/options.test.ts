@@ -41,6 +41,7 @@ describe('resolveAppOptions', () => {
       backgroundLocation: false,
       backgroundRecording: false,
       backgroundRefresh: false,
+      syncedStorage: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
@@ -1494,6 +1495,20 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ backgroundLocation: true }, defaults),
     ).toThrow(/backgroundLocation needs permissions\.location too/);
+  });
+
+  it('syncs its storage only when syncedStorage is true', () => {
+    const syncedStorage = (value: unknown) =>
+      resolveAppOptions({ syncedStorage: value } as never, defaults)
+        .syncedStorage;
+    expect(syncedStorage(undefined)).toBe(false);
+    expect(syncedStorage(false)).toBe(false);
+    expect(syncedStorage(true)).toBe(true);
+    for (const value of ['true', {}, null]) {
+      expect(() => syncedStorage(value)).toThrow(
+        /syncedStorage .* is not valid/,
+      );
+    }
   });
 
   it('refreshes in the background only when backgroundRefresh is true', () => {

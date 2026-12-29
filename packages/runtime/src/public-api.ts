@@ -597,6 +597,11 @@ export type {
   SecureStorageGetOptions,
   SecureStorageSetOptions,
 } from './lib/storage';
+export { LynxSyncedStorage, SyncedStorageError } from './lib/synced-storage';
+export type {
+  SyncedStorageErrorCode,
+  SyncedStoragePermission,
+} from './lib/synced-storage';
 export { LynxSystemInfo } from './lib/system-info';
 export type { PlatformType } from './lib/system-info';
 export { LynxTextMeasure } from './lib/text-measure';

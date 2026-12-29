@@ -391,6 +391,27 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the synced storage back once the app sets syncedStorage, and drops it once it stops', () => {
+    const files = {
+      ios: ['App/SyncedStorageModule.swift', 'Config/App.entitlements'],
+      android: ['SyncedStorageModule.kt', 'GoogleAccess.kt'].map(
+        (file) => `app/src/main/java/dev/angularlynx/shell/${file}`,
+      ),
+    };
+    for (const platform of ['ios', 'android'] as const) {
+      const kept = () =>
+        files[platform].map((file) =>
+          existsSync(path.join(workDir, platform, file)),
+        );
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+      expect(prepare(platform, { syncedStorage: true }).regenerated).toBe(true);
+      expect(kept()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+    }
+  });
+
   it('brings the health module and its entitlement back once the app sets permissions.health, and drops them once it stops', () => {
     const files = ['App/HealthModule.swift', 'Config/App.entitlements'].map(
       (file) => path.join(workDir, 'ios', file),

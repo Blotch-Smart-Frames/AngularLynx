@@ -39,6 +39,7 @@ internal open class GoogleFailure(val code: String, override val message: String
         const val PERMISSION_DENIED = "permission-denied"
         const val NETWORK = "network"
         const val RATE_LIMITED = "rate-limited"
+        const val FULL = "full"
         const val FAILED = "failed"
     }
 }
@@ -123,6 +124,23 @@ internal class GoogleAccess(
 
     /** The token to use the service with. Asks the person the first time alone. */
     fun token(): String = token(again = false) ?: throw service.refused()
+
+    /**
+     * The token, without ever asking the person: throws the refusal when they
+     * haven't allowed the service, also when nobody has asked them.
+     */
+    fun tokenWithoutAsking(): String {
+        settled { grant ->
+            when (grant) {
+                is GoogleGrant.Allowed -> {
+                    allowed = true
+                    return grant.token
+                }
+                is GoogleGrant.NotAllowed -> if (allowed != null) allowed = false
+            }
+        }
+        throw service.refused()
+    }
 
     fun forget(token: String) = google.forget(token)
 

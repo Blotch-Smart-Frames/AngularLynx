@@ -1,0 +1,140 @@
+[
+  {
+    "keeps": "the one that changed last",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000001,\"value\":\"theirs\"}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "the one that changed last, when that is ours",
+    "ours": "{\"version\":1,\"changed\":1767000000001,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "the same text twice",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"same\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"same\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "a removal after the value",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000001}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "a value after the removal",
+    "ours": "{\"version\":1,\"changed\":1767000000000}",
+    "theirs": "{\"version\":1,\"changed\":1767000000001,\"value\":\"theirs\"}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "a value over a removal in the same millisecond",
+    "ours": "{\"version\":1,\"changed\":1767000000000}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"theirs\"}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "a value over a removal in the same millisecond, when that is ours",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "a value of null, which is a value",
+    "ours": "{\"version\":1,\"changed\":1767000000000}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":null}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "the later text of two in the same millisecond",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"a\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"b\"}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "the later text of two in the same millisecond, when that is ours",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"b\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"a\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "the order of UTF-16, not of the alphabet or of code points",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"￮\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000000,\"value\":\"😀\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "a moment past 32 bits, not cut short",
+    "ours": "{\"version\":1,\"changed\":4294967297,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":2,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "the first moment there is",
+    "ours": "{\"version\":1,\"changed\":0,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1,\"value\":\"theirs\"}",
+    "kept": "theirs"
+  },
+  {
+    "keeps": "ours over one from a newer version of the app",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":2,\"changed\":1767000000001,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours from a newer version of the app",
+    "ours": "{\"version\":2,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000001,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one that is damaged",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"chan",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one without a moment",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one whose moment is a text",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":\"1767000000001\",\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one whose moment is not a whole number",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":1767000000001.5,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one whose moment is too large to count",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":9007199254740993,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one before 1970",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "{\"version\":1,\"changed\":-1,\"value\":\"theirs\"}",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one that is not an object",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "\"theirs\"",
+    "kept": "ours"
+  },
+  {
+    "keeps": "ours over one that is empty",
+    "ours": "{\"version\":1,\"changed\":1767000000000,\"value\":\"ours\"}",
+    "theirs": "",
+    "kept": "ours"
+  }
+]

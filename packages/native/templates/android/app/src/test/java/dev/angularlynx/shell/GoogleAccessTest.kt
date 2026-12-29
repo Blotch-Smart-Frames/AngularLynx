@@ -104,6 +104,21 @@ class GoogleAccessTest {
     }
 
     @Test
+    fun workInTheBackgroundNeverAsksAndIsNoAnswer() {
+        google.person = { "token" }
+        assertEquals("permission-denied", refusal { access().tokenWithoutAsking() })
+        assertEquals(0, google.asked)
+        assertEquals("undetermined", access().permission())
+
+        google.token = "token"
+        assertEquals("token", access().tokenWithoutAsking())
+        google.token = null
+        assertEquals("permission-denied", refusal { access().tokenWithoutAsking() })
+        assertEquals("denied", access().permission())
+        assertEquals(0, google.asked)
+    }
+
+    @Test
     fun aPersonWhoTookTheAccessBackHasRefused() {
         google.token = "token"
         assertEquals("granted", access().permission())

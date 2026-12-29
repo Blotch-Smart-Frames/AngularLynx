@@ -304,6 +304,17 @@ export const iosGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // The synced storage goes with its entitlement (see IOS_ENTITLEMENTS):
+    // the module, and AppDelegate's line that starts it
+    // (`// angular-lynx:synced-storage`). LynxViewController registers the
+    // module by name.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, [IOS_SYNCED_STORAGE_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, 'App/AppDelegate.swift'),
+        'synced-storage',
+      );
+    }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
     // the module, and AppDelegate's lines that make it hear the taps
@@ -728,6 +739,9 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxSyncedStorage`, which only `syncedStorage` keeps. */
+export const IOS_SYNCED_STORAGE_SOURCE = 'App/SyncedStorageModule.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`
@@ -1444,6 +1458,20 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HomeKit',
     entitlements: (app): Entitlements =>
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
+  },
+  {
+    // iCloud's key-value store keeps nothing outside the phone without it,
+    // behind LynxSyncedStorage. The value is Xcode's own, which gives the
+    // app a store that only it reads. It needs no iCloud container.
+    option: 'syncedStorage',
+    capability: 'iCloud',
+    entitlements: (app): Entitlements =>
+      app.syncedStorage
+        ? {
+            'com.apple.developer.ubiquity-kvstore-identifier':
+              '$(TeamIdentifierPrefix)$(CFBundleIdentifier)',
+          }
+        : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind

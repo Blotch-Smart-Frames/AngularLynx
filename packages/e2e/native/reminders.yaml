@@ -7,8 +7,11 @@
 # module itself answers as the page opens. Any permission but "unsupported"
 # proves that the shell registered it by name (LynxViewController.swift,
 # MainActivity.kt), since without it the line says "module missing". On Android
-# it also proves that Google Play services took the shell's question about
-# Google Tasks, and that asking it shows the person nothing.
+# it also proves that the phone has the Google Play services it needs, and that
+# opening the page shows the person nothing. It doesn't prove that Google
+# accepted the shell's question about Google Tasks: the module says
+# "undetermined" after an error too, while nobody has been asked, and only a
+# read gives the error.
 #
 # iOS then reads the lists and the reminders. The harness grants the access
 # before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no prompt.

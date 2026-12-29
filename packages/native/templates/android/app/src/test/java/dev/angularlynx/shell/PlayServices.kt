@@ -65,7 +65,7 @@ internal class PlayServices {
                 null,
                 standIn(updates) { method, taken ->
                     if (method.name != "newCameraPosition") error("Not expected: ${method.name}")
-                    ObjectWrapper.wrap(taken)
+                    ObjectWrapper.wrap(taken as CameraPosition)
                 },
             )
     }

@@ -11,11 +11,6 @@ import java.util.Date
 import java.util.Locale
 // /angular-lynx:image-picker-camera
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Matrix
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
@@ -23,19 +18,14 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.util.Base64
-import androidx.exifinterface.media.ExifInterface
 import com.lynx.jsbridge.LynxMethod
 import com.lynx.jsbridge.LynxModule
 import com.lynx.react.bridge.Callback
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * The native module behind the runtime's `LynxImagePicker`, which calls it as
@@ -614,78 +604,9 @@ class ImagePickerModule(context: Context, param: Any?) : LynxModule(context, par
             return "${if (dot > 0) name.substring(0, dot) else name}.$extension"
         }
 
-        /**
-         * The image as a JPEG: upright, whichever way the camera stored it
-         * (BitmapFactory ignores it), no larger than [maxDimension] on its
-         * longest side, and without the original's metadata, such as where it
-         * was taken. It's decoded at the smallest power-of-two reduction that
-         * still covers the target, so a 12-megapixel photo is never held in
-         * memory at full size when it's scaled down.
-         */
-        private fun toJpeg(bytes: ByteArray, maxDimension: Int?, quality: Double): ByteArray? {
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            val longest = max(bounds.outWidth, bounds.outHeight)
-            // Never larger than the image.
-            val target = min(maxDimension ?: longest, longest)
-            var sampleSize = 1
-            while (longest / (sampleSize * 2) >= target) sampleSize *= 2
-            val decoded = BitmapFactory.decodeByteArray(
-                bytes,
-                0,
-                bytes.size,
-                BitmapFactory.Options().apply { inSampleSize = sampleSize },
-            ) ?: return null
-            val scale = target.toFloat() / max(decoded.width, decoded.height)
-            val matrix = Matrix().apply {
-                postScale(scale, scale)
-                orient(this, orientation(bytes))
-            }
-            val upright = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
-            // A JPEG has no transparency, and would show it black.
-            val opaque = if (upright.hasAlpha()) {
-                Bitmap.createBitmap(upright.width, upright.height, Bitmap.Config.ARGB_8888).also {
-                    Canvas(it).apply {
-                        drawColor(Color.WHITE)
-                        drawBitmap(upright, 0f, 0f, null)
-                    }
-                }
-            } else {
-                upright
-            }
-            return ByteArrayOutputStream().use { output ->
-                opaque.compress(Bitmap.CompressFormat.JPEG, (quality * 100).roundToInt(), output)
-                output.toByteArray()
-            }
-        }
-
-        private fun orientation(bytes: ByteArray): Int =
-            try {
-                ExifInterface(bytes.inputStream())
-                    .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            } catch (_: IOException) {
-                ExifInterface.ORIENTATION_NORMAL
-            }
-
-        /** Turns [matrix] the way the camera's [orientation] tag says the image is stored. */
-        private fun orient(matrix: Matrix, orientation: Int) {
-            when (orientation) {
-                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
-                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
-                ExifInterface.ORIENTATION_TRANSPOSE -> {
-                    matrix.postRotate(90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-                ExifInterface.ORIENTATION_TRANSVERSE -> {
-                    matrix.postRotate(-90f)
-                    matrix.postScale(-1f, 1f)
-                }
-                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            }
-        }
+        /** The image as a JPEG no larger than [maxDimension] on its longest side ([ScaledJpeg]). */
+        private fun toJpeg(bytes: ByteArray, maxDimension: Int?, quality: Double): ByteArray? =
+            ScaledJpeg.of({ bytes.inputStream() }, maxDimension, quality)?.bytes
     }
 }
 

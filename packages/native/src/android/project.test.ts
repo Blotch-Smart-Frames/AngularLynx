@@ -53,6 +53,7 @@ import {
   googleServicesXml,
   pushNotificationsEntries,
   biometricsStringsXml,
+  ANDROID_PHOTO_ALBUMS_SOURCES,
   ANDROID_PHOTO_LIBRARY_SOURCES,
   deepLinkEntries,
   findAndroidSdk,
@@ -320,10 +321,46 @@ describe('usesPermissions', () => {
 });
 
 describe('permissionEntries and the photo library', () => {
-  it('declares nothing for photos', () => {
-    // Google Play rejects READ_MEDIA_IMAGES without a core need: the Photo
-    // Picker needs no permission.
-    expect(permissionEntries(app({ permissions: { photos: 'x' } }))).toBe('');
+  it('declares nothing for the reason to read photos alone', () => {
+    // Google Play reviews an app that declares READ_MEDIA_IMAGES, so an app
+    // that reads the photos only on iOS never does.
+    for (const photos of [
+      'x',
+      { reason: 'x' },
+      { reason: 'x', android: false },
+    ]) {
+      expect(permissionEntries(app({ permissions: { photos } }))).toBe('');
+    }
+  });
+
+  it("declares each Android version's photo permission with photos.android, and never the videos' or where a photo was taken", () => {
+    const entries = permissionEntries(
+      app({ permissions: { photos: { reason: 'x', android: true } } }),
+    );
+
+    expect(entries).toBe(
+      [
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+        '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+        '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps the storage permission up to Android 12 in an app that saves photos too', () => {
+    const entries = permissionEntries(
+      app({
+        permissions: {
+          savePhotos: 'y',
+          photos: { reason: 'x', android: true },
+        },
+      }),
+    );
+
+    expect(entries).toContain(
+      '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    );
+    expect(entries.match(/READ_EXTERNAL_STORAGE/g)).toHaveLength(1);
   });
 
   it('declares the storage permissions for savePhotos, up to Android 9 only', () => {
@@ -2236,6 +2273,63 @@ describe('androidGenerator', () => {
     ).not.toContain('READ_CONTACTS');
   });
 
+  it('keeps the photo albums module, its registration and its permissions only in an app with permissions.photos.android', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        sources: ANDROID_PHOTO_ALBUMS_SOURCES.filter((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        // What the image picker shares with it.
+        shared: existsSync(
+          path.join(
+            dir,
+            'app/src/main/java/dev/angularlynx/shell/ScaledJpeg.kt',
+          ),
+        ),
+        activity: read(activity),
+        manifest: read('app/src/main/AndroidManifest.xml'),
+      };
+    };
+
+    const on = generate({
+      permissions: { photos: { reason: 'Shows your album', android: true } },
+    });
+    expect(on.sources).toEqual(ANDROID_PHOTO_ALBUMS_SOURCES);
+    expect(on.shared).toBe(true);
+    // With the activity's prompt, or it couldn't ask for the photos.
+    expect(on.activity).toContain(
+      'registerModule(PhotoAlbumsModule.NAME, PhotoAlbumsModule::class.java, permissionHost)',
+    );
+    expect(on.manifest).toContain('READ_MEDIA_IMAGES');
+    expect(on.manifest).not.toContain('READ_MEDIA_VIDEO');
+    expect(on.manifest).not.toContain('ACCESS_MEDIA_LOCATION');
+
+    // An app that set the reason for iOS alone has none of it.
+    for (const options of [
+      {},
+      { permissions: { photos: 'Shows your album' } },
+    ]) {
+      const off = generate(options);
+      expect(off.sources).toEqual([]);
+      expect(off.shared).toBe(true);
+      expect(off.activity).not.toContain('PhotoAlbumsModule');
+      expect(off.activity).not.toContain('angular-lynx:photo-albums');
+      expect(off.manifest).not.toContain('READ_MEDIA');
+      expect(off.manifest).not.toContain('READ_EXTERNAL_STORAGE');
+    }
+  });
+
   it('keeps the notifications module, its receivers, channels and icon only in an app with permissions.notifications', () => {
     const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
     const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
@@ -2965,6 +3059,7 @@ describe('androidGenerator.leaveOut', () => {
       savePhotos: 'Save',
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
+      photos: { reason: 'x', android: true },
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',

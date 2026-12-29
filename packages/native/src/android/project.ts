@@ -885,6 +885,7 @@ const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 export const ANDROID_MAP_SOURCES = [
   `${SHELL_SOURCES}/MapUI.kt`,
   `${SHELL_SOURCES}/MapOverlays.kt`,
+  `${SHELL_SOURCES}/MapMoves.kt`,
   `${SHELL_SOURCES}/MapData.kt`,
   `${SHELL_SOURCES}/MapModule.kt`,
 ] as const;

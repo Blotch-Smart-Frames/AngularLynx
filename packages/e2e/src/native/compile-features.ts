@@ -322,6 +322,7 @@ const MAP_PROBES: Record<
     files: [
       'app/src/main/java/dev/angularlynx/shell/MapUI.kt',
       'app/src/main/java/dev/angularlynx/shell/MapOverlays.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapMoves.kt',
       'app/src/main/java/dev/angularlynx/shell/MapData.kt',
       'app/src/main/java/dev/angularlynx/shell/MapModule.kt',
     ],

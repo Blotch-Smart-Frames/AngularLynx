@@ -1,24 +1,17 @@
 package dev.angularlynx.shell
 
-import com.google.android.gms.dynamic.IObjectWrapper
-import com.google.android.gms.dynamic.ObjectWrapper
-import com.google.android.gms.maps.GoogleMap
-import com.google.android.gms.maps.internal.IGoogleMapDelegate
 import com.google.android.gms.maps.model.LatLng
-import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
 import com.lynx.react.bridge.Dynamic
 import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.tasm.behavior.StylesDiffMap
-import java.lang.reflect.Method
-import java.lang.reflect.Proxy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /**
  * That the app's markers and lines get to Google's map: from the lists Lynx
- * gives the element's setters, through Google's own [GoogleMap], to the
+ * gives the element's setters, through Google's own `GoogleMap`, to the
  * interface Google Play services is behind on a phone ([PlayServices]). CI's
  * emulator can't show it, since Google draws none without a real key.
  */
@@ -131,63 +124,4 @@ class MapOverlaysTest {
         setLines(line)
         assertEquals(0, google.added)
     }
-}
-
-/** A marker on the map. [id] is its tag, which a tap is told by. */
-private data class Drawn(var id: String?, val title: String?, var at: LatLng)
-
-/**
- * Google Play services' side of a map: what Google's library was told to draw
- * and hasn't been told to remove. Only the map's interface has readable names,
- * so a marker's and a line's calls are told apart by what they take.
- */
-private class PlayServices {
-    val markers = mutableListOf<Drawn>()
-    val lines = mutableListOf<PolylineOptions>()
-
-    /** How many markers and lines it has made, those since removed too. */
-    var added = 0
-
-    var makesMarkers = true
-
-    val map = GoogleMap(
-        standIn(IGoogleMapDelegate::class.java) { method, taken ->
-            when (method.name) {
-                "addMarker" -> if (makesMarkers) marker(method.returnType, taken as MarkerOptions) else null
-                "addPolyline" -> line(method.returnType, taken as PolylineOptions)
-                else -> error("Not expected: ${method.name}")
-            }
-        },
-    )
-
-    private fun marker(type: Class<*>, options: MarkerOptions): Any {
-        val drawn = Drawn(null, options.title, options.position)
-        markers += drawn
-        added++
-        return standIn(type) { _, taken ->
-            when (taken) {
-                null -> markers.removeIf { it === drawn }
-                is LatLng -> drawn.at = taken
-                is IObjectWrapper -> drawn.id = ObjectWrapper.unwrap(taken) as String
-                else -> error("Not expected: $taken")
-            }
-            null
-        }
-    }
-
-    private fun line(type: Class<*>, options: PolylineOptions): Any {
-        lines += options
-        added++
-        return standIn(type) { _, _ ->
-            lines.removeIf { it === options }
-            null
-        }
-    }
-
-    /** An object of [type], whose calls [answer] gets with the first thing they take. */
-    private fun <T> standIn(type: Class<T>, answer: (Method, Any?) -> Any?): T = type.cast(
-        Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, arguments ->
-            answer(method, arguments?.firstOrNull())
-        },
-    )!!
 }

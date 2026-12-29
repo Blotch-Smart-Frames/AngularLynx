@@ -1383,6 +1383,28 @@ describe('androidGenerator', () => {
       expect(ready).toMatch(/\n {8}overlays\.map = map\n {8}update\(\)\n/);
     });
 
+    // As above, for MapMovesTest.kt and where the app sends the map.
+    it('hands the camera, the methods, the map and its size to what moves it', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const body = (name: string) =>
+        new RegExp(`fun ${name}\\(([\\s\\S]*?)\\n {4}\\}`).exec(kotlin)?.[1];
+      expect(body('setCamera')).toMatch(/\n {8}moves\.show\(next\)$/);
+      for (const method of ['moveCamera', 'fitCoordinates']) {
+        expect(body(method)).toMatch(
+          new RegExp(`\\n {8}moves\\.${method}\\(params, callback\\)$`),
+        );
+      }
+      expect(body('ready')).toMatch(
+        /\n {8}moves\.map = map\n {8}runWaiting\(\)$/,
+      );
+      expect(body('runWaiting')).toContain('if (!moves.run()) return');
+      // The map gets its size after Google hands it over, or before.
+      expect(body('start')).toMatch(
+        /addOnLayoutChangeListener \{.*-> runWaiting\(\) \}/,
+      );
+    });
+
     it('looks for the person only in an app with permissions.location', () => {
       const map = { androidApiKey: 'AIza-key' };
       generate({ map, permissions: { location: 'Shows shops near you' } });

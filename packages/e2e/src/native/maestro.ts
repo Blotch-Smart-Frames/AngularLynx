@@ -1336,7 +1336,7 @@ export const FLOWS: readonly Flow[] = [
     file: 'map.yaml',
     seconds: 44,
     description:
-      'shows a map with <map-view>, moves it and taps it, and on iOS its marker',
+      'shows a map with <map-view> and calls its methods, and on iOS moves it, and taps it and its marker',
     // Only the app's own builds have the map, and only with angular.json's
     // map, which the harness sets. In Lynx Explorer it's an empty view.
     only: { host: 'shell' },

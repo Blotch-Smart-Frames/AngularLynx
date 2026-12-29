@@ -19,12 +19,10 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.gms.common.ConnectionResult
-import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.GoogleMapOptions
 import com.google.android.gms.maps.MapView
 import com.google.android.gms.maps.MapsInitializer
-import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapColorScheme
@@ -39,7 +37,6 @@ import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.LynxProp
 import com.lynx.tasm.behavior.LynxUIMethod
-import com.lynx.tasm.behavior.LynxUIMethodConstants
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.event.LynxDetailEvent
 import com.lynx.tasm.utils.ColorUtils
@@ -66,7 +63,7 @@ import kotlin.math.roundToLong
  *
  * Google draws the map from Google Play services, in a view that needs the
  * activity's lifecycle, and that hands over its [GoogleMap] later, so
- * everything the app asks for before then waits ([whenReady]). On a phone
+ * everything the app asks for before then waits ([MapMoves]). On a phone
  * without Play services it never comes: Google's view says so on the screen,
  * and `error` tells the app.
  *
@@ -80,14 +77,13 @@ class MapUI(
     private var mapView: MapView? = null
     private var map: GoogleMap? = null
 
-    /** Whether Google Play services can't draw the map, for now at least. */
-    private var unavailable = false
-
     /** How far [mapView] has followed the activity's lifecycle. */
     private var stage = Lifecycle.State.INITIALIZED
 
-    /** What to do to the map once it's there and has a size. */
-    private val waiting = ArrayDeque<(GoogleMap) -> Unit>()
+    private val moves = MapMoves {
+        val density = view.resources.displayMetrics.density.toDouble()
+        MapSize(view.width / density, view.height / density).takeIf { it.width > 0 && it.height > 0 }
+    }
 
     private var camera: MapCamera? = null
 
@@ -113,7 +109,7 @@ class MapUI(
         // Nor does an app that keeps what `cameraidle` told it: the map is
         // there, or its next one would be on its way when this arrives.
         if (next == idleCamera) return
-        whenReady { it.moveCamera(CameraUpdateFactory.newCameraPosition(next.position())) }
+        moves.show(next)
     }
 
     @LynxProp(name = "markers")
@@ -173,7 +169,7 @@ class MapUI(
     }
 
     private fun start() {
-        unavailable = MapsInitializer.initialize(activity.applicationContext) != ConnectionResult.SUCCESS
+        moves.unavailable = MapsInitializer.initialize(activity.applicationContext) != ConnectionResult.SUCCESS
         val options = GoogleMapOptions()
             .camera((camera ?: WORLD).position())
             .mapColorScheme(mapColors())
@@ -192,7 +188,7 @@ class MapUI(
         activity.lifecycle.addObserver(lifecycle)
         mapView.getMapAsync(::ready)
         // Once the event handlers of this update are in place.
-        if (unavailable) {
+        if (moves.unavailable) {
             view.post { send("error", mapOf("code" to "unavailable", "message" to NO_PLAY_SERVICES)) }
         }
     }
@@ -218,6 +214,7 @@ class MapUI(
         // status bar: the e2e flow takes that as a sign this has run.
         overlays.map = map
         update()
+        moves.map = map
         runWaiting()
     }
 
@@ -251,59 +248,18 @@ class MapUI(
         else -> if (darkPage) MapColorScheme.DARK else MapColorScheme.LIGHT
     }
 
-    /** Puts `{ latitude, longitude, zoom }` in the middle, at the zoom it has without one. */
     @LynxUIMethod
     fun moveCamera(params: ReadableMap?, callback: Callback?) {
-        val fields = params?.asHashMap()
-        if (mapPoint(fields) == null) {
-            callback?.invoke(LynxUIMethodConstants.PARAM_INVALID, "moveCamera needs a latitude and a longitude.")
-            return
-        }
-        answering(callback) { map ->
-            mapCamera(fields, map.cameraPosition.zoom.toDouble())?.let { map.go(it, fields) }
-        }
+        moves.moveCamera(params, callback)
     }
 
-    /** Shows all of `coordinates`, `padding` from the map's edges. */
     @LynxUIMethod
     fun fitCoordinates(params: ReadableMap?, callback: Callback?) {
-        val fields = params?.asHashMap()
-        val points = mapPoints(fields?.get("coordinates"))
-        if (points.isEmpty()) {
-            callback?.invoke(LynxUIMethodConstants.PARAM_INVALID, "fitCoordinates needs coordinates to show.")
-            return
-        }
-        answering(callback) { map ->
-            val density = view.resources.displayMetrics.density.toDouble()
-            cameraFitting(points, view.width / density, view.height / density, mapPadding(fields?.get("padding")))
-                ?.let { map.go(it, fields) }
-        }
-    }
-
-    private fun GoogleMap.go(camera: MapCamera, fields: Map<String, Any?>?) {
-        val update = CameraUpdateFactory.newCameraPosition(camera.position())
-        if (fields?.get("smooth") == true) animateCamera(update) else moveCamera(update)
-    }
-
-    /** Answers a method's [callback] now: what comes of it is `cameraidle`'s to say. */
-    private fun answering(callback: Callback?, action: (GoogleMap) -> Unit) {
-        if (unavailable && map == null) {
-            callback?.invoke(LynxUIMethodConstants.INVALID_STATE_ERROR, NO_PLAY_SERVICES)
-            return
-        }
-        whenReady(action)
-        callback?.invoke(LynxUIMethodConstants.SUCCESS)
-    }
-
-    private fun whenReady(action: (GoogleMap) -> Unit) {
-        waiting += action
-        runWaiting()
+        moves.fitCoordinates(params, callback)
     }
 
     private fun runWaiting() {
-        val map = map ?: return
-        if (view.width == 0 || view.height == 0) return
-        while (waiting.isNotEmpty()) waiting.removeFirst()(map)
+        if (!moves.run()) return
         // The first one, if the map is there already and has nothing to say.
         if (idleDetail == null) view.post { this.map?.let(::sendCamera) }
     }
@@ -392,21 +348,18 @@ class MapUI(
         activity.lifecycle.removeObserver(lifecycle)
         activity.unregisterComponentCallbacks(lowMemory)
         started -= this
-        waiting.clear()
         if (stage.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
         if (stage.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
         if (stage.isAtLeast(Lifecycle.State.CREATED)) mapView.onDestroy()
         stage = Lifecycle.State.DESTROYED
         map = null
         overlays.map = null
+        moves.stop()
     }
 
     companion object {
         /** A line's color without one of its own, on both platforms. */
         private const val LINE_COLOR = "#007aff"
-
-        private const val NO_PLAY_SERVICES =
-            "Google Play services, which draws the map, is missing or out of date on this phone."
 
         /** The maps the app has, for [setDarkPage]. Only the UI thread's. */
         private val started = mutableSetOf<MapUI>()
@@ -448,6 +401,3 @@ class MapFrame(context: Context) : FrameLayout(context) {
         return super.dispatchTouchEvent(event)
     }
 }
-
-private fun MapCamera.position() =
-    CameraPosition(center.latLng(), zoom.toFloat(), 0f, 0f)

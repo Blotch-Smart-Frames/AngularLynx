@@ -5,6 +5,7 @@ import {
   type LynxMapCamera,
   type LynxMapLine,
   type LynxMapMarker,
+  MainThreadElement,
   type MapCameraIdleDetail,
 } from '@blotch/angular-lynx';
 
@@ -21,7 +22,8 @@ const PARIS = { latitude: 48.87, longitude: 2.33 };
  * 12`, or `unavailable` on an Android phone that can't draw it. It stays at
  * `none` where there's no map, as in Lynx Explorer. "Tapped" shows the marker
  * a tap was on, or `place` for one on the map itself. "Move map" goes to
- * Paris and "Fit map" shows both cities.
+ * Paris and "Fit map" shows both cities, and "Answer" shows what the map's
+ * method said: `moveCamera done`, or why it couldn't, with Lynx's code.
  *
  * `show-location` is on, and nothing on the page asks for the location, so a
  * prompt over the page would be the map's own, which it must never show.
@@ -54,6 +56,9 @@ const PARIS = { latitude: 48.87, longitude: 2.33 };
       <text flatten="false" style="margin-top: 8px;"
         >Tapped: {{ tapped() }}</text
       >
+      <text flatten="false" style="margin-top: 8px;"
+        >Answer: {{ answer() }}</text
+      >
       <text flatten="false" style="margin-top: 8px;" (bindtap)="move()"
         >Move map</text
       >
@@ -74,6 +79,7 @@ export class MapRoute {
   ];
   readonly camera = signal('none');
   readonly tapped = signal('nothing');
+  readonly answer = signal('none');
 
   settled({ detail }: LynxEvent<MapCameraIdleDetail>): void {
     const { latitude, longitude, zoom } = detail;
@@ -83,14 +89,30 @@ export class MapRoute {
   }
 
   move(): void {
-    this.map().nativeElement.invoke('moveCamera', { ...PARIS, zoom: 10 });
+    void this.#call('moveCamera', { ...PARIS, zoom: 10 });
   }
 
   fit(): void {
-    this.map().nativeElement.invoke('fitCoordinates', {
+    void this.#call('fitCoordinates', {
       coordinates: [LONDON, PARIS],
       padding: 48,
       smooth: true,
     });
+  }
+
+  /**
+   * Makes the call `nativeElement.invoke()` does, which has no way to tell
+   * the answer: a map that didn't move would look the same whether the method
+   * failed or Google's map stayed where it was.
+   */
+  async #call(method: string, params: Record<string, unknown>): Promise<void> {
+    this.answer.set('none');
+    const map = new MainThreadElement(this.map().nativeElement.element);
+    try {
+      await map.invoke(method, params);
+      this.answer.set(`${method} done`);
+    } catch (error) {
+      this.answer.set(`${method} failed, ${(error as Error).message}`);
+    }
   }
 }

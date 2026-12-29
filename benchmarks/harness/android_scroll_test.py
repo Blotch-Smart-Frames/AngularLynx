@@ -198,6 +198,40 @@ class MotionsTest(unittest.TestCase):
         self.assertEqual(found, motion)
 
 
+class ScrollBarFadeTest(unittest.TestCase):
+    MS = 1_000_000
+    PERIOD = 16_666_667
+
+    def swipe(self, *runs):
+        """Frames at 60 Hz, as (first ms, count) runs."""
+        return [
+            (start * self.MS + i * self.PERIOD, start * self.MS + i * self.PERIOD)
+            for start, count in runs
+            for i in range(count)
+        ]
+
+    def test_the_fade_after_the_list_comes_to_rest_is_not_its_motion(self):
+        # React Native 0.81 on a Pixel 9: 88 frames, 400 ms of nothing, and 17
+        # frames of the bar fading out.
+        drawn = self.swipe((31, 88), (1876, 17))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn[:88])
+        measured = android_scroll.measure(motion, 0)
+        self.assertEqual((measured["fps"], measured["hitches"]), ("60.0", "0"))
+
+    def test_a_stall_the_list_goes_on_from_stays_in_the_swipe(self):
+        # It moves for longer than a fade after it.
+        drawn = self.swipe((31, 40), (1100, 40))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn)
+
+    def test_a_shorter_stall_stays_in_the_swipe(self):
+        # Android waits 300 ms before it fades the bar.
+        drawn = self.swipe((31, 40), (960, 17))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn)
+
+
 class GesturesTest(unittest.TestCase):
     def test_downs_and_ups_pair_into_swipes(self):
         events = [(30, "up"), (10, "down"), (50, "down"), (70, "up")]

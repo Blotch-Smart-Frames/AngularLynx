@@ -829,7 +829,10 @@ frame timeline, so `--buffers flutter` reads its frames from the buffers it
 hands SurfaceFlinger instead: its rates compare, and its late frames are a
 lower bound. Each swipe is bounded by its finger, from the
 system's touch down for the app's window to the next swipe's, so a stall
-inside a swipe stays in it; a run whose swipes and motions don't pair up
+inside a swipe stays in it. Android's own scroll views (React Native's,
+Angular Native's and NativeScript's lists) fade their scroll bar out 300 ms
+after the list stops, about 16 more frames, which are left out: counted, they
+made a stall of every swipe's end; a run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its
 duration (`scroll_ms`), frames per second over it (`fps`), frames per
 second over the 400 ms from its first frame (`fast_fps`, while the list

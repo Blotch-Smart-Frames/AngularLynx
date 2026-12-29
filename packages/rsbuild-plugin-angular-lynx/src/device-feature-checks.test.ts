@@ -11,6 +11,7 @@ import path from 'node:path';
 import * as ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  type App,
   applyDeviceFeatureChecks,
   checkedApps,
   EJECT_MARKER,
@@ -661,8 +662,13 @@ export const uses = ${name};`,
           ]
         : [],
     );
-    const messages = (photos?: unknown) =>
-      deviceFeatureCheckMessages(usages, { permissions: { photos } }, '/app');
+    const messages = (photos?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { photos } },
+        '/app',
+        apps,
+      );
     const fix =
       '"permissions": { "photos": { "reason": "Shows the album you choose", "android": true } }';
 
@@ -684,6 +690,19 @@ export const uses = ${name};`,
     for (const android of [true, false]) {
       expect(messages({ reason: 'Albums', android })).toEqual([]);
     }
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask for the photos too.
+    expect(messages(undefined, ['ios'])).toEqual([
+      expect.stringContaining('no permissions.photos, so the iOS app leaves'),
+    ]);
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain(
+      'add "permissions": { "photos": "Shows the album you choose" } to',
+    );
+    expect(onIos).not.toMatch(/"android"|Google Play/);
+    expect(messages('Albums', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says nothing about the apps the build options no longer decide', () => {

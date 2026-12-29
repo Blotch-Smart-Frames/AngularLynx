@@ -3,10 +3,10 @@
 # which keeps the module that reads albums in the shell, and grants full
 # access before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no
 # prompt. The contacts page's "Albums" line (fixtures/contacts.ts) reads the
-# albums, lists the library's photos and loads the newest. The harness empties
-# a new simulator's library, so there may be no photo to load, and the line then
-# says so: the library itself is always there, which proves the module reads
-# the phone's own, and "granted" that the shell registered it by name
+# albums, lists the library's photos and loads the newest. There's always one:
+# the harness adds a photo to the library before it runs the flows
+# (ensureLibraryPhoto in src/native/library-photo.ts), so "no photos" is
+# photos() missing it. "granted" proves the shell registered the module by name
 # (LynxViewController.swift), since without it the line shows "unsupported,
 # albums: unavailable".
 appId: ${APP_ID}
@@ -19,6 +19,6 @@ appId: ${APP_ID}
     timeout: 20000
     label: Wait for the reads to answer
 - assertVisible:
-    text: 'Albums: granted, library first, (no photos|loaded [1-9]\d*x[1-9]\d*)'
+    text: 'Albums: granted, library first, loaded [1-9]\d*x[1-9]\d*'
     label: 'albums(), photos() and load() read the phone (on failure the "Albums:" line in the screenshot says which call failed, and why)'
 - takeScreenshot: photo-albums

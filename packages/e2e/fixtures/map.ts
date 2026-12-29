@@ -89,7 +89,7 @@ export class MapRoute {
   fit(): void {
     this.map().nativeElement.invoke('fitCoordinates', {
       coordinates: [LONDON, PARIS],
-      padding: 24,
+      padding: 48,
       smooth: true,
     });
   }

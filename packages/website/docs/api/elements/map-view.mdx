@@ -44,7 +44,7 @@ export class Shops {
   showAll(): void {
     this.map().nativeElement.invoke('fitCoordinates', {
       coordinates: this.shops(),
-      padding: 40,
+      padding: 48,
       smooth: true,
     });
   }
@@ -149,6 +149,7 @@ Call them with `invoke()` on the element (see [Call element methods](/guide/sele
 | `moveCamera`     | `{ latitude, longitude, zoom?, smooth? }` | Moves the map there, keeping its zoom without one                                                                        |
 | `fitCoordinates` | `{ coordinates, padding?, smooth? }`      | Shows all the places, `padding` px from the map's edges. One place alone gets zoom 16. It takes your markers as they are |
 
+- **Give `fitCoordinates` a `padding` when you have markers,** such as `48`. It fits the places, and a pin stands above its place, so the top one is cut off without room.
 - **`smooth: true`** animates the move. `bindcameraidle` tells you when it's done.
 - **A call with no real place in it does nothing,** on both platforms: a missing or impossible latitude, or an empty list.
 

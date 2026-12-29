@@ -3,9 +3,9 @@
 # angular.json's `pay`, so the app has the module, `<pay-button>` and the Apple
 # Pay entitlement. The line shows `ready` or `setupNeeded`, which depends on
 # the cards in the Simulator's Wallet: anything but `unsupported`, which would
-# mean the shell registered no module. The screenshot shows Apple's button
-# beside it. The flow doesn't open the sheet, whose contents depend on the
-# Apple Account the Simulator is signed in to.
+# mean the shell registered no module, or Apple Pay isn't offered there. The
+# screenshot shows Apple's button beside it. The flow doesn't open the sheet,
+# whose contents depend on the Apple Account the Simulator is signed in to.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml

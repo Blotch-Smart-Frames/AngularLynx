@@ -62,6 +62,17 @@ final class PayModule: NSObject, LynxModule, PKPaymentAuthorizationControllerDel
     super.init()
   }
 
+  /// The LynxView is going, as on a reload, and with it the page that would
+  /// say how the charge went. Apple's sheet waits for that, so it's told the
+  /// payment failed and closed, rather than left waiting for nobody.
+  func destroy() {
+    DispatchQueue.main.async {
+      self.callback = nil
+      self.decide?(PKPaymentAuthorizationResult(status: .failure, errors: nil))
+      self.close([:])
+    }
+  }
+
   /// Returns `{ available: true }`: the shell registers `<pay-button>`
   /// (PayButton) with this module. The runtime calls it from Lynx's main
   /// thread as it makes the element.
@@ -186,12 +197,13 @@ final class PayModule: NSObject, LynxModule, PKPaymentAuthorizationControllerDel
         return
       }
       guard let answer else {
-        // The Simulator's sheet works, and gives an empty token.
+        // There's nothing to charge. Apple says the Simulator doesn't do all
+        // an iPhone does here, so the message names it.
         completion(PKPaymentAuthorizationResult(status: .failure, errors: nil))
         self.close([
           "error": "failed",
           "message":
-            "Apple Pay gave no payment token, as in the Simulator. Try it on an iPhone, with one of Apple's sandbox accounts.",
+            "Apple Pay gave no payment token. If this is the Simulator, try it on an iPhone, with one of Apple's sandbox accounts.",
         ])
         return
       }
@@ -201,8 +213,8 @@ final class PayModule: NSObject, LynxModule, PKPaymentAuthorizationControllerDel
     }
   }
 
-  /// The person closed the sheet, or it closed itself: after it showed that
-  /// the charge went through, or because the app took too long to say.
+  /// The person closed the sheet, or it closed itself after it showed that the
+  /// charge went through.
   func paymentAuthorizationControllerDidFinish(_ controller: PKPaymentAuthorizationController) {
     DispatchQueue.main.async {
       guard self.sheet === controller else { return }

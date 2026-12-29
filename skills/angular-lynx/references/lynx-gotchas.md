@@ -413,7 +413,7 @@ async buy() {
 - **`pay()` rejects with what the callback threw last,** or a `PayError`: `unavailable`, `busy`, `failed` (nothing was charged), or `timeout` after 25 seconds, when the card may still be charged: ask the server before offering to pay again.
 - **Amounts are decimal strings, never numbers:** `'24.99'`, `'500'` for JPY (no decimals), `'1.250'` for KWD (the last of three must be 0). `items: [{ label, amount }]` must add up to `amount`; a discount is negative.
 - **`email`, `shippingAddress: true | { phone: true }` and `billingAddress`** ask for contact details, which come on the `payment`, once the total is approved.
-- **Never log or store `payment.token`.** The iOS Simulator gives none, so `pay()` rejects with `failed` there: test on an iPhone with a sandbox account.
+- **Never log or store `payment.token`.** Test on an iPhone with a sandbox account, not the Simulator: when Apple Pay gives no token, `pay()` rejects with `failed`.
 
 ### Ask before tracking with `LynxTracking`
 

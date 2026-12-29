@@ -12,8 +12,10 @@ const PAY_MODULE = 'AngularLynxPay';
 
 /**
  * How long the app's charge has before the sheet is told it failed. Apple's
- * sheet gives up by itself after about half a minute, and shows a failure:
- * this ends sooner, so the app hears of it, and at the same time on Android.
+ * sheet waits for an answer, so it always gets one, however slow the app's
+ * server is. Apple doesn't say how long the sheet itself waits in an app, only
+ * that on the web it's 30 seconds: this ends sooner, so the app hears of it,
+ * and at the same time on Android.
  */
 export const CHARGE_TIMEOUT_MS = 25_000;
 
@@ -374,8 +376,8 @@ export class LynxPay {
 
   /**
    * Whether the person can pay this way. Never rejects. Show `<pay-button>`
-   * unless it's `unsupported`: both companies ask for their button to stay
-   * for a person with no card yet, who can add one from it.
+   * unless it's `unsupported`: a person with no card yet can add one from it,
+   * and Apple asks apps to offer Apple Pay on every device that supports it.
    */
   async availability(): Promise<PayAvailability> {
     const { availability } = await callModule('availability', []).catch(

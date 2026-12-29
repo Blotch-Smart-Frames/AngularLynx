@@ -68,11 +68,12 @@ export const toHundredths = (
       `${name} ${JSON.stringify(amount)} has more decimals than ${currency}, which has ${decimals || 'none'}.`,
     );
   }
-  // Google Pay takes two decimals at most, and card payments in these
-  // currencies are rounded to ten of their smallest unit anyway.
+  // Google Pay takes two decimals at most, and payment providers commonly ask
+  // for a 0 as the third. Refusing any other digit says so while the screen is
+  // written, where rounding would change what the person pays.
   if (fraction.length === 3 && !fraction.endsWith('0')) {
     throw new TypeError(
-      `${name} ${JSON.stringify(amount)} can't be paid by card: in ${currency} the last of the three decimals must be 0.`,
+      `${name} ${JSON.stringify(amount)} can't be paid: in ${currency} the last of the three decimals must be 0.`,
     );
   }
   const hundredths =

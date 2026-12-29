@@ -60,7 +60,7 @@ You need a team in the paid [Apple Developer Program](https://developer.apple.co
 2. **Add a Payment Processing certificate** to it. Your payment provider gives you the signing request to upload, and holds the key, so only it can read the cards.
 3. **Turn on Apple Pay** for the app's ID (your `appId`), under Identifiers → App IDs, and pick the merchant ID.
 
-Test on an iPhone with a [sandbox account](https://developer.apple.com/apple-pay/sandbox-testing/) and Apple's test cards, which charge nobody. The Simulator shows the sheet, but gives an empty token, so `pay()` rejects with `failed` there.
+Test on an iPhone with a [sandbox account](https://developer.apple.com/apple-pay/sandbox-testing/) and Apple's test cards, which charge nobody. Don't rely on the Simulator for this: Apple says [not every Apple Pay feature works there](https://developer.apple.com/documentation/passkit/offering-apple-pay-in-your-app). When it gives no payment token, `pay()` rejects with `failed`.
 
 App Review checks that the sheet has everything the person should know before they pay ([guideline 4.9](https://developer.apple.com/app-store/review/guidelines/#apple-pay)).
 
@@ -166,7 +166,7 @@ catch (error) {
 Amounts are **decimal strings** in the currency, such as `'24.99'`. A `number` throws a `TypeError`: `0.1 + 0.2` isn't `0.3`, and money has to add up.
 
 - **Currencies without decimals** take whole units: `{ amount: '500', currency: 'JPY' }` is 500 yen, and `'500.00'` throws.
-- **Currencies with three decimals,** such as KWD and BHD, take up to three, and the last must be 0: `'1.250'`. Cards can't be charged the rest, and Google Pay takes two.
+- **Currencies with three decimals,** such as KWD and BHD, take up to three, and the last must be 0: `'1.250'`. Google Pay takes two decimals, and payment providers commonly ask for that 0. Any other digit throws rather than being rounded.
 - **If your server counts in minor units,** divide on the server, or place the point in the text: 2499 pence is `'24.99'`.
 
 List what the total is made of with `items`, which must add up to `amount`:

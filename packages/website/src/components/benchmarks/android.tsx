@@ -120,99 +120,102 @@ const median = (values: readonly (number | undefined)[]) => {
   return measured.length > 0 ? percentile(measured, 0.5) : undefined;
 };
 
+const ms = (value: number) => `${Math.round(value).toLocaleString('en-US')} ms`;
+
+const mb = (value: number) => `${Math.round(value)} MB`;
+
 /**
- * Every measure's median for every app: a row per measure, a column per app.
+ * A row per app and a column per measure, so that eight apps fit the page.
  */
-export const AndroidTable = () => {
-  const ms = (value: number) =>
-    `${Math.round(value).toLocaleString('en-US')} ms`;
-  const mb = (value: number) => `${Math.round(value)} MB`;
-  const rows: {
+const MedianTable = ({
+  columns,
+}: {
+  readonly columns: readonly {
     readonly name: string;
-    readonly of: (app: string) => number | undefined;
+    /** The app's runs of this measure. */
+    readonly values: (app: string) => readonly (number | undefined)[];
     readonly format: (value: number) => string;
-  }[] = [
-    ...(
-      [
-        ['First frame', 'firstFrameMs', ms],
-        ['Fully drawn', 'fullyDrawnMs', ms],
-        ['Memory', 'memoryMb', mb],
-      ] as const
-    ).map(([name, metric, format]) => ({
-      name,
-      of: (app: string) =>
-        median(
-          ANDROID_LAUNCHES.filter((launch) => launch.app === app).map(
-            (launch) => launch[metric],
-          ),
-        ),
-      format,
-    })),
-    ...[1500, 5000].flatMap((count) =>
-      (['view', 'text', 'image'] as const).flatMap((kind) =>
-        (
-          [
-            ['from the launch', 'fullyDrawnMs'],
-            ['from the screen starting', 'mountMs'],
-          ] as const
-        ).map(([from, metric]) => ({
-          name: `${count.toLocaleString('en-US')} ${KINDS[kind]}, ${from}`,
-          of: (app: string) =>
-            median(
-              mountLaunches(kind, count)
-                .filter((launch) => launch.app === app)
-                .map((launch) => launch[metric]),
+  }[];
+}) => (
+  <table>
+    <thead>
+      <tr>
+        <th>App</th>
+        {columns.map((column) => (
+          <th key={column.name}>{column.name}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {ANDROID_APPS.map((app) => (
+        <tr key={app}>
+          <td>{APPS[app].label}</td>
+          {columns.map((column) => {
+            const value = median(column.values(app));
+            return (
+              <td key={column.name}>
+                {value === undefined ? '–' : column.format(value)}
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+
+/**
+ * The medians the charts leave out: the first frame, and scrolling.
+ */
+export const AndroidScrollTable = () => {
+  const scrolls = (app: string) =>
+    ANDROID_SCROLLS.filter((run) => run.app === app);
+  return (
+    <MedianTable
+      columns={[
+        {
+          name: 'First frame',
+          values: (app) =>
+            ANDROID_LAUNCHES.filter((launch) => launch.app === app).map(
+              (launch) => launch.firstFrameMs,
             ),
           format: ms,
-        })),
-      ),
-    ),
-    ...(
-      [
-        ['Scrolling, frames per second', 'fps', (v: number) => v.toFixed(1)],
-        [
-          'Scrolling, hitch ratio',
-          'hitchRatio',
-          (v: number) => `${v.toFixed(1)} ms/s`,
-        ],
-        ['Memory after scrolling', 'memoryMb', mb],
-      ] as const
-    ).map(([name, metric, format]) => ({
-      name,
-      of: (app: string) =>
-        median(
-          ANDROID_SCROLLS.filter((run) => run.app === app).map(
-            (run) => run[metric],
-          ),
-        ),
-      format,
-    })),
-  ];
-  return (
-    <table>
-      <thead>
-        <tr>
-          <th>Median</th>
-          {LABELS.map((label) => (
-            <th key={label}>{label}</th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={row.name}>
-            <td>{row.name}</td>
-            {ANDROID_APPS.map((app) => {
-              const value = row.of(app);
-              return (
-                <td key={app}>
-                  {value === undefined ? '–' : row.format(value)}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+        },
+        {
+          name: 'Frames per second',
+          values: (app) => scrolls(app).map((run) => run.fps),
+          format: (value) => value.toFixed(1),
+        },
+        {
+          name: 'Hitch ratio',
+          values: (app) => scrolls(app).map((run) => run.hitchRatio),
+          format: (value) => `${value.toFixed(1)} ms/s`,
+        },
+        {
+          name: 'Memory after scrolling',
+          values: (app) => scrolls(app).map((run) => run.memoryMb),
+          format: mb,
+        },
+      ]}
+    />
   );
 };
+
+/**
+ * Each screen of many elements, from it starting to render to it being
+ * complete: the framework's own work, without the app's launch.
+ */
+export const AndroidMountTable = () => (
+  <MedianTable
+    columns={[1500, 5000].flatMap((count) =>
+      (['view', 'text', 'image'] as const).map((kind) => ({
+        name: `${count.toLocaleString('en-US')} ${KINDS[kind]}`,
+        values: (app: string) =>
+          mountLaunches(kind, count)
+            .filter((launch) => launch.app === app)
+            .map((launch) => launch.mountMs),
+        format: ms,
+      })),
+    )}
+  />
+);

@@ -26,7 +26,11 @@ import { countRuns } from './compare';
 import { launchPoints, type Metric, MetricChart } from './metric-chart';
 import styles from './index.module.scss';
 
-export { AndroidCharts, AndroidTable } from './android';
+export {
+  AndroidCharts,
+  AndroidMountTable,
+  AndroidScrollTable,
+} from './android';
 export { Accordion, Comparison, SessionTable } from './comparison';
 
 /**

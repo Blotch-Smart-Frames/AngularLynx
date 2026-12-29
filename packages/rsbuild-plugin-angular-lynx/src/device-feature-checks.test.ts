@@ -647,11 +647,12 @@ export const uses = ${name};`,
         ? [{ rule: index, label: 'LynxReminders', files: ['/app/src/app.ts'] }]
         : [],
     );
-    const messages = (reminders?: unknown) =>
+    const messages = (reminders?: unknown, apps?: readonly App[]) =>
       deviceFeatureCheckMessages(
         usages,
         { permissions: { reminders } },
         '/app',
+        apps,
       );
     const fix =
       '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }';
@@ -675,6 +676,17 @@ export const uses = ${name};`,
     for (const googleTasks of [true, false]) {
       expect(messages({ reason: 'Due', googleTasks })).toEqual([]);
     }
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // put Google's library in the Android app.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.reminders, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "reminders": "Shows what is due today" } to',
+    );
+    expect(onIos).not.toContain('googleTasks');
+    expect(messages('Due', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says what Android needs beside the reason to read the photos, until the app decides', () => {

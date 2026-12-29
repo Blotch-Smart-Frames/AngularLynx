@@ -133,12 +133,15 @@ const PHOTOS_EFFECT =
 
 const PHOTOS_ANDROID_EFFECT = `${PHOTOS_EFFECT}. Google Play reviews an app that reads the photos, so "android": false leaves them out of the Android app, without this message`;
 
+/** `permissions.reminders` as iOS needs it: the reason alone. */
+const REMINDERS_ON_IOS = permission('reminders', 'Shows what is due today');
+
 /**
  * `permissions.reminders`, with the `googleTasks` that Android needs beside
  * a reason.
  */
 const REMINDERS: Setting = {
-  ...permission('reminders', ''),
+  ...REMINDERS_ON_IOS,
   add: '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }',
 };
 
@@ -156,6 +159,9 @@ const GOOGLE_TASKS: Setting = {
     return isRecord(reminders) && reminders['googleTasks'] !== undefined;
   },
 };
+
+const REMINDERS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
 
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
@@ -205,7 +211,8 @@ type Rule = {
   /**
    * What to add, and the effect, when only the iOS app is affected and needs
    * less than Android does. An iOS build that said to add Android's part too
-   * would have the app ask for a permission there that Google Play reviews.
+   * would have the Android app ask for a permission that Google Play reviews,
+   * or carry a library of Google's.
    */
   readonly iosAlone?: { readonly add: string; readonly effect: string };
 };
@@ -413,15 +420,14 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   {
     service: 'LynxReminders',
     needs: [REMINDERS],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    effect: REMINDERS_EFFECT,
+    iosAlone: { add: REMINDERS_ON_IOS.add, effect: REMINDERS_EFFECT },
   },
   {
     service: 'LynxReminders',
     needs: [GOOGLE_TASKS],
     platforms: ['android'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable, which "googleTasks": false says is meant',
+    effect: `${REMINDERS_EFFECT}, which "googleTasks": false says is meant`,
   },
   {
     service: 'LynxSecureStorage',

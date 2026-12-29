@@ -221,10 +221,10 @@ const byDue = (a: Reminder, b: Reminder): number => {
  *   sees it. Google says less about a task than Apple about a reminder: see
  *   {@link Reminder} and {@link ReminderList}.
  *
- * Everywhere else its {@link permission} is `unsupported` and every call
- * rejects with `unavailable`. The testing library's `setReminders()`,
- * `setReminderLists()`, `setRemindersPermission()` and `setRemindersError()`
- * steer it in specs.
+ * Everywhere else its {@link permission} is `unsupported`, and
+ * {@link lists} and {@link reminders} reject with `unavailable`. The testing
+ * library's `setReminders()`, `setReminderLists()`, `setRemindersPermission()`
+ * and `setRemindersError()` steer it in specs.
  *
  * Neither phone tells an app that isn't running about a change. Read again
  * when the app comes back to the foreground (`LynxAppState.active()`).

@@ -1281,6 +1281,21 @@ describe('iosGenerator', () => {
     }
   });
 
+  // Neither shows in a build: without the first the button is dead to a touch,
+  // and without the second one the app has turned off still opens the wallet.
+  it("sends the wallet button's tap from the button itself, once, and only where Lynx would", () => {
+    const swift = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/AddToWalletButton.swift'),
+      'utf8',
+    );
+    expect(swift.match(/\.addAction\(.*/g)).toEqual([
+      '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
+    ]);
+    expect(swift).toMatch(
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(at: middle\), /s,
+    );
+  });
+
   it('keeps the calendar module only in an app with calendar', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });

@@ -12,8 +12,10 @@ import {
  *
  * "Passes" shows what canAdd() found. It's `no` without the native module as
  * well as on an emulator without Google Wallet, so "module" shows whether the
- * module itself answers: `here`, or `missing`. "Taps" counts what the button
- * sent, which must be one for one press.
+ * module itself answers: `here`, or `missing`. "Taps" counts what the buttons
+ * sent: one for each press of the first, and none for the second, which
+ * `user-interaction-enabled` turns off. Apple's button doesn't know of that,
+ * and hears the touch.
  *
  * Each press offers something that isn't a pass, and "Pass" shows how that
  * ended: `unavailable` where canAdd() is false, and `invalid` elsewhere. On
@@ -41,7 +43,9 @@ import {
         (bindtap)="offer()"
       />
       <add-to-wallet-button
+        [user-interaction-enabled]="false"
         style="margin-top: 32px; width: 240px; height: 48px;"
+        (bindtap)="offer()"
       />
     </view>
   `,

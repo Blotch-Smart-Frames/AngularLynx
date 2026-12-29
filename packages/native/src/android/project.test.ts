@@ -1578,6 +1578,20 @@ describe('androidGenerator', () => {
     expect(read(activity)).toContain('// angular-lynx:canvas');
   });
 
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would open the wallet.
+  it("sends the wallet button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
   // WalletButtonFrame asks for some languages by the wrong codes this version
   // files its pictures under. A later one has them right (Google's repository
   // does), and the wrong codes would then show the button in English.

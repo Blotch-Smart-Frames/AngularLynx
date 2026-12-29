@@ -36,6 +36,7 @@ import com.lynx.react.bridge.Dynamic
 import com.lynx.react.bridge.ReadableType
 import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
+import com.lynx.tasm.behavior.ui.LynxBaseUI
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.event.LynxTouchEvent
 import java.util.Locale
@@ -72,6 +73,7 @@ class AddToWalletButtonUI(context: LynxContext) : LynxUI<WalletButtonFrame>(cont
      * views do for TalkBack.
      */
     private fun sendTap() {
+        if (!takesTouches()) return
         val inWindow = IntArray(2).also(view::getLocationInWindow)
         val middle = LynxTouchEvent.Point(view.width / 2f, view.height / 2f)
         val onPage = LynxTouchEvent.Point(inWindow[0] + middle.x, inWindow[1] + middle.y)
@@ -79,6 +81,19 @@ class AddToWalletButtonUI(context: LynxContext) : LynxUI<WalletButtonFrame>(cont
             LynxTouchEvent(sign, LynxTouchEvent.EVENT_TAP, onPage, onPage, middle),
         )
     }
+
+    /**
+     * Whether Lynx would give the element a touch: neither it nor an element
+     * around it has `user-interaction-enabled` off. Only Lynx knows of that
+     * attribute, so TalkBack and a keyboard press Google's button all the same.
+     *
+     * What's shown apart from the page gets its touches without asking the
+     * elements around it, and `<overlay>` always says that it takes none.
+     */
+    private fun takesTouches(): Boolean =
+        generateSequence<LynxBaseUI>(this) { it.parentBaseUI }
+            .takeWhile { !it.isOverlay && (it as? HostElementUI)?.isShowingChildrenElsewhere != true }
+            .all { it.isUserInteractionEnabled }
 
     companion object {
         /** Registers the element under `add-to-wallet-button`, which Lynx's core doesn't have. */

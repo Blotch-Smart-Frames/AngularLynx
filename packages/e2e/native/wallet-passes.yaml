@@ -5,7 +5,12 @@
 # "module here" proves the shell registered the module and that it answers,
 # since without it the line says "module missing". The flow finds the button by
 # the name the company gave it, so the shell registered the real one (the
-# runtime draws none of its own), and one press must send the app one tap.
+# runtime draws none of its own).
+#
+# One press must send the app one tap. On Android it's Lynx's own. Apple's
+# button keeps a touch to itself, so there the element sends it
+# (AddToWalletButton.swift). The second button is turned off, and is pressed
+# first: a tap from it would make two.
 #
 # What a press offers isn't a pass, and add() must say so without ending the
 # app. Where the phone has a wallet that's "invalid": PassKit's own answer on
@@ -30,11 +35,16 @@ appId: ${APP_ID}
 - takeScreenshot: wallet-passes
 - tapOn:
     text: 'Add to (Apple|Google) Wallet'
+    index: 1
+- tapOn:
+    text: 'Add to (Apple|Google) Wallet'
     index: 0
 - extendedWaitUntil:
     visible: 'Pass: (invalid|unavailable)'
     timeout: 30000
-- assertVisible: 'Taps: 1'
+- assertVisible:
+    text: 'Taps: 1'
+    label: 'One press sends one tap (0 means the app never hears a touch, 2 that it hears one twice, or the button that is off)'
 # The two answers agree: "invalid" with a wallet, "unavailable" without one.
 - extendedWaitUntil:
     visible: 'Passes: yes, module here|Passes: no, module here'

@@ -44,6 +44,24 @@ export type CalendarEvent = {
 };
 
 /**
+ * One of the person's calendars, such as "Work", as
+ * {@link LynxCalendar.calendars} reads it.
+ */
+export type PersonCalendar = {
+  /** The phone's id for the calendar, for {@link CalendarRange.calendars}. */
+  readonly id: string;
+  /** What the person, or the account, called it. */
+  readonly title: string;
+  /**
+   * The account it's kept in, such as "iCloud", which tells apart two
+   * calendars of the same name.
+   */
+  readonly account?: string;
+  /** The color its events have, in hex as CSS writes it: `#ff9500`. */
+  readonly color?: string;
+};
+
+/**
  * An event in the person's calendars, as {@link LynxCalendar.events} reads
  * it.
  */
@@ -53,6 +71,11 @@ export type SavedCalendarEvent = CalendarEvent & {
    * resolves with. Each occurrence of a repeating event has its event's id.
    */
   readonly id: string;
+  /**
+   * The {@link PersonCalendar.id} of the calendar it's in. Left out where
+   * the app's native code is from before it sent one.
+   */
+  readonly calendarId?: string;
 };
 
 /**
@@ -92,6 +115,12 @@ export type CalendarRange = {
   readonly start: Date;
   /** Its end: events that start before it are read. Not before `start`. */
   readonly end: Date;
+  /**
+   * The calendars to read, by {@link PersonCalendar.id}. All of them when
+   * it's left out, and none for an empty list. One the person has removed is
+   * skipped.
+   */
+  readonly calendars?: readonly string[];
 };
 
 /**
@@ -140,6 +169,7 @@ type Answer = {
   readonly result?: string;
   readonly permission?: string;
   readonly events?: unknown;
+  readonly calendars?: unknown;
   readonly id?: unknown;
   readonly error?: string;
   readonly message?: string;
@@ -154,6 +184,15 @@ type NativeEvent = {
   readonly allDay?: unknown;
   readonly location?: unknown;
   readonly notes?: unknown;
+  readonly calendarId?: unknown;
+};
+
+/** A calendar as the native module reads it. */
+type NativeCalendar = {
+  readonly id?: unknown;
+  readonly title?: unknown;
+  readonly account?: unknown;
+  readonly color?: unknown;
 };
 
 const PERMISSIONS: ReadonlySet<string> = new Set<CalendarPermission>([
@@ -245,6 +284,23 @@ const fromNative = (event: NativeEvent): SavedCalendarEvent | undefined => {
       event.location !== '' && { location: event.location }),
     ...(typeof event.notes === 'string' &&
       event.notes !== '' && { notes: event.notes }),
+    ...(typeof event.calendarId === 'string' && {
+      calendarId: event.calendarId,
+    }),
+  };
+};
+
+/**
+ * A calendar the shells read, or undefined for one without an id.
+ */
+const toCalendar = (calendar: NativeCalendar): PersonCalendar | undefined => {
+  if (typeof calendar.id !== 'string') return undefined;
+  return {
+    id: calendar.id,
+    title: typeof calendar.title === 'string' ? calendar.title : '',
+    ...(typeof calendar.account === 'string' &&
+      calendar.account !== '' && { account: calendar.account }),
+    ...(typeof calendar.color === 'string' && { color: calendar.color }),
   };
 };
 
@@ -690,11 +746,32 @@ export class LynxCalendar {
   }
 
   /**
+   * Reads the person's calendars, for them to choose from: all of them on
+   * iOS, and on Android those the calendar app shows, as {@link events}
+   * reads. Asks the person for `full` access first if the app doesn't have
+   * it.
+   *
+   * Rejects with a {@link CalendarError}, as {@link events} does.
+   */
+  async calendars(): Promise<readonly PersonCalendar[]> {
+    const answer = await this.#ask('calendars', []);
+    if (answer === NO_MODULE) {
+      throw new CalendarError('unavailable', ACCESS_MESSAGES.unavailable);
+    }
+    return Array.isArray(answer.calendars)
+      ? (answer.calendars as NativeCalendar[])
+          .map(toCalendar)
+          .filter((calendar) => calendar !== undefined)
+      : [];
+  }
+
+  /**
    * Reads the person's events between `range.start` and `range.end`: each
    * that overlaps it, every occurrence of a repeating one, sorted by start.
-   * From all their calendars on iOS, and on Android from those the calendar
-   * app shows (a calendar the person hid there is left out). Asks the person for `full` access first if
-   * the app doesn't have it.
+   * From the calendars `range.calendars` names, or else from all of them on
+   * iOS, and on Android from those the calendar app shows (a calendar the
+   * person hid there is left out either way). Asks the person for `full`
+   * access first if the app doesn't have it.
    *
    * Rejects with a {@link CalendarError}: `permission-denied` when the
    * person refuses, or allows only `writeOnly`; `unavailable` where the host
@@ -706,8 +783,13 @@ export class LynxCalendar {
    */
   async events(range: CalendarRange): Promise<readonly SavedCalendarEvent[]> {
     validateRange(range);
+    const wanted = range.calendars && new Set(range.calendars);
     const answer = await this.#ask('events', [
-      { start: range.start.getTime(), end: range.end.getTime() },
+      {
+        start: range.start.getTime(),
+        end: range.end.getTime(),
+        ...(wanted && { calendars: [...wanted] }),
+      },
     ]);
     if (answer === NO_MODULE) {
       throw new CalendarError('unavailable', ACCESS_MESSAGES.unavailable);
@@ -716,6 +798,10 @@ export class LynxCalendar {
       ? (answer.events as NativeEvent[])
           .map(fromNative)
           .filter((event) => event !== undefined)
+          // The native code has done this already, unless it's from before it
+          // could: it then reads every calendar, and an event from one the
+          // person left out must not reach the app.
+          .filter((event) => !wanted || wanted.has(event.calendarId ?? ''))
       : [];
     return events.sort((a, b) => a.start.getTime() - b.start.getTime());
   }

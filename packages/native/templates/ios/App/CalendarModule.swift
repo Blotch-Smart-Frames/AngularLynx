@@ -58,6 +58,7 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     methods["saveEvent"] = NSStringFromSelector(#selector(saveEvent(_:callback:)))
     // /angular-lynx:calendar-access
     // angular-lynx:calendar-full
+    methods["calendars"] = NSStringFromSelector(#selector(calendars(_:)))
     methods["events"] = NSStringFromSelector(#selector(events(_:callback:)))
     // /angular-lynx:calendar-full
     return methods
@@ -407,8 +408,58 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     }
   }
 
-  /// Reads the events between `{ start, end }`, asking for full access first
-  /// if the app doesn't have it.
+  /// Runs `read` on the queue once the app has full access, asking for it
+  /// first if it needs to, or calls back with the person's refusal.
+  private func withFullAccess(
+    _ callback: @escaping LynxCallbackBlock, _ read: @escaping () -> Void
+  ) {
+    queue.async {
+      self.askFull {
+        guard Self.status() == "full" else {
+          callback([
+            "error": "permission-denied",
+            "message": "The person didn't allow the app to read their calendar.",
+          ])
+          return
+        }
+        read()
+      }
+    }
+  }
+
+  /// Answers `{ permission, calendars }`, each `{ id, title, account?,
+  /// color? }`.
+  @objc func calendars(_ callback: @escaping LynxCallbackBlock) {
+    withFullAccess(callback) {
+      let calendars = self.store.calendars(for: .event).map { calendar -> [String: Any] in
+        var answer: [String: Any] = ["id": calendar.calendarIdentifier, "title": calendar.title]
+        // The source is nil for a calendar whose account is being removed.
+        if let account = calendar.source?.title, !account.isEmpty { answer["account"] = account }
+        if let color = calendar.cgColor.flatMap(Self.hex) { answer["color"] = color }
+        return answer
+      }
+      callback(["permission": Self.status(), "calendars": calendars])
+    }
+  }
+
+  /// `color` as `#rrggbb`, in sRGB, as CSS reads it, or nil for one that
+  /// can't be, such as a pattern. RemindersModule has its own copy: the
+  /// generator can leave either file out.
+  private static func hex(_ color: CGColor) -> String? {
+    var red: CGFloat = 0
+    var green: CGFloat = 0
+    var blue: CGFloat = 0
+    guard UIColor(cgColor: color).getRed(&red, green: &green, blue: &blue, alpha: nil) else {
+      return nil
+    }
+    // A Display P3 color can fall outside sRGB's 0 to 1.
+    let parts = [red, green, blue].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+    return String(format: "#%02x%02x%02x", parts[0], parts[1], parts[2])
+  }
+
+  /// Reads the events between `{ start, end, calendars? }`, asking for full
+  /// access first if the app doesn't have it. `calendars` holds the ids of
+  /// the ones to read.
   @objc func events(_ range: [String: Any], callback: @escaping LynxCallbackBlock) {
     guard
       let start = (range["start"] as? NSNumber)?.doubleValue,
@@ -417,26 +468,28 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
       callback(["error": "failed", "message": "The range needs a start and an end."])
       return
     }
-    queue.async {
-      self.askFull {
-        let permission = Self.status()
-        guard permission == "full" else {
-          callback([
-            "error": "permission-denied",
-            "message": "The person didn't allow the app to read their calendar.",
-          ])
-          return
-        }
-        callback(["permission": permission, "events": self.read(from: start, to: end)])
+    let wanted = (range["calendars"] as? [String]).map(Set.init)
+    withFullAccess(callback) {
+      let chosen = wanted.map { wanted in
+        self.store.calendars(for: .event).filter { wanted.contains($0.calendarIdentifier) }
       }
+      // EventKit can take an empty array of calendars as every calendar, and
+      // here it means none: the person chose none, or removed the ones they
+      // chose.
+      let events =
+        chosen?.isEmpty == true ? [] : self.read(from: start, to: end, in: chosen)
+      callback(["permission": Self.status(), "events": events])
     }
   }
 
   /// Every event between `start` and `end` (milliseconds), each occurrence
-  /// of a repeating one, from every calendar. EventKit matches only four
+  /// of a repeating one, from `calendars`, or from every calendar when it's
+  /// nil. EventKit matches only four
   /// years at a time, so a longer range is read in four-year parts; an
   /// event across a part's end is found in both and kept once.
-  private func read(from start: Double, to end: Double) -> [[String: Any]] {
+  private func read(
+    from start: Double, to end: Double, in calendars: [EKCalendar]?
+  ) -> [[String: Any]] {
     let span = 4.0 * 365 * 24 * 60 * 60
     var from = Date(timeIntervalSince1970: start / 1000)
     let until = Date(timeIntervalSince1970: end / 1000)
@@ -444,7 +497,7 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     var found: [[String: Any]] = []
     repeat {
       let to = min(from.addingTimeInterval(span), until)
-      let predicate = store.predicateForEvents(withStart: from, end: to, calendars: nil)
+      let predicate = store.predicateForEvents(withStart: from, end: to, calendars: calendars)
       for event in store.events(matching: predicate) {
         let id = event.eventIdentifier ?? ""
         guard seen.insert("\(id) \(event.startDate.timeIntervalSince1970)").inserted else {
@@ -459,6 +512,7 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
         ]
         if let location = event.location, !location.isEmpty { answer["location"] = location }
         if let notes = event.notes, !notes.isEmpty { answer["notes"] = notes }
+        if let calendar = event.calendar { answer["calendarId"] = calendar.calendarIdentifier }
         found.append(answer)
       }
       from = to

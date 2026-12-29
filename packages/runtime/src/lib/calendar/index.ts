@@ -5,6 +5,7 @@ export type {
   CalendarEvent,
   CalendarPermission,
   CalendarRange,
+  PersonCalendar,
   CalendarSheetResult,
   SavedCalendarEvent,
 } from './calendar';

@@ -25,6 +25,7 @@ import {
   screen,
   setCalendarEvents,
   setCalendarPermission,
+  setCalendars,
   waitForUpdate,
 } from './index.js';
 
@@ -175,6 +176,8 @@ describe('LynxCalendar under the testing library', () => {
     <view (bindtap)="ask('full')"><text>Allow reading</text></view>
     <view (bindtap)="read()"><text>Read the day</text></view>
     <view (bindtap)="save()"><text>Save the ticket</text></view>
+    <view (bindtap)="list()"><text>List the calendars</text></view>
+    <view (bindtap)="read(['work'])"><text>Read work</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -186,11 +189,23 @@ class DayPlanner {
     this.status.set(`Asked: ${await this.calendar.requestPermission(access)}`);
   }
 
-  async read(): Promise<void> {
+  async list(): Promise<void> {
+    try {
+      const calendars = await this.calendar.calendars();
+      this.status.set(
+        `Calendars: ${calendars.map(({ id, title, color }) => `${id} ${title} ${color ?? 'none'}`).join(', ')}`,
+      );
+    } catch (error) {
+      this.status.set(`Error: ${(error as CalendarError).code}`);
+    }
+  }
+
+  async read(calendars?: readonly string[]): Promise<void> {
     try {
       const events = await this.calendar.events({
         start: new Date(2026, 11, 24),
         end: new Date(2026, 11, 25),
+        ...(calendars && { calendars }),
       });
       this.status.set(
         `Events: ${events.map((event) => `${event.id} ${event.title}`).join(', ')}`,
@@ -263,6 +278,65 @@ describe("LynxCalendar's calendar access under the testing library", () => {
       screen.getByText('Events: eve Eve, event-1 Dentist'),
     ).toBeInTheDocument();
     expect(screen.getByText('Permission: full')).toBeInTheDocument();
+  });
+
+  it('lists the calendars, and reads only the ones named', async () => {
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('List the calendars'));
+    await settle();
+    expect(
+      screen.getByText('Calendars: calendar-1 Calendar none'),
+    ).toBeInTheDocument();
+
+    setCalendars([
+      { title: 'Home', color: '#ff9500' },
+      { id: 'work', title: 'Work' },
+    ]);
+    const day = {
+      start: new Date(2026, 11, 24, 9),
+      end: new Date(2026, 11, 24, 10),
+    };
+    setCalendarEvents([
+      // Without a calendar, it's in the first.
+      { title: 'Dentist', ...day },
+      { title: 'Standup', ...day, calendarId: 'work' },
+    ]);
+    fireEvent.tap(screen.getByText('List the calendars'));
+    await settle();
+    expect(
+      screen.getByText('Calendars: calendar-1 Home #ff9500, work Work none'),
+    ).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Read work'));
+    await settle();
+    expect(screen.getByText('Events: event-2 Standup')).toBeInTheDocument();
+  });
+
+  it('keeps events of a person without calendars out of a read that names one', async () => {
+    setCalendars([]);
+    setCalendarEvents([
+      {
+        title: 'Dentist',
+        start: new Date(2026, 11, 24, 9),
+        end: new Date(2026, 11, 24, 10),
+      },
+    ]);
+    await render(DayPlanner);
+    fireEvent.tap(screen.getByText('Read work'));
+    await settle();
+    expect(screen.getByText('Events:')).toBeInTheDocument();
+  });
+
+  it('refuses the calendars where it refuses the events', async () => {
+    await render(DayPlanner);
+    for (const [permission, code] of [
+      ['denied', 'permission-denied'],
+      ['unsupported', 'unavailable'],
+    ] as const) {
+      setCalendarPermission(permission);
+      fireEvent.tap(screen.getByText('List the calendars'));
+      await settle();
+      expect(screen.getByText(`Error: ${code}`)).toBeInTheDocument();
+    }
   });
 
   it('finds an all-day event on any part of its days, as the shells do', async () => {

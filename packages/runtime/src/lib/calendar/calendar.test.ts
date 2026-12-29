@@ -242,6 +242,9 @@ const stubAccess = (answers: Record<string, unknown> = {}) => {
     requestPermission: vi.fn(
       answer('requestPermission', { permission: 'full' }),
     ),
+    calendars: vi.fn(
+      answer('calendars', { permission: 'full', calendars: [] }),
+    ),
     events: vi.fn(answer('events', { permission: 'full', events: [] })),
     saveEvent: vi.fn(answer('saveEvent', { permission: 'full', id: 'e1' })),
   };
@@ -364,6 +367,43 @@ describe('LynxCalendar.requestPermission', () => {
   });
 });
 
+describe('LynxCalendar.calendars', () => {
+  it('resolves with the calendars, leaving out what one lacks', async () => {
+    stubAccess({
+      calendars: {
+        permission: 'full',
+        calendars: [
+          { id: 'home', title: 'Home', account: 'iCloud', color: '#ff9500' },
+          { id: 'work', account: '' },
+          { title: 'no id' },
+        ],
+      },
+    });
+    const calendar = createCalendar();
+    await expect(calendar.calendars()).resolves.toEqual([
+      { id: 'home', title: 'Home', account: 'iCloud', color: '#ff9500' },
+      { id: 'work', title: '' },
+    ]);
+    expect(calendar.permission()).toBe('full');
+  });
+
+  it('resolves with none when the module sends no list', async () => {
+    stubAccess({ calendars: { permission: 'full' } });
+    await expect(createCalendar().calendars()).resolves.toEqual([]);
+  });
+
+  it('rejects when the person refuses, and where the host has no module', async () => {
+    stubAccess({ calendars: { error: 'permission-denied' } });
+    expect((await rejection(createCalendar().calendars())).code).toBe(
+      'permission-denied',
+    );
+    vi.stubGlobal('NativeModules', {});
+    expect((await rejection(createCalendar().calendars())).code).toBe(
+      'unavailable',
+    );
+  });
+});
+
 describe('LynxCalendar.events', () => {
   const range = {
     start: new Date(Date.UTC(2026, 11, 24)),
@@ -420,6 +460,42 @@ describe('LynxCalendar.events', () => {
       end: range.end.getTime(),
     });
     expect(calendar.permission()).toBe('full');
+  });
+
+  it('reads only the calendars it names, even from native code that reads them all', async () => {
+    const at = {
+      start: Date.UTC(2026, 11, 24, 9),
+      end: Date.UTC(2026, 11, 24, 10),
+    };
+    const module = stubAccess({
+      events: {
+        permission: 'full',
+        events: [
+          { id: 'a', title: 'Dentist', ...at, calendarId: 'home' },
+          { id: 'b', title: 'Standup', ...at, calendarId: 'work' },
+          // Native code from before events had their calendar.
+          { id: 'c', title: 'Unknown', ...at },
+        ],
+      },
+    });
+    const calendar = createCalendar();
+    const found = await calendar.events({
+      ...range,
+      calendars: ['home', 'home', 'gone'],
+    });
+    expect(found.map(({ id, calendarId }) => [id, calendarId])).toEqual([
+      ['a', 'home'],
+    ]);
+    expect(module.events.mock.calls[0]![0]).toEqual({
+      start: range.start.getTime(),
+      end: range.end.getTime(),
+      calendars: ['home', 'gone'],
+    });
+    await expect(calendar.events({ ...range, calendars: [] })).resolves.toEqual(
+      [],
+    );
+    // Without a list, every event is read.
+    await expect(calendar.events(range)).resolves.toHaveLength(3);
   });
 
   it('resolves with none when the module sends no list', async () => {

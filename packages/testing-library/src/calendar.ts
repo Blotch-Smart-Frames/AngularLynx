@@ -39,8 +39,20 @@ export type FakeCalendarPermission =
   | 'unsupported';
 
 /**
+ * One of the person's calendars, for {@link setCalendars}. Without an `id`,
+ * it gets one, `calendar-1` for the first and so on.
+ */
+export type FakeCalendar = {
+  readonly id?: string;
+  readonly title: string;
+  readonly account?: string;
+  readonly color?: string;
+};
+
+/**
  * An event in the person's calendar, for {@link setCalendarEvents}. Without
- * an `id`, it gets one, `event-1` for the first and so on.
+ * an `id`, it gets one, `event-1` for the first and so on, and without a
+ * `calendarId`, it's in the first calendar.
  */
 export type FakeCalendarEvent = {
   readonly id?: string;
@@ -50,7 +62,16 @@ export type FakeCalendarEvent = {
   readonly allDay?: boolean;
   readonly location?: string;
   readonly notes?: string;
+  readonly calendarId?: string;
 };
+
+/** An event the calendar holds, with the calendar a spec put it in, if any. */
+type HeldEvent = FakeSavedCalendarEvent & { readonly calendarId?: string };
+
+/** The calendar a phone has before a spec sets others. */
+const DEFAULT_CALENDARS: FakeCalendarModule['calendarList'] = [
+  { id: 'calendar-1', title: 'Calendar' },
+];
 
 /**
  * An event the app saved with `LynxCalendar.saveEvent()`, with the id it
@@ -78,7 +99,9 @@ type FakeCalendarModule = {
   /** What the app may do with the calendars. */
   access: FakeCalendarPermission;
   /** The person's events, those the app saved included. */
-  calendar: FakeSavedCalendarEvent[];
+  calendar: HeldEvent[];
+  /** The person's calendars. */
+  calendarList: readonly (FakeCalendar & { readonly id: string })[];
   /** The events the app saved, in this test. */
   readonly saved: FakeSavedCalendarEvent[];
   /** The ids given so far, for the next `event-<n>`. */
@@ -89,8 +112,13 @@ type FakeCalendarModule = {
     options: { readonly access: 'full' | 'writeOnly' },
     done: Done,
   ): void;
+  calendars(done: Done): void;
   events(
-    range: { readonly start: number; readonly end: number },
+    range: {
+      readonly start: number;
+      readonly end: number;
+      readonly calendars?: readonly string[];
+    },
     done: Done,
   ): void;
   saveEvent(event: SentEvent, done: Done): void;
@@ -153,7 +181,7 @@ const nextId = (
 /**
  * An event as the shells send one they read, with its times in milliseconds.
  */
-const toSent = (event: FakeSavedCalendarEvent) => ({
+const toSent = (event: HeldEvent, calendarId: string | undefined) => ({
   id: event.id,
   title: event.title,
   start: event.start.getTime(),
@@ -161,6 +189,7 @@ const toSent = (event: FakeSavedCalendarEvent) => ({
   allDay: event.allDay,
   ...(event.location !== undefined && { location: event.location }),
   ...(event.notes !== undefined && { notes: event.notes }),
+  ...(calendarId !== undefined && { calendarId }),
 });
 
 /** The part of `@lynx-js/testing-environment`'s environment this uses. */
@@ -195,6 +224,7 @@ export const installCalendarModule = (threadGlobals: {
     open: undefined,
     access: 'undetermined',
     calendar: [],
+    calendarList: DEFAULT_CALENDARS,
     saved: [],
     ids: 0,
     addEvent(event, done) {
@@ -224,7 +254,13 @@ export const installCalendarModule = (threadGlobals: {
       if (this.access !== 'unsupported') allow(this, access);
       done({ permission: this.access });
     },
-    events({ start, end }, done) {
+    calendars(done) {
+      if (this.access === 'unsupported') return done(UNSUPPORTED);
+      allow(this, 'full');
+      if (this.access !== 'full') return done(DENIED);
+      done({ permission: this.access, calendars: this.calendarList });
+    },
+    events({ start, end, calendars }, done) {
       if (this.access === 'unsupported') return done(UNSUPPORTED);
       allow(this, 'full');
       if (this.access !== 'full') return done(DENIED);
@@ -235,7 +271,12 @@ export const installCalendarModule = (threadGlobals: {
             const [from, to] = covered(event);
             return to > start && from < end;
           })
-          .map(toSent),
+          .map((event) =>
+            toSent(event, event.calendarId ?? this.calendarList[0]?.id),
+          )
+          .filter(
+            (event) => !calendars || calendars.includes(event.calendarId ?? ''),
+          ),
       });
     },
     saveEvent(event, done) {
@@ -386,12 +427,37 @@ export const setCalendarPermission = (
 };
 
 /**
+ * Gives the person `calendars`, in place of the ones they had, for
+ * `LynxCalendar.calendars()`. Each test starts with one, "Calendar", whose id
+ * is `calendar-1`. One without an `id` gets one, `calendar-1` for the first
+ * and so on.
+ *
+ * @example
+ * ```ts
+ * setCalendars([
+ *   { id: 'home', title: 'Home', color: '#ff9500' },
+ *   { id: 'work', title: 'Work' },
+ * ]);
+ * setCalendarEvents([{ title: 'Standup', start, end, calendarId: 'work' }]);
+ * ```
+ */
+export const setCalendars = (calendars: readonly FakeCalendar[]): void => {
+  fakeModule('setCalendars').module.calendarList = calendars.map(
+    (calendar, index) => ({
+      ...calendar,
+      id: calendar.id ?? `calendar-${index + 1}`,
+    }),
+  );
+};
+
+/**
  * Fills the person's calendar with `events`, in place of what it held:
  * `LynxCalendar.events()` reads those that overlap its range. Each test
  * starts with none. An event without an `id` gets one, `event-1` for the
  * first and so on, skipping any id another event has, which `events()`
- * resolves with. An all-day event covers its days, as on a phone: a read of
- * any part of one of them finds it.
+ * resolves with. One without a `calendarId` is in the first of
+ * {@link setCalendars}. An all-day event covers its days, as on a phone: a
+ * read of any part of one of them finds it.
  *
  * @example
  * ```ts
@@ -427,6 +493,7 @@ export const setCalendarEvents = (
     allDay: event.allDay ?? false,
     ...(event.location !== undefined && { location: event.location }),
     ...(event.notes !== undefined && { notes: event.notes }),
+    ...(event.calendarId !== undefined && { calendarId: event.calendarId }),
   }));
 };
 

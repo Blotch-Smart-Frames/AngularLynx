@@ -66,9 +66,13 @@ type Done = (answer: Record<string, unknown>) => void;
 
 type Range = { readonly start: number; readonly end: number };
 
+type DataOptions = { readonly data: readonly string[] };
+
 type FakeHealthModule = {
-  /** Whether the person has been asked. */
+  /** What the spec set, for all the data. */
   access: FakeHealthPermission;
+  /** The data the app has asked about, or read, since. */
+  readonly asked: Set<string>;
   /** Whether the phone is locked, so nothing can be read. */
   locked: boolean;
   /** The readings of each metric. */
@@ -79,8 +83,8 @@ type FakeHealthModule = {
   rings: readonly FakeActivityRings[];
   /** The person's workouts. */
   workoutList: readonly FakeWorkout[];
-  permission(options: unknown, done: Done): void;
-  requestPermission(options: unknown, done: Done): void;
+  permission(options: DataOptions, done: Done): void;
+  requestPermission(options: DataOptions, done: Done): void;
   readings(options: Range & { readonly metric: string }, done: Done): void;
   sleep(range: Range, done: Done): void;
   activityRings(range: Range, done: Done): void;
@@ -88,10 +92,26 @@ type FakeHealthModule = {
 };
 
 /**
- * Answers `done` with why nothing can be read, or returns true when it can.
+ * The permission for all of `data`, which iOS keeps for each kind by itself:
+ * `asked` once the person has been asked about every one of them.
+ */
+const permissionFor = (
+  { access, asked }: FakeHealthModule,
+  data: readonly string[],
+): FakeHealthPermission =>
+  access === 'undetermined' && data.every((name) => asked.has(name))
+    ? 'asked'
+    : access;
+
+/**
+ * Answers `done` with why `data` can't be read, or returns true when it can.
  * The person answers an app that asks, as the fake's sheet does.
  */
-const readable = (module: FakeHealthModule, done: Done): boolean => {
+const readable = (
+  module: FakeHealthModule,
+  data: string,
+  done: Done,
+): boolean => {
   if (module.access === 'unsupported') {
     done({
       error: 'unavailable',
@@ -100,7 +120,7 @@ const readable = (module: FakeHealthModule, done: Done): boolean => {
     });
     return false;
   }
-  module.access = 'asked';
+  module.asked.add(data);
   if (module.locked) {
     done({ error: 'locked', message: 'The fake phone is locked.' });
     return false;
@@ -141,29 +161,30 @@ export const installHealthModule = (threadGlobals: {
 }): void => {
   const module: FakeHealthModule = {
     access: 'undetermined',
+    asked: new Set(),
     locked: false,
     readingsOf: new Map(),
     stages: [],
     rings: [],
     workoutList: [],
-    permission(_options, done) {
-      done({ permission: this.access });
+    permission({ data }, done) {
+      done({ permission: permissionFor(this, data) });
     },
-    requestPermission(_options, done) {
-      if (this.access === 'undetermined') this.access = 'asked';
-      done({ permission: this.access });
+    requestPermission({ data }, done) {
+      for (const name of data) this.asked.add(name);
+      done({ permission: permissionFor(this, data) });
     },
     readings(options, done) {
-      if (!readable(this, done)) return;
+      if (!readable(this, options.metric, done)) return;
       const readings = this.readingsOf.get(options.metric) ?? [];
       done({ readings: within(readings, options) });
     },
     sleep(range, done) {
-      if (!readable(this, done)) return;
+      if (!readable(this, 'sleep', done)) return;
       done({ stages: within(this.stages, range) });
     },
     activityRings(range, done) {
-      if (!readable(this, done)) return;
+      if (!readable(this, 'activityRings', done)) return;
       // An empty range has no day in it, even one inside a day.
       if (range.start === range.end) {
         done({ rings: [] });
@@ -185,7 +206,7 @@ export const installHealthModule = (threadGlobals: {
       });
     },
     workouts(range, done) {
-      if (!readable(this, done)) return;
+      if (!readable(this, 'workouts', done)) return;
       done({ workouts: within(this.workoutList, range) });
     },
   };
@@ -212,10 +233,11 @@ const fakeModule = (name: string): FakeHealthModule => {
 };
 
 /**
- * Sets whether the person has been asked about their Health data, for
- * `LynxHealth.permission()`. Each test starts `undetermined`, and becomes
- * `asked` once the app asks or reads. `unsupported` is a host without Health
- * data, such as Android: the reads reject with `unavailable`.
+ * Sets whether the person has been asked about their Health data, all of it,
+ * for `LynxHealth.permission()`. Each test starts `undetermined`, and each
+ * kind of data becomes `asked` once the app asks about it or reads it, as on
+ * iOS. `unsupported` is a host without Health data, such as Android: the
+ * reads reject with `unavailable`.
  *
  * There's no `denied`, as iOS never says so: someone who refused looks like
  * someone without the data, which is how each test starts.
@@ -229,7 +251,9 @@ const fakeModule = (name: string): FakeHealthModule => {
  * ```
  */
 export const setHealthPermission = (permission: FakeHealthPermission): void => {
-  fakeModule('setHealthPermission').access = permission;
+  const module = fakeModule('setHealthPermission');
+  module.access = permission;
+  module.asked.clear();
 };
 
 /**

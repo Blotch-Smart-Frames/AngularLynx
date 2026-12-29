@@ -44,6 +44,8 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
     <view (bindtap)="load()"><text>Load</text></view>
     <view (bindtap)="loadEach()"><text>Load each</text></view>
     <view (click)="loadNoTime()"><text>Load no time</text></view>
+    <view (click)="askInTurn()"><text>Ask in turn</text></view>
+    <view (click)="check()"><text>Check</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -67,6 +69,23 @@ class Today {
     this.status.set(
       `Each: ${reads.map((read) => (read as PromiseRejectedResult).reason.code).join(', ')}`,
     );
+  }
+
+  async askInTurn(): Promise<void> {
+    const health = this.#health;
+    const steps = await health.requestPermission(['steps']);
+    const sleep = await health.permission(['sleep']);
+    const both = await health.permission(['steps', 'sleep']);
+    await health.sleep(DAY);
+    const after = await health.permission(['steps', 'sleep']);
+    this.status.set(
+      `steps ${steps}, sleep ${sleep}, both ${both}, both after a read ${after}`,
+    );
+  }
+
+  async check(): Promise<void> {
+    const both = await this.#health.permission(['steps', 'sleep']);
+    this.status.set(`both ${both}`);
   }
 
   async loadNoTime(): Promise<void> {
@@ -146,6 +165,25 @@ describe('LynxHealth under the testing library', () => {
         'steps 800+900, sleep core+rem, move 24:412/500, workouts running:3600+yoga:1200',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('keeps what the person was asked about apart for each kind of data', async () => {
+    await render(Today);
+    fireEvent.tap(screen.getByText('Ask in turn'));
+    await settle();
+    expect(
+      screen.getByText(
+        'steps asked, sleep undetermined, both undetermined, both after a read asked',
+      ),
+    ).toBeInTheDocument();
+    setHealthPermission('undetermined');
+    fireEvent.tap(screen.getByText('Check'));
+    await settle();
+    expect(screen.getByText('both undetermined')).toBeInTheDocument();
+    setHealthPermission('asked');
+    fireEvent.tap(screen.getByText('Check'));
+    await settle();
+    expect(screen.getByText('both asked')).toBeInTheDocument();
   });
 
   it('reads no rings for an empty range', async () => {

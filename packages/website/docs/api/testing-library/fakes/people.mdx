@@ -307,7 +307,7 @@ Gives the Health app these workouts, in place of the ones it had. Each has a `st
 function setHealthPermission(permission: FakeHealthPermission): void;
 ```
 
-Sets whether the person has been asked: `undetermined`, which each test starts with, `asked`, or `unsupported` for a host without Health data. There's no `denied`, as iOS never says so: someone who refused looks like someone without the data.
+Sets whether the person has been asked about all their Health data: `undetermined`, which each test starts with, `asked`, or `unsupported` for a host without Health data. From `undetermined`, each kind of data becomes `asked` once the app asks about it or reads it. There's no `denied`, as iOS never says so: someone who refused looks like someone without the data.
 
 ### `setHealthLocked()`
 

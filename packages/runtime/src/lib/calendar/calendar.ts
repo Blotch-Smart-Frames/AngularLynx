@@ -151,8 +151,8 @@ export type CalendarSheetResult = 'saved' | 'canceled' | 'unknown';
  * - `permission-denied`: the person refused the calendar access the call
  *   needs.
  * - `failed`: anything else, such as an editor or a permission prompt that's
- *   already open, or a phone with no calendar to save to. The message says
- *   why.
+ *   already open, a prompt that closed before the person answered, or a
+ *   phone with no calendar to save to. The message says why.
  */
 export type CalendarErrorCode = 'unavailable' | 'permission-denied' | 'failed';
 
@@ -747,7 +747,8 @@ export class LynxCalendar {
    * Lynx Explorer, the web preview, or an app with neither calendar
    * permission. Rejects with a {@link CalendarError}: `unavailable` for
    * `full` in an app with only `permissions.calendarWriteOnly`, which can't
-   * ask for it, and `failed` while Android shows another permission prompt.
+   * ask for it, and `failed` while Android shows another permission prompt,
+   * or when its prompt closed before the person answered: ask again.
    *
    * @throws TypeError - When `access` isn't a {@link CalendarAccess}.
    */

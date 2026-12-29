@@ -1,5 +1,7 @@
 package dev.angularlynx.shell
 
+import android.content.SharedPreferences
+
 /**
  * A module's own permission prompt, which every call that needs the
  * permission waits for: the first call shows Android's prompt for [names],
@@ -15,13 +17,19 @@ package dev.angularlynx.shell
  * prompt open while another call comes in, which the emulator can't.
  *
  * [ask] and [cancel] run on the module's thread, which [post] posts to, and
- * so does [settle]; the host is asked on the main thread, which [postMain]
+ * so does [answered]; the host is asked on the main thread, which [postMain]
  * posts to. A module that keeps its state on the main thread passes a
- * function that runs the work at once for both. [settle] turns how the
- * prompt ended into the module's answer, once per prompt, and every call
- * waiting gets that answer.
+ * function that runs the work at once for both.
+ *
+ * A prompt can also end without the person answering it: Android closes it,
+ * another module's is open, or there's no screen to show it on. They refused
+ * nothing then, so the calls waiting get an [Error] that says so, and
+ * [answered] doesn't run. It's the only place for a module to take a missing
+ * permission for a refusal: one that did so for a prompt nobody answered
+ * would tell the app to send the person to Settings, and might never ask
+ * them again.
  */
-class PermissionPrompt<A>(
+class PermissionPrompt(
     private val names: Array<String>,
     private val host: () -> PermissionHost?,
     private val post: (() -> Unit) -> Unit,
@@ -33,42 +41,30 @@ class PermissionPrompt<A>(
     // `busy`. The module's destroy() answers the calls waiting, with
     // [cancel].
     private val closed: () -> Boolean = { false },
-    private val settle: (Ended) -> A,
+    // The runtime's error code for another module's prompt being open:
+    // `busy`, for a service that has it.
+    private val busy: String = FAILED,
+    // Runs once the person has answered, once per prompt and before the
+    // calls waiting hear of it. What they answered is the permission, which
+    // the module checks.
+    private val answered: () -> Unit = {},
 ) {
-    /** How a prompt ended, for [settle]. */
-    sealed interface Ended {
-        /**
-         * Android's prompt closed with [results], whether each permission
-         * was granted. They're empty when Android closed it without the
-         * person answering (the activity going away mid-request), which
-         * refused nothing.
-         */
-        class Answered(val results: Map<String, Boolean>) : Ended
+    /**
+     * Why nobody answered the prompt, as a module answers its calls: [code]
+     * is one of the runtime's error codes for the module, which an app
+     * reads.
+     */
+    data class Error(val code: String, val message: String)
 
-        /**
-         * The module has no host to ask through (a project ejected before
-         * the prompt was lent to it), which is as good as refused.
-         */
-        object NoHost : Ended
-
-        /**
-         * Another module's prompt is open. That's only for now: the person
-         * refused nothing, so the answer mustn't say they did.
-         */
-        object Busy : Ended
-
-        /** The activity's launcher threw, as it does once the activity is going. */
-        object Closed : Ended
-    }
-
-    private val waiting = mutableListOf<(A) -> Unit>()
+    private val waiting = mutableListOf<(Error?) -> Unit>()
 
     /**
-     * Calls [done] with the module's answer once the prompt has ended:
-     * shows it if it isn't open already, and otherwise waits for the one
-     * that is. On the module's thread, which [done] is called on too.
+     * Calls [done] once the prompt has ended, with null when the person
+     * answered it, and otherwise with why they didn't: shows it if it isn't
+     * open already, and otherwise waits for the one that is. On the
+     * module's thread, which [done] is called on too.
      */
-    fun ask(done: (A) -> Unit) {
+    fun ask(done: (Error?) -> Unit) {
         waiting += done
         if (waiting.size > 1) return
         // Read here, as the modules always have, rather than on the main
@@ -76,27 +72,27 @@ class PermissionPrompt<A>(
         val host = host()
         postMain {
             if (closed()) return@postMain
+            if (host == null) return@postMain post { end(noScreen) }
             val asked = try {
-                host?.requestPermissions(names) { results -> post { end(Ended.Answered(results)) } } ?: false
+                host.requestPermissions(names) { results ->
+                    // Android answers for each permission it asked about,
+                    // and with none when the prompt closed first.
+                    post { end(if (results.isEmpty()) unanswered else null) }
+                }
             } catch (_: IllegalStateException) {
                 // The activity's launcher throws once the activity is going.
-                post { end(Ended.Closed) }
-                return@postMain
+                return@postMain post { end(pageClosed) }
             }
-            if (!asked) post { end(if (host == null) Ended.NoHost else Ended.Busy) }
+            if (!asked) post { end(Error(busy, "Another permission prompt is open: try again once it's answered.")) }
         }
     }
 
     /**
-     * Answers every call waiting with [answer], without [settle]: the
-     * module's destroy() tells them the page closed, as no answer the
-     * prompt gives will reach them now. On the module's thread.
+     * Answers every call waiting that the page closed, without [answered]:
+     * for the module's destroy(), as no answer the prompt gives will reach
+     * them now. On the module's thread.
      */
-    fun cancel(answer: A) {
-        val answering = waiting.toList()
-        waiting.clear()
-        answering.forEach { it(answer) }
-    }
+    fun cancel() = tell(pageClosed)
 
     /**
      * Whether Android would show its prompt again for any of [names], which
@@ -109,22 +105,59 @@ class PermissionPrompt<A>(
         return names.any { host.canAskAgain(it) }
     }
 
-    /**
-     * The error a module answers its calls with when the prompt ended
-     * without the person refusing anything: [code] is one of the runtime's
-     * error codes for the module, which an app reads. A module's mapping of
-     * [Ended] to one is a plain function of it, so the shell's unit tests
-     * (PermissionAnswersTest) can check it on the JVM, where the module
-     * itself, a LynxModule, can't be made.
-     */
-    data class Error(val code: String, val message: String)
+    private fun end(error: Error?) {
+        if (error == null) answered()
+        tell(error)
+    }
 
-    private fun end(ended: Ended) {
+    private fun tell(error: Error?) {
         // Cleared before anyone's told, so a call answered can ask again
         // straight away, which opens a new prompt.
-        val answering = waiting.toList()
+        val telling = waiting.toList()
         waiting.clear()
-        val answer = settle(ended)
-        answering.forEach { it(answer) }
+        telling.forEach { it(error) }
     }
+
+    internal companion object {
+        private const val FAILED = "failed"
+
+        private val unanswered = Error(FAILED, "The permission prompt closed before the person answered: try again.")
+
+        private val pageClosed = Error(FAILED, "The page closed before the person answered.")
+
+        /**
+         * For a module without a host: the app has no activity while Android
+         * runs it for a background refresh, and a project ejected before a
+         * module asked for permissions doesn't lend it one.
+         */
+        val noScreen = Error(
+            FAILED,
+            "There's no screen to show the permission prompt on: ask while the app is open. In an ejected project, MainActivity must register the module with its permissionHost.",
+        )
+    }
+}
+
+/**
+ * What a module keeps across launches about the person's answer to its
+ * prompt, as Android can't tell an app whether it ever asked for a
+ * permission it doesn't hold: that they refused, or that they answered.
+ *
+ * The shell once kept it under [earlierKey], and also for a prompt nobody
+ * answered, so what's there may be wrong. Android tells which: it would ask
+ * again ([canAskAgain]) only after a refusal, so the person did refuse. When
+ * it wouldn't, they either never answered or refused for good. The earlier
+ * value doesn't count then, and the module asks once more: the first are
+ * shown the prompt, and Android refuses for the second at once, without one,
+ * which [set] keeps.
+ */
+internal class SavedAnswer(
+    private val preferences: SharedPreferences,
+    private val key: String,
+    private val earlierKey: String,
+    private val canAskAgain: () -> Boolean,
+) {
+    fun get(): Boolean =
+        preferences.getBoolean(key, false) || (preferences.getBoolean(earlierKey, false) && canAskAgain())
+
+    fun set(value: Boolean) = preferences.edit().putBoolean(key, value).remove(earlierKey).apply()
 }

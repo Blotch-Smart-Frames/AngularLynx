@@ -103,8 +103,6 @@ class PedometerModule : LynxContextModule {
     // Whether the person refused when this module asked.
     private var refused = false
 
-    private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
     // UI thread before then isn't opened after (PermissionPrompt).
     @Volatile private var closed = false
@@ -117,18 +115,9 @@ class PedometerModule : LynxContextModule {
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { closed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                val allowed = granted()
-                refused = !allowed
-                if (allowed) Answer.GRANTED else Answer.DENIED
-            }
-            PermissionPrompt.Ended.Busy -> Answer.BUSY
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+        answered = { refused = !granted() },
+    )
 
     /**
      * A subscription's count: the counter's value it counts from, null until
@@ -205,7 +194,7 @@ class PedometerModule : LynxContextModule {
         history.close()
         // /angular-lynx:step-history
         handler.post {
-            prompt.cancel(Answer.CLOSED)
+            prompt.cancel()
             watches.clear()
             apply()
             thread.quitSafely()
@@ -221,13 +210,7 @@ class PedometerModule : LynxContextModule {
     @LynxMethod
     fun requestPermission(callback: Callback) {
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    else -> callback.invoke(permissionAnswer())
-                }
-            }
+            whenAnswered { error -> callback.invoke(error?.let(::failure) ?: permissionAnswer()) }
         }
     }
 
@@ -244,12 +227,11 @@ class PedometerModule : LynxContextModule {
         // Without a step counter there's nothing to ask the person for.
         if (counter == null) return callback.invoke(failure(UNAVAILABLE, NO_STEP_COUNTER))
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    Answer.DENIED -> callback.invoke(failure("permission-denied", refusal()))
-                    Answer.GRANTED -> {
+            whenAnswered { error ->
+                when {
+                    error != null -> callback.invoke(failure(error))
+                    !granted() -> callback.invoke(failure("permission-denied", refusal()))
+                    else -> {
                         // From the latest reading, when the counter's already
                         // running for another subscription; otherwise from
                         // the first one, which Android sends once it's
@@ -363,13 +345,12 @@ class PedometerModule : LynxContextModule {
     }
 
     /**
-     * Calls [done] with whether the app may count steps, asking the person
-     * first when it doesn't know: [Answer.BUSY] while another module's
-     * prompt is open, which says nothing about the permission, and
-     * [Answer.CLOSED] once the page has closed.
+     * Calls [done] once the app may count steps or the person has refused,
+     * asking them first without the permission, or with the error to answer
+     * with when nobody answered the prompt.
      */
-    private fun whenAnswered(done: (Answer) -> Unit) {
-        if (granted()) return done(Answer.GRANTED)
+    private fun whenAnswered(done: (PermissionPrompt.Error?) -> Unit) {
+        if (granted()) return done(null)
         prompt.ask(done)
     }
 
@@ -386,6 +367,8 @@ class PedometerModule : LynxContextModule {
         }
     }
 
+    private fun failure(error: PermissionPrompt.Error) = failure(error.code, error.message)
+
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
         putString("message", message)
@@ -399,7 +382,5 @@ class PedometerModule : LynxContextModule {
         private const val FAILED = "failed"
         private const val UNAVAILABLE = "unavailable"
         private const val NO_STEP_COUNTER = "This phone has no step counter."
-        private const val PAGE_CLOSED = "The page closed before the person answered."
-        private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
     }
 }

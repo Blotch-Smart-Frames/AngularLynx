@@ -271,7 +271,7 @@ dependencies {
     implementation("com.google.wallet.button:compose-wallet-button:0.1.0-beta01") {
         exclude(group = "androidx.compose.material")
     }
-    implementation("androidx.compose.foundation:foundation:1.12.1")
+    implementation("androidx.compose.foundation:foundation:1.13.1")
     // /angular-lynx:wallet-passes
     // Google's Play Games Services library, which GamesModule reports the
     // achievements and scores with. It signs the person in by itself as the

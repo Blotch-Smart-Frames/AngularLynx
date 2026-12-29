@@ -1,4 +1,5 @@
 import {
+  computed,
   DestroyRef,
   effect,
   inject,
@@ -354,9 +355,10 @@ const fits = (
  *
  * It needs angular.json's `syncedStorage`, on iOS a paid Apple team, and on
  * Android a Google Cloud project with the Google Drive API. Without the
- * option, and in Lynx Explorer, every call rejects with `unavailable`. The
- * web preview keeps the values in the page's `localStorage`, and an Android
- * phone without Google Play services on the phone. The testing library's
+ * option, and in Lynx Explorer, {@link requestPermission} resolves with
+ * `unsupported` and every other call rejects with `unavailable`. The web
+ * preview keeps the values in the page's `localStorage`, and an Android phone
+ * without Google Play services on the phone. The testing library's
  * `setSyncedValues()`, `setSyncedStoragePermission()`,
  * `setSyncedStorageError()` and `setSyncedStorageFull()` steer it in specs.
  *
@@ -396,7 +398,11 @@ export class LynxSyncedStorage {
     error: failure,
   });
   readonly #modules = inject(LynxNativeModule);
-  readonly #syncError = signal<SyncedStorageErrorCode | null>(null);
+  /**
+   * Why the last sync failed, also for a person who hasn't allowed it: it can
+   * fail before Google says whether they have.
+   */
+  readonly #lastError = signal<SyncedStorageErrorCode | null>(null);
   readonly #changes = new Subject<readonly string[]>();
   /** The calls so far. They run one after the other, in their order. */
   #last: Promise<unknown> = Promise.resolve();
@@ -417,8 +423,9 @@ export class LynxSyncedStorage {
    * before they lose the phone. Always `null` on iOS, which doesn't say, and
    * while {@link permission} isn't `granted`.
    */
-  readonly syncError: Signal<SyncedStorageErrorCode | null> =
-    this.#syncError.asReadonly();
+  readonly syncError: Signal<SyncedStorageErrorCode | null> = computed(() =>
+    this.permission() === 'granted' ? this.#lastError() : null,
+  );
 
   /**
    * Emits the keys another phone changed, once this one has the new values.
@@ -515,6 +522,11 @@ export class LynxSyncedStorage {
    * shows on iOS, where it resolves with `granted`.
    */
   requestPermission(): Promise<SyncedStoragePermission> {
+    // What failed before they allowed it says nothing of their values. It's
+    // cleared now and not once they answer, when the sync that follows may
+    // already have failed. Untracked, or an effect that calls this would ask
+    // again after a refusal.
+    if (untracked(this.permission) !== 'granted') this.#lastError.set(null);
     return this.#access.request();
   }
 
@@ -648,7 +660,7 @@ export class LynxSyncedStorage {
     if (typeof error === 'string') {
       const code = error === '' ? null : toErrorCode(error);
       // `permission` says those.
-      this.#syncError.set(
+      this.#lastError.set(
         code === 'permission-denied' || code === 'unavailable' ? null : code,
       );
     }

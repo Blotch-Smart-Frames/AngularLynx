@@ -141,6 +141,9 @@ npm ci
 jq -r '.packages | to_entries[] | select(.key | test("node_modules/(@angular|@angular-devkit|@schematics)/")) | "\(.key) \(.value.version)"' package-lock.json | grep -vE ' (X\.Y\.|0\.XXYY\.)'
 ```
 
+Empty the website's list of pages that need the next release too, as the `release` skill's step 4
+does.
+
 `set-version` finishes with `npm install --package-lock-only`, which resolves the moved ranges, so
 the lockfile moves to X.Y in the same step and `npm ci` installs it as written. The last command
 lists any Angular package the lockfile still holds at the old minor. Some other package pinning

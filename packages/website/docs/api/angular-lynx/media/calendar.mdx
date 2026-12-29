@@ -142,7 +142,7 @@ export class FreeSlots {
 ```
 
 - **Let the person choose which calendars to read,** such as home without work: list them with [`calendars()`](#calendars), then pass the ids they chose to [`events()`](#eventsrange).
-- **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: the phone won't ask again.
+- **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: the app doesn't ask again while it runs.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the calendar.
 - **`saveEvent()` always adds a new event,** in a calendar the app doesn't choose: [`saveEvent(event)`](#saveeventevent) says which on each platform. Keep the id it resolves with to find the event in `events()` later.
 
@@ -190,13 +190,13 @@ It throws a `TypeError` for an event without a title, with an invalid `Date`, or
 
 What the app may do with the person's calendars. It's read as `LynxCalendar` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile.
 
-| Value          | Meaning                                                                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `full`         | Read events and save new ones                                                                                                             |
-| `writeOnly`    | Save new events without reading any: iOS 17's write-only access, or on Android an app with only `permissions.calendarWriteOnly`           |
-| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                     |
-| `undetermined` | They haven't been asked. Android can't tell an app whether it asked before, so there it's `undetermined` until the app asks               |
-| `unsupported`  | The host can't read or save events: an app without a calendar permission, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview |
+| Value          | Meaning                                                                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `full`         | Read events and save new ones. An app with only `permissions.calendarWriteOnly` can have it on iOS 15 and 16, and still not read any: `calendars()` and `events()` reject with `unavailable` |
+| `writeOnly`    | Save new events without reading any: iOS 17's write-only access, or on Android an app with only `permissions.calendarWriteOnly`                                                              |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it, except that Android asks once more after the app restarts                                             |
+| `undetermined` | They haven't been asked. Android can't tell an app whether it asked before, so there it's `undetermined` until the app asks                                                                  |
+| `unsupported`  | The host can't read or save events: an app without a calendar permission, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview                                                    |
 
 ### `requestPermission(access)`
 
@@ -266,7 +266,7 @@ It throws a `TypeError` for an event `addEvent()` would refuse. It rejects with 
 
 ### `CalendarError`
 
-Every method rejects with it. Its `code` is:
+Every method rejects with it. Its `code`, a `CalendarErrorCode`, is:
 
 | Code                | When                                                                                                                                                                                                                                       |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

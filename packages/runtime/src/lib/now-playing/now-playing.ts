@@ -68,9 +68,10 @@ export type NowPlayingItem = {
  *   allowing it.
  * - `undetermined`: they haven't been asked.
  * - `unsupported`: the host can't read it: Lynx Explorer, the web preview, an
- *   app without angular.json's `permissions.nowPlaying`, or an Android phone
- *   that lets no app read it (in a work profile, or with little memory on
- *   Android 10 and earlier).
+ *   app without angular.json's `permissions.nowPlaying` (on iOS,
+ *   `permissions.appleMusic` is enough too), or an Android phone that lets no
+ *   app read it (in a work profile from Android 11, or with little memory
+ *   before it).
  */
 export type NowPlayingPermission =
   | 'granted'
@@ -103,7 +104,7 @@ export class NowPlayingError extends Error {
 
 const MESSAGES: Record<NowPlayingErrorCode, string> = {
   unavailable:
-    "This host can't say what's playing. Only the apps `ng build --platform` makes with angular.json's `permissions.nowPlaying` can.",
+    "This host can't say what's playing. Only the apps `ng build --platform` makes with angular.json's `permissions.nowPlaying` can, or on iOS with `permissions.appleMusic`.",
   'permission-denied':
     "The person hasn't allowed the app to read what's playing. requestPermission() asks them.",
   failed: "What's playing couldn't be read.",
@@ -149,7 +150,7 @@ const itemFromNative = (answer: DataAnswer): NowPlayingItem | null => {
  * includes what the app itself plays, which `LynxAudioPlayer` knows.
  *
  * It needs angular.json's `permissions.nowPlaying`, with the reason the person
- * sees. iOS asks with a prompt. On Android it's the app's notification access,
+ * sees (on iOS, `permissions.appleMusic` is enough too). iOS asks with a prompt. On Android it's the app's notification access,
  * a switch in Settings that {@link requestPermission} opens. That's the only
  * way Android has to say what plays. The app reads no notification: Android 12
  * and later give it none, and earlier ones none it has code for.

@@ -210,6 +210,10 @@ A fake payment sheet for [`LynxPay`](/api/angular-lynx/accounts/pay), and the [`
 ```typescript
 setPayOutcome({ card: 'Visa 1234' });
 await render(Checkout);
+// The button shows once availability() has answered.
+await vi.waitFor(() =>
+  expect(document.querySelector('pay-button')).not.toBeNull(),
+);
 
 fireEvent.tap(document.querySelector('pay-button')!);
 expect(await screen.findByText('Paid with Visa 1234')).toBeInTheDocument();
@@ -237,13 +241,14 @@ function setPayOutcome(
 
 Sets how each payment sheet ends from now on:
 
-| `outcome`                  | `pay()`                                                                                                                         |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `'canceled'` (the default) | Resolves with `canceled`                                                                                                        |
-| `'failed'`                 | Rejects with a `PayError` of code `failed`                                                                                      |
-| A payment, such as `{}`    | Calls the app's `charge` with it. Anything left out is a test value: `token` is `test-payment-token` and `wallet` is `applePay` |
+| `outcome`                  | `pay()`                                                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `'canceled'` (the default) | Resolves with `canceled`                                                                                              |
+| `'failed'`                 | Rejects with a `PayError` of code `failed`                                                                            |
+| A payment, such as `{}`    | Calls the app's `charge` with it. Without a `token` it's `test-payment-token`, and without a `wallet` it's `applePay` |
 
-- **An email or an address** is there only when the app asked for it.
+- **`card` and `network`** are left out of the payment unless you give them.
+- **An email or an address** is there only when the app asked for it. It's a test value when you leave it out.
 - **After a charge that fails,** the person closes the sheet, or does what you give next. As on iOS's sheet, `charge` then runs again for the same order:
 
 ```typescript
@@ -270,6 +275,10 @@ A fake wallet for [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes)
 setWallet('android');
 setWalletPassOutcome('added');
 await render(Ticket);
+// The button shows once canAdd() has answered.
+await vi.waitFor(() =>
+  expect(document.querySelector('add-to-wallet-button')).not.toBeNull(),
+);
 
 fireEvent.tap(document.querySelector('add-to-wallet-button')!);
 expect(await screen.findByText("It's in your wallet.")).toBeInTheDocument();

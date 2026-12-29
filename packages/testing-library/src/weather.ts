@@ -22,7 +22,8 @@ export type FakeWeather = {
   readonly now?: Partial<Omit<WeatherNow, 'time'>>;
   /**
    * The hours from this one, in order. The ones after the last are like
-   * `now`, so a forecast always has as many as the app asks for.
+   * `now`, so a forecast has as many as the app asks for. When it asks for all
+   * 240 it has one fewer, as on a phone.
    */
   readonly hours?: readonly Partial<Omit<WeatherHour, 'time'>>[];
   /**

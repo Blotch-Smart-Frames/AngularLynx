@@ -16,10 +16,11 @@ export type FakePayAddress = {
 };
 
 /**
- * A payment the person approves, for {@link setPayOutcome}. Anything left out
- * takes a test value: `token` is `test-payment-token` and `wallet` is
- * `applePay`. The contact details are given only when the app asks for them,
- * and then each has a test value too.
+ * A payment the person approves, for {@link setPayOutcome}. Without a `token`
+ * it's `test-payment-token`, and without a `wallet` it's `applePay`. `card`
+ * and `network` are left out of the payment unless they're given. The contact
+ * details are there only when the app asks for them, and then each left out
+ * has a test value.
  */
 export type FakePayment = {
   readonly token?: string;

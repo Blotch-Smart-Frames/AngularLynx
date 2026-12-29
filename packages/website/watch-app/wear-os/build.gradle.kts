@@ -9,7 +9,7 @@ android {
     compileSdk = 37
 
     defaultConfig {
-        // The phone app's own, as angular.json's native.appId has it: Wear OS
+        // The phone app's own, as angular.json's appId has it: Wear OS
         // connects only apps with the same id and signing key.
         applicationId = "com.example.app"
         minSdk = 30

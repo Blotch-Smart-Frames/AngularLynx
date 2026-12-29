@@ -21,7 +21,7 @@ Add `walletPasses` to the `build` target's options in angular.json:
 What it adds:
 
 - **iOS:** the native code behind Apple Wallet's sheet and button. It needs no [entitlement](/guide/glossary#entitlement), so a free Personal Team can sign the app.
-- **Android:** the native code, Google Wallet's library, and Google's button, with the parts of Compose (Google's UI toolkit) it's made with. The app gets about 1.4 MB bigger.
+- **Android:** the native code, Google Wallet's library, and Google's button, with the parts of Compose (Google's UI toolkit) it's made with. The app gets about 1.4 MB bigger. Google Play also gives every phone all of the app's languages, rather than only its own, since Google's button needs them.
 
 Without it, all of that is left out of both apps: `canAdd()` is false, and `add()` rejects with `unavailable`.
 

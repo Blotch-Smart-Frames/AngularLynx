@@ -321,9 +321,7 @@ describe('LynxSyncedStorage', () => {
         await expect(call()).rejects.toThrow(RangeError);
       }
     }
-    await expect(storage.setItem('key', undefined)).rejects.toThrow(
-      TypeError,
-    );
+    await expect(storage.setItem('key', undefined)).rejects.toThrow(TypeError);
     expect(phone.writes).toEqual([]);
   });
 
@@ -364,21 +362,17 @@ describe('LynxSyncedStorage', () => {
     for (let i = 0; i < 1022; i++) phone.texts.set(`${i}`, entry(1, i));
     phone.texts.set('gone', entry(Date.now() - 1000));
     phone.texts.set('newer', JSON.stringify({ version: 2 }));
-    expect((await rejection(storage.setItem('one more', 1))).code).toBe(
-      'full',
-    );
+    expect((await rejection(storage.setItem('one more', 1))).code).toBe('full');
 
     phone.texts.set('gone', entry(Date.UTC(2020, 0, 1)));
     await storage.setItem('one more', 1);
     expect(phone.texts.has('gone')).toBe(false);
     expect(phone.texts.has('newer')).toBe(true);
     expect(phone.texts.size).toBe(1024);
-    expect((await rejection(storage.setItem('another', 1))).code).toBe(
-      'full',
+    expect((await rejection(storage.setItem('another', 1))).code).toBe('full');
+    expect((await rejection(storage.setItem('another', 1))).message).toContain(
+      '1024 keys',
     );
-    expect(
-      (await rejection(storage.setItem('another', 1))).message,
-    ).toContain('1024 keys');
   });
 
   it('asks the person only when the app does', async () => {
@@ -423,8 +417,21 @@ describe('LynxSyncedStorage', () => {
     expect(changed).toHaveLength(1);
   });
 
-  it('completes the changes and lets go of the listener with the app', async () => {
+  it('listens before it syncs, to hear how that goes', async () => {
     const phone = stubPhone();
+    let heard: () => void = () => {};
+    emitter.addListener.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (heard = resolve)),
+    );
+    await createStorage();
+    expect(phone.syncs).toBe(0);
+    heard();
+    await settle();
+    expect(phone.syncs).toBe(1);
+  });
+
+  it('completes the changes and lets go of the listener with the app', async () => {
+    stubPhone();
     const { storage } = await createStorage();
     const complete = vi.fn();
     storage.changes.subscribe({ complete });
@@ -434,10 +441,26 @@ describe('LynxSyncedStorage', () => {
     expect(complete).toHaveBeenCalledOnce();
     expect(listeners.size).toBe(0);
     // One that was on its way.
-    phone.writes = [];
-    listener?.({ keys: ['units'] });
+    listener!({ error: 'network' });
+    expect(storage.syncError()).toBeNull();
+  });
+
+  it('goes without a word when the background thread went first', async () => {
+    stubPhone();
+    /**
+     * Not a mock, which would handle the rejection itself.
+     */
+    const removeListener = () => Promise.reject(new Error('no thread'));
+    vi.stubGlobal('lynx', {
+      getJSModule: () => ({ ...emitter, removeListener }),
+    });
+    await createStorage();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    TestBed.resetTestingModule();
     await settle();
-    expect(phone.writes).toEqual([]);
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
 });
 

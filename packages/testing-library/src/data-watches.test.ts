@@ -12,6 +12,7 @@ import {
   LynxCalendar,
   LynxContacts,
   LynxHealth,
+  LynxNowPlaying,
   LynxPhotoAlbums,
   LynxReminders,
 } from '@blotch/angular-lynx';
@@ -32,6 +33,8 @@ import {
   setHomeAccessories,
   setHomes,
   setNowPlaying,
+  setNowPlayingItem,
+  setNowPlayingPermission,
   setPhotoAlbums,
   setPhotoAlbumsPermission,
   setReminderLists,
@@ -54,6 +57,7 @@ class Life {
   readonly contacts = inject(LynxContacts);
   readonly photos = inject(LynxPhotoAlbums);
   readonly music = inject(LynxAppleMusic);
+  readonly nowPlaying = inject(LynxNowPlaying);
   readonly home = inject(LynxAppleHome);
   readonly health = inject(LynxHealth);
 
@@ -114,6 +118,15 @@ describe('changes in specs', () => {
       [
         () => setNowPlaying({ title: 'Clair de Lune' }),
         () => setNowPlaying(null),
+      ],
+    ],
+    [
+      'LynxNowPlaying',
+      () => setNowPlayingPermission('granted'),
+      (life) => life.nowPlaying.changes,
+      [
+        () => setNowPlayingItem({ title: 'Clair de Lune' }),
+        () => setNowPlayingItem(null),
       ],
     ],
     [

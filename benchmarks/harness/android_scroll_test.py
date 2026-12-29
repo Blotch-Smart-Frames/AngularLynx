@@ -245,6 +245,13 @@ class ScrollBarFadeTest(unittest.TestCase):
         drawn, found = self.three_swipes(faded, [(31, 40), (1300, 17)], faded)
         self.assertEqual(found, [drawn[0][:84], drawn[1], drawn[2][:84]])
 
+    def test_a_short_motion_before_a_fade_of_few_frames_counts(self):
+        # 14 frames are too few for a motion, so the last one is the list
+        # going on after a stall, which has the shape of a fade itself.
+        faded = [(31, 84), (1820, 17)]
+        drawn, found = self.three_swipes(faded, [(31, 40), (1100, 17), (1750, 14)], faded)
+        self.assertEqual(found, [drawn[0][:84], drawn[1][:57], drawn[2][:84]])
+
     def test_a_stray_frame_after_the_fade_does_not_hide_it(self):
         drawn = self.swipe((31, 84), (1820, 17), (2600, 1))
         (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])

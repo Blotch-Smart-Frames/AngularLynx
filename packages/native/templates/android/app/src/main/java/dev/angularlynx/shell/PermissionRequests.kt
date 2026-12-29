@@ -34,13 +34,20 @@ interface PermissionHost {
     fun canAskAgain(name: String): Boolean = false
 
     /**
+     * Whether a request is open, so that another would be refused. Must be
+     * called on the main thread.
+     */
+    fun isAsking(): Boolean = false
+
+    /**
      * Shows Health Connect's screen for its permissions [names] (such as
      * `android.permission.health.READ_STEPS`), which Android's own prompt
-     * doesn't ask for, and calls [done] once, on the main thread, with the
-     * ones the app has after it. Must be called on the main thread. Returns
-     * false, without asking, while another request is open, and in an app
-     * without Health Connect: only an app whose angular.json sets
-     * `permissions.stepHistory` has its launcher (StepHistory.kt).
+     * doesn't ask for, and calls [done] once, on the main thread, with those
+     * the app has after it. Android 14 and later leave out any other the app
+     * has. Must be called on the main thread. Returns false, without asking,
+     * while another request is open, and in an app without Health Connect:
+     * only an app whose angular.json has it read from there has its launcher
+     * (HealthModule.kt, StepHistory.kt).
      */
     fun requestHealthPermissions(names: Set<String>, done: (Set<String>) -> Unit): Boolean = false
 }
@@ -62,7 +69,8 @@ class PermissionRequests(
     private val prompt: (Array<String>) -> Unit,
     private val rationale: (String) -> Boolean,
     // Null in an app without Health Connect's launcher: only an app whose
-    // angular.json sets permissions.stepHistory has it (StepHistory.kt).
+    // angular.json has it read from there has it (HealthModule.kt,
+    // StepHistory.kt).
     private val healthPrompt: ((Set<String>) -> Unit)? = null,
 ) : PermissionHost {
     private var answered: ((Map<String, Boolean>) -> Unit)? = null
@@ -71,6 +79,8 @@ class PermissionRequests(
     // The activity shows one prompt at a time, Health Connect's screen
     // included.
     private val open get() = answered != null || healthAnswered != null
+
+    override fun isAsking(): Boolean = open
 
     override fun requestPermissions(names: Array<String>, done: (Map<String, Boolean>) -> Unit): Boolean {
         if (open) return false

@@ -22,6 +22,8 @@ import {
   IOS_APPLE_SIGN_IN_SOURCES,
   GOOGLE_SIGN_IN_PACKAGE,
   IOS_GOOGLE_SIGN_IN_SOURCE,
+  IOS_PAY_SOURCES,
+  IOS_TAKES_TOUCH_SOURCE,
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
@@ -38,7 +40,11 @@ import {
   IOS_BACKGROUND_REFRESH_SOURCE,
   IOS_WATCH_APP_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
+  IOS_MAP_SOURCES,
   IOS_PURCHASES_SOURCE,
+  IOS_WALLET_PASSES_SOURCES,
+  IOS_GAMES_SOURCE,
+  IOS_SPLASH_SCREEN_SOURCE,
   IOS_SCHEME,
   withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
@@ -57,6 +63,7 @@ import {
   IOS_APPLE_MUSIC_SOURCE,
   IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
+  IOS_WEATHER_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
@@ -70,7 +77,7 @@ import {
   shareExtensionPlistEntries,
   shareGroup,
   shareScheme,
-  withShareExtension,
+  shareExtension,
   withSwiftPackages,
   withoutFrameworks,
   checkResolvedPackages,
@@ -80,6 +87,7 @@ import {
   withEmbeddedProducts,
   xcconfig,
 } from './project.ts';
+import { withAppExtensions } from './app-extensions.ts';
 
 const app = (options = {}) =>
   resolveAppOptions(options, { projectName: 'my-app' });
@@ -214,11 +222,25 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds Game Center's entitlement with games", () => {
+    expect(iosEntitlements(app({ games: true }))).toEqual({
+      'com.apple.developer.game-center': true,
+    });
+    expect(iosEntitlements(app({ games: false }))).toEqual({});
+  });
+
   it("adds HomeKit's entitlement with permissions.appleHome", () => {
     expect(
       iosEntitlements(app({ permissions: { appleHome: 'Shows your rooms' } })),
     ).toEqual({ 'com.apple.developer.homekit': true });
     expect(iosEntitlements(app({}))).toEqual({});
+  });
+
+  it("adds WeatherKit's entitlement with weather", () => {
+    expect(iosEntitlements(app({ weather: true }))).toEqual({
+      'com.apple.developer.weatherkit': true,
+    });
+    expect(iosEntitlements(app({ weather: false }))).toEqual({});
   });
 
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
@@ -279,10 +301,14 @@ describe('entitlements', () => {
       ['webCredentialDomains', 'Associated Domains'],
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
+      ['pay', 'Apple Pay Payment Processing'],
+      ['games', 'Game Center'],
       ['shareTarget', 'App Groups'],
+      ['widgets', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
       ['permissions.appleHome', 'HomeKit'],
+      ['weather', 'WeatherKit'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -424,6 +450,54 @@ describe('infoPlistEntries', () => {
         '</array>',
       ].join('\n'),
     );
+  });
+
+  it("lists games' App Store Connect IDs by the app's names for them", () => {
+    expect(
+      infoPlistEntries(
+        app({
+          games: {
+            achievements: {
+              'rock & roll': { ios: 'rock_roll', android: 'CgkI-1' },
+              collector: { ios: 'collector', steps: 50 },
+            },
+            leaderboards: { 'best-lap': { ios: 'best_lap', score: 'time' } },
+          },
+        }),
+      ),
+    ).toContain(
+      [
+        '<key>AngularLynxGames</key>',
+        '<dict>',
+        '\t<key>achievements</key>',
+        '\t<dict>',
+        '\t\t<key>rock &amp; roll</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>rock_roll</string>',
+        '\t\t</dict>',
+        '\t\t<key>collector</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>collector</string>',
+        '\t\t\t<key>steps</key>',
+        '\t\t\t<integer>50</integer>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '\t<key>leaderboards</key>',
+        '\t<dict>',
+        '\t\t<key>best-lap</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>best_lap</string>',
+        '\t\t\t<key>score</key>',
+        '\t\t\t<string>time</string>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '</dict>',
+      ].join('\n'),
+    );
+    expect(infoPlistEntries(app({}))).not.toContain('AngularLynxGames');
   });
 
   it("names the splash image in the launch screen when there's one", () => {
@@ -982,6 +1056,30 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
   });
 
+  it('keeps the weather module only in an app with weather', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_WEATHER_SOURCE));
+    };
+    expect(generate({ weather: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_WEATHER_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxWeatherModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWeatherModule")');
+  });
+
   it('keeps the background refresh, and the line that registers it, only in an app with backgroundRefresh', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -1021,6 +1119,45 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxBackgroundRefreshModule")');
+  });
+
+  it('keeps the map element only in an app with map, and what looks for the person only with permissions.location', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return IOS_MAP_SOURCES.map((file) => existsSync(path.join(dir, file)));
+    };
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const permissions = { location: 'Shows shops near you' };
+
+    // Apple's map needs no key, so true is enough.
+    expect(generate({ map: true, permissions })).toEqual([true, true, true]);
+    expect(read(IOS_MAP_SOURCES[0])).toContain('showsUserLocation');
+    // LynxViewController and XElementRegistry look for them by these names.
+    expect(read(IOS_MAP_SOURCES[0])).toContain('@objc(AngularLynxMapView)');
+    expect(read(IOS_MAP_SOURCES[2])).toContain('@objc(AngularLynxMapModule)');
+    expect(read('App/LynxViewController.swift')).toContain(
+      'NSClassFromString("AngularLynxMapModule")',
+    );
+    expect(read('App/XElementRegistry.swift')).toContain(
+      'NSClassFromString("AngularLynxMapView")',
+    );
+
+    // App Store Connect asks an app whose code names the location manager
+    // for a reason, which this one's Info.plist doesn't have.
+    expect(generate({ map: true })).toEqual([true, true, true]);
+    expect(read(IOS_MAP_SOURCES[0])).not.toMatch(
+      /showsUserLocation|CLLocationManager|import CoreLocation|"show-location"|angular-lynx:/,
+    );
+
+    expect(generate({ permissions })).toEqual([false, false, false]);
   });
 
   it('keeps what talks to the watch, and the line that starts it, only in an app with watchApp', () => {
@@ -1096,6 +1233,39 @@ describe('iosGenerator', () => {
     expect(readFileSync(path.join(dir, IOS_SCHEME), 'utf8')).not.toContain(
       'StoreKitConfigurationFileReference',
     );
+  });
+
+  it('keeps the games module, and signs in as the app shows, only in an app with games', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_GAMES_SOURCE)),
+        splash: readFileSync(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'utf8'),
+      };
+    };
+    const on = generate({ games: true });
+    expect(on.module).toBe(true);
+    expect(on.splash).toContain('GameSession.shared.start()');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.splash).not.toContain('GameSession');
+    // The splash screen itself still goes.
+    expect(off.splash).toContain('overlay.removeFromSuperview()');
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_GAMES_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxGamesModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGamesModule")');
   });
 
   it("copies inAppPurchases' StoreKit configuration into Config/, and runs the scheme with it", () => {
@@ -1274,6 +1444,70 @@ describe('iosGenerator', () => {
     );
     expect(reversed).toContain(
       '<key>NSCalendarsWriteOnlyAccessUsageDescription</key>\n<string>Saves your tickets</string>',
+    );
+  });
+
+  // App Store Connect lists PassKit in an app that links it, and nothing
+  // about a pass needs an entitlement.
+  it('keeps the wallet passes module and its button only in an app with walletPasses, with no entitlement', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return IOS_WALLET_PASSES_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const swiftWithPassKit = () =>
+      readdirSync(path.join(dir, 'App'), { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.swift'))
+        .filter((file) =>
+          readFileSync(path.join(dir, 'App', file), 'utf8').includes(
+            'import PassKit',
+          ),
+        );
+
+    expect(generate({ walletPasses: true })).toEqual([true, true]);
+    expect(existsSync(path.join(dir, 'Config/App.entitlements'))).toBe(false);
+    expect(swiftWithPassKit()).toHaveLength(2);
+    expect(generate({})).toEqual([false, false]);
+    // Swift links a framework by its import, so none may stay.
+    expect(swiftWithPassKit()).toEqual([]);
+  });
+
+  // The names the shell finds the two by, at run time: a class renamed alone
+  // would compile, and the app would have no wallet.
+  it('registers the wallet passes module and its button under the names they have', () => {
+    const read = (file: string) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', 'App', file), 'utf8');
+    for (const [source, registry] of [
+      ['WalletPassesModule.swift', 'LynxViewController.swift'],
+      ['AddToWalletButton.swift', 'XElementRegistry.swift'],
+    ] as const) {
+      const name = /@objc\((\w+)\)\nfinal class/.exec(read(source))?.[1];
+      expect(name).toBeDefined();
+      expect(read(registry)).toContain(`NSClassFromString("${name}")`);
+    }
+  });
+
+  // Neither shows in a build: without the first the button is dead to a touch,
+  // and without the second one the app has turned off still opens the wallet.
+  it("sends the wallet button's tap from the button itself, once, and only where Lynx would", () => {
+    const swift = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/AddToWalletButton.swift'),
+      'utf8',
+    );
+    expect(swift.match(/\.addAction\(.*/g)).toEqual([
+      '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
+    ]);
+    expect(swift).toMatch(
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
     );
   });
 
@@ -1517,6 +1751,142 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxGoogleSignInModule")');
+  });
+
+  it('keeps the payment module, its button, its settings and its entitlement only in an app with pay', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        sources: IOS_PAY_SOURCES.map((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
+        plist: readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+      };
+    };
+
+    const on = generate({
+      pay: {
+        merchantName: 'Salt & Sons',
+        country: 'GB',
+        networks: ['visa', 'amex'],
+        ios: { merchantId: 'merchant.com.example.shop' },
+      },
+    });
+    expect(on.sources).toEqual([true, true]);
+    expect(
+      readFileSync(path.join(dir, 'Config/App.entitlements'), 'utf8'),
+    ).toContain(
+      [
+        '\t<key>com.apple.developer.in-app-payments</key>',
+        '\t<array>',
+        '\t\t<string>merchant.com.example.shop</string>',
+        '\t</array>',
+      ].join('\n'),
+    );
+    // Read without the file's indentation.
+    expect(on.plist.replace(/\s+/g, ' ')).toContain(
+      [
+        '<key>AngularLynxPay</key>',
+        '<dict>',
+        '<key>merchantId</key>',
+        '<string>merchant.com.example.shop</string>',
+        '<key>merchantName</key>',
+        '<string>Salt &amp; Sons</string>',
+        '<key>country</key>',
+        '<string>GB</string>',
+        '<key>networks</key>',
+        '<array>',
+        '<string>visa</string>',
+        '<string>amex</string>',
+        '</array>',
+        '</dict>',
+      ].join(' '),
+    );
+
+    expect(generate({})).toEqual({
+      sources: [false, false],
+      entitlements: false,
+      plist: expect.not.stringContaining('AngularLynxPay'),
+    });
+    /**
+     * The shell finds both by the names they give themselves.
+     */
+    const shell = (file: string) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios/App', file), 'utf8');
+    expect(shell('PayModule.swift')).toContain('@objc(AngularLynxPayModule)');
+    expect(shell('LynxViewController.swift')).toContain(
+      'NSClassFromString("AngularLynxPayModule")',
+    );
+    expect(shell('PayButton.swift')).toContain('@objc(AngularLynxPayButton)');
+    expect(shell('XElementRegistry.swift')).toContain('"AngularLynxPayButton"');
+  });
+
+  // Neither shows in a build: without the first the button is dead to a touch,
+  // and without the second one the app has turned off still pays.
+  it("sends the pay button's tap from the button itself, once, and only where Lynx would", () => {
+    const swift = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/PayButton.swift'),
+      'utf8',
+    );
+    expect(swift.match(/\.addAction\(.*/g)).toEqual([
+      '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
+    ]);
+    expect(swift).toMatch(
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
+    );
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, IOS_TAKES_TOUCH_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
+  });
+
+  it('refuses to build for iOS with pay but no merchant ID', () => {
+    expect(() =>
+      infoPlistEntries(
+        app({
+          pay: {
+            country: 'GB',
+            android: { environment: 'test', tokenization: { gateway: 'x' } },
+          },
+        }),
+      ),
+    ).toThrow(
+      /^pay needs ios\.merchantId to build for iOS: .* e\.g\. "ios": \{ "merchantId": "merchant\.com\.example\.shop" \}\./,
+    );
   });
 
   it('refuses to build for iOS with googleSignIn but no iOS client', () => {
@@ -3242,7 +3612,7 @@ describe('the Share Extension', () => {
       path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
       'utf8',
     );
-    const project = withShareExtension(template, sharing());
+    const project = withAppExtensions(template, [shareExtension(sharing())]);
     expect(project).toContain(
       'productType = "com.apple.product-type.app-extension";',
     );
@@ -3273,7 +3643,7 @@ describe('the Share Extension', () => {
 
   it('refuses a template it no longer fits, rather than writing half a target', () => {
     expect(() =>
-      withShareExtension('// !$*UTF8*$!\n{\n}\n', sharing()),
+      withAppExtensions('// !$*UTF8*$!\n{\n}\n', [shareExtension(sharing())]),
     ).toThrow(/no PBXBuildFile section/);
   });
 

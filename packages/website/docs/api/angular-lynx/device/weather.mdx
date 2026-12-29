@@ -1,0 +1,375 @@
+# LynxWeather
+
+Reads **the weather at a place**: now, in the next hours and on the next days. It comes from Apple's weather service, on iOS and Android. `import { LynxWeather } from '@blotch/angular-lynx';`
+
+- **You need a paid membership of the Apple Developer Program,** for Android too. It includes 500,000 calls a month. See [What it costs](#what-it-costs).
+- **It takes a place, and asks the person for nothing.** For the weather where they are, read their place with [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation) first.
+- **Show whose weather it is.** Apple requires it: put a [`<lynx-weather-attribution>`](#lynx-weather-attribution) next to it.
+
+## Turn it on
+
+| App              | What it asks       | What to set up                                                                            |
+| ---------------- | ------------------ | ----------------------------------------------------------------------------------------- |
+| iOS 16 and later | Apple's WeatherKit | [`"weather": true`](#on-ios)                                                              |
+| Android          | Apple's web API    | [`provideWeatherToken()`](#on-android), and a server of yours that signs a token          |
+| iOS 15           | Apple's web API    | The same as Android. Without it, `forecast()` rejects with `unavailable`                  |
+| The web preview  | Nothing: it can't  | Apple's web API doesn't let a browser call it, so `forecast()` rejects with `unavailable` |
+
+### On iOS
+
+1. In [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/identifiers/list), open your App ID and tick **WeatherKit** twice: under **Capabilities** and under **App Services**.
+2. Add `weather` to the `build` target's options in angular.json:
+
+   ```json title="angular.json"
+   "options": {
+     "weather": true,
+     "ios": { "teamId": "ABCDE12345" }
+   }
+   ```
+
+It adds the module that asks WeatherKit, and the `com.apple.developer.weatherkit` [entitlement](/guide/glossary#entitlement). Without it, both are left out of the app.
+
+### On Android
+
+Apple has no framework for Android, so the app asks over the web, with a **token**: a short text that proves the request is yours. Your server signs it with a private key.
+
+**Never put that key in an app.** Anyone can take an app apart, and spend your calls with it.
+
+1. [Make a Services ID and a private key](https://developer.apple.com/help/account/capabilities/create-a-services-identifier-and-private-key-for-weatherkit) for WeatherKit in your Apple Developer account.
+2. Have your server sign a token for people who use your app. This one needs no packages, on Node.js:
+
+   ```typescript title="server/weather-token.ts"
+   import { sign } from 'node:crypto';
+   import { signedInUser } from './auth';
+
+   // From the server's environment, never from a file in the repository.
+   const teamId = process.env['WEATHER_TEAM_ID'];
+   const serviceId = process.env['WEATHER_SERVICE_ID'];
+   const keyId = process.env['WEATHER_KEY_ID'];
+   // The text of the .p8 file. Some hosts keep its line breaks as "\n".
+   const privateKey = process.env['WEATHER_PRIVATE_KEY']!.replace(/\\n/g, '\n');
+
+   const MINUTES = 30;
+
+   const encode = (part: object): string =>
+     Buffer.from(JSON.stringify(part)).toString('base64url');
+
+   const weatherToken = (): string => {
+     const now = Math.floor(Date.now() / 1000);
+     const header = { alg: 'ES256', kid: keyId, id: `${teamId}.${serviceId}` };
+     const claims = {
+       iss: teamId,
+       sub: serviceId,
+       iat: now,
+       exp: now + MINUTES * 60,
+     };
+     const text = `${encode(header)}.${encode(claims)}`;
+     const signature = sign('sha256', Buffer.from(text), {
+       key: privateKey,
+       dsaEncoding: 'ieee-p1363',
+     });
+     return `${text}.${signature.toString('base64url')}`;
+   };
+
+   export const GET = async (request: Request): Promise<Response> => {
+     // Keep this check. Without it anyone who finds this address gets a token,
+     // and can use up the calls you pay for.
+     if (!(await signedInUser(request))) {
+       return new Response(null, { status: 401 });
+     }
+     return Response.json(
+       { token: weatherToken() },
+       { headers: { 'cache-control': 'no-store' } },
+     );
+   };
+   ```
+
+   `signedInUser()` stands for how your server knows who's asking. In an app without accounts, limit how often one address can ask, and keep an eye on the calls you use.
+
+3. Give the app a function that gets the token from your server, in the app's own providers:
+
+   ```typescript title="src/app/app.config.ts"
+   import { HttpClient, provideHttpClient } from '@angular/common/http';
+   import { type ApplicationConfig, inject } from '@angular/core';
+   import { provideRenderer, provideWeatherToken } from '@blotch/angular-lynx';
+   import { firstValueFrom } from 'rxjs';
+
+   const weatherToken = async (): Promise<string> => {
+     const answer = await firstValueFrom(
+       inject(HttpClient).get<{ token: string }>(
+         'https://api.example.com/weather-token',
+       ),
+     );
+     return answer.token;
+   };
+
+   export const appConfig: ApplicationConfig = {
+     providers: [
+       provideRenderer(),
+       provideHttpClient(),
+       provideWeatherToken(weatherToken),
+     ],
+   };
+   ```
+
+The app keeps the token in memory until it runs out, so it doesn't ask your server for each forecast. See [`provideWeatherToken()`](#provideweathertokentoken).
+
+:::note Who can see the token
+It goes to Apple in a header, over HTTPS. The apps `ng build --platform` makes don't have Lynx DevTool, and neither they nor [`LynxLogger`](/guide/debugging#stream-logs-to-your-computer) write a request's headers down. But whoever holds the phone can still read them with the right tools, as Android Studio's Network Inspector does in a debug build. In Lynx Explorer, which has Lynx DevTool, take it that they can be seen. That's why the token is good for minutes, and the key stays on the server.
+:::
+
+## Usage
+
+```typescript title="src/app/today.ts"
+import { Component, inject, signal } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxGeolocation,
+  LynxWeather,
+  LynxWeatherAttribution,
+  type WeatherForecast,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-today',
+  imports: [LYNX_ELEMENTS, LynxWeatherAttribution],
+  template: `
+    <view (click)="refresh()"><text>Show the weather here</text></view>
+    @if (forecast(); as weather) {
+      <text>{{ weather.now.temperature }}°C, {{ weather.now.condition }}</text>
+      @for (day of weather.days; track day.date.getTime()) {
+        <text>{{ day.low }}° to {{ day.high }}°</text>
+      }
+      <lynx-weather-attribution [forecast]="weather" />
+    }
+  `,
+})
+export class Today {
+  readonly #geolocation = inject(LynxGeolocation);
+  readonly #weather = inject(LynxWeather);
+  readonly forecast = signal<WeatherForecast | undefined>(undefined);
+
+  async refresh() {
+    const { latitude, longitude } = await this.#geolocation.getCurrentPosition({
+      accuracy: 'approximate',
+    });
+    this.forecast.set(
+      await this.#weather.forecast({ latitude, longitude, timeZone: 'phone' }),
+    );
+  }
+}
+```
+
+It needs [`permissions.location`](/api/angular-lynx/hardware/geolocation#turn-it-on) too, for `LynxGeolocation`. For a city, give its own place and time zone instead:
+
+```typescript
+await this.#weather.forecast({
+  latitude: 35.68,
+  longitude: 139.69,
+  timeZone: 'Asia/Tokyo',
+});
+```
+
+- **Ask as often as you like.** A forecast is kept in memory for as long as Apple says it's good for, so asking again for the same place costs no call. `expiresAt` says until when.
+- **Ask again when the app comes back** ([`LynxAppState`](/api/angular-lynx/device/app-state) says when), rather than with a timer.
+- **It's metric.** For Fahrenheit: `celsius * 1.8 + 32`. For miles an hour: `kilometers * 0.6214`.
+
+## API
+
+### `LynxWeather`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxWeather {
+  forecast(
+    place: WeatherPlace,
+    options?: WeatherOptions,
+  ): Promise<WeatherForecast>;
+}
+```
+
+### `forecast(place, options)`
+
+Reads the weather at a place. It rejects with a [`WeatherError`](#weathererror), or with your token function's own error when that fails.
+
+| `place`     | Type     | Description                                                                                                                                   |
+| ----------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `latitude`  | `number` | Degrees north, from -90 to 90                                                                                                                 |
+| `longitude` | `number` | Degrees east, from -180 to 180                                                                                                                |
+| `timeZone`  | `string` | Where its days start: the place's [time zone](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones), or `'phone'` for the phone's own |
+
+| `options` | Type     | Default | Description                                                 |
+| --------- | -------- | ------- | ----------------------------------------------------------- |
+| `hours`   | `number` | `24`    | How many hours, from this one: a whole number from 0 to 240 |
+| `days`    | `number` | `10`    | How many days, from today: a whole number from 0 to 10      |
+
+It throws a `RangeError` for a place that isn't on Earth, a time zone that isn't one, or more hours or days than there are.
+
+- **The place is rounded to two decimals** before it leaves the phone, at most 0.8 km away. That's near enough for the weather, and it doesn't say which house the person is in.
+- **It keeps the last eight places.** Another one takes the place of the one used longest ago.
+- **What you get is yours.** Changing it changes nobody else's.
+
+### `WeatherForecast`
+
+| Field         | Type                                        | Description                                                                        |
+| ------------- | ------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `now`         | [`WeatherNow`](#weathernow-and-weatherhour) | The weather now                                                                    |
+| `hours`       | `WeatherHour[]`                             | The hours you asked for, or as many as there are. The first is the one `now` is in |
+| `days`        | [`WeatherDay[]`](#weatherday)               | The days you asked for. The first is today                                         |
+| `expiresAt`   | `Date`                                      | When it's worth asking again, by the phone's clock                                 |
+| `attribution` | `WeatherAttribution`                        | Whose weather it is, for [`<lynx-weather-attribution>`](#lynx-weather-attribution) |
+
+### `WeatherNow` and `WeatherHour`
+
+| Field                 | Type                                    | Description                                                                        |
+| --------------------- | --------------------------------------- | ---------------------------------------------------------------------------------- |
+| `time`                | `Date`                                  | When it's of. For an hour, its start                                               |
+| `condition`           | [`WeatherCondition`](#weathercondition) | What it's like, in a word                                                          |
+| `isDaylight`          | `boolean`                               | Whether the sun is up, to choose between a sun and a moon. Left out when not known |
+| `temperature`         | `number`                                | In °C                                                                              |
+| `feelsLike`           | `number`                                | What it feels like, in °C                                                          |
+| `humidity`            | `number`                                | From 0 to 1                                                                        |
+| `windSpeed`           | `number`                                | In kilometers an hour                                                              |
+| `windDirection`       | `number`                                | Where it blows from, in degrees clockwise from north. Left out when not known      |
+| `uvIndex`             | `number`                                | The UV index                                                                       |
+| `precipitationChance` | `number`                                | How likely rain or snow is, from 0 to 1. Only for an hour                          |
+
+### `WeatherDay`
+
+| Field                 | Type               | Description                                                                   |
+| --------------------- | ------------------ | ----------------------------------------------------------------------------- |
+| `date`                | `Date`             | The day's start, in the place's time zone                                     |
+| `condition`           | `WeatherCondition` | What most of it is like                                                       |
+| `high`, `low`         | `number`           | The highest and lowest temperature, in °C                                     |
+| `precipitationChance` | `number`           | How likely rain or snow is, from 0 to 1                                       |
+| `uvIndex`             | `number`           | The highest UV index                                                          |
+| `sunrise`, `sunset`   | `Date`             | When the sun rises and sets. Left out near the poles, on days when it doesn't |
+
+A `Date` reads in the phone's time zone. To write a time in the place's own, see [Other time zones](/guide/i18n/intl#other-time-zones).
+
+### `WeatherCondition`
+
+One of these words, the same on both platforms:
+
+- **Clear or cloudy:** `clear`, `mostly-clear`, `partly-cloudy`, `mostly-cloudy`, `cloudy`, `foggy`, `haze`, `smoky`, `blowing-dust`
+- **Rain:** `drizzle`, `rain`, `heavy-rain`, `sun-showers`, `freezing-drizzle`, `freezing-rain`
+- **Snow and ice:** `flurries`, `sun-flurries`, `snow`, `heavy-snow`, `blowing-snow`, `blizzard`, `sleet`, `wintry-mix`, `hail`
+- **Storms:** `thunderstorms`, `isolated-thunderstorms`, `scattered-thunderstorms`, `strong-storms`, `tropical-storm`, `hurricane`
+- **Wind and temperature:** `breezy`, `windy`, `hot`, `frigid`
+- **`unknown`:** one this version has no name for. Show the temperature alone
+
+### `<lynx-weather-attribution>`
+
+Apple Weather's logo, and a link to the other sources of its data, which Apple asks for wherever its weather is shown. A tap opens the page over the app.
+
+```angular-html
+<lynx-weather-attribution
+  [forecast]="weather"
+  label="Other data sources"
+  i18n-label
+/>
+```
+
+| Input       | Type              | Default                | Description                                                                 |
+| ----------- | ----------------- | ---------------------- | --------------------------------------------------------------------------- |
+| `forecast`  | `WeatherForecast` | Required               | The forecast you show                                                       |
+| `label`     | `string`          | `'Other data sources'` | The link's text, for an app in another language                             |
+| `textClass` | `string`          | —                      | Classes for the text, in place of its own small size and its black or white |
+
+The logo follows the app's light or dark appearance and its language. Where it can't be loaded, the service's name is there as text.
+
+To draw your own, use the forecast's `attribution`: `serviceName`, `legalUrl`, and `logoLight` and `logoDark` for a light and a dark background, which can be missing. Read [Apple's requirements](https://developer.apple.com/weatherkit/#attribution-requirements) first.
+
+### `provideWeatherToken(token)`
+
+```typescript
+function provideWeatherToken(
+  token: () => Promise<string>,
+): EnvironmentProviders;
+```
+
+Lets `LynxWeather` ask over the web. `token` runs in an [injection context](https://angular.dev/guide/di/dependency-injection-context) when a forecast first needs one, and resolves with the token alone.
+
+- **It runs again once the token has run out,** which the app counts from when it got it, so a phone with a wrong clock works too.
+- **It runs once more if Apple refuses a token that was kept.** If Apple refuses the new one too, `forecast()` rejects with `refused`.
+- **An iOS app with `"weather": true` never calls it,** except on iOS 15.
+
+### `WeatherError`
+
+`forecast()` rejects with it. Its `code` is:
+
+| Code          | When                                                                                                                                                                                                                                                                |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | The app can't ask here: an iOS app without `"weather": true`, an Android app without `provideWeatherToken()`, or the web preview. In [Lynx Explorer](/guide/glossary#lynx-explorer), `'phone'` as the time zone too                                                 |
+| `refused`     | Apple turned it down. The App ID, or the Services ID and key, isn't set up for WeatherKit, or the token is wrong or too old. Where Apple gives a reason, the message ends with it, such as `EXPIRED`, or `NOT_ENABLED` for a token whose IDs or key it doesn't know |
+| `network`     | The phone couldn't reach Apple                                                                                                                                                                                                                                      |
+| `failed`      | Anything else, such as an answer that can't be read. The message says what                                                                                                                                                                                          |
+
+No message holds the token or the place, so you can log it.
+
+**`refused` on iOS, with everything set up?** Check both ticks on the App ID, then build again, so that the app gets a new provisioning profile. Developers report that a new App ID can take a while to work.
+
+## What it costs
+
+A [paid membership](https://developer.apple.com/weatherkit/) includes 500,000 calls a month, for all your apps together. More cost from US$49.99 a month, for a million, and what you don't use doesn't carry over.
+
+- **As a rough guide,** 5,500 people who each load three forecasts a day use up the 500,000, if one forecast is one call. Apple doesn't say that it is.
+- **At the limit,** Apple doesn't say what an app gets either. Developers report a refusal, which `forecast()` would reject with as `refused`. So have something to show without the weather.
+- **To use fewer calls,** ask for the places the person looks at, when they look at them.
+
+## Apple's terms
+
+You use the weather under Apple's [license agreement](https://developer.apple.com/support/terms/apple-developer-program-license-agreement/), whose Attachment 8 is about WeatherKit. That text decides, not this page. Read it before you ship. Among other things, it asks that you:
+
+- **show whose weather it is** wherever you show it
+- **don't charge for Apple's weather as it comes,** without something of your own
+- **don't use it for emergencies** or anything a life depends on
+- **don't download it in bulk,** or keep it longer than a cache needs
+- **say in your app's terms** that people use it at their own risk, when it guides them in real time
+- **check the countries you ship to,** since it isn't offered in all of them
+
+**On Android,** Apple's [own page](https://developer.apple.com/documentation/weatherkitrestapi) names Android among the platforms its web API is for. Another part of the agreement speaks of Apple-branded products alone. If that matters to you, ask Apple.
+
+## What to tell people
+
+The person's place goes from their phone straight to Apple, rounded, without their name or an account. Apple [says](https://developer.apple.com/weatherkit/) it uses it only for the forecast, and doesn't tie it to the person or follow them with it.
+
+You still have to say so:
+
+- **In your privacy policy,** say that the place goes to Apple. People on Android won't expect it.
+- **In the App Store,** fill in the app's privacy details for the location, if you read the person's.
+- **On Google Play,** fill in [Data safety](https://support.google.com/googleplay/android-developer/answer/10787469). Reading the place on the phone and sending it to Apple counts.
+
+A place the person types, such as a city, says less of them than where they are.
+
+## Testing
+
+[`setWeather()`](/api/testing-library/fakes/device#setweather) sets the weather that `forecast()` finds:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setLocation,
+  setWeather,
+} from '@blotch/angular-lynx-testing-library';
+import { expect, it } from 'vitest';
+import { Today } from './today';
+
+it('shows the weather here', async () => {
+  setLocation({ latitude: 51.5, longitude: -0.12 });
+  setWeather({ now: { temperature: 21, condition: 'rain' } });
+  await render(Today);
+
+  fireEvent.tap(screen.getByText('Show the weather here'));
+
+  expect(await screen.findByText('21°C, rain')).toBeInTheDocument();
+});
+```
+
+## Related
+
+- [Geolocation](/api/angular-lynx/hardware/geolocation): find where the phone is
+- [Background refresh](/api/angular-lynx/device/background-refresh): read the weather now and then while the app is closed
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

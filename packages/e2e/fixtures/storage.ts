@@ -109,6 +109,10 @@ const collectedFromArrays = async (): Promise<string> => {
  * goes, the check allocates more garbage and looks again. "freed" means both
  * others went too.
  *
+ * "Pay", at the end of that row, opens pay.ts, a page of its own because
+ * this one already fills the emulator's screen. It's one word so the row
+ * fits there too.
+ *
  * "Clipboard", on a row of its own, copies a line with LynxClipboard and
  * shows what the clipboard reads back (issue #303): the shells' native
  * module on a device, the page's Clipboard API on the web. Lynx Explorer has
@@ -207,6 +211,14 @@ const collectedFromArrays = async (): Promise<string> => {
         style="margin-left: 16px;"
         (bindtap)="checkArraySlots()"
         >Array slots: {{ arraySlots() }}</text
+      >
+      <!-- The page is centered, and moves sideways as its lines get their
+           values. The padding keeps a tap aimed just before that on the link. -->
+      <text
+        flatten="false"
+        style="margin-left: 4px; padding: 12px;"
+        routerLink="/pay"
+        >Pay</text
       >
     </view>
     <view style="display: flex; flex-direction: row; margin-top: 8px;">

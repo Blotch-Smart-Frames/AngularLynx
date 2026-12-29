@@ -264,6 +264,10 @@ See [`<list>`](/api/elements/list#events).
 | `<webview>`            | `binderror`                                                           | `LynxEvent<WebViewErrorDetail>`            |
 | `<webview>`            | `bindmessage`                                                         | `LynxEvent<WebViewMessageDetail>`          |
 | `<webview>`            | `bindopenwindow`, `bindlocationchange`                                | `LynxEvent<WebViewUrlDetail>`              |
+| `<map-view>`           | `bindmarkertap`                                                       | `LynxEvent<MapMarkerTapDetail>`            |
+| `<map-view>`           | `bindmaptap`                                                          | `LynxEvent<MapTapDetail>`                  |
+| `<map-view>`           | `bindcameraidle`                                                      | `LynxEvent<MapCameraIdleDetail>`           |
+| `<map-view>`           | `binderror`                                                           | `LynxEvent<MapErrorDetail>`                |
 
 - **The other elements fire only the common events,** such as `<view>`, `<blur-view>` and `<list-item>`.
 

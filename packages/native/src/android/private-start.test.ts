@@ -23,11 +23,12 @@ const EVERYTHING = {
   permissions: { notifications: 'News' },
   pushNotifications: true,
   shareTarget: { mimeTypes: ['image/*'] },
+  widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
 };
 
 /** What takes a tap out of an intent. */
 const TAKES =
-  /ShortcutsModule\.run\(|(?:NotificationsModule|PushModule)\.tapped\(/g;
+  /ShortcutsModule\.run\(|(?:NotificationsModule|PushModule)\.tapped\(|Widgets\.route\(/g;
 
 /** What MainActivity asks first: whether the intent is the app's own. */
 const ASKS = 'if (PrivateStart.sent(intent)) {';
@@ -113,11 +114,16 @@ describe("A tap on something of the app's own", () => {
 
   it('starts the app by that name', () => {
     generate(EVERYTHING);
-    for (const file of ['ShortcutActivity.kt', 'Notifications.kt']) {
+    for (const file of [
+      'ShortcutActivity.kt',
+      'Notifications.kt',
+      'WidgetsModule.kt',
+    ]) {
       expect(read(`${SHELL}/${file}`), file).toContain('PrivateStart.intent(');
     }
-    const files = readdirSync(path.join(dir, SHELL)).filter((file) =>
-      file.endsWith('.kt'),
+    // A widget without a route opens the app as its icon does (widgets.test.ts).
+    const files = readdirSync(path.join(dir, SHELL)).filter(
+      (file) => file.endsWith('.kt') && file !== 'WidgetsModule.kt',
     );
     for (const file of files) {
       expect(read(`${SHELL}/${file}`), file).not.toContain(
@@ -136,8 +142,11 @@ describe("A tap on something of the app's own", () => {
         'NotificationsModule.tapped(',
         'PushModule.tapped(',
       ],
+      // The router starts at a widget's route, as it does at a link.
+      ['Widgets.route('],
       [
         'ShortcutsModule.run(',
+        'Widgets.route(',
         'NotificationsModule.tapped(',
         'PushModule.tapped(',
       ],

@@ -16,6 +16,7 @@ import { photoPermissions, retryAdbForkFailure } from './adb.ts';
 import { watchAnrDialogs } from './anr-dialogs.ts';
 import { checkBackgroundRefresh } from './background-refresh.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
+import { checkLateScreenReader } from './late-screen-reader.ts';
 import {
   flowsFor,
   type NativeHost,
@@ -35,9 +36,10 @@ import { checkPrivateTaps } from './private-taps.ts';
 const RECOVER_TIMEOUT_MS = 120_000;
 
 /**
- * How long a command of the background refreshes' and the taps' checks has.
- * Their own limits can't end one that hangs, since they wait for each to
- * answer. Starting the app takes the longest.
+ * How long a command has in the checks Maestro can't do: the background
+ * refreshes', the taps' and the late screen reader's. Their own limits can't
+ * end one that hangs, since they wait for each to answer. Starting the app
+ * takes the longest.
  */
 const CHECK_COMMAND_TIMEOUT_MS = 60_000;
 
@@ -243,7 +245,7 @@ export const runOnAndroidEmulator = async ({
         failures.push(failure);
       }
     }
-    // Once, on the first shard: together they take as long as seven flows.
+    // Once, on the first shard: together they take as long as eight flows.
     if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
       // Maestro lost the emulator's in a run (see `recover`).
       await reversePorts();
@@ -270,6 +272,18 @@ export const runOnAndroidEmulator = async ({
           appId,
           screenshot,
           file: path.join(artifactsDir, `android-${host.kind}-key-press.png`),
+        })),
+      );
+    }
+    // Once too, and last: it leaves Maestro's apps stopped.
+    if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
+      failures.push(
+        ...(await checkLateScreenReader({
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
+          appId,
+          logFile,
+          logcat: logcat.output,
         })),
       );
     }

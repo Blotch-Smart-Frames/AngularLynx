@@ -31,19 +31,21 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 
 ### Device
 
-| Page                                                              | What it covers                                                     |
-| ----------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [Theme](/api/angular-lynx/device/theme)                           | `LynxTheme`: light or dark appearance                              |
-| [Safe area](/api/angular-lynx/device/safe-area)                   | `LynxSafeArea` and the `SAFE_AREA_INSET_*` constants               |
-| [Viewport](/api/angular-lynx/device/viewport)                     | `LynxViewport`: the page's and the window's size, following a fold |
-| [Locale](/api/angular-lynx/device/locale)                         | `LynxLocale`, `provideLocale`, `getLynxAppLocale`                  |
-| [System info](/api/angular-lynx/device/system-info)               | `LynxSystemInfo`: platform and screen size                         |
-| [App state](/api/angular-lynx/device/app-state)                   | `LynxAppState`: whether the app is in the foreground               |
-| [Background refresh](/api/angular-lynx/device/background-refresh) | `LynxBackgroundRefresh`: run now and then while the app isn't open |
-| [Watch app](/api/angular-lynx/device/watch-app)                   | `LynxWatchApp`: talk to the app's Apple Watch or Wear OS app       |
-| [Network](/api/angular-lynx/device/network)                       | `LynxNetwork`: whether the phone is online                         |
-| [Clipboard](/api/angular-lynx/device/clipboard)                   | `LynxClipboard`: copy and paste text                               |
-| [Haptics](/api/angular-lynx/device/haptics)                       | `LynxHaptics`: tap the phone, as native controls do                |
+| Page                                                              | What it covers                                                         |
+| ----------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Theme](/api/angular-lynx/device/theme)                           | `LynxTheme`: light or dark appearance                                  |
+| [Safe area](/api/angular-lynx/device/safe-area)                   | `LynxSafeArea` and the `SAFE_AREA_INSET_*` constants                   |
+| [Viewport](/api/angular-lynx/device/viewport)                     | `LynxViewport`: the page's and the window's size, following a fold     |
+| [Locale](/api/angular-lynx/device/locale)                         | `LynxLocale`, `provideLocale`, `getLynxAppLocale`                      |
+| [System info](/api/angular-lynx/device/system-info)               | `LynxSystemInfo`: platform and screen size                             |
+| [App state](/api/angular-lynx/device/app-state)                   | `LynxAppState`: whether the app is in the foreground                   |
+| [Background refresh](/api/angular-lynx/device/background-refresh) | `LynxBackgroundRefresh`: run now and then while the app isn't open     |
+| [Home Screen widgets](/api/angular-lynx/device/widgets)           | `LynxWidgets`: show something of the app's on the Home Screen          |
+| [Watch app](/api/angular-lynx/device/watch-app)                   | `LynxWatchApp`: talk to the app's Apple Watch or Wear OS app           |
+| [Network](/api/angular-lynx/device/network)                       | `LynxNetwork`: whether the phone is online                             |
+| [Clipboard](/api/angular-lynx/device/clipboard)                   | `LynxClipboard`: copy and paste text                                   |
+| [Haptics](/api/angular-lynx/device/haptics)                       | `LynxHaptics`: tap the phone, as native controls do                    |
+| [Weather](/api/angular-lynx/device/weather)                       | `LynxWeather`: the weather now, by the hour and by the day, at a place |
 
 ### Hardware
 
@@ -72,7 +74,7 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 | [Reminders](/api/angular-lynx/media/reminders)         | `LynxReminders`: read the person's reminders, or their Google Tasks on Android                            |
 | [Apple Music](/api/angular-lynx/media/apple-music)     | `LynxAppleMusic`: read what the person is playing in Apple's Music app on iOS                             |
 | [Now playing](/api/angular-lynx/media/now-playing)     | `LynxNowPlaying`: read what's playing on the phone, in any app on Android and in Apple's Music app on iOS |
-| [Health](/api/angular-lynx/media/health)               | `LynxHealth`: read the person's steps, heart rate, sleep, Activity rings and workouts on iOS              |
+| [Health](/api/angular-lynx/media/health)               | `LynxHealth`: read the person's steps, heart rate, sleep and workouts                                     |
 | [Apple Home](/api/angular-lynx/media/apple-home)       | `LynxAppleHome`: read the accessories in the person's Home app on iOS                                     |
 
 ### Sharing and links
@@ -92,6 +94,9 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 | [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in)   | `LynxAppleSignIn`: sign in with Apple's own sheet on iOS                                     |
 | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in) | `LynxGoogleSignIn`: sign in with Google's account chooser on Android and Google's SDK on iOS |
 | [Purchases](/api/angular-lynx/accounts/purchases)                | `LynxPurchases`: sell digital goods and subscriptions in the app                             |
+| [Apple Pay and Google Pay](/api/angular-lynx/accounts/pay)       | `LynxPay`: take payments for physical goods and services with the phone's wallet             |
+| [Wallet passes](/api/angular-lynx/accounts/wallet-passes)        | `LynxWalletPasses`: add tickets and cards to Apple Wallet and Google Wallet                  |
+| [Games](/api/angular-lynx/accounts/games)                        | `LynxGames`: achievements and leaderboards, with Game Center and Play Games Services         |
 | [Store review](/api/angular-lynx/accounts/store-review)          | `LynxStoreReview`: ask for an App Store or Google Play rating in the app                     |
 | [Tracking](/api/angular-lynx/accounts/tracking)                  | `LynxTracking`: ask whether the app may track, for ads and attribution                       |
 
@@ -139,26 +144,29 @@ Code that runs on the [main thread](/guide/glossary#main-thread), right inside n
 
 The native elements your templates use instead of HTML. See [Elements and layout](/guide/elements/) for how they compare with HTML.
 
-| Element                                                        | Use it for                                           |
-| -------------------------------------------------------------- | ---------------------------------------------------- |
-| [`<view>`](/api/elements/view)                                 | Layout and grouping, like `<div>`                    |
-| [`<text>`](/api/elements/text)                                 | All visible text                                     |
-| [`<image>`](/api/elements/image)                               | Local and remote images                              |
-| [`<scroll-view>`](/api/elements/scroll-view)                   | A scrolling area                                     |
-| [`<list>`](/api/elements/list)                                 | Long lists that render only the visible rows         |
-| [`<refresh>`](/api/elements/refresh)                           | Pull to refresh                                      |
-| [`<scroll-coordinator>`](/api/elements/scroll-coordinator)     | Collapsing headers and sticky toolbars               |
-| [`<viewpager>`](/api/elements/viewpager)                       | Pages you swipe between                              |
-| [`<input>`](/api/elements/input)                               | Single-line text input                               |
-| [`<textarea>`](/api/elements/textarea)                         | Multi-line text input                                |
-| [`<overlay>`](/api/elements/overlay)                           | Content above the page, such as dialogs              |
-| [`<frame>`](/api/elements/frame)                               | Another Lynx bundle inside this page                 |
-| [`<block>`](/api/elements/block)                               | Grouping without a layout box, like `<ng-container>` |
-| [`<svg>`](/api/elements/svg)                                   | SVG graphics                                         |
-| [`<canvas>`](/api/elements/canvas)                             | 2D drawing, and 3D with WebGL2 for three.js          |
-| [`<blur-view>`](/api/elements/blur-view)                       | Frosted, blurred backgrounds                         |
-| [`<video>`](/api/elements/video)                               | Video playback                                       |
-| [`<webview>`](/api/elements/webview)                           | Web pages inside your app                            |
-| [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button) | The button that starts Sign in with Apple            |
-| [`<title-bar-view>`](/api/elements/title-bar-view)             | The draggable area of a desktop window's title bar   |
-| [`<cover-view>`](/api/elements/cover-view)                     | Content that draws above a desktop `<webview>`       |
+| Element                                                        | Use it for                                              |
+| -------------------------------------------------------------- | ------------------------------------------------------- |
+| [`<view>`](/api/elements/view)                                 | Layout and grouping, like `<div>`                       |
+| [`<text>`](/api/elements/text)                                 | All visible text                                        |
+| [`<image>`](/api/elements/image)                               | Local and remote images                                 |
+| [`<scroll-view>`](/api/elements/scroll-view)                   | A scrolling area                                        |
+| [`<list>`](/api/elements/list)                                 | Long lists that render only the visible rows            |
+| [`<refresh>`](/api/elements/refresh)                           | Pull to refresh                                         |
+| [`<scroll-coordinator>`](/api/elements/scroll-coordinator)     | Collapsing headers and sticky toolbars                  |
+| [`<viewpager>`](/api/elements/viewpager)                       | Pages you swipe between                                 |
+| [`<input>`](/api/elements/input)                               | Single-line text input                                  |
+| [`<textarea>`](/api/elements/textarea)                         | Multi-line text input                                   |
+| [`<overlay>`](/api/elements/overlay)                           | Content above the page, such as dialogs                 |
+| [`<frame>`](/api/elements/frame)                               | Another Lynx bundle inside this page                    |
+| [`<block>`](/api/elements/block)                               | Grouping without a layout box, like `<ng-container>`    |
+| [`<svg>`](/api/elements/svg)                                   | SVG graphics                                            |
+| [`<canvas>`](/api/elements/canvas)                             | 2D drawing, and 3D with WebGL2 for three.js             |
+| [`<blur-view>`](/api/elements/blur-view)                       | Frosted, blurred backgrounds                            |
+| [`<video>`](/api/elements/video)                               | Video playback                                          |
+| [`<webview>`](/api/elements/webview)                           | Web pages inside your app                               |
+| [`<apple-sign-in-button>`](/api/elements/apple-sign-in-button) | The button that starts Sign in with Apple               |
+| [`<pay-button>`](/api/elements/pay-button)                     | The button that starts Apple Pay or Google Pay          |
+| [`<add-to-wallet-button>`](/api/elements/add-to-wallet-button) | The button that offers a pass for the phone's wallet    |
+| [`<map-view>`](/api/elements/map-view)                         | A map with markers: Apple's on iOS, Google's on Android |
+| [`<title-bar-view>`](/api/elements/title-bar-view)             | The draggable area of a desktop window's title bar      |
+| [`<cover-view>`](/api/elements/cover-view)                     | Content that draws above a desktop `<webview>`          |

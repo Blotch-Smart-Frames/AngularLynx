@@ -457,6 +457,7 @@ export default defineConfig({
               text: 'LynxBackgroundRefresh',
               link: '/api/angular-lynx/device/background-refresh',
             },
+            { text: 'LynxWidgets', link: '/api/angular-lynx/device/widgets' },
             {
               text: 'LynxWatchApp',
               link: '/api/angular-lynx/device/watch-app',
@@ -467,6 +468,7 @@ export default defineConfig({
               link: '/api/angular-lynx/device/clipboard',
             },
             { text: 'LynxHaptics', link: '/api/angular-lynx/device/haptics' },
+            { text: 'LynxWeather', link: '/api/angular-lynx/device/weather' },
             {
               text: 'LynxNotifications',
               link: '/api/angular-lynx/device/notifications',
@@ -568,7 +570,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Purchases, Reviews and Ads',
+          text: 'Sign-in, Payments, Games, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -586,6 +588,15 @@ export default defineConfig({
             {
               text: 'LynxPurchases',
               link: '/api/angular-lynx/accounts/purchases',
+            },
+            { text: 'LynxPay', link: '/api/angular-lynx/accounts/pay' },
+            {
+              text: 'LynxWalletPasses',
+              link: '/api/angular-lynx/accounts/wallet-passes',
+            },
+            {
+              text: 'LynxGames',
+              link: '/api/angular-lynx/accounts/games',
             },
             {
               text: 'LynxStoreReview',
@@ -730,8 +741,12 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/sharing',
                 },
                 {
-                  text: 'Sign-in, Purchases, Reviews and Tracking',
+                  text: 'Sign-in, Payments, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
+                },
+                {
+                  text: 'Game Services',
+                  link: '/api/testing-library/fakes/games',
                 },
               ],
             },
@@ -764,6 +779,12 @@ export default defineConfig({
           text: '<apple-sign-in-button>',
           link: '/api/elements/apple-sign-in-button',
         },
+        { text: '<pay-button>', link: '/api/elements/pay-button' },
+        {
+          text: '<add-to-wallet-button>',
+          link: '/api/elements/add-to-wallet-button',
+        },
+        { text: '<map-view>', link: '/api/elements/map-view' },
         { text: '<title-bar-view>', link: '/api/elements/title-bar-view' },
         { text: '<cover-view>', link: '/api/elements/cover-view' },
       ],

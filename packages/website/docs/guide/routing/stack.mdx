@@ -58,7 +58,7 @@ export class App {}
 
 Swipe back from the left edge, or from anywhere on the screen, as on iOS 26. A screen goes back if you let go past the middle or flick it.
 
-- **Inside something that scrolls sideways itself,** only the edge swipes, so the scroller keeps its own swipes. That's a horizontal `<scroll-view>`, a `<list>` or a `<viewpager>`.
+- **Inside something that scrolls sideways itself,** only the edge swipes, so the scroller keeps its own swipes. That's a horizontal `<scroll-view>`, a `<list>`, a `<viewpager>` or a `<map-view>`.
 - **Turn the swipe off** with `[swipeBack]="false"`. That only turns off the swipe inside the app: Android's system back gesture still follows the finger.
 
 ## Which way a screen moves
@@ -189,6 +189,7 @@ Something that drags sideways itself swipes back only from the edge:
 
 - a horizontal `<scroll-view>` or `<list>`
 - a `<viewpager>`
+- a [`<map-view>`](/api/elements/map-view#inside-something-that-scrolls), unless its `enable-gestures` is `false`
 - an element whose `consume-slide-event` keeps rightward slides (an angle range that holds `0`), such as a picture that pans while it's zoomed in
 
 Bind `consume-slide-event` only while the element drags, and a swipe anywhere goes back the rest of the time:

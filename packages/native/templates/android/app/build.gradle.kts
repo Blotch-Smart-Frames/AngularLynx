@@ -2,6 +2,11 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // Compiles AddToWalletButtonUI's Compose. Only an app whose angular.json
+    // sets walletPasses keeps it, and the Compose library below.
+    // angular-lynx:wallet-passes
+    id("org.jetbrains.kotlin.plugin.compose")
+    // /angular-lynx:wallet-passes
 }
 
 // App identity comes from angular.json, which the generator writes into
@@ -71,6 +76,17 @@ android {
         // Whether WebSocketModule's handshakes send and store the app's
         // cookies: angular.json's webSocketCookies, on unless it's false.
         resValue("bool", "websocket_cookies", appConfig.getProperty("webSocketCookies") ?: "true")
+        // angular-lynx:map
+        // The Google Maps key behind `<map-view>`, for the manifest: the
+        // builder sets ORG_GRADLE_PROJECT_angularLynxMapApiKey, which reaches
+        // an ejected project too, and angular-lynx.properties has the one
+        // angular.json gives. Google's library stops an app without the
+        // manifest entry, and draws no map with an empty one.
+        manifestPlaceholders["mapApiKey"] =
+            providers.gradleProperty("angularLynxMapApiKey").orNull
+                ?: appConfig.getProperty("mapApiKey")
+                ?: ""
+        // /angular-lynx:map
     }
 
     signingConfigs {
@@ -152,6 +168,9 @@ android {
     // The generator leaves these lines out of every app's project, with the
     // tests.
     // angular-lynx:unit-tests
+    // Android's own classes answer 0, null or false there, where they would
+    // throw: Google's Maps library hands a marker's tag on in a Binder.
+    testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.all { test ->
         test.testLogging {
             events("failed")
@@ -166,6 +185,18 @@ android {
         // the OS map them straight from the APK.
         noCompress += listOf("bundle")
     }
+
+    // Google Play gives a phone only its own languages' resources, and Google
+    // files some languages' pictures of its wallet button under another's code
+    // (WalletButtonFrame asks for them by it). So an app with the button gives
+    // every phone all of them, which adds under a megabyte to the download.
+    // angular-lynx:wallet-passes
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+    // /angular-lynx:wallet-passes
 
     packaging {
         jniLibs {
@@ -243,6 +274,34 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
+    // Google Pay's library, which PayModule shows the payment sheet with and
+    // PayButtonUI draws Google's button with. Only an app whose angular.json
+    // sets pay keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:pay
+    implementation("com.google.android.gms:play-services-wallet:20.0.0")
+    // /angular-lynx:pay
+    // Google Wallet, whose sheet WalletPassesModule opens to add a pass with,
+    // and Google's button, which AddToWalletButtonUI shows unchanged. The
+    // button is made with Compose, which nothing else in the shell uses. It
+    // asks for Compose's Material library too, but uses only Foundation.
+    // Only an app whose angular.json sets walletPasses keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:wallet-passes
+    implementation("com.google.android.gms:play-services-pay:16.5.0")
+    implementation("com.google.wallet.button:compose-wallet-button:0.1.0-beta01") {
+        exclude(group = "androidx.compose.material")
+    }
+    implementation("androidx.compose.foundation:foundation:1.12.1")
+    // /angular-lynx:wallet-passes
+    // Google's Play Games Services library, which GamesModule reports the
+    // achievements and scores with. It signs the person in by itself as the
+    // app's first activity starts, from the project ID in the manifest. Only
+    // an app whose angular.json sets games keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:games
+    implementation("com.google.android.gms:play-services-games-v2:22.1.0")
+    // /angular-lynx:games
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose
@@ -259,30 +318,41 @@ dependencies {
     // angular-lynx:push-notifications
     implementation("com.google.firebase:firebase-messaging:26.0.3")
     // /angular-lynx:push-notifications
-    // Health Connect's client library, which StepHistory reads the steps
-    // behind LynxMotion.stepsBetween() with, and MainActivity asks for its
-    // permission with. Only an app whose angular.json sets
-    // permissions.stepHistory keeps these lines. It needs Android 8, which
-    // the manifest's uses-sdk lets the app ignore: StepHistory answers
-    // `unavailable` before it.
-    // angular-lynx:step-history
+    // Health Connect's client library, which HealthModule reads the data
+    // behind LynxHealth with, StepHistory the steps behind
+    // LynxMotion.stepsBetween(), and MainActivity asks for its permissions
+    // with. Only an app whose angular.json sets permissions.health, with some
+    // data Android has, or permissions.stepHistory keeps these lines. It
+    // needs Android 8, which the manifest's uses-sdk lets the app ignore:
+    // both answer `unavailable` before it (HealthConnect.kt).
+    // angular-lynx:health-connect
     implementation("androidx.health.connect:connect-client:1.1.0")
-    // /angular-lynx:step-history
+    // /angular-lynx:health-connect
     // The Wear OS Data Layer, which WatchAppModule talks to the app's watch
     // app with. It asks for no permission. Only an app whose angular.json sets
     // watchApp keeps these lines.
     // angular-lynx:watch-app
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // /angular-lynx:watch-app
+    // Google's Maps SDK, which MapUI shows `<map-view>` with. The map itself
+    // is drawn by Google Play services on the phone. Only an app whose
+    // angular.json sets map keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:map
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    // /angular-lynx:map
     // The shell's own JVM unit tests (app/src/test), which packages/native's
     // test:android runs in a project made from this template. The
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
-    // The JSON classes GoogleTasks reads with: the android.jar the unit tests
-    // run against only has stubs of them, which throw.
+    // The JSON classes PayRequests and GoogleTasks use: the android.jar the
+    // unit tests run against only has stubs of them, which keep nothing.
     testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    // What WidgetContent reads with is part of Android, whose classes do
+    // nothing in a JVM test.
+    testImplementation("org.json:json:20261213")
     // /angular-lynx:unit-tests
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.

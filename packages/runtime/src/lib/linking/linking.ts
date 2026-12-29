@@ -9,6 +9,7 @@ import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
 import { completeSubscribers } from '../complete-subscribers';
 import { isHeadless } from '../headless';
+import { hexColor } from '../hex-color';
 import { LynxNativeModule } from '../native-module/native-module';
 import type { PlatformType } from '../system-info/system-info';
 
@@ -157,36 +158,18 @@ const schemeOf = (url: string): string => {
   return scheme.toLowerCase();
 };
 
-const HEX_COLOR = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const RGB_COLOR =
-  /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d*\.?\d+)\s*)?\)$/i;
-
 /**
- * A CSS color as a `#` and eight hex digits (red, green, blue, alpha), the
- * one form both shells' modules read. It takes a hex color, or `rgb()` and
- * `rgba()` with commas, which is how Lynx itself writes them.
+ * A color for the page's sheet, as {@link hexColor}. Throws a `TypeError`
+ * naming the option for one that isn't a color.
  */
 const toHexColor = (color: string, option: string): string => {
-  const hex = HEX_COLOR.exec(color.trim())?.[1];
-  if (hex !== undefined) {
-    const full =
-      hex.length <= 4 ? [...hex].map((digit) => digit + digit).join('') : hex;
-    return `#${full.padEnd(8, 'f').toUpperCase()}`;
+  const hex = hexColor(color);
+  if (hex === undefined) {
+    throw new TypeError(
+      `${option} "${color}" is not a color LynxLinking reads. Give a hex color, such as #1e3a8a, or rgb()/rgba() with commas.`,
+    );
   }
-  const rgb = RGB_COLOR.exec(color.trim());
-  if (rgb) {
-    const channels = rgb.slice(1, 4).map(Number);
-    const alpha = rgb[4] === undefined ? 1 : Number(rgb[4]);
-    if (channels.every((channel) => channel <= 255) && alpha <= 1) {
-      return `#${[...channels, Math.round(alpha * 255)]
-        .map((channel) => channel.toString(16).padStart(2, '0'))
-        .join('')
-        .toUpperCase()}`;
-    }
-  }
-  throw new TypeError(
-    `${option} "${color}" is not a color LynxLinking reads. Give a hex color, such as #1e3a8a, or rgb()/rgba() with commas.`,
-  );
+  return hex;
 };
 
 /**

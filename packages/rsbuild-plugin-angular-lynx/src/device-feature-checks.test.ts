@@ -77,6 +77,26 @@ describe('findDeviceFeatureUses', () => {
     ).toEqual(['LynxNfc']);
   });
 
+  it('finds an element by the directive Angular names for its tag', () => {
+    /**
+     * A component as Angular's compiler writes it, with what it matched.
+     */
+    const component = (tag: string, directive: string) => `
+      import * as i0 from '@angular/core';
+      import * as i1 from '@blotch/angular-lynx';
+      import { LYNX_ELEMENTS } from '@blotch/angular-lynx';
+      export class Shops {
+        static ɵcmp = /*@__PURE__*/ i0.ɵɵdefineComponent({ type: Shops, selectors: [['app-shops']], decls: 1, vars: 0,
+          template: function Shops_Template(rf, ctx) { if (rf & 1) { i0.ɵɵelement(0, '${tag}'); } },
+          dependencies: [i1.${directive}] });
+      }`;
+    expect(usesIn(component('map-view', 'LynxMapView'))).toEqual([
+      '<map-view>',
+    ]);
+    // Importing LYNX_ELEMENTS, as most components do, shows no map.
+    expect(usesIn(component('view', 'LynxView'))).toEqual([]);
+  });
+
   it('finds a method called on an injected service, however the app keeps it', () => {
     // An ES private field, which the compiled code keeps as one.
     expect(
@@ -478,6 +498,23 @@ export const uses = ${name};`,
     ]);
   });
 
+  it('asks for map where a template has a <map-view>', () => {
+    const map = {
+      ...usage('<map-view>'),
+      rule: ruleOf('<map-view>', 'LynxMapView'),
+    };
+    expect(deviceFeatureCheckMessages([map], {}, '/app')).toEqual([
+      expect.stringContaining(
+        'have no map, so the iOS and Android apps leave out its native code: it\'s an empty view. To fix it, add "map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" } to',
+      ),
+    ]);
+    for (const on of [true, { androidApiKey: 'AIza-key' }]) {
+      expect(deviceFeatureCheckMessages([map], { map: on }, '/app')).toEqual(
+        [],
+      );
+    }
+  });
+
   it('says nothing once a setting that turns the feature on is there', () => {
     expect(
       deviceFeatureCheckMessages(
@@ -500,6 +537,66 @@ export const uses = ${name};`,
           inAppPurchases: { storeKitConfiguration: 'Products.storekit' },
           shareTarget: { mimeTypes: ['image/*'] },
         },
+        '/app',
+      ),
+    ).toEqual([]);
+  });
+
+  it('asks for widgets until the list has one', () => {
+    const messages = (widgets?: readonly object[]) =>
+      deviceFeatureCheckMessages([usage('LynxWidgets')], { widgets }, '/app');
+    const missing = [
+      expect.stringContaining(
+        'To fix it, add "widgets": [{ "id": "today", "name": "Today", "sizes": ["small"] }] to',
+      ),
+    ];
+    expect(messages()).toEqual(missing);
+    expect(messages([])).toEqual(missing);
+    expect(
+      messages([{ id: 'today', name: 'Today', sizes: ['small'] }]),
+    ).toEqual([]);
+  });
+
+  it('names pay for LynxPay, unless the app sets it', () => {
+    const uses = [usage('LynxPay')];
+    expect(deviceFeatureCheckMessages(uses, { pay: false }, '/app')).toEqual([
+      expect.stringMatching(
+        /LynxPay is used in .* have no\s+pay, .*availability\(\) is unsupported and pay\(\) rejects with unavailable.*"pay": \{ "country": "GB"/s,
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { pay: { country: 'GB' } }, '/app'),
+    ).toEqual([]);
+  });
+
+  it('names walletPasses for LynxWalletPasses, unless the app sets it', () => {
+    const uses = [usage('LynxWalletPasses')];
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: false }, '/app'),
+    ).toEqual([
+      expect.stringMatching(
+        /LynxWalletPasses is used in .*canAdd\(\) is false and add\(\) rejects with unavailable.*"walletPasses": true/s,
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: true }, '/app'),
+    ).toEqual([]);
+  });
+
+  it('takes either form of games', () => {
+    const uses = [usage('LynxGames')];
+    expect(deviceFeatureCheckMessages(uses, {}, '/app')).toEqual([
+      expect.stringContaining(
+        'add "games": { "android": { "projectId": "…" } } to the build options',
+      ),
+    ]);
+    expect(deviceFeatureCheckMessages(uses, { games: true }, '/app')).toEqual(
+      [],
+    );
+    expect(
+      deviceFeatureCheckMessages(
+        uses,
+        { games: { android: { projectId: '123456789012' } } },
         '/app',
       ),
     ).toEqual([]);
@@ -659,15 +756,6 @@ export const uses = ${name};`,
     expect(appleMusic).toContain(
       '"permissions": { "appleMusic": "Shows the song you are playing" }',
     );
-    const [health] = deviceFeatureCheckMessages(
-      [usage('LynxHealth')],
-      {},
-      '/app',
-    );
-    expect(health).toContain('so the iOS app leaves out its native code');
-    expect(health).toContain(
-      '"permissions": { "health": "Shows your steps and your sleep" }',
-    );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
     const history = {
@@ -692,6 +780,52 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read health data', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxHealth'
+        ? [{ rule: index, label: 'LynxHealth', files: ['/app/src/app/app.ts'] }]
+        : [],
+    );
+    const messages = (health?: unknown, apps?: readonly App[]) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { health } },
+        '/app',
+        apps,
+      );
+    const fix =
+      '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining('no permissions.health, so the iOS and Android'),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const health of ['Steps', { reason: 'Steps' }]) {
+      expect(messages(health)).toEqual([
+        expect.stringContaining(
+          'no permissions.health.data, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(health)[0]).toContain(fix);
+    }
+    expect(messages({ reason: 'Steps', data: ['steps'] })).toEqual([]);
+    // Android has no rings. The app says that they're all it reads, so it's
+    // missing nothing, and more data would be more than it uses.
+    expect(messages({ reason: 'Rings', data: ['activityRings'] })).toEqual([]);
+
+    // An iOS build needs the reason alone, and following its message mustn't
+    // have the Android app ask to read the data too.
+    const [onIos] = messages(undefined, ['ios']);
+    expect(onIos).toContain('no permissions.health, so the iOS app leaves');
+    expect(onIos).toContain(
+      'add "permissions": { "health": "Shows your steps and your sleep" } to',
+    );
+    expect(onIos).not.toContain('"data"');
+    expect(messages('Steps', ['ios'])).toEqual([]);
+    expect(messages(undefined, ['android'])[0]).toContain(fix);
   });
 
   it('says what Android needs beside the reason to read reminders', () => {
@@ -740,6 +874,63 @@ export const uses = ${name};`,
     expect(onIos).not.toContain('googleTasks');
     expect(messages('Due', ['ios'])).toEqual([]);
     expect(messages(undefined, ['android'])[0]).toContain(fix);
+  });
+
+  describe('LynxWeather', () => {
+    const file = '/app/src/app.config.ts';
+    const usesOf = (code: string) => {
+      const collector = createDeviceFeatureUsageCollector();
+      collector.record(file, code);
+      return collector.usesIn([file]);
+    };
+    const weather = `import { LynxWeather } from '@blotch/angular-lynx';
+export const uses = [LynxWeather];`;
+    const withToken = `import { LynxWeather, provideWeatherToken } from '@blotch/angular-lynx';
+export const uses = [LynxWeather, provideWeatherToken(() => token())];`;
+    const messages = (
+      code: string,
+      options: Record<string, unknown>,
+      ...apps: ('ios' | 'android')[]
+    ) => deviceFeatureCheckMessages(usesOf(code), options, '/app', apps);
+
+    it('asks an iOS build for the setting, when the app gives no token either', () => {
+      expect(messages(weather, {}, 'ios')).toEqual([
+        `LynxWeather is used in src/app.config.ts, but angular.json's build options have no weather, so the iOS app leaves out its native code: forecast() rejects with unavailable. To fix it, add "weather": true to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      ]);
+      expect(messages(weather, { weather: true }, 'ios')).toEqual([]);
+      expect(messages(withToken, {}, 'ios')).toEqual([]);
+    });
+
+    it('asks an Android build for the token, whatever the setting', () => {
+      for (const options of [{}, { weather: true }]) {
+        expect(messages(weather, options, 'android')).toEqual([
+          `LynxWeather is used in src/app.config.ts, but the app never calls provideWeatherToken(), so in the Android app forecast() rejects with unavailable. To fix it, add provideWeatherToken(() => …) to the app's providers. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+        ]);
+      }
+      expect(messages(withToken, {}, 'android')).toEqual([]);
+    });
+
+    it('asks for both without a platform, each for its own app', () => {
+      expect(messages(weather, {}, 'ios', 'android')).toEqual([
+        expect.stringContaining('add "weather": true to the build options'),
+        expect.stringContaining("to the app's providers"),
+      ]);
+      expect(messages(weather, { weather: true }, 'ios', 'android')).toEqual([
+        expect.stringContaining('provideWeatherToken()'),
+      ]);
+    });
+
+    it('says nothing of a token alone', () => {
+      expect(
+        messages(
+          `import { provideWeatherToken } from '@blotch/angular-lynx';
+export const uses = provideWeatherToken(() => token());`,
+          {},
+          'ios',
+          'android',
+        ),
+      ).toEqual([]);
+    });
   });
 
   it('says what Android needs beside the reason to read the photos, until the app decides', () => {
@@ -1105,6 +1296,14 @@ describe('DEVICE_FEATURE_RULES', () => {
       expect(methodsOf(rule.service), rule.service).toEqual(
         expect.arrayContaining([...(rule.methods ?? [])]),
       );
+      if (rule.provider) {
+        const { name } = rule.provider;
+        expect(classes.get(name)?.exported, name).toBe(true);
+        // Looked for by a rule of its own.
+        expect(DEVICE_FEATURE_RULES.map(({ service }) => service)).toContain(
+          name,
+        );
+      }
     }
   });
 

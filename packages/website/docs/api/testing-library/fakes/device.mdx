@@ -110,6 +110,69 @@ function setBackgroundRefreshStatus(
 
 Sets what `status()` reads, as if the person had changed it in Settings. Call it before `render()`: the service reads it as it's made, and as the app comes back to the foreground.
 
+## Home Screen widgets
+
+Fakes the phone behind [`LynxWidgets`](/api/angular-lynx/device/widgets). Each test starts with empty widgets, and none on the Home Screen.
+
+### `shownWidget()`
+
+```typescript
+function shownWidget(id: string): ShownWidget | undefined;
+```
+
+What the widget `id` shows: the last view `show()` gave it, or `undefined` before the first, and after `clear()`.
+
+```typescript
+await render(Walk);
+
+fireEvent.tap(screen.getByText('Finish walk'));
+await waitForUpdate();
+
+expect(shownWidget('walk')).toMatchObject({
+  route: '/walks/today',
+  content: { children: [{ text: '6,204 steps' }, { value: 0.62 }] },
+});
+```
+
+- **It's the view as the phone keeps it.** Defaults are filled in, and each color is `{ light, dark }` in hex with its opacity. Match the fields a test is about with `toMatchObject()`.
+- **`later`** lists the versions for later, each with its `at`.
+- **`images`** has each image file's bytes. An image block's `image` is its place in that list.
+- **A mistake rejects as in the app,** and so does an image that isn't a PNG, JPEG or WebP.
+- **A spec doesn't read angular.json.** So any `id` works.
+
+### `tapWidget()`
+
+```typescript
+function tapWidget(id: string): void;
+```
+
+Taps the widget `id`: the router goes to the view's `route`. Wait for it with `waitForUpdate()`. Without a `route`, nothing happens. It doesn't tap a column or row with a `route` of its own.
+
+### `setPlacedWidgets()`
+
+```typescript
+function setPlacedWidgets(
+  widgets: readonly { id: string; size: 'small' | 'medium' | 'large' }[],
+): void;
+```
+
+Sets the widgets the person has on their Home Screen, which `placed()` resolves with.
+
+### `setWidgetError()`
+
+```typescript
+function setWidgetError(
+  code:
+    'unavailable' | 'unknown-widget' | 'invalid-image' | 'failed' | undefined,
+): void;
+```
+
+Has each call after it that can fail this way reject with a `WidgetError` of this `code`. `undefined` has them work again.
+
+- **`unavailable` and `failed`** are for every call.
+- **`unknown-widget`** is for calls that name a widget.
+- **`invalid-image`** is for a `show()` with an image.
+
 ## Watch app
 
 Fakes the watch behind [`LynxWatchApp`](/api/angular-lynx/device/watch-app). Each test starts with one that can be reached, and has said nothing.
@@ -184,6 +247,37 @@ function requestFromWatch(value: WatchValue): Promise<WatchValue>;
 ```
 
 Asks the app as the watch does, and resolves with what its `onRequest()` answers. It rejects with what the watch would hear, as the error's message: `no-answer` or `failed`.
+
+## Weather
+
+Fakes the weather service behind [`LynxWeather`](/api/angular-lynx/device/weather), at every place. Each test starts with a clear, mild day.
+
+### `setWeather()`
+
+```typescript
+function setWeather(weather: FakeWeather | WeatherErrorCode): void;
+
+type FakeWeather = {
+  readonly now?: Partial<Omit<WeatherNow, 'time'>>;
+  readonly hours?: readonly Partial<Omit<WeatherHour, 'time'>>[];
+  readonly days?: readonly Partial<Omit<WeatherDay, 'date'>>[];
+};
+```
+
+Sets the weather that `forecast()` finds, or the code of the [`WeatherError`](/api/angular-lynx/device/weather#weathererror) it rejects with. Give only what the test is about:
+
+```typescript
+setWeather({
+  now: { temperature: 3, condition: 'snow' },
+  hours: [{ temperature: 3 }, { temperature: 2 }],
+  days: [{ high: 4, low: -2 }],
+});
+```
+
+- **The hours start with this one, and the days with today.** After the last you give, the hours are like `now` and the days are clear and mild, so a forecast always has as many as the app asks for.
+- **`now` is the time of the call.** For a test that shows a time, set the clock with `vi.setSystemTime()`.
+- **A forecast is good for an hour,** and `LynxWeather` answers from it until then, as on a phone. Call `setWeather()` before the app asks, or move the clock on for it to ask again.
+- **`'unavailable'` is a phone without the native module,** as every Android phone is. A test that provides [`provideWeatherToken()`](/api/angular-lynx/device/weather#provideweathertokentoken) then sees its function run, and a request to Apple's web API, so stub `fetch`. Without it, `forecast()` rejects with `unavailable`.
 
 ## Network
 
@@ -380,13 +474,14 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 
 ## Types
 
-| Type                         | Description                                                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `FakePlatform`               | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
-| `AppState`                   | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
-| `FakeNotificationPermission` | What `setNotificationPermission()` takes                                                                         |
-| `FakePendingNotification`    | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
-| `FakePush`                   | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
+| Type                             | Description                                                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `FakePlatform`                   | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
+| `AppState`                       | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
+| `ShownWidget`, `ShownWidgetView` | What `shownWidget()` returns: a view, with `later` and `images`                                                  |
+| `FakeNotificationPermission`     | What `setNotificationPermission()` takes                                                                         |
+| `FakePendingNotification`        | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
+| `FakePush`                       | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
 
 ## Related
 

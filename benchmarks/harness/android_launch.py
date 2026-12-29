@@ -338,11 +338,18 @@ def run_order(apps, run):
 def drop_cut_row(path):
     """Takes a CSV's last line out if the session was stopped while writing
     it: a whole one ends in a line break. The launch is then made again, and
-    the next row doesn't join onto what was left of this one."""
+    the next row doesn't join onto what was left of this one. A file that isn't
+    this harness's is left as it is, for main() to refuse."""
     if not os.path.exists(path):
         return
+    header = ",".join(FIELDS).encode()
     with open(path, "rb+") as rows:
-        rows.truncate(rows.read().rfind(b"\n") + 1)
+        text = rows.read()
+        first, line_break, _ = text.partition(b"\n")
+        # Without a line break, all there is may be the start of the header.
+        ours = first.rstrip(b"\r") == header if line_break else (header + b"\r").startswith(text)
+        if ours:
+            rows.truncate(text.rfind(b"\n") + 1)
 
 
 def recorded_launches(path):
@@ -569,10 +576,13 @@ def main():
                 time.sleep(args.rest)
     finally:
         watcher.close()
-        out.close()
-        # The property outlives the session: a launch by hand would open on
-        # the last run's screen until the device restarts.
-        device.open_on("")
+        try:
+            out.close()
+        finally:
+            # Even if the last row can't be written (a full disk). The
+            # property outlives the session: a launch by hand would open on
+            # the last run's screen until the device restarts.
+            device.open_on("")
 
 
 if __name__ == "__main__":

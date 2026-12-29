@@ -139,11 +139,16 @@ final class BackgroundRefresh {
   }
 
   private func begin(_ task: BGTask) {
+    let minutes = UserDefaults.standard.double(forKey: Self.minutesKey)
+    // The app turned them off as iOS was handing this one over.
+    guard minutes > 0 else {
+      task.setTaskCompleted(success: true)
+      return
+    }
     // iOS runs one at a time. Should it ever start another, the first is over.
     if let run { finish(run.id, succeeded: false) }
-    let minutes = UserDefaults.standard.double(forKey: Self.minutesKey)
     // The next one first, so an app that's ended during this one has it.
-    if minutes > 0 { request(every: minutes) }
+    request(every: minutes)
 
     lastId += 1
     let id = lastId

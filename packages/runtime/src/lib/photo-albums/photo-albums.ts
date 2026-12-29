@@ -334,6 +334,7 @@ const callModule = async (
  *   const [newest] = await this.#albums.photos({ album: album.id, limit: 1 });
  *   if (!newest) return;
  *   const { blob } = await this.#albums.load(newest.id, { maxDimension: 1024 });
+ *   URL.revokeObjectURL(this.src()); // Frees the one before.
  *   this.src.set(URL.createObjectURL(blob));
  * }
  * ```

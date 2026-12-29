@@ -32,7 +32,7 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 Let the person choose an album, then show its newest photo:
 
 ```typescript
-import { Component, inject, signal } from '@angular/core';
+import { Component, effect, inject, signal } from '@angular/core';
 import {
   LYNX_ELEMENTS,
   LynxPhotoAlbums,
@@ -53,7 +53,7 @@ import {
         ><text>{{ album.title }} ({{ album.count }})</text></view
       >
     }
-    @if (newest(); as src) {
+    @if (src(); as src) {
       <image [src]="src" style="width: 300px; height: 300px;" />
     }
   `,
@@ -61,7 +61,19 @@ import {
 export class Albums {
   readonly photoAlbums = inject(LynxPhotoAlbums);
   readonly albums = signal<readonly PhotoAlbum[]>([]);
-  readonly newest = signal<string | undefined>(undefined);
+  readonly newest = signal<Blob | undefined>(undefined);
+  readonly src = signal<string | undefined>(undefined);
+
+  constructor() {
+    // Gives the image a URL, and frees the one before: a URL keeps its photo
+    // in memory until it's revoked.
+    effect((onCleanup) => {
+      const photo = this.newest();
+      const url = photo && URL.createObjectURL(photo);
+      this.src.set(url);
+      if (url) onCleanup(() => URL.revokeObjectURL(url));
+    });
+  }
 
   async loadAlbums() {
     try {
@@ -83,11 +95,10 @@ export class Albums {
       album: album.id,
       limit: 1,
     });
-    if (!photo) return;
-    const { blob } = await this.photoAlbums.load(photo.id, {
-      maxDimension: 900,
-    });
-    this.newest.set(URL.createObjectURL(blob));
+    const loaded =
+      photo && (await this.photoAlbums.load(photo.id, { maxDimension: 900 }));
+    // None for an empty album.
+    this.newest.set(loaded?.blob);
   }
 }
 ```

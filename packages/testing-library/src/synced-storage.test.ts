@@ -11,7 +11,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   LYNX_ELEMENTS,
   LynxSyncedStorage,
-  type SyncedStorageError,
+  SyncedStorageError,
 } from '@blotch/angular-lynx';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -227,6 +227,95 @@ describe('the fake synced storage', () => {
     await show();
     await tap('Save');
     expect(module.entries.has('gone')).toBe(false);
+  });
+});
+
+/**
+ * The settings page the docs open with, as written there.
+ */
+@Component({
+  selector: 'app-settings',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view role="button" aria-label="Change units" (click)="toggle()">
+      <text aria-hidden="true">Units: {{ units() }}</text>
+    </view>
+    @switch (storage.permission()) {
+      @case ('undetermined') {
+        <view role="button" aria-label="Sync my phones" (click)="turnOn()">
+          <text aria-hidden="true">Sync my phones</text>
+        </view>
+      }
+      @case ('denied') {
+        <view role="button" aria-label="Sync my phones" (click)="turnOn()">
+          <text aria-hidden="true">Sync my phones</text>
+        </view>
+      }
+    }
+    @if (problem()) {
+      <text>{{ problem() }}</text>
+    }
+  `,
+})
+class DocsSettings {
+  readonly storage = inject(LynxSyncedStorage);
+  readonly units = signal<'metric' | 'imperial'>('metric');
+  readonly problem = signal('');
+
+  constructor() {
+    void this.load();
+    this.storage.changes
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.load());
+  }
+
+  async load() {
+    this.units.set(
+      (await this.storage.getItem<'metric' | 'imperial'>('units')) ?? 'metric',
+    );
+  }
+
+  async toggle() {
+    const units = this.units() === 'metric' ? 'imperial' : 'metric';
+    await this.storage.setItem('units', units);
+    this.units.set(units);
+  }
+
+  async turnOn() {
+    this.problem.set('');
+    try {
+      await this.storage.requestPermission();
+    } catch (error) {
+      if (!(error instanceof SyncedStorageError)) throw error;
+      this.problem.set(
+        error.code === 'network' ? "You're offline." : "That didn't work.",
+      );
+    }
+  }
+}
+
+describe("the docs' example", () => {
+  it("shows the other phone's units once the person turns it on", async () => {
+    setSyncedValues({ units: 'imperial' });
+    await render(DocsSettings);
+    await waitForUpdate();
+    expect(screen.getByText('Units: metric')).toBeInTheDocument();
+
+    fireEvent.tap(screen.getByText('Sync my phones'));
+    await waitForUpdate();
+    expect(screen.getByText('Units: imperial')).toBeInTheDocument();
+    expect(screen.queryByText('Sync my phones')).toBeNull();
+  });
+
+  it('keeps what the person chose', async () => {
+    setSyncedStoragePermission('granted');
+    setSyncedValues({ units: 'imperial' });
+    await render(DocsSettings);
+    await waitForUpdate();
+    expect(screen.getByText('Units: imperial')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Units: imperial'));
+    await waitForUpdate();
+    expect(screen.getByText('Units: metric')).toBeInTheDocument();
   });
 });
 

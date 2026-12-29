@@ -519,22 +519,28 @@ jobs:
     # could import) for iOS 15, so the image's default Xcode 27 links them,
     # as a user's would. macos-15 and macos-26 default to Xcode 16.4 and 26.6.
     runs-on: xcode-27
-    # The flows split across two machines, each with its own simulator: on
+    # The flows split across three machines, each with its own simulator: on
     # one, every opt-in feature's flows took the Layer 6 step from 24
-    # minutes to past its 30-minute limit (#1028). The flows are split by
+    # minutes to past its 30-minute limit (#1028), and with more features
+    # since, one of two shards took 45. The flows are split by
     # their times in FLOWS (splitIntoShards in src/native/maestro.ts), so the
     # shards take about as long, counting shard 1's build of the shells with
     # code left out, and every flow still runs on every pull request. Taking
     # every other flow left one shard minutes behind the other. When
     # there's no built shell to restore (below), each shard builds it itself:
-    # a job that built it for both would need a third of GitHub's few macOS
-    # runners. When a shard's Layer 6 step nears 15
-    # minutes again, add a shard here and to --shard below.
+    # a job that built it for all three would need a fourth of GitHub's few
+    # macOS runners.
+    #
+    # By those times a shard's flows take 7 to 8 minutes, where they took 11
+    # to 12 on two. When they near 12 again, add a shard here, to the name
+    # and to --shard below. Not before: the boot, the shell's build and
+    # Maestro's start take as long on every shard, so one with few flows is
+    # hardly quicker, and it keeps another run waiting for a Mac.
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
-    name: ios (${{ matrix.shard }}/2)
+        shard: [1, 2, 3]
+    name: ios (${{ matrix.shard }}/3)
     # Within it, the harness stops a Maestro session that hangs
     # (src/native/maestro.ts), and the Layer 6 step has a limit of its own.
     # It covers that step's 45 minutes after the slowest wait for build-app's
@@ -770,7 +776,7 @@ jobs:
         timeout-minutes: 45
         env:
           EXPLORER: ${{ github.event_name != 'pull_request' && '--explorer' || '' }}
-          SHARD: ${{ matrix.shard }}/2
+          SHARD: ${{ matrix.shard }}/3
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
@@ -779,7 +785,7 @@ jobs:
       # For this pull request's next run, or from master's nightly run for
       # every pull request: GitHub lets one read its own caches and master's.
       # Whether or not the flows passed, since the harness keeps only a shell
-      # that built. The shard that saves second finds the key taken.
+      # that built. The shards that save after the first find the key taken.
       - name: Save the iOS shell
         if: >-
           !cancelled() && steps.shell.outcome == 'success'
@@ -820,9 +826,11 @@ jobs:
     needs: [setup, build-app]
     if: always() && needs.setup.outputs.native == 'true' && needs.build-app.result == 'success'
     runs-on: ubuntu-latest
-    # Usually 6 to 8 minutes. The slowest of the last 60 took 25, most of it
-    # Maestro waiting in launchApp (see native/open-app.yaml).
-    timeout-minutes: 30
+    # 14 to 17 minutes, and more with each opt-in feature's flows: one
+    # emulator runs them all, in the app's own build and then in Explorer.
+    # The limit covers the Layer 6 step's 30 and 10 for the steps before it,
+    # which take 1 to 2 unless Maestro has to be installed.
+    timeout-minutes: 40
     # Until the Android flow has run reliably for a while.
     continue-on-error: true
     steps:
@@ -896,7 +904,10 @@ jobs:
           echo "::error::sdkmanager couldn't install the emulator and system image in 3 attempts."
           exit 1
       - name: 'Layer 6: Android emulator'
-        timeout-minutes: 20
+        # 13 to 16 minutes when the limit was 20. This leaves room for more
+        # features' flows, and for a hang in Maestro to be stopped and the
+        # flows left over run again (src/native/maestro.ts).
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34

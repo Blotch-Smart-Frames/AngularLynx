@@ -53,7 +53,7 @@ export type Flow = {
    * How long the flow takes in CI's iOS job, in seconds: the median of its
    * passed runs there, without a restart after a device fault. CI splits the
    * flows between machines by these times ({@link splitIntoShards}), so a
-   * shard holding the slow flows doesn't finish minutes after the other.
+   * shard holding the slow flows doesn't finish minutes after the others.
    * Every flow CI shards needs one (maestro.test.ts checks); a flow without
    * one counts as {@link DEFAULT_FLOW_SECONDS} until it has a time of its own.
    */
@@ -1494,7 +1494,7 @@ export const LIBRARY_PHOTO = path.join(
 
 /**
  * One of `count` parts of a host's flows, numbered from 1, for CI to run on
- * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * that many machines at once (`run-native.ts --shard 1/3`). Every opt-in
  * feature adds flows, and on one simulator the iOS job's flows ran into its
  * limit (#1028).
  */

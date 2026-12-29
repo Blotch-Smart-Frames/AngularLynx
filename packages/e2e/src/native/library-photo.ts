@@ -73,7 +73,7 @@ const PAUSE_MS = 5_000;
  * failed in one run. That's why CI runs this in the background from the
  * moment the simulator starts booting (startAddingLibraryPhoto()), where the
  * time it takes overlaps with the boot, the wait for build-app and the
- * shell's build, rather than coming out of Layer 6's 30 minutes.
+ * shell's build, rather than coming out of the Layer 6 step's limit.
  */
 export const addLibraryPhoto = async (udid: string, logFile: string) => {
   for (let attempt = 1; ; attempt++) {

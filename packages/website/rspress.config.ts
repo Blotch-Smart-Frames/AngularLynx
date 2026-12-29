@@ -630,6 +630,10 @@ export default defineConfig({
               link: '/api/angular-lynx/persistent-storage',
             },
             {
+              text: 'LynxSyncedStorage',
+              link: '/api/angular-lynx/synced-storage',
+            },
+            {
               text: 'LynxResourcePrefetch',
               link: '/api/angular-lynx/resource-prefetch',
             },

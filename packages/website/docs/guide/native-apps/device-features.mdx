@@ -61,6 +61,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in#turn-it-on) (`LynxAppleSignIn`)                                                 | `"signInWithApple": true`                                                                      | Yes              | iOS              |
 | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in#turn-it-on) (`LynxGoogleSignIn`)                                              | `"googleSignIn": { "webClientId": "…", "iosClientId": "…" }`                                   | No               | iOS, Android     |
 | [Store review](/api/angular-lynx/accounts/store-review#turn-it-on) (`LynxStoreReview`)                                                        | `"storeReview": true`                                                                          | No               | iOS, Android     |
+| [Synced storage](/api/angular-lynx/synced-storage#turn-it-on) (`LynxSyncedStorage`) | `"syncedStorage": true` | Yes | iOS, Android |
 | [Tracking](/api/angular-lynx/accounts/tracking#turn-it-on) (`LynxTracking`)                                                                   | `permissions.tracking`                                                                         | No               | iOS, Android     |
 | [Wi-Fi: join a network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `join()`, `leave()`)                                        | `"wifi": { "join": true }`                                                                     | Yes              | iOS, Android 10+ |
 | [Wi-Fi: read the network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `currentNetwork()`)                                       | `"wifi": { "readCurrentNetwork": true }`, `permissions.location`                               | Yes              | iOS, Android     |
@@ -139,6 +140,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 | `pushNotifications`       | Push Notifications      |
 | `signInWithApple`         | Sign in with Apple      |
 | `shareTarget`             | App Groups              |
+| `syncedStorage` | iCloud |
 | `wifi.join`               | Hotspot Configuration   |
 | `wifi.readCurrentNetwork` | Access WiFi Information |
 | `appLinkDomains`          | Associated Domains      |

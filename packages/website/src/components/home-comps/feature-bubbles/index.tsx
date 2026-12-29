@@ -164,6 +164,11 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
+  {
+    label: 'iCloud & Drive sync',
+    link: '/api/angular-lynx/synced-storage',
+    size: 'medium',
+  },
 
   // Going further, and the tools from first save to the stores.
   { label: 'Main-thread scripts', link: '/guide/main-thread/', size: 'medium' },

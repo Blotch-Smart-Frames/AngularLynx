@@ -1404,6 +1404,8 @@ On iOS, UIKit asks the view with `accessibilityActivate`, and touches its activa
 - **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter. For that it makes the button focusable itself, as Android does with a clickable view only from Android 8. It also puts the element's `accessibility-label` on the button: Lynx's own setter makes the frame focusable, which gives Tab a stop where Enter does nothing.
 - **iOS** (`PayButton.swift`) listens to Apple's button for `primaryActionTriggered`, which a touch sends once, and sends a `tap` for it. When Lynx's long-press recognizer takes the touch instead, UIKit cancels the button's, and Lynx sends its own `tap`. `PressableButton` overrides `accessibilityActivate` to send the same action and answer true, so no touch follows.
 
+A `tap` the element sends itself skips Lynx's hit test, the only place that knows of `user-interaction-enabled`: on iOS that sets a flag of Lynx's own, not the view's `isUserInteractionEnabled` (`LynxUI.m`), and on Android a click asks nobody. So `<pay-button>` first asks itself and each element around it whether it takes touches, as Lynx would (`shouldHitTest` on iOS, `isUserInteractionEnabled` on Android). The walk ends at an `<overlay>`, which always says no though its children take touches, and at a host element that shows its children elsewhere.
+
 A custom element that wraps a clickable native control needs the same.
 
 ---

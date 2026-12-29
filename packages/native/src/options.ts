@@ -282,13 +282,15 @@ export type NativeAppOptions = {
    * Whether the app talks to its own watch app with the runtime's
    * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
    * Data Layer on Android, with Google's library, which asks for no
-   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
-   * by default, which leaves the native code out of both apps.
+   * permission. The watch app is the developer's own, in Swift or Kotlin:
+   * {@link WatchAppOptions} builds it with the phone app, and `true` leaves
+   * building it to the developer. Off by default, which leaves the native code
+   * out of both apps.
    *
    * Not `watch`, which is the builder's own option for building again as
    * files change.
    */
-  readonly watchApp?: boolean;
+  readonly watchApp?: boolean | WatchAppOptions;
   /**
    * Whether the iOS app reads the weather with Apple's WeatherKit framework,
    * for the runtime's `LynxWeather`: its module, and the
@@ -388,6 +390,17 @@ export type NativeAppOptions = {
   readonly nativePlugins?: readonly NativePluginOptions[];
   readonly ios?: IosOptions;
   readonly android?: AndroidOptions;
+};
+
+/**
+ * angular.json's `watchApp` for an app whose watch app is built with it.
+ */
+export type WatchAppOptions = {
+  /**
+   * The watch app's folder, relative to the project root: `native/watch`. The
+   * Apple Watch app's Swift is in its `ios` folder.
+   */
+  readonly path: string;
 };
 
 /**
@@ -1371,7 +1384,7 @@ export type ResolvedApp = {
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
   readonly syncedStorage: boolean;
-  readonly watchApp: boolean;
+  readonly watchApp: boolean | WatchAppOptions;
   readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
@@ -1763,11 +1776,7 @@ export const resolveAppOptions = (
     rawOptions.syncedStorage,
     'to keep values that follow the person to their other phones with LynxSyncedStorage',
   );
-  const watchApp = resolveSwitch(
-    'watchApp',
-    rawOptions.watchApp,
-    "to talk to the app's own watch app with LynxWatchApp",
-  );
+  const watchApp = resolveWatchApp(rawOptions.watchApp);
   // An entitlement too, as signInWithApple is.
   const weather = resolveSwitch(
     'weather',
@@ -2464,6 +2473,40 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+const WATCH_APP_EXAMPLE = '{ "path": "native/watch" }';
+
+const WATCH_APP_KEYS: readonly string[] = [
+  'path',
+] satisfies (keyof WatchAppOptions)[];
+
+/**
+ * Checks `watchApp`, except for what's in its folder, which only a build reads.
+ */
+export const resolveWatchApp = (value: unknown): boolean | WatchAppOptions => {
+  if (value === undefined) return false;
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `watchApp ${JSON.stringify(value)} is not valid. Use ${WATCH_APP_EXAMPLE} to build the watch app in that folder, true to only talk to a watch app with LynxWatchApp, or false.`,
+    );
+  }
+  const unknown = Object.keys(value).find(
+    (key) => !WATCH_APP_KEYS.includes(key),
+  );
+  if (unknown !== undefined) {
+    throw new NativeConfigError(
+      `watchApp has an unknown option "${unknown}". Supported: ${WATCH_APP_KEYS.join(', ')}.`,
+    );
+  }
+  const { path } = value as Partial<Record<keyof WatchAppOptions, unknown>>;
+  if (typeof path !== 'string' || !path.trim()) {
+    throw new NativeConfigError(
+      `watchApp needs the watch app's folder as path, relative to the project root, e.g. ${WATCH_APP_EXAMPLE}. Use true for an app whose watch app is built elsewhere.`,
+    );
+  }
+  return { path };
 };
 
 /**

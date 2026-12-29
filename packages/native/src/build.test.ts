@@ -548,11 +548,43 @@ esac`,
       await expect(build()).rejects.toThrow(
         /^xcodebuild couldn't reach Dolan’s iPhone\./,
       );
+      /**
+       * Apple gives an identifier to one team only, and the watch app has its
+       * own.
+       */
+      const refuse = (id: string) => {
+        process.env['XCODEBUILD_FAILS'] =
+          `error: The app identifier "${id}" cannot be registered to your development team because it is not available. Change your bundle identifier to a unique string to try again.\nerror: No profiles for '${id}' were found`;
+      };
+      refuse('com.example.myapp');
+      await expect(build()).rejects.toThrow(
+        /^Apple won't register the identifier com\.example\.myapp for team TEAM: it says it isn't available\. It's made from appId in angular\.json\. Use another appId, unless the app is on App Store Connect already, where it can't change\.\n\n/,
+      );
+      refuse('com.example.myapp.watchkitapp');
+      await expect(build()).rejects.toThrow(
+        /where it can't change\. To build without the watch app, set watchApp to true\.\n\n/,
+      );
       process.env['XCODEBUILD_FAILS'] = 'error: Something else';
       await expect(build()).rejects.toThrow(
         /^xcodebuild build failed \(exit code 65\)/,
       );
     });
+  });
+
+  it("explains a watchOS that isn't installed", async () => {
+    const options = setup();
+    process.env['XCODEBUILD_FAILS'] =
+      'xcodebuild: error: watchOS 27.3 is not installed. To use with Xcode, first download and install the platform';
+    const watchApp = { path: 'native/watch' };
+    for (const signing of [
+      undefined,
+      { teamId: 'TEAM', export: 'app-store-connect' } as const,
+    ]) {
+      process.env['XCODEBUILD_FAILS_ON'] = signing ? 'archive' : 'build';
+      await expect(
+        buildIos({ ...options, app: app({ watchApp }), signing }),
+      ).rejects.toThrow(/^Xcode can't build the watch app without watchOS\./);
+    }
   });
 
   it('explains a signing error while archiving', async () => {

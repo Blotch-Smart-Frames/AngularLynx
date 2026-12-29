@@ -25,6 +25,7 @@ import {
   dynamicProducts,
   withEmbeddedProducts,
 } from './project.ts';
+import { explainMissingWatchOs, watchAppId } from './watch-app.ts';
 
 export type IosSigning = {
   readonly teamId: string;
@@ -255,7 +256,9 @@ export const buildIos = async ({
     simulator ? `id=${simulator.udid}` : 'generic/platform=iOS Simulator',
     '-derivedDataPath',
     buildDir,
-  ]);
+  ]).catch((error: Error) => {
+    throw explainMissingWatchOs(error, app);
+  });
   const simulatorApp = path.join(outputDir, `${app.productName}-simulator.app`);
   rmSync(simulatorApp, { recursive: true, force: true });
   cpSync(
@@ -515,6 +518,16 @@ const explainSigningFailure = (
       `Team ${teamId} can't register this device: it has as many as Apple allows. A paid team can remove the devices it no longer uses at the start of its membership year (developer.apple.com → Certificates, IDs & Profiles → Devices). A free Personal Team can't remove them, so set ios.teamId to another team, such as the Personal Team of another Apple ID signed in to Xcode.\n\n${error.message}`,
     );
   }
+  // The same goes for an identifier Apple has given to someone else.
+  const refused =
+    /"([^"]+)" cannot be registered to your development team because it is not available/i.exec(
+      error.message,
+    )?.[1];
+  if (refused) {
+    return new NativeBuildError(
+      `Apple won't register the identifier ${refused} for team ${teamId}: it says it isn't available. It's made from appId in angular.json. Use another appId, unless the app is on App Store Connect already, where it can't change.${refused === watchAppId(app) ? ' To build without the watch app, set watchApp to true.' : ''}\n\n${error.message}`,
+    );
+  }
   // xcodebuild then also reports "No profiles for", which alone would point
   // at the wrong fix.
   // Each option that adds an entitlement names its capability as Xcode
@@ -545,7 +558,7 @@ const explainSigningFailure = (
       `Xcode couldn't make a provisioning profile for team ${teamId}. Check that ios.teamId is a team your Apple ID in Xcode → Settings → Accounts belongs to, and for an .ipa that the team is in the paid Apple Developer Program.\n\n${error.message}`,
     );
   }
-  return error;
+  return explainMissingWatchOs(error, app);
 };
 
 /**

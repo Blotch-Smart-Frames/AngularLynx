@@ -2779,6 +2779,9 @@ describe('iosGenerator', () => {
     expect(() =>
       iosGenerator.configure(dir, app({ icon: 'small.png' }), dir),
     ).toThrow('small.png is 512×512. The app icon must be a 1024×1024 PNG.');
+    expect(() =>
+      iosGenerator.configure(dir, app({ icon: 'gone.png' }), dir),
+    ).toThrow("icon: gone.png doesn't exist.");
   });
 
   it('tells Lynx and the app the window and LynxView sizes when the window changes size', () => {

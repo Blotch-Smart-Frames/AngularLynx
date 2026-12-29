@@ -2337,7 +2337,7 @@ describe('resolveAppOptions', () => {
     );
   });
 
-  it('talks to the watch app only when watchApp is true', () => {
+  it('talks to the watch app only when watchApp is on', () => {
     const watchApp = (value: unknown) =>
       resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
     // As Angular CLI gives an option angular.json leaves out.
@@ -2345,9 +2345,25 @@ describe('resolveAppOptions', () => {
     expect(resolveAppOptions({}, defaults).watchApp).toBe(false);
     expect(watchApp(false)).toBe(false);
     expect(watchApp(true)).toBe(true);
-    for (const wrong of [{}, 'true', null, []]) {
+    for (const wrong of ['true', null, []]) {
       expect(() => watchApp(wrong)).toThrow(/watchApp .* is not valid/);
     }
+  });
+
+  it("builds the watch app in watchApp's path", () => {
+    const watchApp = (value: unknown) =>
+      resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
+    expect(watchApp({ path: 'native/watch' })).toEqual({
+      path: 'native/watch',
+    });
+    for (const path of [undefined, '', ' ', 7]) {
+      expect(() => watchApp({ path })).toThrow(
+        "watchApp needs the watch app's folder as path",
+      );
+    }
+    expect(() => watchApp({ path: 'native/watch', swift: 'x' })).toThrow(
+      'watchApp has an unknown option "swift". Supported: path.',
+    );
   });
 
   it('records on in the background only when backgroundRecording is true', () => {

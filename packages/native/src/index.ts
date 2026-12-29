@@ -49,6 +49,7 @@ export type {
   Orientation,
   Permission,
   PermissionOptions,
+  RemindersOptions,
   ResolvedApp,
   SplashOptions,
 } from './options.ts';

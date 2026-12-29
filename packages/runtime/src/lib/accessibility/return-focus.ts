@@ -1,4 +1,9 @@
-import { DestroyRef, ElementRef as NgElementRef, inject } from '@angular/core';
+import {
+  ApplicationRef,
+  DestroyRef,
+  ElementRef as NgElementRef,
+  inject,
+} from '@angular/core';
 import { afterFrame } from '../animation/after-frame';
 import { LynxElement } from '../lynx-element';
 import { writePendingClasses } from '../lynx-element/class-writes';
@@ -126,6 +131,7 @@ const modals: ModalFocus[] = [];
 class ModalFocus implements ReturnFocus {
   readonly #host: LynxElement;
   readonly #target: () => string | null | undefined;
+  readonly #app = inject(ApplicationRef);
   readonly #currentPage = inject(CURRENT_PAGE, { optional: true });
   /**
    * The control that opened it, then the one that opened the modal that's in,
@@ -180,10 +186,15 @@ class ModalFocus implements ReturnFocus {
     // on, and a reader sent elsewhere doesn't go. Both end in the flush this
     // waits for, and native runs a UI method after what the flush changed.
     const cancel = afterFrame(async () => {
-      const moved = await this.#appMovedReader();
-      // Opened again as it waited for native's answer.
+      // Destroying the app destroys the modals in it, which counts as closing
+      // them. There's no page left to look at by now then, nor a router to ask
+      // for the current one, and nowhere to send the reader. The same goes for
+      // an app destroyed as this waited for native's answer.
+      const moved = !this.#app.destroyed && (await this.#appMovedReader());
+      // Opened again as it waited.
       if (this.#cancel !== cancel) return;
-      const target = moved ? undefined : this.#destination();
+      const target =
+        moved || this.#app.destroyed ? undefined : this.#destination();
       this.#forget();
       // It only rejects when native refuses: with no screen reader on, as
       // Android answers. Nothing went wrong then, so nothing is reported.

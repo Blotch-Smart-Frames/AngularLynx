@@ -223,8 +223,27 @@ function setRemindersPermission(permission: FakeRemindersPermission): void;
 Sets whether the app may read the reminders, as if the person had answered the prompt or changed it in Settings.
 
 - **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
-- **`unsupported`** is a host that can't read reminders, such as Android: `lists()` and `reminders()` reject with `unavailable`.
+- **`unsupported`** is a host that can't read reminders, such as an Android phone without Google Play services: `lists()` and `reminders()` reject with `unavailable`.
 - **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setRemindersError()`
+
+```typescript
+function setRemindersError(code: FakeRemindersError | undefined): void;
+```
+
+Has `lists()` and `reminders()` reject with `code`, though the app may read, until you set `undefined`. Each test starts without one.
+
+- **`network`** and **`rate-limited`** are what an Android app finds when Google can't be reached, or was asked too often.
+- **`failed`** is anything else.
+
+```typescript
+setRemindersError('network');
+await render(Today);
+await waitForUpdate();
+
+expect(screen.getByText("You're offline.")).toBeInTheDocument();
+```
 
 ### `setReminderLists()`
 

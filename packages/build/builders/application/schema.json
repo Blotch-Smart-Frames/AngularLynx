@@ -380,8 +380,20 @@
           "description": "Why the app asks for the precise location once when the person allowed only the approximate one, with LynxGeolocation's requestPermission({ precise }): iOS shows it in the prompt for the precise location for now (NSLocationTemporaryUsageDescriptionDictionary). One reason, which requestPermission({ precise: true }) asks with, or reasons by purpose, e.g. { \"parking\": \"Finds your parked car\" }, for requestPermission({ precise: 'parking' }). Needs permissions.location. Android declares nothing for it: it asks to change to the precise location with its own message."
         },
         "photos": {
-          "type": "string",
-          "description": "Why the app reads the person's albums and photos with LynxPhotoAlbums (NSPhotoLibraryUsageDescription), on iOS only: Android declares nothing for it, since Google Play rejects READ_MEDIA_IMAGES without a core need. LynxImagePicker and LynxPhotoLibrary don't need it."
+          "type": ["string", "object"],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "The reason, as the plain string gives it."
+            },
+            "android": {
+              "type": "boolean",
+              "description": "Whether the Android app reads the phone's photos too. It declares READ_MEDIA_IMAGES, READ_MEDIA_VISUAL_USER_SELECTED and, up to Android 12, READ_EXTERNAL_STORAGE. Google Play reviews an app that declares them, and takes only one whose core functionality the system's photo picker isn't enough for (its Photo and Video Permissions policy). Defaults to false."
+            }
+          },
+          "required": ["reason"],
+          "additionalProperties": false,
+          "description": "Why the app reads the person's albums and photos with LynxPhotoAlbums: iOS shows it when the app asks (NSPhotoLibraryUsageDescription). The reason alone is for iOS, and Android declares nothing. { \"reason\": ..., \"android\": true } reads them on Android too, which Google Play reviews. Without either, the app has no module that reads them. LynxImagePicker and LynxPhotoLibrary don't need it."
         },
         "savePhotos": {
           "type": "string",
@@ -400,8 +412,20 @@
           "description": "Why the app saves events with LynxCalendar.saveEvent(), without reading any: iOS 17 and later show it when the app asks for write-only calendar access (NSCalendarsWriteOnlyAccessUsageDescription; earlier versions ask for full access with NSCalendarsUsageDescription). Android has one calendar permission prompt, and declares READ_CALENDAR and WRITE_CALENDAR, since its calendar provider lets only an app that reads it find a calendar to save into; the app still can't read events. Needs \"calendar\": true."
         },
         "reminders": {
-          "type": "string",
-          "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). iOS only: Android has no reminders of the system's own, so it declares nothing there. Without it, the app has no module that reads reminders."
+          "type": ["string", "object"],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "The reason, as the plain string gives it."
+            },
+            "googleTasks": {
+              "type": "boolean",
+              "description": "Whether the Android app reads the person's Google Tasks, where Google keeps reminders. Defaults to false, which leaves LynxReminders unsupported on Android. It adds Google's authorization library to the Android app, and needs a Google Cloud project with the Google Tasks API turned on and an Android OAuth client for the app. Google may have to verify the app before the public uses it. iOS reads Apple's Reminders either way."
+            }
+          },
+          "required": ["reason"],
+          "additionalProperties": false,
+          "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). Or { \"reason\": ..., \"googleTasks\": true }, which has the Android app read the person's Google Tasks: Android has no reminders of the system's own. The plain string is for iOS alone, and leaves the Android app without the module. Without either, no app has a module that reads reminders."
         },
         "appleMusic": {
           "type": "string",

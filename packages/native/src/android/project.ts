@@ -25,7 +25,11 @@ import {
   NativeConfigError,
   shortcutIdentifier,
 } from '../options.ts';
-import { type AndroidPermission, PERMISSION_MAP } from '../permissions.ts';
+import {
+  type AndroidPermission,
+  PERMISSION_MAP,
+  PHOTOS_ANDROID_PERMISSIONS,
+} from '../permissions.ts';
 import { readPngSize } from '../png.ts';
 import {
   ANDROID_PLUGIN_DEPENDENCIES_FILE,
@@ -82,7 +86,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
  * with `inAppPurchases`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
+ * in one with `googleSignIn`, the reminders module and Google's
+ * authorization library only in one with `permissions.reminders.googleTasks`,
+ * the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -93,7 +99,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.locationAlways`, and its foreground service only in one
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
- * `permissions.contacts`, the motion module only in one with `motion` (its
+ * `permissions.contacts`, the photo albums module only in one with
+ * `permissions.photos.android`, the motion module only in one with `motion` (its
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the audio
  * player's background service only in one with `backgroundAudio`, and
@@ -375,6 +382,17 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
     }
+    // The reminders module reads the person's Google Tasks, so it's only for
+    // an app that says so (`permissions.reminders.googleTasks`): the reason
+    // `permissions.reminders` gives for iOS doesn't bring the module, the
+    // lines that register it and Google's library
+    // (`// angular-lynx:google-tasks`).
+    if (!app.googleTasks) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      }
+    }
     // As on iOS, an app that doesn't sell in-app purchases
     // (`inAppPurchases`) leaves out the module, the lines that register it
     // and Play's Billing Library (`// angular-lynx:in-app-purchases`). The
@@ -466,6 +484,19 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'contacts',
+      );
+    }
+    // Reading the photo library is only for an app that asks for it on
+    // Android (`permissions.photos.android`, which also declares the photo
+    // permissions): the module, what it reads MediaStore with and
+    // MainActivity's lines that register it (`// angular-lynx:photo-albums`).
+    // The reason alone turns it on only on iOS, and the image picker stays,
+    // since picking needs no permission.
+    if (!app.photosOnAndroid) {
+      removeTemplateFiles(dir, ANDROID_PHOTO_ALBUMS_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'photo-albums',
       );
     }
     // As on iOS, the geolocation module is only for an app that says why it
@@ -698,6 +729,16 @@ export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModu
  */
 export const ANDROID_CONTACTS_SOURCE = `${SHELL_SOURCES}/ContactsModule.kt`;
 
+/**
+ * The module behind `LynxPhotoAlbums` and what it reads the photos with,
+ * which only `permissions.photos.android` keeps. `ScaledJpeg.kt`, which it
+ * shares with the image picker, is in every app.
+ */
+export const ANDROID_PHOTO_ALBUMS_SOURCES = [
+  `${SHELL_SOURCES}/PhotoAlbumsModule.kt`,
+  `${SHELL_SOURCES}/PhotoStore.kt`,
+] as const;
+
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const ANDROID_NFC_SOURCE = `${SHELL_SOURCES}/NfcModule.kt`;
 
@@ -864,6 +905,26 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
+
+/**
+ * The module behind `LynxReminders`, its Google Tasks reader and its access
+ * to them, which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_SOURCES = [
+  `${SHELL_SOURCES}/RemindersModule.kt`,
+  `${SHELL_SOURCES}/GoogleTasks.kt`,
+  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-tasks` markers
+ * register the reminders module and pull in Google's authorization library,
+ * which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
 
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
@@ -1178,6 +1239,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
   return [
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
+      ...(app.photosOnAndroid ? PHOTOS_ANDROID_PERMISSIONS : []),
       ...wifiPermissions(app),
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),

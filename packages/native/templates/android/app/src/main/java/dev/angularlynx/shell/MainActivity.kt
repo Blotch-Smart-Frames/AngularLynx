@@ -408,6 +408,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:calendar
 
+    // angular-lynx:google-tasks
+    // Google's screen, where the person lets the app read their Google Tasks
+    // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
+    // created, as the image picker's launcher is. Only an app whose
+    // angular.json sets permissions.reminders.googleTasks keeps these lines
+    // and the module (@blotch/angular-lynx-native's android/project.ts).
+    private val googleConsent = GoogleConsent(this)
+    // /angular-lynx:google-tasks
+
     // angular-lynx:share-target
     // Tells the runtime's LynxShareTarget a share is waiting (see onCreate).
     private val shareArrived: () -> Unit = {
@@ -757,6 +766,22 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(ContactsModule.NAME, ContactsModule::class.java, permissionHost)
             // /angular-lynx:contacts
+            // angular-lynx:google-tasks
+            // The person's Google Tasks behind LynxReminders
+            // (RemindersModule.kt), which Google asks them for over this
+            // activity. An app whose angular.json doesn't set
+            // permissions.reminders.googleTasks is built without the module,
+            // these lines and Google's library.
+            registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)
+            // /angular-lynx:google-tasks
+            // angular-lynx:photo-albums
+            // The phone's photos behind LynxPhotoAlbums
+            // (PhotoAlbumsModule.kt), which asks for them through this
+            // activity's prompt. An app whose angular.json doesn't turn on
+            // permissions.photos for Android is built without the module and
+            // these lines.
+            registerModule(PhotoAlbumsModule.NAME, PhotoAlbumsModule::class.java, permissionHost)
+            // /angular-lynx:photo-albums
             // angular-lynx:notifications
             // The notifications behind LynxNotifications
             // (NotificationsModule.kt), which asks for POST_NOTIFICATIONS

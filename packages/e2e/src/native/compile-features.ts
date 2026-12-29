@@ -348,10 +348,25 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 
 /**
  * The module that reads the reminders, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.reminders`.
- * iOS's alone.
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
+ * `googleTasks`. On Android its Google Tasks reader and Google's
+ * authorization library go too.
  */
-const REMINDERS_PROBE = 'App/RemindersModule.swift';
+const REMINDERS_PROBES: Record<
+  Platform,
+  readonly { readonly file: string; readonly text?: string }[]
+> = {
+  ios: [{ file: 'App/RemindersModule.swift' }],
+  android: [
+    { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    {
+      file: 'app/build.gradle.kts',
+      text: 'com.google.android.gms:play-services-auth',
+    },
+  ],
+};
 
 /**
  * The module that reads the Music app, which the variants build without, as
@@ -362,10 +377,16 @@ const APPLE_MUSIC_PROBE = 'App/AppleMusicModule.swift';
 
 /**
  * The module that reads the photo albums, which the variants build without,
- * as most apps are: the E2E app sets angular.json's `permissions.photos`.
- * iOS's alone.
+ * as most apps are: the E2E app sets angular.json's `permissions.photos`,
+ * with the `android` that brings Android's.
  */
-const PHOTO_ALBUMS_PROBE = 'App/PhotoAlbumsModule.swift';
+const PHOTO_ALBUMS_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/PhotoAlbumsModule.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/PhotoAlbumsModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PhotoStore.kt',
+  ],
+};
 
 /**
  * The module that reads the Health data, which the variants build without, as
@@ -544,7 +565,7 @@ export const compileFeatureVariants = async ({
     const project = Object.values(readAngularJson(appDir).projects)[0]!;
     const appPermissions =
       (project.architect.build.options['permissions'] as
-        | Record<string, string>
+        | Record<string, unknown>
         | undefined) ?? {};
     // The folder the builder resolves nativePlugins from, as buildFromBundle
     // gives it.
@@ -840,20 +861,28 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
-        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
-          );
+        for (const { file, text } of REMINDERS_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          if (
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_MUSIC_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${APPLE_MUSIC_PROBE}, though the variant builds without permissions.appleMusic.`,
           );
         }
-        if (existsSync(path.join(projectDir, PHOTO_ALBUMS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${PHOTO_ALBUMS_PROBE}, though the variant builds without permissions.photos.`,
-          );
+        for (const probe of PHOTO_ALBUMS_PROBES[platform]) {
+          if (existsSync(path.join(projectDir, probe))) {
+            failures.push(
+              `${name}: the generated project still has ${probe}, though the variant builds without permissions.photos.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_HOME_PROBE))) {
           failures.push(

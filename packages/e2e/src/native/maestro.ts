@@ -1235,18 +1235,18 @@ export const FLOWS: readonly Flow[] = [
     file: 'photo-albums.yaml',
     seconds: 20,
     description:
-      "reads the person's albums and photos with LynxPhotoAlbums, which the harness grants",
-    // Android's shell has no module, nor has Lynx Explorer.
-    only: { platform: 'ios', host: 'shell' },
+      "reads the person's albums and photos with LynxPhotoAlbums, after Android asks for them (the harness grants them on iOS)",
+    // Only the app's own builds have the module, and only with angular.json's
+    // permissions.photos, which the harness sets. Lynx Explorer has none.
+    only: { host: 'shell' },
   },
   {
     file: 'reminders.yaml',
     seconds: 20,
     description:
-      "reads the person's lists and reminders with LynxReminders, which the harness grants",
-    // Android has no reminders of the system's own, and Lynx Explorer has no
-    // module.
-    only: { platform: 'ios', host: 'shell' },
+      "asks LynxReminders' module whether it may read, and on iOS, where the harness grants it, reads the person's lists and reminders",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
   },
   {
     file: 'background-refresh.yaml',

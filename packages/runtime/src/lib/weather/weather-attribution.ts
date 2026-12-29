@@ -70,6 +70,11 @@ const LOGO_RATIO = 5.5;
     // As high as a finger needs, since all of it is the link.
     style:
       'display: flex; flex-direction: row; align-items: center; min-height: 44px; column-gap: 8px;',
+    // A view of its own on Android. Lynx draws an element without one into its
+    // parent, label and all, whatever it listens to: TalkBack finds nothing
+    // there if it was turned on after the screen was built, nor does a UI
+    // test.
+    flatten: 'false',
     'accessibility-element': 'true',
     'accessibility-traits': 'link',
     '[attr.accessibility-label]': 'name()',

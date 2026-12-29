@@ -1259,9 +1259,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'weather.yaml',
-    // A guess until it has run in CI: websocket.yaml's way to a page as deep,
-    // and one answer from the network.
-    seconds: 24,
+    seconds: 27,
     description:
       "asks for a forecast with LynxWeather, which answers with one of its codes, and shows the service's name",
     // Only the app's own builds send the phone's time zone, and only iOS's has

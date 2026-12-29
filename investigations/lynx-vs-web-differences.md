@@ -56,7 +56,7 @@ When it does fire, native calls the main-thread global `runWorklet(callbackObjec
 
 Related native fact: `has-react-gesture` (which React Lynx sets alongside the detector) is **React-only bookkeeping** — the native core never reads it, so the Angular directive omits it.
 
-Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten (unlike adding a DOM event listener, which does). A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
+Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten. Nor does an event listener, other than one for `attach` or `detach` (see "`flatten` (Android)" below). A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
 
 It has to be set **before Android first draws the element**: turning `flatten` off afterwards doesn't give an already-flattened element a View of its own. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
 
@@ -3506,6 +3506,12 @@ Set `flatten={false}` on elements that need:
   Reach for the flatten+z-index container clip when you must clip content that
   should genuinely be bounded (a scrolling region, a masked thumbnail); prefer
   per-element hiding when some children are supposed to overhang.
+
+- **A label or a tap to reach a screen reader or a UI test**, unless TalkBack was on when the element was built. A flattened element has no node in Android's accessibility tree, so its `accessibility-label` is nowhere. `<lynx-weather-attribution>` has `(bindtap)`, `accessibility-element="true"` and a label on its host. On the Android 14 emulator in CI it was drawn, but the tree had nothing for it, while a `<view flatten="false">` with the same three attributes had a node with its label. See "TalkBack reaches only the elements Lynx built while it was on".
+
+**What keeps an element from flattening by itself** (`Element::TendToFlatten()`, `CheckFlattenRelatedProp()` and `CheckHasNonFlattenCSSProps()` in `core/renderer/dom/element.cc`, Lynx 4.3.0): a transition or a keyframe animation; `transform`, `filter`, `visibility`, `box-shadow`, `clip-path`, `mask-image` or an outline; an `opacity` or a `z-index`, except on a `<text>` or an `<image>`; `overflow: hidden` with rounded corners on a `<view>`; `position: sticky`; and the attributes `name`, `overlap`, `exposure-id`, `exposure-scene`, `user-interaction-enabled` and `native-interaction-enabled`. No `accessibility-*` attribute does. Nor does an event listener: `Element::SetEventHandler()` counts only `attach` and `detach`, in 4.1.0 too.
+
+**Taps don't need it.** Android finds what was tapped in Lynx's own tree, by each element's box (`LynxBaseUI.hitTest()`, `containsPoint()`), so a flattened element with `(bindtap)` hears a tap anywhere in its box, also beside its children.
 
 This attribute has no effect on iOS. There is no web equivalent because web always creates renderable objects for all elements.
 

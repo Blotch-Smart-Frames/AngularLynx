@@ -152,6 +152,16 @@ describe('LynxWeatherAttribution', () => {
     );
   });
 
+  it('has a view of its own on Android, which carries its label', () => {
+    // Android decides when it first draws the element, so it has to be there
+    // before the first change detection.
+    TestBed.configureTestingModule({
+      providers: [provideZonelessChangeDetection()],
+    });
+    const { nativeElement } = TestBed.createComponent(LynxWeatherAttribution);
+    expect(nativeElement.getAttribute('flatten')).toBe('false');
+  });
+
   it("leaves the text's look to the app's classes", () => {
     const { serviceName, legalUrl } = attribution;
     const fixture = create({ serviceName, legalUrl });

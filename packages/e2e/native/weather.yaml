@@ -14,7 +14,14 @@
 # need Apple's server.
 #
 # On both, `<lynx-weather-attribution>` is on the page, as one link with a
-# name for screen readers.
+# name for screen readers. On Android that takes a view of its own, which the
+# component asks for (`flatten`): no screen reader is on here, and Lynx then
+# draws an element without one into its parent, label and all.
+#
+# On Android a tap in the corner of its row, away from the logo and the text,
+# opens the service's page in a Custom Tab, so the whole row is the link. Not
+# on iOS, where Maestro can lose the app once Safari's sheet has closed (see
+# linking.yaml).
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -56,3 +63,21 @@ appId: ${APP_ID}
     text: 'Apple Weather, Other data sources'
     label: The attribution is there, by its name for screen readers
 - takeScreenshot: weather
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          text: 'Apple Weather, Other data sources'
+          point: 90%,10%
+          label: Tap the corner of the attribution's row
+      # The tab covers the page.
+      - extendedWaitUntil:
+          notVisible: 'Weather module: missing'
+          timeout: 15000
+          label: The whole row opens the service's page
+      # Closes the Custom Tab, or Chrome's first-run screen in front of it.
+      - back
+      - extendedWaitUntil:
+          visible: 'Weather module: missing'
+          timeout: 15000

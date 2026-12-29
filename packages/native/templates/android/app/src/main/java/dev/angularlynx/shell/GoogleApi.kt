@@ -141,8 +141,9 @@ internal class GoogleSession(
 }
 
 /**
- * The client the requests go through, without the app's cookies. The APIs
- * never redirect, and the token must not follow one anywhere if they did.
+ * The client the requests go through, without the app's cookies. Google's
+ * documentation names no redirect, and the token must not follow one anywhere:
+ * the request fails with the status instead.
  */
 internal val GOOGLE_CLIENT by lazy {
     OkHttpClient.Builder()

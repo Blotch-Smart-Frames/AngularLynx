@@ -299,6 +299,22 @@ describe('LynxShortcuts', () => {
     expect(order).toEqual(['navigate', 'handler']);
   });
 
+  it("goes to a tapped widget's route, which is no shortcut to handle", async () => {
+    const navigate = vi.fn();
+    stubHost();
+    const shortcuts = start({
+      provide: SHORTCUT_NAVIGATE,
+      useValue: navigate,
+    });
+    await settle();
+    await run({ route: '/walks/today' } as LynxShortcut);
+    expect(navigate).toHaveBeenCalledExactlyOnceWith('/walks/today');
+    const handler = vi.fn();
+    shortcuts.on(undefined as never, handler);
+    await settle();
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it('reports a navigation that throws and still calls the handlers', async () => {
     stubHost();
     const handleError = vi.fn();

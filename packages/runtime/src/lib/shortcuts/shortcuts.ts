@@ -38,8 +38,16 @@ export type LynxShortcut = {
  */
 export type LynxShortcutHandler = (shortcut: LynxShortcut) => void;
 
-/** What the shell's `take` calls back with. */
-type TakeResult = { readonly shortcuts?: readonly LynxShortcut[] };
+/**
+ * What the shell's `take` calls back with. A tap on a widget with a `route`
+ * while the app is open arrives here too, without an `id`: the router goes
+ * there as it does for a shortcut, and there's nothing for a handler to hear.
+ */
+type TakeResult = {
+  readonly shortcuts?: readonly (Omit<LynxShortcut, 'id'> & {
+    readonly id?: string;
+  })[];
+};
 
 type GlobalEventEmitter = {
   addListener(name: string, listener: () => void): unknown;
@@ -296,19 +304,23 @@ export class LynxShortcuts {
       // shortcuts.
       return;
     }
-    for (const shortcut of result?.shortcuts ?? []) {
-      this.#run(shortcut);
+    for (const { id, route } of result?.shortcuts ?? []) {
+      if (route !== undefined) this.#goTo(route);
+      if (id !== undefined) {
+        this.#run({ id, ...(route !== undefined && { route }) });
+      }
+    }
+  }
+
+  #goTo(route: string): void {
+    try {
+      this.#navigate?.(route);
+    } catch (error) {
+      this.#errorHandler.handleError(error);
     }
   }
 
   #run(shortcut: LynxShortcut): void {
-    if (shortcut.route !== undefined) {
-      try {
-        this.#navigate?.(shortcut.route);
-      } catch (error) {
-        this.#errorHandler.handleError(error);
-      }
-    }
     // What waited for a handler goes first, if one has come since, so the
     // newest is last.
     this.#replay(shortcut.id);

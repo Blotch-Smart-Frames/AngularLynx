@@ -95,14 +95,42 @@ const permission = (key: string, reason: string): Setting => ({
 
 /**
  * A switch: `true`, or an object for one that takes settings
- * (`inAppPurchases`, `shareTarget`, `googleSignIn`). `false` leaves the
- * feature out.
+ * (`inAppPurchases`, `pay`, `shareTarget`, `googleSignIn`, `games`). `false`
+ * leaves the feature out.
  */
 const toggle = (key: string, add = `"${key}": true`): Setting => ({
   name: key,
   add,
   on: (options) => Boolean(options[key]),
 });
+
+/** `permissions.health` as iOS needs it: the reason alone. */
+const HEALTH_ON_IOS = permission('health', 'Shows your steps and your sleep');
+
+/** `permissions.health`, with the `data` that Android needs beside a reason. */
+const HEALTH: Setting = {
+  ...HEALTH_ON_IOS,
+  add: '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }',
+};
+
+/**
+ * The `data` of an app that has {@link HEALTH}: one without that hears about
+ * it already. Any `data` will do, also when Android has none of it, such as
+ * the Activity rings: an app that reads only that has said so, and has no
+ * other data to add that would end the message.
+ */
+const HEALTH_DATA: Setting = {
+  name: 'permissions.health.data',
+  add: HEALTH.add,
+  on: (options) => {
+    if (!HEALTH.on(options)) return true;
+    const { health } = options['permissions'] as BuildOptions;
+    return isRecord(health) && health['data'] !== undefined;
+  },
+};
+
+const HEALTH_EFFECT =
+  'permission() is unsupported and its reads reject with unavailable';
 
 /** `permissions.photos` as iOS needs it: the reason alone. */
 const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
@@ -172,6 +200,13 @@ const wifiPart = (part: string): Setting => ({
   on: (options) => isRecord(options['wifi']) && options['wifi'][part] === true,
 });
 
+/** The Home Screen's widgets. An empty list has none, as no list does. */
+const WIDGETS: Setting = {
+  name: 'widgets',
+  add: '"widgets": [{ "id": "today", "name": "Today", "sizes": ["small"] }]',
+  on: ({ widgets }) => Array.isArray(widgets) && widgets.length > 0,
+};
+
 /**
  * An object literal property a call's argument must have for a rule to
  * apply: `pick({ source: 'camera' })`. `true` matches `true`, a string the
@@ -186,9 +221,23 @@ type ArgumentProperty = {
   readonly value: true | 'set' | { readonly string: string };
 };
 
+/**
+ * A provider function of the runtime's that does for an API what a setting
+ * does, from the app's own code.
+ */
+type Provider = {
+  /** The runtime's export, which has a rule of its own to be looked for. */
+  readonly name: string;
+  /** What to add to the app's providers, for the message's fix. */
+  readonly add: string;
+};
+
 /** A use of a device API, and the settings any one of which turns it on. */
 type Rule = {
-  /** The runtime's export: `LynxNfc`, or a provider function. */
+  /**
+   * The runtime's export: `LynxNfc`, a provider function, or an element's
+   * directive.
+   */
   readonly service: string;
   /**
    * The methods the rule is about. Without them, any use of the service
@@ -199,13 +248,25 @@ type Rule = {
   readonly when?: ArgumentProperty;
   /** How the message names the use, when it isn't the service or method. */
   readonly label?: string;
+  /**
+   * The settings. None for an API only `provider` turns on, and for a
+   * provider itself, which needs none and is only looked for.
+   */
   readonly needs: readonly Setting[];
+  /** A provider that turns the API on too, wherever the app calls it. */
+  readonly provider?: Provider;
   /**
    * The apps the setting puts the code in, when it isn't both: Sign in with
    * Apple is native on iOS only, and the step history only Android's
    * Health Connect keeps apart.
    */
   readonly platforms?: readonly App[];
+  /**
+   * A setting that turns it on in one app only, where `needs` does in each:
+   * iOS reads the Music app with the same code for two services, and Android
+   * for one of them.
+   */
+  readonly orIn?: Readonly<Partial<Record<App, Setting>>>;
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
   /**
@@ -232,6 +293,15 @@ const LOCATION_ALWAYS = permission(
 const CALENDAR = permission('calendar', 'Shows your free times');
 const MOTION = permission('motion', 'Counts your steps');
 const BIOMETRICS = permission('biometrics', 'Unlocks your account');
+const APPLE_MUSIC = permission('appleMusic', 'Shows the song you are playing');
+const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
+
+const NOW_PLAYING_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
+const WEATHER_TOKEN: Provider = {
+  name: 'provideWeatherToken',
+  add: 'provideWeatherToken(() => …)',
+};
 
 /**
  * Every device API an angular.json setting turns on, from the API pages'
@@ -256,6 +326,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'provideBackgroundRefresh',
     needs: [toggle('backgroundRefresh')],
     effect: 'nothing runs its function',
+  },
+  {
+    service: 'LynxWatchApp',
+    needs: [toggle('watchApp')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
   },
   {
     service: 'LynxBarcodeScanner',
@@ -381,6 +456,18 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'every call rejects with unavailable',
   },
   {
+    service: 'LynxPay',
+    needs: [
+      toggle('pay', '"pay": { "country": "GB", "ios": …, "android": … }'),
+    ],
+    effect: 'availability() is unsupported and pay() rejects with unavailable',
+  },
+  {
+    service: 'LynxWalletPasses',
+    needs: [toggle('walletPasses')],
+    effect: 'canAdd() is false and add() rejects with unavailable',
+  },
+  {
     service: 'LynxPushNotifications',
     needs: [toggle('pushNotifications')],
     effect: 'register() rejects with unavailable',
@@ -394,16 +481,32 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxHealth',
-    needs: [permission('health', 'Shows your steps and your sleep')],
-    platforms: ['ios'],
-    effect: 'permission() is unsupported and its reads reject with unavailable',
+    needs: [HEALTH],
+    effect: HEALTH_EFFECT,
+    iosAlone: { add: HEALTH_ON_IOS.add, effect: HEALTH_EFFECT },
+  },
+  {
+    service: 'LynxHealth',
+    needs: [HEALTH_DATA],
+    platforms: ['android'],
+    effect: HEALTH_EFFECT,
   },
   {
     service: 'LynxAppleMusic',
-    needs: [permission('appleMusic', 'Shows the song you are playing')],
+    needs: [APPLE_MUSIC],
     platforms: ['ios'],
+    orIn: { ios: NOW_PLAYING },
     effect:
       'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxNowPlaying',
+    needs: [NOW_PLAYING],
+    orIn: { ios: APPLE_MUSIC },
+    effect: NOW_PLAYING_EFFECT,
+    // nowPlaying would also have the Android app ask to see what other apps
+    // play, which takes notification access.
+    iosAlone: { add: APPLE_MUSIC.add, effect: NOW_PLAYING_EFFECT },
   },
   {
     service: 'LynxPhotoAlbums',
@@ -463,14 +566,52 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'isAvailable() resolves false and signIn() rejects with unsupported',
   },
   {
+    service: 'LynxGames',
+    // `true` is an iOS app's whole setting, and an object with `android` one
+    // for both, so the fix is the one that builds for either.
+    needs: [toggle('games', '"games": { "android": { "projectId": "…" } }')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
+  },
+  {
     service: 'LynxStoreReview',
     needs: [toggle('storeReview')],
     effect: 'request() resolves without showing anything',
   },
   {
+    // The element's directive, which Angular's compiler names in each
+    // component whose template has a `<map-view>`, and in no other.
+    service: 'LynxMapView',
+    label: '<map-view>',
+    needs: [
+      toggle('map', '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }'),
+    ],
+    effect: "it's an empty view",
+  },
+  {
     service: 'LynxTracking',
     needs: [permission('tracking', 'Shows you ads that match your interests')],
     effect: 'status() is unsupported',
+  },
+  {
+    // The iOS app asks WeatherKit, or the web API with the token.
+    service: 'LynxWeather',
+    needs: [toggle('weather')],
+    provider: WEATHER_TOKEN,
+    platforms: ['ios'],
+    effect: 'forecast() rejects with unavailable',
+  },
+  {
+    // The Android app has only the web API.
+    service: 'LynxWeather',
+    needs: [],
+    provider: WEATHER_TOKEN,
+    platforms: ['android'],
+    effect: 'forecast() rejects with unavailable',
+  },
+  {
+    service: WEATHER_TOKEN.name,
+    needs: [],
+    effect: '',
   },
   {
     service: 'LynxWifi',
@@ -483,6 +624,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     methods: ['currentNetwork'],
     needs: [wifiPart('readCurrentNetwork')],
     effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxWidgets',
+    needs: [WIDGETS],
+    effect: 'every call rejects with unavailable',
   },
 ];
 
@@ -887,7 +1033,7 @@ export const findDeviceFeatureUses = (
       if (service) {
         DEVICE_FEATURE_RULES.forEach((rule, index) => {
           if (rule.service === service && !rule.methods) {
-            use(index, service);
+            use(index, rule.label ?? service);
           }
         });
       }
@@ -1027,7 +1173,7 @@ const either = (names: readonly string[]): string =>
 /**
  * The message for each use whose setting the build options don't turn on:
  * what the code uses, in which files, what it does in the apps without the
- * setting, and the setting to add.
+ * setting, and the setting to add, or the provider when there's no setting.
  *
  * @param usage - What the bundle uses (DeviceFeatureUsageCollector.usesIn).
  * @param buildOptions - The Angular CLI's build options.
@@ -1043,10 +1189,15 @@ export const deviceFeatureCheckMessages = (
   apps: readonly App[] = BOTH_APPS,
 ): string[] => {
   const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
+  const used = new Set(
+    usage.map((use) => DEVICE_FEATURE_RULES[use.rule]!.service),
+  );
   return usage.flatMap((use) => {
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
-    const affected = (rule.platforms ?? BOTH_APPS).filter((app) =>
-      apps.includes(app),
+    const { provider } = rule;
+    if (provider ? used.has(provider.name) : rule.needs.length === 0) return [];
+    const affected = (rule.platforms ?? BOTH_APPS).filter(
+      (app) => apps.includes(app) && !rule.orIn?.[app]?.on(options),
     );
     if (affected.length === 0) return [];
     if (rule.needs.some((setting) => setting.on(options))) return [];
@@ -1057,24 +1208,39 @@ export const deviceFeatureCheckMessages = (
       names.length > FILES_NAMED
         ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
         : names.join(', ');
-    const missing = either(rule.needs.map((setting) => setting.name));
+    // For one app alone, also the setting that would do in that app only.
+    const alone = affected.length === 1 ? rule.orIn?.[affected[0]!] : undefined;
+    const off =
+      'If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".';
+    if (provider && rule.needs.length === 0) {
+      return [
+        `${use.label} is used in ${files}, but the app never calls ${provider.name}(), so in ${appsNamed(affected)} ${rule.effect}. To fix it, add ${provider.add} to the app's providers. ${off}`,
+      ];
+    }
+    const missing = either(
+      [...rule.needs, ...(alone ? [alone] : [])].map((setting) => setting.name),
+    );
     const iosAlone = affected.includes('android') ? undefined : rule.iosAlone;
     const fix =
       iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));
     const effect = iosAlone?.effect ?? rule.effect;
     return [
-      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. ${off}`,
     ];
   });
 };
 
 /**
+ * `the iOS and Android apps`, `the Android app`.
+ */
+const appsNamed = (apps: readonly App[]): string =>
+  `the ${apps.map((app) => APP_NAMES[app]).join(' and ')} app${apps.length > 1 ? 's' : ''}`;
+
+/**
  * `the iOS and Android apps leave out`, `the Android app leaves out`.
  */
 const leaveOut = (apps: readonly App[]): string =>
-  apps.length > 1
-    ? `the ${apps.map((app) => APP_NAMES[app]).join(' and ')} apps leave out`
-    : `the ${APP_NAMES[apps[0]!]} app leaves out`;
+  `${appsNamed(apps)} ${apps.length > 1 ? 'leave' : 'leaves'} out`;
 
 /** A module as rspack's `finishModules` passes it: its file and its layer. */
 type BundledModule = {

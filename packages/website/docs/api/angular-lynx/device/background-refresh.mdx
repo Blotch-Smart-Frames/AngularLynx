@@ -79,18 +79,19 @@ The phone often ends an app it needs the memory of. It then starts the app for t
 
 - **Your providers and app initializers run.** No component is made and no route opens, so put the function in the app's own providers, not a route's.
 - **`inject()` works as usual,** and so do `HttpClient`, `LynxLocalStorage` and `LynxSecureStorage`.
-- **On Android, only what needs no screen is there:** storage, networking, the calendar, contacts, photo albums, reminders, the location, notifications and the step counter. The other services act as they do on a host without them, and so do your own [native plugins](/guide/native-plugins/).
+- **On Android, only what needs no screen is there:** storage, networking, the calendar, contacts, photo albums, reminders, what's playing, the location, notifications, health data, the step counter and the Home Screen widgets. The other services act as they do on a host without them, and so do your own [native plugins](/guide/native-plugins/).
 
 On iOS, closing the app in the app switcher stops the refreshes until the person opens it again.
 
 ### Read the person's data
 
-A refresh can read the [calendar](/api/angular-lynx/media/calendar), [reminders](/api/angular-lynx/media/reminders) or [Health data](/api/angular-lynx/media/health) and send it on:
+A refresh can read the [calendar](/api/angular-lynx/media/calendar), [reminders](/api/angular-lynx/media/reminders) or [health data](/api/angular-lynx/media/health) and send it on:
 
-- **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh.
+- **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh. On Android, a call that has to ask rejects with `failed`, and the app can still ask once it's open.
 - **Read, and catch what it rejects with,** rather than check a service's `permission()` first. In an app the phone has just started, that isn't known yet.
 - **The [location](/api/angular-lynx/hardware/geolocation) needs permission for all the time,** with `permissions.locationAlways` and `requestPermission({ always: true })`. The usual one covers only an app that's on the screen.
-- **Health data can't be read while the phone is locked.** The read rejects with `locked`: send what you have, and leave the rest to the next refresh.
+- **Health data can't be read while an iPhone is locked.** The read rejects with `locked`: send what you have, and leave the rest to the next refresh.
+- **Health data needs one more permission on Android.** Set [`"background": true`](/api/angular-lynx/media/health#in-the-background) in `permissions.health`, or the read rejects with `failed`.
 
 ## API
 
@@ -163,6 +164,7 @@ In a spec, the testing library's [`runBackgroundRefresh()`](/api/testing-library
 
 ## Related
 
+- [Home Screen widgets](/api/angular-lynx/device/widgets): show what a refresh brought on the Home Screen
 - [App state](/api/angular-lynx/device/app-state): read again when the app comes back
 - [Push notifications](/api/angular-lynx/device/push-notifications): tell the person something on time
 - [Turn on device features](/guide/native-apps/device-features): every opt-in build option

@@ -1,0 +1,108 @@
+# Layer 6, the app's own builds only: LynxPay and <pay-button>, with Apple Pay
+# on iOS and Google Pay on Android. The harness sets angular.json's `pay`
+# (addPay in src/scaffold.ts), which keeps the payment module and the button
+# in both shells, Google Pay's library in the Android app, and the Apple Pay
+# entitlement in the iOS one.
+#
+# The page (fixtures/pay.ts) asks the module as it opens. "module here" proves
+# the shell registered it by name (LynxViewController.swift, MainActivity.kt),
+# since without it the line says "module missing". What availability() answers
+# is the phone's: on iOS the cards in the Simulator's Wallet decide between
+# `ready` and `setupNeeded`, and on Android the emulator's Google Play services
+# decide between all three, so any of them passes there.
+#
+# Then the platform's button: that it's on the page with the words a screen
+# reader says, that it's drawn (payButtonDrawn in src/native/maestro.ts reads
+# the screenshot), and that a tap on it reaches the app once. Apple's button
+# keeps a touch to itself, so there <pay-button> sends the tap
+# (PayButton.swift), and on Android the touch is Lynx's own. Google's button
+# comes from the phone's Play services, and where those are out of date, as on
+# CI's emulator, Google's library draws the logo alone in its place, called
+# "Google Pay". Newer ones say "Buy with GPay".
+#
+# On Android a key presses it too. A keyboard and a screen reader both click a
+# view without touching it, which Lynx answers only for its own views, so
+# <pay-button> sends the tap itself (PayButtonUI.kt). Maestro can't press as a
+# screen reader does, but Enter ends in the same click. The iOS Simulator has
+# no such key.
+#
+# Nothing opens the payment sheet, whose contents depend on the account the
+# phone is signed in to.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: Pay
+- extendedWaitUntil:
+    visible: 'Pay: \w+, module \w+'
+    timeout: 30000
+    label: Wait for the wallet to answer
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: 'Pay: (ready|setupNeeded), module here'
+          label: 'availability() asked Apple Pay ("module missing" means the shell has no payment module)'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          text: 'Pay: (ready|setupNeeded|unsupported), module here'
+          label: 'availability() asked Google Pay ("module missing" means the shell has no payment module)'
+- extendedWaitUntil:
+    visible: '.*(Apple.Pay|Google.Pay|GPay).*'
+    timeout: 15000
+    label: "<pay-button> has the platform's button in it, with its words"
+# The page fades in: let it finish before the touch.
+- waitForAnimationToEnd:
+    timeout: 5000
+- tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
+- extendedWaitUntil:
+    visible: 'Pressed: 1'
+    timeout: 10000
+    label: 'A touch presses <pay-button> once (2 means the app hears it twice)'
+# A touch while it's off, then one while it's on again: only the second counts.
+- tapOn: Turned on
+- extendedWaitUntil:
+    visible: Turned off
+    timeout: 10000
+- tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
+- tapOn: Turned off
+- extendedWaitUntil:
+    visible: Turned on
+    timeout: 10000
+- tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
+- extendedWaitUntil:
+    visible: 'Pressed: 2'
+    timeout: 10000
+    label: 'A touch presses <pay-button> only while it is on (3 means it did while off)'
+# Late, for payButtonDrawn: Apple draws its button in a process of its own,
+# some time after the element is on the page, and nothing on the page says when.
+- takeScreenshot: pay
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      # Tab stops at the page's texts too, as Lynx lets them take the focus, and
+      # the first may only take the phone out of touch mode. The button itself
+      # must have the focus: one Tab too many goes on to the counter page.
+      - repeat:
+          times: 6
+          while:
+            notVisible:
+              text: '.*(Google.Pay|GPay).*'
+              focused: true
+          commands:
+            - pressKey: Tab
+      - assertVisible:
+          text: '.*(Google.Pay|GPay).*'
+          focused: true
+          label: Tab reaches <pay-button>
+      - pressKey: Enter
+      - extendedWaitUntil:
+          visible: 'Pressed: 3'
+          timeout: 10000
+          label: 'A key presses <pay-button> once'
+- takeScreenshot: pay-pressed

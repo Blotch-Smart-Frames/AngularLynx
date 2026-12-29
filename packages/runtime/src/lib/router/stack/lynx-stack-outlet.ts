@@ -2081,6 +2081,13 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     while (element && element !== (this.#host as unknown)) {
       const tag = element.tagName?.toLowerCase();
       if (tag && SIDEWAYS_ELEMENTS.has(tag)) return true;
+      // A finger moves a map every way, unless the app turned that off.
+      if (
+        tag === 'map-view' &&
+        String(element.getAttribute?.('enable-gestures')) !== 'false'
+      ) {
+        return true;
+      }
       if (
         (tag === 'scroll-view' || tag === 'list') &&
         (element.getAttribute?.('scroll-orientation') === 'horizontal' ||

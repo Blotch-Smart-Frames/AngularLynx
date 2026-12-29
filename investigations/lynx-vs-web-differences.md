@@ -56,7 +56,7 @@ When it does fire, native calls the main-thread global `runWorklet(callbackObjec
 
 Related native fact: `has-react-gesture` (which React Lynx sets alongside the detector) is **React-only bookkeeping** — the native core never reads it, so the Angular directive omits it.
 
-Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten, and neither does an event listener, except one for `attach` or `detach`. A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
+Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten. Nor does an event listener, other than one for `attach` or `detach` (see "`flatten` (Android)" below). A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
 
 It has to be set **in an update before the one that registers the gesture**. Turning `flatten` off later does give an already-flattened element a View of its own, but Lynx 4.3.0 (`LynxUIOwner.updateProperties` and `newUpdateFlatten`) first puts the update's gesture detectors on the old element, then builds the new one from its attributes, listeners, layout and children, and leaves the detectors behind. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
 
@@ -1378,6 +1378,60 @@ What each has to map onto:
 On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiveWindow()`, `accessibility-elements-hidden` (written directly, or from `aria-hidden`, with or without `flatten="false"`) took the element itself out of TalkBack's tree but left a `role="button"` inside it there, focusable. The XCTest tree on the iOS 27.0 Simulator left out the whole subtree.
 
 That tree wasn't TalkBack's. `UiAutomation` lists views that aren't important for accessibility, and TalkBack 17 doesn't ask for them (its service's `accessibilityFlags` are `0x4f1`, without `flagIncludeNotImportantViews`). Android's `View.isImportantForAccessibility()` is false under an ancestor with `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, which is what Lynx 4.1's Android sets for `accessibility-elements-hidden` (`LynxUI.setAccessibilityElementsHidden`). Driven with a keyboard (Search+Right) on an Android 17 emulator with TalkBack 17.1 (2026-12-18), TalkBack stopped on a labeled button view and skipped a `flatten="false"` `<text>` inside a `flatten="false"` `<view>` with `accessibility-elements-hidden="true"`, and a `<text>` with it set directly. It also skipped a `<text>` with `accessibility-element="false"`, which Lynx's delegate gives no focus, label or visibility. Without any of the three, the button was two stops (the view, then its `<text>`), and a labeled banner with two texts three.
+
+## A native control inside an element can take the press, and `bindtap` doesn't fire
+
+### What you'd expect (web)
+
+A press on a control, from a finger or a screen reader, is a `click`, which bubbles to whatever listens around it.
+
+### What Lynx does
+
+On Android, a touch reaches `bindtap` whatever view is under it: `LynxView.dispatchTouchEvent` runs Lynx's own tap detection before it passes the touch to the views inside.
+
+On iOS, a touch on a `UIButton` doesn't. Lynx sends a `tap` from a `UITapGestureRecognizer` on the LynxView (`LynxEventHandler`), and UIKit asks the view under the finger whether a recognizer may begin. `UIButton` answers no to a single tap of a recognizer on a view around it, so Lynx's never fires, while the button acts on the touch as usual. `PKPaymentButton` and `PKAddPassButton` are `UIButton`s and take over that answer. A plain `UIControl`, such as `ASAuthorizationAppleIDButton`, answers yes. Checked by asking Apple's classes in a Mac Catalyst program (`gestureRecognizerShouldBegin`), and seen on the iOS Simulator: the button's own actions ran at the touch, and no `tap` came.
+
+TalkBack and Switch Access don't touch. They call `ACTION_CLICK` on a view, and Lynx turns that into a `tap` only in the delegate its own views have (`CustomAccessibilityDelegateCompat.fireActionClick`). `UIView` and `UIText` install one. A plain `LynxUI` doesn't (`LynxUI.initAccessibilityDelegate` is empty), and neither do the native views a custom element puts in its own. So the press goes to the native control. When that's clickable, it says it handled the press, Android sends no touch after it, and `bindtap` never fires (Lynx 4.3.0 sources).
+
+Google Pay's `PayButton` (`play-services-wallet` 20.0.0) is one: it listens to the view it draws, so that view is always clickable, and drops the click when the app gave it no listener. Checked with Google's class in a JVM test that ran Android's own view code: `performAccessibilityAction(ACTION_CLICK)` returned true, and nothing else heard it.
+
+On iOS, UIKit asks the view with `accessibilityActivate`, and touches its activation point only when the answer is false (`UIAccessibility.h`). A `<view>` answers false, so VoiceOver's press is a touch to Lynx. Apple doesn't document what its own buttons, such as `PKPaymentButton`, answer.
+
+### What AngularLynx does
+
+`<pay-button>` and `<add-to-wallet-button>` send the `tap` themselves where Lynx doesn't, and make sure no press sends two:
+
+- **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter. For that it makes the button focusable itself, as Android does with a clickable view only from Android 8. It also puts the element's `accessibility-label` on the button: Lynx's own setter makes the frame focusable, which gives Tab a stop where Enter does nothing. The wallet button (`AddToWalletButtonUI`) does show Google's button the touch, so it lights up, but ends it as canceled, so no click follows.
+- **iOS** (`PayButton.swift`, `AddToWalletButton.swift`) listens to Apple's button for `primaryActionTriggered`, which a touch sends once, and sends a `tap` for it. When Lynx's long-press recognizer takes the touch instead, UIKit cancels the button's, and Lynx sends its own `tap`. The element's subclass of Apple's button overrides `accessibilityActivate` to send the same action and answer true, so no touch follows.
+
+A `tap` the element sends itself skips Lynx's hit test, the only place that knows of `user-interaction-enabled`: on iOS that sets a flag of Lynx's own, not the view's `isUserInteractionEnabled` (`LynxUI.m`), and on Android a click asks nobody. So both buttons first ask themselves and each element around them whether it takes touches, as Lynx would (`shouldHitTest` in `TakesTouch.swift`, `isUserInteractionEnabled` in `TakesTouches.kt`). The walk ends at an `<overlay>`, which always says no though its children take touches, and at a host element that shows its children elsewhere.
+
+A custom element that wraps a clickable native control needs the same.
+
+---
+
+## On Android, a keyboard's Tab stops at texts and at labeled elements
+
+### What you'd expect (web)
+
+Tab goes from one control to the next, and skips text.
+
+### What Lynx does
+
+Android's Tab goes to the next view that's focusable, and Lynx makes these so (Lynx 4.3.0 sources):
+
+- Every `<text>` with a view of its own, such as one with `flatten="false"` (`AndroidText`'s constructor).
+- Every element with an `accessibility-label` (`LynxUI.setAccessibilityLabel`).
+
+A `<view>` with only a `bindtap` isn't one.
+
+A Tab pressed in an `<input>` can open the on-screen keyboard, even with `show-soft-input-on-focus="false"`. On CI's emulator (Android 14), Google's keyboard opened itself at that key, before the focus moved on: Android's log gives `SHOW_SOFT_INPUT_FROM_IME` as the reason, which is the keyboard asking, not the app. A tap on the field hadn't opened it.
+
+### What AngularLynx does
+
+Nothing. An E2E flow that presses Tab must expect the texts on the way, and not start from a field: `pay.yaml` waits until the button itself has the focus.
+
+---
 
 ## TalkBack reaches only the elements Lynx built while it was on
 
@@ -3518,6 +3572,12 @@ Set `flatten={false}` on elements that need:
   should genuinely be bounded (a scrolling region, a masked thumbnail); prefer
   per-element hiding when some children are supposed to overhang.
 
+- **A label or a tap to reach a screen reader or a UI test**, unless TalkBack was on when the element was built. A flattened element has no node in Android's accessibility tree, so its `accessibility-label` is nowhere. `<lynx-weather-attribution>` has `(bindtap)`, `accessibility-element="true"` and a label on its host. On the Android 14 emulator in CI it was drawn, but the tree had nothing for it, while a `<view flatten="false">` with the same three attributes had a node with its label. See "TalkBack reaches only the elements Lynx built while it was on".
+
+**What keeps an element from flattening by itself** (`Element::TendToFlatten()`, `CheckFlattenRelatedProp()` and `CheckHasNonFlattenCSSProps()` in `core/renderer/dom/element.cc`, Lynx 4.3.0): a transition or a keyframe animation; `transform`, `filter`, `visibility`, `box-shadow`, `clip-path`, `mask-image` or an outline; an `opacity` or a `z-index`, except on a `<text>` or an `<image>`; `overflow: hidden` with rounded corners on a `<view>`; `position: sticky`; and the attributes `name`, `overlap`, `exposure-id`, `exposure-scene`, `user-interaction-enabled` and `native-interaction-enabled`. No `accessibility-*` attribute does. Nor does an event listener: `Element::SetEventHandler()` counts only `attach` and `detach`, in 4.1.0 too.
+
+**Taps don't need it.** Android finds what was tapped in Lynx's own tree, by each element's box (`LynxBaseUI.hitTest()`, `containsPoint()`), so a flattened element with `(bindtap)` hears a tap anywhere in its box, also beside its children.
+
 This attribute has no effect on iOS. There is no web equivalent because web always creates renderable objects for all elements.
 
 ---
@@ -3966,6 +4026,7 @@ None of these web APIs exist in Lynx:
 - **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`, no downloads. File access requires a native bridge: `LynxFilePicker` (issue #924) calls the shells' `AngularLynxFilePicker` module, which opens `UIDocumentPickerViewController` on iOS and `ACTION_OPEN_DOCUMENT` / `ACTION_CREATE_DOCUMENT` on Android, only in an app with angular.json's `filePicker`. Its bytes cross as base64 like a picked photo's (see [There's no `<input type="file">`](#theres-no-input-typefile-a-photo-comes-from-a-native-picker-and-reaches-the-main-thread-as-base64)), so a pick or a save is capped at 20 MiB (`FILE_PICKER_MAX_BYTES`), refused from the file's size before it's read. In the web preview it's an `<input type="file">` and a download through the page's window, as `LynxShare`'s download is.
 - **Motion sensors** — no `DeviceMotionEvent`, `DeviceOrientationEvent` or Generic Sensor API (`Accelerometer`, `Gyroscope`), and no compass. `LynxMotion` (issue #920) calls the shells' `AngularLynxMotion` module (Core Motion and `CLLocationManager`'s heading on iOS, `SensorManager` on Android), only in an app with angular.json's `motion`. Its samples reach Angular through a global event, which crosses the background thread, so each shell samples at the rate asked for, keeps for each watch only the samples its own interval lets through (each tagged with the watch's id, so a slower watch beside a faster one is spaced over every sample the sensor sends, at the faster rate, and a new watch gets nothing measured before it started), sends what it gathered at most every 16 ms, and hears shakes itself rather than sending every accelerometer sample. A sample too soon for a watch is held, and sent once an interval passes with nothing newer: iOS reports a heading only as it turns by a degree, and the watch would otherwise stay on the reading before (issue #1021). iOS's Core Motion measures in g with the opposite sign, so the shell converts it to the web's m/s² (face up: z = 9.81), and gives the attitude as the matrix Android's `getRotationMatrixFromVector()` makes, which the runtime turns into `DeviceOrientationEvent`'s `alpha`/`beta`/`gamma` with the W3C's own conversion. In the web preview it reads the page's `devicemotion` and `deviceorientation` events, as the clipboard reaches the page.
 - **Step counting** — the web has no pedometer at all. `LynxMotion.steps()` and `stepsBetween()` (issue #973) call the shells' `AngularLynxPedometer` module, only in an app with angular.json's `permissions.motion`, which asks for a permission the sensors don't need: Motion & Fitness on iOS, `ACTIVITY_RECOGNITION` on Android 10 and later. iOS has no call that only asks: Core Motion shows its prompt as the app first reads the pedometer, and the Simulator, which has no pedometer, never asks. On an iPhone (14 Pro, iOS 27.2.1, issue #1362) the first steps of a walk came together, as a jump from 0 to 6, and after 31 seconds in the background four counts came within 5 ms, each with its own timestamp, so the last has the total rather than the first. On a Pixel 9 (Android 17) counts came about once a second rather than with each step, and after 15 minutes in the background none came until the next step: since Android 9 an app in the background gets no events from sensors that report on change, and none as it comes back. So the shell registers a new listener for the counter as an activity resumes, which Android sends the current total (issue #1711). Android's step counter (`TYPE_STEP_COUNTER`) is a total since the phone started and counts only while an app is registered for it, so it has no history: Android keeps the history in Health Connect instead, which `stepsBetween()` reads with angular.json's `permissions.stepHistory` (issue #1363) and rejects with `unavailable` without, where `CMPedometer` answers for the last seven days. Health Connect's permission to read steps (`READ_STEPS`) is its own, apart from `ACTIVITY_RECOGNITION`, asked for with Health Connect's screen rather than Android's prompt, and Health Connect shows that screen only to an app that declares a screen of its own saying why it reads the data; it lets the app read only from 30 days before the person first allowed it. Health Connect records the phone's own steps only once an app holds `READ_STEPS` (https://developer.android.com/health-and-fitness/health-connect/features/steps), so the Pixel's history was 0 until then, and ran up to about a minute behind the live count. Health Connect refused a read from the background with the same `SecurityException` as a permission taken back, so the shell checks the permission again: still granted, it rejects with `failed` rather than `permission-denied` (issue #1712). In the web preview, both fail with `unavailable`.
+- **Health data** — the web has no health API. `LynxHealth` calls the shells' `AngularLynxHealth` module (HealthKit on iOS, Health Connect on Android), only in an app with angular.json's `permissions.health`, whose `data` Android needs: HealthKit has one entitlement for all of it, and Health Connect a permission for each kind, which Google Play reviews one by one. The two aren't the same store with two names. HealthKit never says that the person refused; Health Connect does, and shows nothing for a request with a permission in it that was refused twice, even when the others in it are new. Health Connect's heart rate variability is RMSSD (`HeartRateVariabilityRmssdRecord`) and HealthKit's is SDNN (`heartRateVariabilitySDNN`), different measures of the same beats, so each reading says which it is. Health Connect has no Activity rings, stand time or time in daylight, tells an app of no change (the shell asks `getChanges` while the app is in front), finds a night or a workout by when it starts (the shell looks a week further back for those that go on into the range), and silently leaves out what's older than 30 days before the first permission unless the app has `READ_HEALTH_DATA_HISTORY`. It tells only the system when that first permission was, so the shell notes when it first saw one, and rejects a read that starts more than ten minutes too early (`HealthError.readableFrom`) rather than give a part of the range that looks like all of it. A read that starts within those ten minutes goes through without what's older, so its first minutes can be missing: an app that asks for the last 30 days works out the start before the person answers Health Connect's screen, and the read that asks would otherwise always fail. Its aggregates count what two apps recorded once only for steps, distance, floors, active calories, exercise and sleep (https://developer.android.com/health-and-fitness/health-connect/aggregate-data): the same glass of water in two apps counts twice. In the web preview, `permission()` is `unsupported` and the reads fail with `unavailable`.
 - **File system** — no File API, no `<input type="file">`, no `showOpenFilePicker()`. File access requires native bridge.
 - **Web Workers** — not supported. Lynx already has a dual-thread model (main + background), but you cannot spawn additional threads from JS. Use the built-in background thread instead.
 - **SharedWorker / ServiceWorker** — not supported. No offline caching, no background sync.
@@ -8712,3 +8773,19 @@ Native Lynx gives no native view to an element that is "layout-only": one whose 
 AngularLynx's popover panel measured the page's height with a marker of that kind (`position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;`). Its measurement failed on both platforms, so the panel was placed in an area of no height and opened with no height: on iOS 26 the anchor hid and nothing showed, and on Android the anchored action sheet's rows drew at the top of the screen with no surface (`examples/ui-action-sheet`, iPhone 17 Pro on iOS 27.0, and `system-images;android-37.0;google_apis;x86_64`, Lynx 4.1.0). The safe area's marker beside it measured fine, because its `(bindlayoutchange)` kept it a native view. `flatten="false"` on the page marker fixed it on both platforms.
 
 - An element measured with `boundingClientRect` (or sent any UI method) needs an attribute or an event listener of its own when its styles only place it. `flatten="false"` says what it's for.
+
+## Android: a `<scroll-view>` takes a drag from a native element inside it
+
+### What you'd expect (web)
+
+An element with a drag of its own, such as an embedded map or a slider, keeps the drags that start on it: it sets `touch-action`, or cancels the event, and the page around it stays.
+
+### What Lynx does
+
+Lynx's Android `<scroll-view>` is a platform scroll view, which watches the touches on its way to its children and takes over a drag in its own direction once it passes the touch slop. The child gets `ACTION_CANCEL`, and the page scrolls. A native view that knows about this asks its parent not to (`requestDisallowInterceptTouchEvent(true)`), but only once it has seen enough of the drag to want it, which for Google's map can be too late: a drag up or down then scrolls the page. iOS has no such race, since the inner `UIScrollView`'s recognizer is the first to begin.
+
+### The fix
+
+`MapFrame`, the view around `<map-view>`'s map in the Android shell, asks as the finger goes down, and doesn't when `enable-gestures` is off, so that the page scrolls as over any other element. Read from the sources, not yet measured on a phone.
+
+- A native Android element that handles drags itself has to claim them on `ACTION_DOWN`, or the scroll view it's in gets them.

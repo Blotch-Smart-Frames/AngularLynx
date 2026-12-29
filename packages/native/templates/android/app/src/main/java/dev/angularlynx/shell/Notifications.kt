@@ -57,8 +57,9 @@ internal object Notifications {
     /** Each notification's key in [PREFERENCES]: this, then its id. */
     private const val KEY_PREFIX = "notification:"
 
-    /** Whether NotificationsModule has shown the permission prompt. */
-    const val ASKED = "asked"
+    /** NotificationsModule's [SavedAnswer]: whether the person has answered the permission prompt. */
+    const val ANSWERED = "answered"
+    const val EARLIER_ASKED = "asked"
 
     /** What MainActivity's intent for a tapped notification carries. */
     const val TAP_ACTION = "dev.angularlynx.shell.NOTIFICATION_TAP"
@@ -223,13 +224,14 @@ internal object Notifications {
     }
 
     /**
-     * What tapping notification [id] opens: MainActivity, with what the
-     * runtime's `taps` emits. The id is in the data, as for
-     * [alarmIntent], so each notification keeps its own route.
+     * What tapping [notification] opens: MainActivity, by the name only the
+     * app can use ([PrivateStart]), with what the runtime's `taps` emits. The
+     * id is in the data, as for [alarmIntent], so each notification keeps its
+     * own route.
      */
     private fun tapIntent(context: Context, notification: JSONObject): PendingIntent {
         val id = notification.getString("id")
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = PrivateStart.intent(context)
             .setAction(TAP_ACTION)
             .setData(Uri.parse("angularlynx-notification://tap/${Uri.encode(id)}"))
             // Started from outside any of the app's activities.

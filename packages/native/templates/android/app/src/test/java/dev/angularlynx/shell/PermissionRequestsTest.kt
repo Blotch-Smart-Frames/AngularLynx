@@ -74,6 +74,20 @@ class PermissionRequestsTest {
     }
 
     @Test
+    fun itSaysWhetherARequestOfEitherKindIsOpen() {
+        assertFalse(requests.isAsking())
+        ask(CAMERA)
+        assertTrue(requests.isAsking())
+        requests.permissionsAnswered(mapOf(CAMERA to true))
+        assertFalse(requests.isAsking())
+
+        askHealth()
+        assertTrue(requests.isAsking())
+        requests.healthPermissionsAnswered(emptySet())
+        assertFalse(requests.isAsking())
+    }
+
+    @Test
     fun theRequestIsClosedBeforeItsAnswerIsHandedOn() {
         // Whoever asked can ask for another permission as soon as it hears
         // the answer.

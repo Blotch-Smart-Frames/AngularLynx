@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As much of the bar as the image's level says, from the start of the line. -->
+<scale xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/angular_lynx_widget_bar"
+    android:scaleGravity="start"
+    android:scaleWidth="100%" />

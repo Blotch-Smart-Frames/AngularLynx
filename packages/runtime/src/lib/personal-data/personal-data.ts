@@ -152,8 +152,8 @@ export class PersonalData<
   /**
    * Asks the person, if they haven't been asked, and resolves with the
    * {@link permission} after, `unsupported` where the host has no module.
-   * `method` is another of the module's that asks them something and answers
-   * with the permission.
+   * `method` is another of the module's that answers with the permission,
+   * such as one that asks them something else.
    */
   async request(
     method = 'requestPermission',

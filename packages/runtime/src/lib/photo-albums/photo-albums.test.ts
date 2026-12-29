@@ -211,6 +211,20 @@ describe('LynxPhotoAlbums.changeSelection', () => {
     expect(albums.permission()).toBe('limited');
   });
 
+  it('asks nothing in such a shell of a person who was never asked', async () => {
+    const requestPermission = vi.fn((done: Done) =>
+      done({ permission: 'granted' }),
+    );
+    stubModule({
+      permission: (done: Done) => done({ permission: 'undetermined' }),
+      requestPermission,
+    });
+    const albums = createAlbums();
+    await expect(albums.changeSelection()).resolves.toBe('undetermined');
+    expect(albums.permission()).toBe('undetermined');
+    expect(requestPermission).not.toHaveBeenCalled();
+  });
+
   it('resolves unsupported where the host has no module', async () => {
     stubNoModule();
     await expect(createAlbums().changeSelection()).resolves.toBe('unsupported');

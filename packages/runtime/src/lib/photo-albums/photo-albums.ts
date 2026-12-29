@@ -323,8 +323,11 @@ export class LynxPhotoAlbums {
   async changeSelection(): Promise<PhotoAlbumsPermission> {
     const permission = await this.#data.request('changeSelection');
     // A native project ejected before the shell had the call can still read
-    // the photos. This only asks what it may read: they've answered already.
-    return permission === 'unsupported' ? this.#data.request() : permission;
+    // the photos, so this gives what it may read. It doesn't ask: a person
+    // who was never asked has nothing to change yet.
+    return permission === 'unsupported'
+      ? this.#data.request('permission')
+      : permission;
   }
 
   /**

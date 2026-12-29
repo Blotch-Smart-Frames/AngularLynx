@@ -46,8 +46,14 @@ import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import { type AppExtension, withAppExtensions } from './app-extensions.ts';
 import { swiftString } from './swift-string.ts';
+import {
+  leaveOutLiveActivities,
+  liveActivityPlistEntries,
+  writeLiveActivities,
+} from './live-activities.ts';
 import { leaveOutRouteTaps } from './route-taps.ts';
 import {
+  leaveOutWidgetKit,
   leaveOutWidgets,
   widgetExtensions,
   widgetGroup,
@@ -182,7 +188,7 @@ export const iosGenerator: PlatformGenerator = {
     // The extensions, each with its own target, Info.plist and entitlements.
     const extensions = [
       ...(app.shareTarget ? [shareExtension(app)] : []),
-      ...widgetExtensions(app),
+      ...widgetExtensions(app, projectRoot),
     ];
     if (extensions.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
@@ -230,7 +236,7 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     // With the icon, which a widget shows until the app fills it.
-    writeWidgetExtensions(dir, app);
+    writeWidgetExtensions(dir, app, projectRoot);
 
     writeIosSplash(dir, app, projectRoot);
 
@@ -262,6 +268,7 @@ export const iosGenerator: PlatformGenerator = {
   // into the app. The registration replaces the template's, which registers
   // nothing.
   writePlugins: (dir, app, projectRoot) => {
+    writeLiveActivities(dir, app, projectRoot);
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));
@@ -437,10 +444,13 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [IOS_SHARE_TARGET_SOURCE]);
       rmSync(path.join(dir, IOS_SHARE_EXTENSION_DIR), { recursive: true });
     }
-    // Nor do the widgets' module and the extensions that draw them, which
-    // only an app that lists `widgets` has.
-    if (app.widgets.length === 0) {
-      leaveOutWidgets(dir);
+    // Nor do the widgets' module and what draws them, which only an app that
+    // lists `widgets` has, nor the live activities' (`liveActivities`). The
+    // extension and the route of a tap are for both.
+    if (app.widgets.length === 0) leaveOutWidgets(dir);
+    if (app.liveActivities.length === 0) leaveOutLiveActivities(dir);
+    if (app.widgets.length === 0 && app.liveActivities.length === 0) {
+      leaveOutWidgetKit(dir);
       leaveOutRouteTaps(dir);
     }
     // Core NFC goes with its usage description and entitlement, which only
@@ -2115,6 +2125,7 @@ export const infoPlistEntries = (
   if (app.widgets.length > 0) {
     lines.push(...widgetGroupPlistEntries(app), ...widgetIdsPlistEntries(app));
   }
+  lines.push(...liveActivityPlistEntries(app));
   if (schemes.length > 0) {
     lines.push(
       '<key>CFBundleURLTypes</key>',

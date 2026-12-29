@@ -28,6 +28,7 @@ const SOURCES = [
   'App/WidgetImage.swift',
   'WidgetKitExtension/WidgetImages.swift',
   'WidgetKitExtension/WidgetDrawing.swift',
+  'WidgetKitExtension/AppIconImage.swift',
   'WidgetKitExtension/WidgetProvider.swift',
 ].map((file) => path.join(TEMPLATES_DIR, 'ios', file));
 

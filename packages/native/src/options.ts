@@ -359,6 +359,16 @@ export type NativeAppOptions = {
    */
   readonly widgets?: readonly WidgetOptions[];
   /**
+   * The kinds of live activity the app starts with the runtime's
+   * `LynxLiveActivities` (see {@link LiveActivityOptions}): Live Activities on
+   * iOS 16.2 and later, in an app extension the build adds, and Live Updates
+   * on Android 16, which are ordinary notifications before it. On Android they
+   * need `permissions.notifications`.
+   *
+   * Without any, neither app has the extension, the receiver or the module.
+   */
+  readonly liveActivities?: readonly LiveActivityOptions[];
+  /**
    * A 1024×1024 PNG without transparency, relative to the project root. iOS
    * uses it as it is. Android gets it resized for each screen density, round
    * for the launchers that want a round icon, and as an adaptive icon (see
@@ -638,6 +648,37 @@ export type ResolvedWidget = {
   readonly description?: string;
   readonly sizes: readonly WidgetSize[];
   readonly showWhenLocked: boolean;
+};
+
+/** One of the app's kinds of live activity, such as a timer or a delivery. */
+export type LiveActivityOptions = {
+  /**
+   * What the app's code starts it by: `LynxLiveActivities.start(kind, …)`.
+   * Letters, digits, hyphens and underscores, starting with a letter.
+   */
+  readonly kind: string;
+  /**
+   * A folder of Swift that draws it on iOS, relative to the project root, with
+   * a `<Kind>Activity` widget in it, such as `DeliveryActivity` for
+   * `delivery`, and a `<Kind>Values.swift` when it shows `values`. Without
+   * one, iOS shows a plain look with the app's icon. Android draws them all
+   * itself.
+   */
+  readonly swift?: string;
+  /**
+   * The `id` of the one of `notifications.channels` it's in on Android, where
+   * the person can turn it off by itself. The first by default.
+   */
+  readonly channel?: string;
+};
+
+/** A {@link LiveActivityOptions}, checked. */
+export type ResolvedLiveActivity = {
+  readonly kind: string;
+  /** What Swift's types are named after: `order-status` is `OrderStatus`. */
+  readonly name: string;
+  readonly swift?: string;
+  readonly channel?: string;
 };
 
 /** Where a shortcut's phrase names the app. */
@@ -1346,6 +1387,7 @@ export type ResolvedApp = {
   readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
   readonly widgets: readonly ResolvedWidget[];
+  readonly liveActivities: readonly ResolvedLiveActivity[];
   readonly icon?: string;
   /**
    * Each platform's splash: the shared `splash` with the platform's own
@@ -1870,13 +1912,17 @@ export const resolveAppOptions = (
   // Read from the options as given: compact() drops an empty object, so a
   // `widgets` or a `showWhenLocked` of `{}` would read as left out.
   const widgets = resolveWidgets(rawOptions.widgets);
+  const liveActivities = resolveLiveActivities(rawOptions.liveActivities);
   // The scheme of a widget's tap stays the widget's own.
   const widgetScheme = deepLinkSchemes.find(
     (scheme) => scheme.toLowerCase() === WIDGET_SCHEME,
   );
-  if (widgets.length > 0 && widgetScheme !== undefined) {
+  if (
+    (widgets.length > 0 || liveActivities.length > 0) &&
+    widgetScheme !== undefined
+  ) {
     throw new NativeConfigError(
-      `deepLinkSchemes can't have "${widgetScheme}" in an app with widgets: iOS opens the app with it when the person taps one, and only a widget may use it. Choose another scheme.`,
+      `deepLinkSchemes can't have "${widgetScheme}" in an app with ${widgets.length > 0 ? 'widgets' : 'live activities'}: iOS opens the app with it when the person taps one, and only that may use it. Choose another scheme.`,
     );
   }
 
@@ -2000,6 +2046,7 @@ export const resolveAppOptions = (
     trackingDomains,
     shortcuts,
     widgets,
+    liveActivities,
     icon: options.icon,
     splash: resolvePlatformSplashes(
       options.splash ?? {},
@@ -3171,6 +3218,116 @@ const resolveWidgets = (value: unknown): readonly ResolvedWidget[] => {
         "to show what's in the widget while the phone is locked",
       ),
     };
+  });
+};
+
+const LIVE_ACTIVITY_EXAMPLE = '{ "kind": "timer" }';
+const LIVE_ACTIVITY_KEYS = ['kind', 'swift', 'channel'];
+
+/**
+ * Checks `liveActivities`, except for what only one platform reads: the Swift
+ * and the channel, which {@link androidLiveActivities} and the iOS generator
+ * check when they build for theirs.
+ */
+const resolveLiveActivities = (
+  value: unknown,
+): readonly ResolvedLiveActivity[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `liveActivities must list the app's kinds of live activity, e.g. [${LIVE_ACTIVITY_EXAMPLE}].`,
+    );
+  }
+  const names = new Set<string>();
+  return (value as unknown[]).map((entry, index) => {
+    const activity = (entry ?? {}) as Record<string, unknown>;
+    const { kind, swift, channel } = activity as Partial<
+      Record<keyof LiveActivityOptions, unknown>
+    >;
+    if (typeof kind !== 'string' || !SHORTCUT_ID.test(kind)) {
+      throw new NativeConfigError(
+        `liveActivities[${index}].kind "${String(kind)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "timer".`,
+      );
+    }
+    const unknown = Object.keys(activity).find(
+      (key) => !LIVE_ACTIVITY_KEYS.includes(key),
+    );
+    if (unknown !== undefined) {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" has an unknown option "${unknown}". Supported: ${LIVE_ACTIVITY_KEYS.join(', ')}.`,
+      );
+    }
+    const name = pascalCase(kind);
+    // Its Swift type would hide ActivityKit's own ActivityAttributes.
+    if (name.toLowerCase() === 'activity') {
+      throw new NativeConfigError(
+        `liveActivities can't have the kind "${kind}": Apple's ActivityKit has a type of the name its Swift would get. Name what the activity is about, e.g. "timer".`,
+      );
+    }
+    if (names.has(name.toLowerCase())) {
+      throw new NativeConfigError(
+        `liveActivities has two entries of the kind "${kind}". Each needs its own, also without its hyphens, underscores and capitals.`,
+      );
+    }
+    names.add(name.toLowerCase());
+    for (const [key, text] of [
+      ['swift', swift],
+      ['channel', channel],
+    ] as const) {
+      if (text !== undefined && (typeof text !== 'string' || !text.trim())) {
+        throw new NativeConfigError(
+          `liveActivities "${kind}" has the ${key} ${JSON.stringify(text)}. Use ${key === 'swift' ? 'the path of a folder of Swift, e.g. "live-activities/timer"' : 'the id of one of notifications.channels, e.g. "timers"'}.`,
+        );
+      }
+    }
+    return {
+      kind,
+      name,
+      ...(swift !== undefined && { swift: swift as string }),
+      ...(channel !== undefined && { channel: channel as string }),
+    };
+  });
+};
+
+/**
+ * `greeter-kit` → `GreeterKit`, for the name of a Swift type.
+ */
+export const pascalCase = (name: string): string =>
+  name
+    .split(/[^A-Za-z0-9]+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+/**
+ * The app's live activities on Android, each with its notification channel.
+ *
+ * @throws NativeConfigError without `permissions.notifications`, which puts
+ * the code that posts them in the app, or for a channel the app hasn't got.
+ */
+export const androidLiveActivities = (
+  app: ResolvedApp,
+): readonly { readonly kind: string; readonly channel: string }[] => {
+  if (app.liveActivities.length === 0) return [];
+  if (!app.notifications) {
+    throw new NativeConfigError(
+      'liveActivities needs permissions.notifications too to build for Android, which shows a live activity as a notification. Add it, e.g. "permissions": { "notifications": "Shows how long your timer has left" }.',
+    );
+  }
+  const { channels } = app.notifications;
+  return app.liveActivities.map(({ kind, channel: id }) => {
+    const channel =
+      id === undefined ? channels[0]! : channels.find((each) => each.id === id);
+    if (!channel) {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" has the channel "${id}", which notifications.channels doesn't list. It has ${channels.map((each) => `"${each.id}"`).join(', ')}.`,
+      );
+    }
+    if (channel.importance === 'min') {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" is in the channel "${channel.id}", whose importance is "min". Android shows nothing of that kind as a Live Update. Use "low" or more, or another channel.`,
+      );
+    }
+    return { kind, channel: channel.id };
   });
 };
 

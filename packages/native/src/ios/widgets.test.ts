@@ -211,7 +211,7 @@ describe('the iOS widgets', () => {
     });
     const project = withAppExtensions(template, [
       shareExtension(app),
-      ...widgetExtensions(app),
+      ...widgetExtensions(app, dir),
     ]);
     expect(project.match(/^\t\t\tpath = WidgetKitExtension;$/gm)).toHaveLength(
       1,

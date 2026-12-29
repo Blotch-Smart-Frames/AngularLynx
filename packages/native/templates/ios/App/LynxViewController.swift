@@ -298,6 +298,14 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let widgets = NSClassFromString("AngularLynxWidgetsModule") as? LynxModule.Type {
       config.register(widgets)
     }
+    // The Live Activities behind LynxLiveActivities (LiveActivitiesModule), by
+    // name too: the generator leaves its source, and what draws them, out of an
+    // app whose angular.json lists no liveActivities.
+    if let liveActivities = NSClassFromString("AngularLynxLiveActivitiesModule")
+      as? LynxModule.Type
+    {
+      config.register(liveActivities)
+    }
     // The watch app behind LynxWatchApp (WatchAppModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
     // set watchApp.

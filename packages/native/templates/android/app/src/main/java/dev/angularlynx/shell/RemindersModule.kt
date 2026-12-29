@@ -137,8 +137,8 @@ class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(con
      * Calls [changed] each time the person comes back to the app, which is
      * when they may have changed their tasks in another. Google tells an app
      * nothing, and asking it whether something changed takes as many requests
-     * as reading again, out of what the app's Google Cloud project has for
-     * everybody. So this doesn't ask, on a timer or otherwise.
+     * as reading again, of which it answers only so many a day. So this
+     * doesn't ask, on a timer or otherwise.
      *
      * On the main thread, as [DataWatches]' calls are. Null without a screen
      * to come back to.

@@ -109,8 +109,7 @@ export type RemindersPermission =
  * - `network`: Google couldn't be reached. Android only: iOS reads what's on
  *   the phone.
  * - `rate-limited`: Google refused because the app asks too often. Android
- *   only. The limit is for all the app's users together, so read less often
- *   rather than again at once.
+ *   only. Asking again at once doesn't help: read less often.
  * - `failed`: anything else. The message says why.
  */
 export type RemindersErrorCode =

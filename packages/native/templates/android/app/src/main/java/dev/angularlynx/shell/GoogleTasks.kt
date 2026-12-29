@@ -258,7 +258,9 @@ internal class GoogleTasks(
         val DATE = Regex("""^(\d{4})-(\d{2})-(\d{2})""")
 
         // The reasons Google's APIs give with a 403, which is also what
-        // they answer for much else.
+        // they answer for much else. The Tasks API's own aren't documented,
+        // so these are from the others. One that isn't here is `failed`, with
+        // Google's own message.
         val TOO_FAST = setOf("rateLimitExceeded", "userRateLimitExceeded", "RATE_LIMIT_EXCEEDED")
         val USED_UP = setOf("dailyLimitExceeded", "quotaExceeded")
         val NOT_ALLOWED = setOf("insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT")

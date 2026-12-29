@@ -132,9 +132,10 @@ Google says less about a task than Apple does about a reminder. What it leaves o
 
 So on Android, don't show a time, and don't schedule a notification for one: a task due at 15:00 reads the same as one due any time that day.
 
-Two more things about Google's tasks:
+More about Google's tasks:
 
-- **A subtask is a reminder of its own.** Nothing says which task it's under.
+- **A subtask is a reminder of its own.** Nothing says which task it's under, or that a task repeats.
+- **Tasks assigned to them are read too,** from Google Docs and Chat. They're [in the person's own list](https://support.google.com/tasks/answer/9920628) in Google Tasks.
 - **A deadline counts as `due`,** for a task that has one and no date.
 
 ## Set up Google Cloud
@@ -155,7 +156,7 @@ There's no client ID to copy into angular.json: Google finds the app by its pack
 - **In Testing, only your test users can allow it,** up to 100, and [for 7 days at a time](https://support.google.com/cloud/answer/15549945). After that `permission` turns `denied`, until they allow it again.
 - **Google's [user data policy](https://developers.google.com/terms/api-services-user-data-policy) applies** to what you do with the tasks. If they leave the phone, say so in Google Play's Data safety form too.
 
-**Requests are shared by everyone who uses the app.** Google gives a project [50,000 a day](https://developers.google.com/workspace/tasks/limits). `lists()` is one request. `reminders()` is one, plus one for each list it reads, or more for a list with over 100 tasks.
+**Ask Google for little.** The Google Tasks API has a limit of [50,000 requests a day](https://developers.google.com/workspace/tasks/limits). Google doesn't say there whether that's for each person or your whole project, so plan for everyone who uses the app sharing it. `lists()` is one request. `reminders()` is one, plus at least one for each list it reads: each brings up to 100 tasks. A list [can hold 20,000](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list), and all of them are read, so name the `lists` you need.
 
 ### What the person sees
 
@@ -264,7 +265,7 @@ Every call rejects with it. Its `code` is:
 | `unavailable`       | The host can't read reminders, as for the `unsupported` permission                                                 |
 | `permission-denied` | The person refused, or took the access back                                                                        |
 | `network`           | Android only: Google couldn't be reached                                                                           |
-| `rate-limited`      | Android only: the app asked Google too often. It has already waited and tried again, so read less often            |
+| `rate-limited`      | Android only: the app asked Google too often. Asking again at once doesn't help: read less often                   |
 | `failed`            | Anything else. The message says why, such as an app Google doesn't know, or a project without the Google Tasks API |
 
 ## Testing
@@ -297,4 +298,3 @@ expect(screen.getByText('Buy milk')).toBeInTheDocument();
 - [`LynxCalendar`](/api/angular-lynx/media/calendar): the person's events
 - [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in): signing in to your app, which this isn't
 - [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
-- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

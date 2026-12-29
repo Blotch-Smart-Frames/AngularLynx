@@ -218,7 +218,12 @@ internal class PlayServicesAuthorization(
                 "Google Tasks needs Google Play services, which this phone doesn't have, or has turned off or out of date.",
             )
         }
-        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(READ_TASKS))).build()
+        val request = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope(READ_TASKS)))
+            // Google otherwise adds whatever else the person has allowed the
+            // app, and this token has no use for more than their tasks.
+            .setOptOutIncludingGrantedScopes(true)
+            .build()
         val result = finish(client.authorize(request))
         val screen = result.pendingIntent
         return if (result.hasResolution() && screen != null) {

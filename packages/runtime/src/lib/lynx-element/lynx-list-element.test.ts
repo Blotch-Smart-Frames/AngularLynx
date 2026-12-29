@@ -812,6 +812,10 @@ describe('LynxListElement', () => {
       globalThis.__GetAttributeByName = vi.fn(
         (ref: ElementRef) => (ref as { itemKey?: string }).itemKey ?? null,
       );
+      // Not a mock: this test asks for an id over 100,000 times, and a mock
+      // keeps a record of every call.
+      globalThis.__GetElementUniqueID = (ref: ElementRef) =>
+        (ref as { __uid: number }).__uid;
       const list = makeList();
       /** The list's children in order: elements, and the runs' anchors. */
       const children: LynxElement[] = [];
@@ -971,12 +975,17 @@ describe('LynxListElement', () => {
         expect(after.map((slot) => slot.id)).toEqual(modelIds());
         const expected = untrimmedListDiff(before, after);
         expect(sentInfo()).toStrictEqual(expected ? [expected.info] : []);
-        for (const slot of before) {
-          if (!slot.ref) continue;
-          expect(
-            list.isAppendedToNativeList(__GetElementUniqueID(slot.ref)),
-          ).toBe(!expected?.noLongerAppended.includes(slot.ref));
-        }
+        // The elements still appended, compared in one go: an expect for each
+        // of them took longer than the updates this checks.
+        const refs = before.flatMap(({ ref }) => ref ?? []);
+        const stillAppended = refs.filter(
+          (ref) => !expected?.noLongerAppended.includes(ref),
+        );
+        expect(
+          refs
+            .map(__GetElementUniqueID)
+            .filter((id) => list.isAppendedToNativeList(id)),
+        ).toEqual(stillAppended.map(__GetElementUniqueID));
 
         let start = 0;
         while (

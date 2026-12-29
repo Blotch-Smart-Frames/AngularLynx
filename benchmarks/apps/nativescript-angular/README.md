@@ -135,8 +135,16 @@ XCTest waits on, `ios_scroll.py` can't measure it busy yet: the SPEC says why.
 
 ### Android
 
-`npx ns build android --release` with a keystore. The benchmark doesn't run Android yet, and this
-app hasn't been checked there.
+```sh
+sh ../../harness/build_android_app.sh nativescript-angular com.angularlynx.bench.nativescript
+```
+
+It runs `ns build android --release` with the debug key, after copying the benchmark's probe
+(`../../harness/probe/BenchProbe.java`, which names a launch's screen and logs the marks) into
+`App_Resources/Android/src/main/java`, where NativeScript compiles an app's own Java. The tabs' and
+hearts' icons are the same SVGs as Android's vector drawables (`res/drawable`), and the tabs are
+moved to the bottom, where the reference has them on both platforms: `TabView`'s own place for them
+on Android is the top.
 
 ## Differences from the reference, and why
 

@@ -39,5 +39,11 @@
 			</intent-filter>
 		</activity>
 		<activity android:name="com.tns.ErrorReportActivity"/>
+		<!-- The benchmark's probe (benchmarks/harness/probe/BenchProbe.java), which starts with the
+		     process, before NativeScript runs the app's JavaScript. -->
+		<provider
+			android:name="com.angularlynx.bench.BenchProbe"
+			android:authorities="${applicationId}.benchprobe"
+			android:exported="false"/>
 	</application>
 </manifest>

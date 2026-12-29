@@ -35,6 +35,19 @@ Android calls a cold launch, and what iOS calls a warm one). From each:
   app's process, read --memory-after seconds after the launch (6 by
   default), a few seconds after it's drawn. PSS divides each shared page
   among the processes that map it, which is how Android ranks apps' memory.
+  An app that draws a web page (Ionic) runs it in a WebView renderer, a
+  process Android starts for that app alone, so both add it.
+- webview_mb: how much of memory_mb is that renderer's. Empty for an app
+  without one.
+
+--screen names the screen an app opens on, as BENCH_SCREEN does on iOS:
+
+    --app a=com.example.a --screen 'a=mount?kind=view&count=1500'
+
+It's set as a system property just before the launch, which every benchmark
+app's probe reads as it starts (probe/BenchProbe.java), and cleared after, so
+one build opens on every screen. The same app can be listed under several
+names, each with a screen of its own (android_mount.py does).
 
 The apps take turns run by run (A B, B A, A B... and with more than two, the
 order also rotates), as ios_launch.py does. Before the first measured run
@@ -59,6 +72,7 @@ import csv
 import datetime
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -79,6 +93,7 @@ FIELDS = [
     "mount_ms",
     "memory_mb",
     "rss_mb",
+    "webview_mb",
     "thermal_state",
     "battery_percent",
     "charging",
@@ -88,10 +103,18 @@ FIELDS = [
 # ActivityTaskManager's line once an activity reports itself fully drawn:
 # "Fully drawn com.example/dev.angularlynx.shell.MainActivity: +1s234ms".
 FULLY_DRAWN = re.compile(r"Fully drawn (\S+?)/\S+: \+(?:(\d+)s)?(\d+)ms")
-# The shell's own lines (ShellModule.kt), in logcat's brief format, with the
+# The app's own lines, from the Lynx apps' shell (ShellModule.kt) or the other
+# apps' probe (probe/BenchProbe.java), in logcat's brief format, with the
 # app's process ID: "I/AngularLynxShell( 1234): Mark MountStart at 5 ns", or
-# "...: Fully Drawn at 9 ns" for its reportFullyDrawn call.
-SHELL_MARK = re.compile(r"/AngularLynxShell\(\s*(\d+)\): (?:Mark (.+)|Fully Drawn) at (\d+) ns")
+# "...: Fully Drawn at 9 ns" for its reportFullyDrawn call. Flutter's Dart
+# prints them itself (lib/startup.dart), under Flutter's own tag.
+SHELL_MARK = re.compile(
+    r"/(?:AngularLynxShell|LaunchPerf|flutter)\s*\(\s*(\d+)\): (?:Mark (.+)|Fully Drawn) at (\d+) ns"
+)
+# The system property that names the next launch's screen.
+SCREEN_PROPERTY = "debug.bench.screen"
+# Android's limit on a property's value.
+MAX_PROPERTY = 91
 MOUNT_START = "MountStart"
 
 
@@ -158,10 +181,34 @@ class Device:
         match = re.search(r"Thermal Status: (\d+)", self.shell("dumpsys", "thermalservice", check=False))
         return match.group(1) if match else ""
 
+    def open_on(self, screen):
+        """Names the screen the next app launched opens on, "" for its own.
+        One string, quoted for the device's shell: a screen has an & in it,
+        and adb joins its arguments with spaces."""
+        if len(screen) > MAX_PROPERTY:
+            raise SystemExit(f"{screen} is longer than a system property can be ({MAX_PROPERTY})")
+        self.shell(f"setprop {SCREEN_PROPERTY} {shlex.quote(screen)}")
+
+    def app_memory(self, package):
+        """memory() with the package's WebView renderers added, and their own
+        PSS in KB (0 without any): (PSS, RSS, pid, renderers' PSS), or None
+        when the app isn't running."""
+        app = self.memory(package)
+        if app is None:
+            return None
+        pss, rss, pid = app
+        extra = 0
+        for renderer in renderer_pids(self.shell("dumpsys", "activity", "services", package, check=False), pid):
+            found = self.memory(renderer)
+            if found:
+                extra += found[0]
+                rss = rss + found[1] if rss and found[1] else None
+        return pss + extra, rss, pid, extra
+
     def memory(self, package):
-        """(PSS, RSS, pid) of the package's process, the sizes in KB, from
-        dumpsys meminfo ("** MEMINFO in pid 1234 [package] **"), or None when
-        it isn't running."""
+        """(PSS, RSS, pid) of the package's process (or a process ID's), the
+        sizes in KB, from dumpsys meminfo ("** MEMINFO in pid 1234 [package]
+        **"), or None when it isn't running."""
         output = self.shell("dumpsys", "meminfo", package, check=False)
         pss = re.search(r"TOTAL PSS:\s+(\d+)", output)
         rss = re.search(r"TOTAL RSS:\s+(\d+)", output)
@@ -191,6 +238,17 @@ def mount_ms(marks, pid):
     if not starts or min(starts) > end:
         return ""
     return f"{(end - min(starts)) / 1e6:.1f}"
+
+
+def renderer_pids(services, pid):
+    """The process IDs of the WebView renderers an app has, from `dumpsys
+    activity services <package>`: Android runs each as a service of the app's
+    own (`ServiceRecord{... <package>/org.chromium...SandboxedProcessService}`)
+    in a process named for the WebView. Other apps' renderers, such as a
+    browser's, are listed under their own packages. The app's own process,
+    pid, holds its other services."""
+    found = re.findall(r"^\s*app=ProcessRecord\{\S+ (\d+):\S*sandboxed_process", services, re.MULTILINE)
+    return [renderer for renderer in dict.fromkeys(found) if renderer != pid]
 
 
 class FullyDrawnWatcher:
@@ -280,10 +338,12 @@ def wait_for_load(max_load):
         time.sleep(5)
 
 
-def launch(device, watcher, package, activity, seconds, memory_after, on_start):
-    """Launches the app once from a stopped process, and returns what it
-    measured. The app is stopped again at the end. on_start is called once
+def launch(device, watcher, package, activity, seconds, memory_after, on_start, screen=""):
+    """Launches the app once from a stopped process, on the screen if one is
+    named, and returns what it measured. The app is stopped again at the end. on_start is called once
     the app has started, even if what follows fails."""
+    # Before every launch, so one without a screen never opens on the last's.
+    device.open_on(screen)
     since = watcher.mark()
     started = time.monotonic()
     # -S stops the app first, -W waits for its first frame and prints the
@@ -301,7 +361,7 @@ def launch(device, watcher, package, activity, seconds, memory_after, on_start):
     pause = started + memory_after - time.monotonic()
     if pause > 0:
         time.sleep(pause)
-    memory = device.memory(package)
+    memory = device.app_memory(package)
     fully_drawn = watcher.wait(package, since, started + seconds)
     rest = started + seconds - time.monotonic()
     if rest > 0:
@@ -319,6 +379,7 @@ def launch(device, watcher, package, activity, seconds, memory_after, on_start):
         "mount_ms": mount,
         "memory_mb": kb(memory[0]) if memory else "",
         "rss_mb": kb(memory[1]) if memory else "",
+        "webview_mb": kb(memory[3]) if memory else "",
     }
 
 
@@ -326,6 +387,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--device", required=True, help="the emulator's or phone's serial (adb devices)")
     parser.add_argument("--app", action="append", required=True, help="name=application.id, two or more")
+    parser.add_argument(
+        "--screen",
+        action="append",
+        default=[],
+        help="name=screen, such as angular-lynx='mount?kind=view&count=1500': the screen that app opens on",
+    )
     parser.add_argument("--runs", type=int, default=20, help="launches per app")
     parser.add_argument("--seconds", type=float, default=10, help="how long each launch runs before it's stopped")
     parser.add_argument("--out", required=True, help="the CSV to append to")
@@ -349,6 +416,12 @@ def main():
         args.max_load = (os.cpu_count() or 2) / 2
     if args.memory_after >= args.seconds:
         parser.error("--memory-after has to be under --seconds: the app is stopped at the end of each launch")
+    apps = [tuple(app.split("=", 1)) for app in args.app]
+    # Split at the first =, as a screen has its own (kind=view).
+    screens = dict(screen.split("=", 1) for screen in args.screen)
+    unknown = set(screens) - {app for app, _ in apps}
+    if unknown:
+        parser.error(f"--screen names no --app: {', '.join(sorted(unknown))}")
 
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
@@ -371,7 +444,6 @@ def main():
     device = Device(find_adb(), args.device)
     name, os_build = device.info()
     device.run("reverse", f"tcp:{args.fixture_port}", f"tcp:{args.fixture_port}")
-    apps = [tuple(app.split("=", 1)) for app in args.app]
     activities = {package: device.activity(package) for _, package in apps}
     watcher = FullyDrawnWatcher(device)
 
@@ -392,7 +464,7 @@ def main():
                 try:
                     launch(
                         device, watcher, package, activities[package], args.seconds, args.memory_after,
-                        lambda: started(app),
+                        lambda: started(app), screens.get(app, ""),
                     )
                 except (RuntimeError, subprocess.CalledProcessError) as error:
                     print(f"{app} warm-up: {error}", file=sys.stderr, flush=True)
@@ -418,7 +490,7 @@ def main():
                     try:
                         values = launch(
                             device, watcher, package, activities[package], args.seconds, args.memory_after,
-                            lambda: started(app),
+                            lambda: started(app), screens.get(app, ""),
                         )
                     except (RuntimeError, subprocess.CalledProcessError) as error:
                         print(f"{app} run {run}: {error}", file=sys.stderr, flush=True)
@@ -449,6 +521,9 @@ def main():
     finally:
         watcher.close()
         out.close()
+        # The property outlives the session: a launch by hand would open on
+        # the last run's screen until the device restarts.
+        device.open_on("")
 
 
 if __name__ == "__main__":

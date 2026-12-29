@@ -306,5 +306,33 @@ class SummarizeTest(unittest.TestCase):
         self.assertNotIn("cpu_ms_per_swipe", printed.getvalue())
 
 
+
+class BuffersTest(unittest.TestCase):
+    LAYER = "BufferTX - SurfaceView[com.example.app/com.example.app.MainActivity](BLAST)#591"
+
+    def output(self, *values):
+        return "layer,ts,value\n" + "".join(f'"{self.LAYER}",{ts},{value}\n' for ts, value in values)
+
+    def test_a_frame_for_each_buffer_that_arrived(self):
+        # Up as each arrives, down as SurfaceFlinger takes it, two held at once.
+        text = self.output((100, 1.0), (105, 0.0), (200, 1.0), (300, 2.0), (305, 1.0))
+        self.assertEqual(
+            android_scroll.app_frames(android_scroll.parse_buffers_output(text)), [(100, 100), (200, 200), (300, 300)]
+        )
+
+    def test_late_only_by_the_vsyncs_missed_before_it(self):
+        ms = 1_000_000
+        steady = [(i * 8 * ms, i * 8 * ms) for i in range(1, 40)]
+        self.assertEqual(android_scroll.measure(steady, 0)["hitches"], "0")
+        # Five vsyncs without a frame: late by the four it missed.
+        stalled = steady[:20] + [(ts + 32 * ms, ts + 32 * ms) for ts, _ in steady[20:]]
+        measured = android_scroll.measure(stalled, 0)
+        self.assertEqual((measured["hitches"], measured["hitch_ms"]), ("1", "32.0"))
+
+    def test_graphics_are_traced_only_for_an_app_read_by_its_buffers(self):
+        self.assertNotIn("gfx", android_scroll.trace_config(1000, False))
+        self.assertIn('atrace_categories: "gfx"', android_scroll.trace_config(1000, True))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -79,7 +79,10 @@ it once per process.
 - ReactLynx runs in the same shell, so it calls the same shell module from the
   background thread: `NativeModules.AngularLynxShell.reportFullyDrawn()`.
 
-On Android the same call goes to `Activity.reportFullyDrawn()`.
+On Android the same call goes to `Activity.reportFullyDrawn()`: from the
+shell's own module in the Lynx apps, from `harness/probe/BenchProbe.java` in
+the others, which every app's native code calls ("Benchmark screens" says
+how it's compiled in), and from the activity in Flutter.
 
 The mount screen (below) also marks **mount start**, an event named
 `MountStart` as the screen starts rendering, before it makes any of its
@@ -100,10 +103,12 @@ elements, so the harness can time the screen apart from the launch before it
 
 On Android, logcat shows neither an instant trace section nor when the app
 called `reportFullyDrawn()` (its `Fully drawn` line gives a time from the
-launch's start, or from the first frame for a call before it), so the Lynx
-shell also logs both marks under its module's name, with the device's
-monotonic clock at the call: `Mark MountStart at <ns> ns` and
-`Fully Drawn at <ns> ns`. `mount_ms` there is from the earliest `MountStart`
+launch's start, or from the first frame for a call before it), so every app
+also logs both marks with the device's monotonic clock at the call:
+`Mark MountStart at <ns> ns` and `Fully Drawn at <ns> ns`. The Lynx shell
+does it under its module's name, `BenchProbe.java` as `LaunchPerf`, and
+Flutter's Dart prints them itself, since a call to Kotlin would wait for the
+Dart code that's running to return. `mount_ms` there is from the earliest `MountStart`
 to the first `Fully Drawn` of the same process, as on iOS.
 
 ## Scrolling
@@ -176,7 +181,20 @@ the shell's global props as `benchScreen` (`harness/probe/BenchProbe.m`,
 "Screen"). The iOS harnesses launch the apps that way (`ios_session.py`,
 `ios_mount.py`, `ios_tap.py`, xctrace's `--env` for the last two).
 
-A launch that names none, such as Android's, opens on the screen the app was built with:
+On Android a launched app gets no environment, so the launch's screen is a
+system property, `debug.bench.screen`, which `android_launch.py --screen`
+sets with adb just before the launch and clears after the session. Each app
+reads it through `harness/probe/BenchProbe.java`, one Java file every app
+compiles: linked into the Expo apps' startup module, the Ionic app and the
+Flutter app, and copied by `harness/build_android_app.sh` into
+NativeScript's `App_Resources/Android` and the Lynx apps' generated project
+(`harness/android_shell_probe.py`). It hands the screen over as each app
+takes it on iOS, except Flutter's, which is the route its activity starts
+on. It's a system property and not an extra of the launch's intent because
+NativeScript runs the app's JavaScript before Android has made the activity
+that would hold one.
+
+A launch that names none opens on the screen the app was built with:
 `BENCH_SCREEN` set at build time (`EXPO_PUBLIC_BENCH_SCREEN` for the Expo
 apps), or the tabs. The rows screen is always a build of its own
 (`BENCH_SCREEN=rows` when it's built): its instrument wraps the renderer

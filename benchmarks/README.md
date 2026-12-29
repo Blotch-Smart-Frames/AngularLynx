@@ -717,8 +717,7 @@ python3 harness/android_launch.py --device emulator-5554 --runs 20 \
   --app react-lynx=com.angularlynx.bench.reactlynx \
   --out results/android-emulator/launch-<date>-react-lynx.csv
 
-# The screens of many elements, each build on an ID of its own
-# (com.angularlynx.bench.angularlynx.m1500 and so on)
+# The screens of many elements, from the same builds
 python3 harness/android_mount.py --device emulator-5554 --rival react-lynx --runs 10
 
 python3 harness/summarize.py results/android-emulator/launch-*.csv
@@ -739,7 +738,7 @@ an app had its screen complete before it let its splash screen go.
 
 A mount screen is also timed from its own `MountStart` mark to its fully
 drawn call (`mount_ms`), which leaves out the emulator's launch before it, as
-on the Simulator (#892). The shell logs both with the device's monotonic
+on the Simulator (#892). Each app logs both with the device's monotonic
 clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
 `ios_mount.py --simulator` does (#904):
 
@@ -747,11 +746,11 @@ clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
   1,500 and 5,000 screens took only 88–164 ms on the emulator, so a few
   milliseconds of its scheduling were several percent of a cost.
   `--phone` keeps 5,000, as the iPhone does.
-- **One session per kind.** Both apps' builds of both screens are installed
-  side by side (`com.angularlynx.bench.angularlynx.m15000` and so on) and
-  launched in turn, so the host's drift falls on both screens alike, and the
-  rows are split into the usual per-screen CSVs. The Pokédex's builds stay
-  installed.
+- **One session per kind.** Every app is launched on both screens in turn,
+  so the host's drift falls on both alike, and the rows are split into the
+  usual per-screen CSVs. One build of each app opens on every screen: each
+  launch names its own (`android_launch.py --screen`, `SPEC.md`,
+  "Benchmark screens").
 
 It prints each cost per element from each screen's fastest `mount_ms` at the
 end: (fastest 15,000-element mount − fastest 1,500-element mount) / 13,500.
@@ -775,6 +774,9 @@ server over the cable, so the phone needs no network setup.
 ```sh
 node fixtures/server.mjs
 
+# Each app's release .apk, under the application ID android_mount.py knows it
+# by (APP_IDS): com.angularlynx.bench.angularlynx, .reactlynx, .reactnative,
+# .reactnative88, .angularnative, .nativescript, .ionic and .flutter
 adb -s <serial> install -r "$(sh harness/build_android_app.sh angular-lynx com.angularlynx.bench.angularlynx)"
 adb -s <serial> install -r "$(sh harness/build_android_app.sh react-lynx com.angularlynx.bench.reactlynx)"
 
@@ -783,15 +785,16 @@ adb -s <serial> install -r "$(sh harness/build_android_app.sh react-lynx com.ang
 adb -s <serial> shell settings put global stay_on_while_plugged_in 7
 
 # The Pokédex, then the screens of many elements at 1,500 and 5,000
-# (--phone), as on the iPhone
+# (--phone), as on the iPhone. Name an --app for every app of the session,
+# and every rival with commas between them.
 python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
   --out results/android-<phone>/launch-<date>-react-lynx.csv
 python3 harness/android_mount.py --device <serial> --rival react-lynx --runs 10 \
-  --phone --max-load 0 --out-dir results/android-<phone>
+  --no-build --phone --max-load 0 --out-dir results/android-<phone>
 
-# Scrolling: the Pokédex builds again (android_mount.py leaves them installed)
+# Scrolling
 python3 harness/android_scroll.py --device <serial> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
@@ -800,6 +803,15 @@ python3 harness/android_scroll.py --device <serial> --runs 10 \
 python3 harness/summarize.py results/android-<phone>/launch-*.csv
 python3 harness/summarize.py results/android-<phone>/scroll-*.csv
 ```
+
+A phone whose administrator limits how long it stays unlocked (a work
+profile can) ignores that setting. The benchmark apps keep the screen on
+while one is open, so a session still runs to its end, but the phone locks
+if it's left between two.
+
+All eight apps build for Android: `build_android_app.sh` says what each
+needs. Ionic's page runs in a WebView renderer, a process of its own, which
+`memory_mb` adds to the app's (`webview_mb` is its part).
 
 `--max-load 0` turns the wait for a quiet Mac off: the apps run on the
 phone's own cores, and the Mac only serves the fixtures. Its load average

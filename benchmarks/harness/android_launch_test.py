@@ -30,6 +30,17 @@ class ShellMarkTest(unittest.TestCase):
             ("987", None, 1_500_000_000),
         )
 
+    def test_the_other_apps_marks(self):
+        # BenchProbe.java's, and Flutter's, which Dart prints itself.
+        self.assertEqual(
+            parse("I/LaunchPerf( 4321): Mark MountStart at 1200000000 ns"),
+            ("4321", "MountStart", 1_200_000_000),
+        )
+        self.assertEqual(
+            parse("I/flutter ( 4321): Fully Drawn at 1500000000 ns"),
+            ("4321", None, 1_500_000_000),
+        )
+
     def test_not_the_systems_fully_drawn_line(self):
         # Read by FULLY_DRAWN instead.
         line = "I/ActivityTaskManager(  567): Fully drawn com.example/dev.angularlynx.shell.MainActivity: +1s234ms"
@@ -38,6 +49,24 @@ class ShellMarkTest(unittest.TestCase):
 
     def test_another_tags_line(self):
         self.assertIsNone(parse("I/SomethingElse( 4321): Mark MountStart at 1200000000 ns"))
+
+
+class RendererPidsTest(unittest.TestCase):
+    # `dumpsys activity services com.angularlynx.bench.ionic`, cut down.
+    SERVICES = """
+  * ServiceRecord{f1e1475 u0 com.angularlynx.bench.ionic/org.chromium.content.app.SandboxedProcessService0:0}
+    processName=com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0
+    app=ProcessRecord{4dfb44d 6371:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a208i5}
+    isolationHostProc=ProcessRecord{4dfb44d 6371:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0a208i5}
+  * ServiceRecord{a1b2c3d u0 com.angularlynx.bench.ionic/com.example.OwnService}
+    app=ProcessRecord{1234567 6303:com.angularlynx.bench.ionic/u0a208}
+"""
+
+    def test_the_apps_renderer_once(self):
+        self.assertEqual(android_launch.renderer_pids(self.SERVICES, "6303"), ["6371"])
+
+    def test_none_in_an_app_without_a_web_view(self):
+        self.assertEqual(android_launch.renderer_pids("Last ANR service:\n  (nothing)\n", "6303"), [])
 
 
 class MountMsTest(unittest.TestCase):

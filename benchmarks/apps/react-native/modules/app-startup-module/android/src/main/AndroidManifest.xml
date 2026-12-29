@@ -1,2 +1,10 @@
-<manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- The benchmark's probe (benchmarks/harness/probe/BenchProbe.java), which
+       starts with the process, before the app's first activity. -->
+  <application>
+    <provider
+      android:name="com.angularlynx.bench.BenchProbe"
+      android:authorities="${applicationId}.benchprobe"
+      android:exported="false" />
+  </application>
 </manifest>

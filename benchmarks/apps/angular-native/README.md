@@ -140,7 +140,8 @@ xcrun devicectl device install app --device <device UDID> \
 ### The mount-screen launch and variant
 
 A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
-mount screen: the startup module hands the variable over as its `benchScreen` constant (iOS only),
+mount screen (on Android, the `debug.bench.screen` system property, as `android_launch.py --screen`
+sets it): the startup module hands it over as its `benchScreen` constant,
 which `src/app/app.routes.ts` reads before the router's first navigation, so one build opens on
 every mount screen, as `ios_session.py` launches it. The tabs, the list and its requests never
 exist in such a launch, and the screen reports `TTFD` (and `MountEnd`) after the commit that shows
@@ -173,8 +174,10 @@ a build of its own, under one bundle ID or several.
 ### Android
 
 ```sh
-npx expo run:android --variant release
+sh ../../harness/build_android_app.sh angular-native com.angularlynx.bench.angularnative
 ```
+
+It runs `expo prebuild` for that application ID, then Gradle's `assembleRelease` for arm64.
 
 R8 and resource shrinking are on in release builds and the app is `profileable`, as in the
 reference (`expo-build-properties`, `plugins/withProfileable.js`).

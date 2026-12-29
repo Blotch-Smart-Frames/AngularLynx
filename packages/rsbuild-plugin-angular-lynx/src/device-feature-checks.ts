@@ -214,6 +214,17 @@ type ArgumentProperty = {
   readonly value: true | 'set' | { readonly string: string };
 };
 
+/**
+ * A provider function of the runtime's that does for an API what a setting
+ * does, from the app's own code.
+ */
+type Provider = {
+  /** The runtime's export, which has a rule of its own to be looked for. */
+  readonly name: string;
+  /** What to add to the app's providers, for the message's fix. */
+  readonly add: string;
+};
+
 /** A use of a device API, and the settings any one of which turns it on. */
 type Rule = {
   /** The runtime's export: `LynxNfc`, or a provider function. */
@@ -227,7 +238,13 @@ type Rule = {
   readonly when?: ArgumentProperty;
   /** How the message names the use, when it isn't the service or method. */
   readonly label?: string;
+  /**
+   * The settings. None for an API only `provider` turns on, and for a
+   * provider itself, which needs none and is only looked for.
+   */
   readonly needs: readonly Setting[];
+  /** A provider that turns the API on too, wherever the app calls it. */
+  readonly provider?: Provider;
   /**
    * The apps the setting puts the code in, when it isn't both: Sign in with
    * Apple is native on iOS only, and the step history only Android's
@@ -271,6 +288,10 @@ const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
 
 const NOW_PLAYING_EFFECT =
   'its permission is unsupported and its reads reject with unavailable';
+const WEATHER_TOKEN: Provider = {
+  name: 'provideWeatherToken',
+  add: 'provideWeatherToken(() => …)',
+};
 
 /**
  * Every device API an angular.json setting turns on, from the API pages'
@@ -538,6 +559,27 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxTracking',
     needs: [permission('tracking', 'Shows you ads that match your interests')],
     effect: 'status() is unsupported',
+  },
+  {
+    // The iOS app asks WeatherKit, or the web API with the token.
+    service: 'LynxWeather',
+    needs: [toggle('weather')],
+    provider: WEATHER_TOKEN,
+    platforms: ['ios'],
+    effect: 'forecast() rejects with unavailable',
+  },
+  {
+    // The Android app has only the web API.
+    service: 'LynxWeather',
+    needs: [],
+    provider: WEATHER_TOKEN,
+    platforms: ['android'],
+    effect: 'forecast() rejects with unavailable',
+  },
+  {
+    service: WEATHER_TOKEN.name,
+    needs: [],
+    effect: '',
   },
   {
     service: 'LynxWifi',
@@ -1094,7 +1136,7 @@ const either = (names: readonly string[]): string =>
 /**
  * The message for each use whose setting the build options don't turn on:
  * what the code uses, in which files, what it does in the apps without the
- * setting, and the setting to add.
+ * setting, and the setting to add, or the provider when there's no setting.
  *
  * @param usage - What the bundle uses (DeviceFeatureUsageCollector.usesIn).
  * @param buildOptions - The Angular CLI's build options.
@@ -1110,8 +1152,13 @@ export const deviceFeatureCheckMessages = (
   apps: readonly App[] = BOTH_APPS,
 ): string[] => {
   const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
+  const used = new Set(
+    usage.map((use) => DEVICE_FEATURE_RULES[use.rule]!.service),
+  );
   return usage.flatMap((use) => {
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
+    const { provider } = rule;
+    if (provider ? used.has(provider.name) : rule.needs.length === 0) return [];
     const affected = (rule.platforms ?? BOTH_APPS).filter(
       (app) => apps.includes(app) && !rule.orIn?.[app]?.on(options),
     );
@@ -1126,6 +1173,13 @@ export const deviceFeatureCheckMessages = (
         : names.join(', ');
     // For one app alone, also the setting that would do in that app only.
     const alone = affected.length === 1 ? rule.orIn?.[affected[0]!] : undefined;
+    const off =
+      'If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".';
+    if (provider && rule.needs.length === 0) {
+      return [
+        `${use.label} is used in ${files}, but the app never calls ${provider.name}(), so in ${appsNamed(affected)} ${rule.effect}. To fix it, add ${provider.add} to the app's providers. ${off}`,
+      ];
+    }
     const missing = either(
       [...rule.needs, ...(alone ? [alone] : [])].map((setting) => setting.name),
     );
@@ -1134,18 +1188,22 @@ export const deviceFeatureCheckMessages = (
       iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));
     const effect = iosAlone?.effect ?? rule.effect;
     return [
-      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. ${off}`,
     ];
   });
 };
 
 /**
+ * `the iOS and Android apps`, `the Android app`.
+ */
+const appsNamed = (apps: readonly App[]): string =>
+  `the ${apps.map((app) => APP_NAMES[app]).join(' and ')} app${apps.length > 1 ? 's' : ''}`;
+
+/**
  * `the iOS and Android apps leave out`, `the Android app leaves out`.
  */
 const leaveOut = (apps: readonly App[]): string =>
-  apps.length > 1
-    ? `the ${apps.map((app) => APP_NAMES[app]).join(' and ')} apps leave out`
-    : `the ${APP_NAMES[apps[0]!]} app leaves out`;
+  `${appsNamed(apps)} ${apps.length > 1 ? 'leave' : 'leaves'} out`;
 
 /** A module as rspack's `finishModules` passes it: its file and its layer. */
 type BundledModule = {

@@ -849,6 +849,11 @@
       "default": false,
       "description": "Whether the app talks to its own watch app with LynxWatchApp: WatchConnectivity on iOS, and on Android the Wear OS Data Layer, with Google's play-services-wearable library. You write the watch app in Swift or Kotlin. The person sees no prompt. false leaves the native code out of both apps."
     },
+    "weather": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the iOS app reads the weather for LynxWeather with Apple's WeatherKit framework, on iOS 16 and later: its module, and the com.apple.developer.weatherkit entitlement. Turn WeatherKit on for the App ID first, under both App Services and Capabilities, in a team of the paid Apple Developer Program. false leaves both out. The Android app has no native code for it either way: it asks Apple's web API with the token provideWeatherToken() gives."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

@@ -36,8 +36,8 @@ export const refreshInBackground = async (): Promise<void> => {
  *
  * It covers the screen, like fonts.ts, and is opened from the places page's
  * "Open refresh". The harness opens it with the app's own link,
- * `angularlynx-e2e://refresh`. "Open watch" opens watch.ts, for which the
- * places page has no room.
+ * `angularlynx-e2e://refresh`. "Open watch" opens watch.ts, and "Open weather"
+ * weather.ts, for which the places page has no room.
  */
 @Component({
   selector: 'app-refresh',
@@ -49,6 +49,9 @@ export const refreshInBackground = async (): Promise<void> => {
       <text flatten="false">Refresh: {{ refresh.status() }}</text>
       <text flatten="false" style="margin-top: 16px;" routerLink="/watch"
         >Open watch</text
+      >
+      <text flatten="false" style="margin-top: 16px;" routerLink="/weather"
+        >Open weather</text
       >
     </view>
   `,

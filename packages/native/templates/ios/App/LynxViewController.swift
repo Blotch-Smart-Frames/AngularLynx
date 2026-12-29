@@ -306,6 +306,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let health = NSClassFromString("AngularLynxHealthModule") as? LynxModule.Type {
       config.register(health)
     }
+    // WeatherKit behind LynxWeather (WeatherModule), by name too: the
+    // generator leaves its source out of an app whose angular.json doesn't
+    // set weather, with the entitlement it needs.
+    if let weather = NSClassFromString("AngularLynxWeatherModule") as? LynxModule.Type {
+      config.register(weather)
+    }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)
     // The secure random bytes behind the main thread's

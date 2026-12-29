@@ -640,6 +640,23 @@ export { LynxTransition, LynxTransitionGroup } from './lib/transition';
 export { LynxViewport } from './lib/viewport';
 export type { ViewportOrientation } from './lib/viewport';
 export {
+  LynxWeather,
+  LynxWeatherAttribution,
+  provideWeatherToken,
+  WeatherError,
+} from './lib/weather';
+export type {
+  WeatherAttribution,
+  WeatherCondition,
+  WeatherDay,
+  WeatherErrorCode,
+  WeatherForecast,
+  WeatherHour,
+  WeatherNow,
+  WeatherOptions,
+  WeatherPlace,
+} from './lib/weather';
+export {
   LynxWebAuthSession,
   WebAuthSessionError,
 } from './lib/web-auth-session';

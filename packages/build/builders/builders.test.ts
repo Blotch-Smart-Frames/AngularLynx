@@ -2531,6 +2531,7 @@ describe('unit-test builder', () => {
       'backgroundRecording',
       'backgroundRefresh',
       'watchApp',
+      'weather',
       'deepLinkSchemes',
       'appLinkDomains',
       'webCredentialDomains',

@@ -61,7 +61,8 @@ import {
  * `crypto.getRandomValues()`, which leaves the `AngularLynxCrypto` module and
  * MainActivity's lines for it out, and `canvas-2d` as one that does, which
  * keeps them. The same goes for `WebSocket` and the `AngularLynxWebSocket`
- * module.
+ * module. Both are built without `weather`, which leaves the iOS shell's
+ * WeatherKit module and its entitlement out.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -547,6 +548,13 @@ const HEALTH_PROBES: Record<
 const APPLE_HOME_PROBE = 'App/AppleHomeModule.swift';
 
 /**
+ * The module that asks WeatherKit, which the variants build without, as most
+ * apps are: the E2E app sets angular.json's `weather`. iOS's alone: Android
+ * asks Apple's web API from the runtime.
+ */
+const WEATHER_PROBE = 'App/WeatherModule.swift';
+
+/**
  * The notifications module, which the variants build without, as most apps
  * are: the E2E app sets angular.json's `permissions.notifications` (issue
  * #929). On Android its receivers and MainActivity's lines for it go too, and
@@ -773,7 +781,7 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking, nfc,
+          // Without storeReview, calendar, signInWithApple, weather, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, nowPlaying,
           // health (unless the variant keeps it), appleHome, notifications,
           // stepHistory, motion
@@ -794,6 +802,7 @@ export const compileFeatureVariants = async ({
             backgroundLocation: false,
             backgroundRefresh: false,
             watchApp: false,
+            weather: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
             // Its channels need permissions.notifications, which the
@@ -1082,6 +1091,15 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, APPLE_HOME_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${APPLE_HOME_PROBE}, though the variant builds without permissions.appleHome.`,
+          );
+        }
+        if (
+          existsSync(path.join(projectDir, WEATHER_PROBE)) ||
+          (existsSync(entitlements) &&
+            readFileSync(entitlements, 'utf8').includes('weatherkit'))
+        ) {
+          failures.push(
+            `${name}: the generated project still has ${WEATHER_PROBE} or its entitlement, though the variant builds without weather.`,
           );
         }
         for (const file of HEALTH_PROBES[platform]) {

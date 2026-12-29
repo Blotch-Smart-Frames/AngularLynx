@@ -423,6 +423,22 @@ describe('renderEjectedProject', () => {
     expect(withHome.has('Config/App.entitlements')).toBe(true);
   });
 
+  it('has the weather module and its entitlement only when the app sets weather', () => {
+    const module = 'App/WeatherModule.swift';
+    const ejected = render('ios');
+    expect(ejected.has(module)).toBe(false);
+    expect(ejected.has('Config/App.entitlements')).toBe(false);
+    const withWeather = render('ios', undefined, { weather: true });
+    expect(withWeather.has(module)).toBe(true);
+    expect(withWeather.get('Config/App.entitlements')?.toString()).toContain(
+      '<key>com.apple.developer.weatherkit</key>',
+    );
+    // Android asks over the web, from the app's own code.
+    expect(render('android', undefined, { weather: true })).toEqual(
+      render('android'),
+    );
+  });
+
   // Sign in with Apple is iOS's alone: the Android shell has no module.
   it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
     const ejected = render('ios');

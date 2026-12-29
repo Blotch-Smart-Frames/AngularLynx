@@ -86,7 +86,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.appleMusic` or `permissions.nowPlaying`, the health module
  * only in one with `permissions.health`, the home module only in one with
  * `permissions.appleHome`, the motion module only in one with `motion`
- * (and its step counter only in one with `permissions.motion`),
+ * (and its step counter only in one with `permissions.motion`), the weather
+ * module only in one with `weather`,
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
@@ -326,6 +327,12 @@ export const iosGenerator: PlatformGenerator = {
     // What both run the page with while it's off the screen.
     if (!app.backgroundRefresh && !app.watchApp) {
       removeTemplateFiles(dir, [IOS_BACKGROUND_PAGE_SOURCE]);
+    }
+    // WeatherKit goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `weather` writes: without it Apple refuses every request.
+    // LynxViewController registers the module by name.
+    if (!app.weather) {
+      removeTemplateFiles(dir, [IOS_WEATHER_SOURCE]);
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -814,6 +821,9 @@ export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
  * `backgroundRefresh` and `watchApp` each keep.
  */
 export const IOS_BACKGROUND_PAGE_SOURCE = 'App/BackgroundPage.swift';
+
+/** The module behind `LynxWeather`, which only `weather` keeps. */
+export const IOS_WEATHER_SOURCE = 'App/WeatherModule.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`
@@ -1540,6 +1550,13 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HomeKit',
     entitlements: (app): Entitlements =>
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
+  },
+  {
+    // Apple refuses the app's requests without it, behind LynxWeather.
+    option: 'weather',
+    capability: 'WeatherKit',
+    entitlements: (app): Entitlements =>
+      app.weather ? { 'com.apple.developer.weatherkit': true } : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind

@@ -47,6 +47,7 @@ describe('resolveAppOptions', () => {
       backgroundRecording: false,
       backgroundRefresh: false,
       watchApp: false,
+      weather: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
@@ -1822,6 +1823,18 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ backgroundLocation: true }, defaults),
     ).toThrow(/backgroundLocation needs permissions\.location too/);
+  });
+
+  it('reads the weather on iOS only when weather is true', () => {
+    const weather = (value: unknown) =>
+      resolveAppOptions({ weather: value } as never, defaults).weather;
+    expect(weather(undefined)).toBe(false);
+    expect(weather(false)).toBe(false);
+    expect(weather(true)).toBe(true);
+    // An empty object is a mistake, not a way to turn it on or off.
+    for (const value of ['true', 1, null, {}]) {
+      expect(() => weather(value)).toThrow(/^weather .* is not valid/);
+    }
   });
 
   it('refreshes in the background only when backgroundRefresh is true', () => {

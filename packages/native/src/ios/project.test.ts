@@ -59,6 +59,7 @@ import {
   IOS_APPLE_MUSIC_SOURCE,
   IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
+  IOS_WEATHER_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
@@ -230,6 +231,13 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds WeatherKit's entitlement with weather", () => {
+    expect(iosEntitlements(app({ weather: true }))).toEqual({
+      'com.apple.developer.weatherkit': true,
+    });
+    expect(iosEntitlements(app({ weather: false }))).toEqual({});
+  });
+
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     expect(iosEntitlements(app({ wifi: { join: true } }))).toEqual({
@@ -293,6 +301,7 @@ describe('entitlements', () => {
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
       ['permissions.appleHome', 'HomeKit'],
+      ['weather', 'WeatherKit'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -1038,6 +1047,30 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
+  });
+
+  it('keeps the weather module only in an app with weather', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_WEATHER_SOURCE));
+    };
+    expect(generate({ weather: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_WEATHER_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxWeatherModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWeatherModule")');
   });
 
   it('keeps the background refresh, and the line that registers it, only in an app with backgroundRefresh', () => {

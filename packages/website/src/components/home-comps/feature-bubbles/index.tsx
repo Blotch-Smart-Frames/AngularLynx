@@ -173,6 +173,11 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/media/apple-home',
     size: 'small',
   },
+  {
+    label: 'Weather',
+    link: '/api/angular-lynx/device/weather',
+    size: 'medium',
+  },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
 
   // Going further, and the tools from first save to the stores.

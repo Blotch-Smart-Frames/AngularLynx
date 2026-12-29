@@ -467,6 +467,17 @@ export type {
   SleepStageName,
   Workout,
 } from './lib/health';
+export { AppleMusicError, LynxAppleMusic } from './lib/apple-music';
+export type {
+  AppleMusicErrorCode,
+  AppleMusicPermission,
+  MusicArtwork,
+  MusicArtworkOptions,
+  MusicTrack,
+  NowPlaying,
+  PlayedTrack,
+  RecentlyPlayedOptions,
+} from './lib/apple-music';
 export { LynxPhotoAlbums, PhotoAlbumsError } from './lib/photo-albums';
 export type {
   AlbumPhoto,

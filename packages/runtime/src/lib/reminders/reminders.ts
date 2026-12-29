@@ -1,14 +1,10 @@
+import { Injectable, type Signal } from '@angular/core';
 import {
-  effect,
-  inject,
-  Injectable,
-  type Signal,
-  signal,
-  untracked,
-} from '@angular/core';
-import { LynxAppState } from '../app-state/app-state';
-import { callOnBackground } from '../background-call';
-import { pageWindow } from '../share/share';
+  type DataFields,
+  PersonalData,
+  readAll,
+  text,
+} from '../personal-data/personal-data';
 
 /**
  * The native module of the iOS apps `ng build --platform ios` makes with
@@ -111,36 +107,11 @@ export class RemindersError extends Error {
   }
 }
 
-/** What the native module answers with. */
-type Answer = {
-  readonly permission?: string;
-  readonly lists?: unknown;
-  readonly reminders?: unknown;
-  readonly error?: string;
-  readonly message?: string;
-};
-
-/** A value with fields to check, as the native module sends each item. */
-type Fields = Readonly<Record<string, unknown>>;
-
-const PERMISSIONS: ReadonlySet<string> = new Set<RemindersPermission>([
-  'granted',
-  'denied',
-  'undetermined',
-  'unsupported',
-]);
-
 const PRIORITIES: ReadonlySet<unknown> = new Set<ReminderPriority>([
   'none',
   'low',
   'medium',
   'high',
-]);
-
-const CODES: ReadonlySet<string> = new Set<RemindersErrorCode>([
-  'unavailable',
-  'permission-denied',
-  'failed',
 ]);
 
 const MESSAGES: Record<RemindersErrorCode, string> = {
@@ -150,37 +121,10 @@ const MESSAGES: Record<RemindersErrorCode, string> = {
   failed: "The reminders couldn't be read.",
 };
 
-/** What {@link callModule} resolves with where the host has no module. */
-const NO_MODULE = Symbol('no reminders module');
-
-/**
- * A permission the module answered with, or `denied` for one it made up.
- */
-const toPermission = (value: unknown): RemindersPermission =>
-  PERMISSIONS.has(value as string) ? (value as RemindersPermission) : 'denied';
-
-/**
- * A text field, or undefined for one that's missing or empty, which the
- * phone doesn't tell apart either.
- */
-const text = (value: unknown): string | undefined =>
-  typeof value === 'string' && value !== '' ? value : undefined;
-
-/**
- * The items of an answer's array that `from` can read, without the others.
- */
-const readAll = <T>(
-  items: unknown,
-  from: (item: Fields) => T | undefined,
-): T[] =>
-  Array.isArray(items)
-    ? (items as Fields[]).map(from).filter((item) => item !== undefined)
-    : [];
-
 /**
  * A list the shell read, or undefined for one without an id.
  */
-const listFromNative = (list: Fields): ReminderList | undefined => {
+const listFromNative = (list: DataFields): ReminderList | undefined => {
   const id = text(list['id']);
   if (id === undefined) return undefined;
   const account = text(list['account']);
@@ -197,7 +141,7 @@ const listFromNative = (list: Fields): ReminderList | undefined => {
  * A reminder the shell read, with its due date in milliseconds, or undefined
  * for one without the ids every reminder has.
  */
-const reminderFromNative = (reminder: Fields): Reminder | undefined => {
+const reminderFromNative = (reminder: DataFields): Reminder | undefined => {
   const id = text(reminder['id']);
   const listId = text(reminder['listId']);
   if (id === undefined || listId === undefined) return undefined;
@@ -225,39 +169,6 @@ const reminderFromNative = (reminder: Fields): Reminder | undefined => {
 const byDue = (a: Reminder, b: Reminder): number => {
   if (a.due && b.due) return a.due.getTime() - b.due.getTime();
   return Number(!a.due) - Number(!b.due);
-};
-
-/**
- * Calls the shell's module, and resolves with {@link NO_MODULE} when there's
- * none (Android, Lynx Explorer, or an app built without
- * `permissions.reminders`), which each method answers in its own way.
- * Rejects with a {@link RemindersError} for an answer with an error.
- */
-const callModule = async (
-  method: string,
-  args: readonly unknown[] = [],
-): Promise<Answer | typeof NO_MODULE> => {
-  let answer: Answer | undefined;
-  try {
-    // callNativeModuleAsync keeps the module's callback on the background
-    // thread, where NativeModules lives, so nothing stays registered once
-    // it answers.
-    answer = (await callOnBackground(
-      'callNativeModuleAsync',
-      REMINDERS_MODULE,
-      method,
-      [...args],
-    )) as Answer | undefined;
-  } catch {
-    return NO_MODULE;
-  }
-  if (answer?.error !== undefined) {
-    const code = (
-      CODES.has(answer.error) ? answer.error : 'failed'
-    ) as RemindersErrorCode;
-    throw new RemindersError(code, answer.message ?? MESSAGES[code]);
-  }
-  return answer ?? {};
 };
 
 /**
@@ -303,78 +214,18 @@ const callModule = async (
  */
 @Injectable({ providedIn: 'root' })
 export class LynxReminders {
-  readonly #permission = signal<RemindersPermission>('undetermined');
+  readonly #data = new PersonalData<RemindersPermission, RemindersErrorCode>({
+    module: REMINDERS_MODULE,
+    permissions: ['granted', 'denied', 'undetermined', 'unsupported'],
+    messages: MESSAGES,
+    error: (code, message) => new RemindersError(code, message),
+  });
   /**
    * Whether the app may read the person's reminders, kept up to date each
    * time the app comes back to the foreground, since the person can change
    * it in Settings meanwhile. Reading it never asks.
    */
-  readonly permission: Signal<RemindersPermission> =
-    this.#permission.asReadonly();
-
-  /**
-   * How many calls have asked the person, so a read of the permission that
-   * started before one doesn't overwrite its answer.
-   */
-  #asked = 0;
-
-  constructor() {
-    const appState = inject(LynxAppState);
-    effect(() => {
-      if (appState.active()) untracked(() => void this.#refreshPermission());
-    });
-  }
-
-  async #refreshPermission(): Promise<void> {
-    const asked = this.#asked;
-    let permission: RemindersPermission = 'unsupported';
-    if (!pageWindow()) {
-      try {
-        const answer = await callModule('permission');
-        if (answer !== NO_MODULE) permission = toPermission(answer.permission);
-      } catch {
-        // A module that can't say has nothing to read with either.
-      }
-    }
-    if (asked === this.#asked) this.#permission.set(permission);
-  }
-
-  /**
-   * Calls the module for a method that may ask the person, and keeps the
-   * permission it answers with, which asking may have just settled. Resolves
-   * with {@link NO_MODULE} where the host has no module.
-   */
-  async #ask(
-    method: string,
-    args?: readonly unknown[],
-  ): Promise<Answer | typeof NO_MODULE> {
-    // Asking starts now: a read of the permission from before it can't
-    // overwrite the answer.
-    this.#asked++;
-    let answer: Answer | typeof NO_MODULE;
-    try {
-      answer = pageWindow() ? NO_MODULE : await callModule(method, args);
-    } catch (error) {
-      await this.#refreshPermission();
-      throw error;
-    }
-    this.#asked++;
-    this.#permission.set(
-      answer === NO_MODULE ? 'unsupported' : toPermission(answer.permission),
-    );
-    return answer;
-  }
-
-  /**
-   * As {@link #ask}, for a method that needs the module.
-   */
-  async #read(method: string, args?: readonly unknown[]): Promise<Answer> {
-    const answer = await this.#ask(method, args);
-    if (answer === NO_MODULE) {
-      throw new RemindersError('unavailable', MESSAGES.unavailable);
-    }
-    return answer;
-  }
+  readonly permission: Signal<RemindersPermission> = this.#data.permission;
 
   /**
    * Asks the person to let the app read their reminders, if they haven't
@@ -386,9 +237,8 @@ export class LynxReminders {
    * what the app does with the reminders. Resolves `unsupported` where the
    * host can't read them at all.
    */
-  async requestPermission(): Promise<RemindersPermission> {
-    await this.#ask('requestPermission');
-    return this.#permission();
+  requestPermission(): Promise<RemindersPermission> {
+    return this.#data.request();
   }
 
   /**
@@ -399,8 +249,8 @@ export class LynxReminders {
    * person refused, and `unavailable` where the host can't read reminders.
    */
   async lists(): Promise<readonly ReminderList[]> {
-    const answer = await this.#read('lists');
-    return readAll(answer.lists, listFromNative);
+    const answer = await this.#data.read('lists');
+    return readAll(answer['lists'], listFromNative);
   }
 
   /**
@@ -415,9 +265,10 @@ export class LynxReminders {
     options: GetRemindersOptions = {},
   ): Promise<readonly Reminder[]> {
     const { lists, includeCompleted = false } = options;
-    const answer = await this.#read('reminders', [
-      { includeCompleted, ...(lists !== undefined && { lists: [...lists] }) },
-    ]);
-    return readAll(answer.reminders, reminderFromNative).sort(byDue);
+    const answer = await this.#data.read('reminders', {
+      includeCompleted,
+      ...(lists !== undefined && { lists: [...lists] }),
+    });
+    return readAll(answer['reminders'], reminderFromNative).sort(byDue);
   }
 }

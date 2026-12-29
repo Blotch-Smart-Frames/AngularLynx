@@ -79,7 +79,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the reminders module only in one with
  * `permissions.reminders`, the photo albums module only in one with
- * `permissions.photos`, the health module only in one with
+ * `permissions.photos`, the Apple Music module only in one with
+ * `permissions.appleMusic`, the health module only in one with
  * `permissions.health`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
@@ -372,6 +373,11 @@ export const iosGenerator: PlatformGenerator = {
     // iOS ends an app that asks to read the library without it.
     if (!app.permissions.photos) {
       removeTemplateFiles(dir, [IOS_PHOTO_ALBUMS_SOURCE]);
+    }
+    // And for the Apple Music module and NSAppleMusicUsageDescription, which
+    // only `permissions.appleMusic` writes.
+    if (!app.permissions.appleMusic) {
+      removeTemplateFiles(dir, [IOS_APPLE_MUSIC_SOURCE]);
     }
     // HealthKit goes with its usage descriptions and entitlement, which only
     // `permissions.health` writes: App Review asks about HealthKit code an app
@@ -779,6 +785,9 @@ export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
 
 /** The module behind `LynxPhotoAlbums`, which only `permissions.photos` keeps. */
 export const IOS_PHOTO_ALBUMS_SOURCE = 'App/PhotoAlbumsModule.swift';
+
+/** The module behind `LynxAppleMusic`, which only `permissions.appleMusic` keeps. */
+export const IOS_APPLE_MUSIC_SOURCE = 'App/AppleMusicModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
 export const IOS_HEALTH_SOURCE = 'App/HealthModule.swift';

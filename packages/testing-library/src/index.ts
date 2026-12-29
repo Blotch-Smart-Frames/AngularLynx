@@ -156,6 +156,17 @@ export type {
   FakeSleepStage,
   FakeWorkout,
 } from './health.js';
+export {
+  setAppleMusicPermission,
+  setNowPlaying,
+  setPlayedTracks,
+} from './apple-music.js';
+export type {
+  FakeAppleMusicPermission,
+  FakeMusicTrack,
+  FakePlayedTrack,
+  NowPlayingOptions,
+} from './apple-music.js';
 export { setPhotoAlbums, setPhotoAlbumsPermission } from './photo-albums.js';
 export type {
   FakeAlbumPhoto,

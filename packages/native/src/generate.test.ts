@@ -333,6 +333,19 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the Apple Music module back once the app sets permissions.appleMusic, and drops it once it stops', () => {
+    const file = path.join(workDir, 'ios', 'App/AppleMusicModule.swift');
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('ios', { permissions: { appleMusic: 'Shows your song' } })
+        .regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('brings the photo albums module back once the app sets permissions.photos, and drops it once it stops', () => {
     const file = path.join(workDir, 'ios', 'App/PhotoAlbumsModule.swift');
     expect(prepare('ios').regenerated).toBe(true);

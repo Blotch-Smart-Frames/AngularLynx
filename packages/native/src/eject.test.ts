@@ -309,6 +309,17 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  // Android has no Music app of the system's own, so its shell has no module.
+  it('has the Apple Music module only when the app sets permissions.appleMusic', () => {
+    const module = 'App/AppleMusicModule.swift';
+    expect(render('ios').has(module)).toBe(false);
+    expect(
+      render('ios', undefined, {
+        permissions: { appleMusic: 'Shows your song' },
+      }).has(module),
+    ).toBe(true);
+  });
+
   // Only iOS reads the library: the Android shell has no module.
   it('has the photo albums module only when the app sets permissions.photos', () => {
     const module = 'App/PhotoAlbumsModule.swift';

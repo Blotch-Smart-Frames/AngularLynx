@@ -1,0 +1,205 @@
+# LynxAppleMusic
+
+Reads **what the person is playing in Apple's Music app**, and what they played last, with their permission. `import { LynxAppleMusic } from '@blotch/angular-lynx';`
+
+Use it to show the song that's on, with its artwork.
+
+- **iOS only.** Android has no Music app of the system's own. There, `permission()` is `unsupported` and every read rejects with `unavailable`.
+- **The Music app alone.** iOS doesn't tell an app what other apps play, such as Spotify, which has a web API of its own.
+- **It only reads.** It can't play, pause or skip. To play your app's own audio, use [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player).
+
+## Turn it on
+
+Add `permissions.appleMusic` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "appleMusic": "Shows the song you are playing" }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that reads the Music app, with `NSAppleMusicUsageDescription`. It needs no Apple Music subscription and no developer token.
+- **Android:** nothing.
+
+Without it, the code that reads the music is left out of the app, since iOS ends an app that asks for it without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+Show the song that's playing:
+
+```typescript
+import { Component, effect, inject, signal } from '@angular/core';
+import {
+  AppleMusicError,
+  LYNX_ELEMENTS,
+  LynxAppleMusic,
+  type NowPlaying,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-song',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (music.permission() === 'denied') {
+      <text>Allow Media & Apple Music in Settings to see your song here.</text>
+    }
+    <view (click)="refresh()"><text>What's on?</text></view>
+    @if (src(); as src) {
+      <image [src]="src" style="width: 200px; height: 200px;" />
+    }
+    @if (now(); as now) {
+      <text>{{ now.track.title }}</text>
+      <text>{{ now.track.artist }}</text>
+    }
+  `,
+})
+export class Song {
+  readonly music = inject(LynxAppleMusic);
+  readonly now = signal<NowPlaying | null>(null);
+  readonly cover = signal<Blob | undefined>(undefined);
+  readonly src = signal<string | undefined>(undefined);
+
+  constructor() {
+    // Gives the image a URL, and frees the one before: a URL keeps its cover
+    // in memory until it's revoked.
+    effect((onCleanup) => {
+      const cover = this.cover();
+      const url = cover && URL.createObjectURL(cover);
+      this.src.set(url);
+      if (url) onCleanup(() => URL.revokeObjectURL(url));
+    });
+  }
+
+  async refresh() {
+    try {
+      // Asks the person the first time.
+      const now = await this.music.nowPlaying();
+      this.now.set(now);
+      const artwork =
+        now && (await this.music.artwork(now.track.id, { maxDimension: 600 }));
+      this.cover.set(artwork?.blob);
+    } catch (error) {
+      // A refusal shows in permission(), which the template reads.
+      if (
+        !(error instanceof AppleMusicError) ||
+        error.code !== 'permission-denied'
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+```
+
+- **Read again while the song is on screen,** such as every few seconds, and as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true.
+- **A song may have no artwork.** iOS can lack it for one the person streams without having it in their library. Look it up in Apple's catalog with `track.storeId` then.
+- **`recentlyPlayed()` reads the person's library.** iOS keeps no date for a song they streamed without adding it.
+
+## API
+
+### `LynxAppleMusic`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxAppleMusic {
+  readonly permission: Signal<AppleMusicPermission>;
+  requestPermission(): Promise<AppleMusicPermission>;
+  nowPlaying(): Promise<NowPlaying | null>;
+  recentlyPlayed(
+    options?: RecentlyPlayedOptions,
+  ): Promise<readonly PlayedTrack[]>;
+  artwork(
+    id: string,
+    options?: MusicArtworkOptions,
+  ): Promise<MusicArtwork | null>;
+}
+```
+
+### `permission`
+
+Whether the app may read the person's music. It's read as `LynxAppleMusic` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
+
+| Value          | Meaning                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read it                                                                                                                         |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                       |
+| `undetermined` | They haven't been asked                                                                                                                     |
+| `unsupported`  | The host can't read it: Android, an app without `permissions.appleMusic`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+
+### `requestPermission()`
+
+Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read the music, it resolves `unsupported`.
+
+### `nowPlaying()`
+
+Reads the song that's playing or paused, as `{ track, playing, position }`, or `null` when there's none. `position` is how far into the song it was, in seconds. Asks for permission first.
+
+### `recentlyPlayed(options)`
+
+Reads the songs the person played last, the latest first. `limit` is the most to read, 25 by default. Asks for permission first.
+
+Rejects with a `RangeError` when `limit` isn't a whole number of 1 or more.
+
+### `artwork(id, options)`
+
+Gets a song's artwork as `{ blob, width, height }`, a JPEG, or `null` for a song the phone has none for. The song is the one that's playing, or one in the person's library. Asks for permission first.
+
+| Option         | Type     | Default | Description                              |
+| -------------- | -------- | ------- | ---------------------------------------- |
+| `maxDimension` | `number` | `600`   | The longest side of the image, in pixels |
+| `quality`      | `number` | `0.85`  | The JPEG's quality, from 0 to 1          |
+
+Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or more, or `quality` isn't from 0 to 1.
+
+### `MusicTrack`
+
+| Field             | Type     | Description                                                          |
+| ----------------- | -------- | -------------------------------------------------------------------- |
+| `id`              | `string` | The phone's id, for `artwork()`                                      |
+| `title`           | `string` | Its name                                                             |
+| `artist`, `album` | `string` | Who plays it and what it's on. Left out of a song that doesn't say   |
+| `duration`        | `number` | How long it plays, in seconds                                        |
+| `storeId`         | `string` | Its id in Apple Music's catalog. Left out of a song that isn't there |
+
+`recentlyPlayed()`'s songs also have `lastPlayed`, a `Date`, and `playCount`.
+
+### `AppleMusicError`
+
+The reads reject with it, except for an option out of range, which is a `RangeError`. Its `code` is:
+
+| Code                | When                                                               |
+| ------------------- | ------------------------------------------------------------------ |
+| `unavailable`       | The host can't read the music, as for the `unsupported` permission |
+| `permission-denied` | The person refused                                                 |
+| `failed`            | Anything else. The message says why                                |
+
+## Testing
+
+[`setNowPlaying()`](/api/testing-library/fakes/people#setnowplaying), [`setPlayedTracks()`](/api/testing-library/fakes/people#setplayedtracks) and [`setAppleMusicPermission()`](/api/testing-library/fakes/people#setapplemusicpermission) set up the person's music:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setNowPlaying,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setNowPlaying({ title: 'Clair de Lune', artist: 'Claude Debussy' });
+await render(Song);
+fireEvent.tap(screen.getByText("What's on?"));
+await waitForUpdate();
+
+expect(screen.getByText('Claude Debussy')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player): play the app's own audio
+- [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
+- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

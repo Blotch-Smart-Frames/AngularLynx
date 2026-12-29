@@ -501,6 +501,7 @@ export type Permission =
   | 'calendar'
   | 'calendarWriteOnly'
   | 'reminders'
+  | 'appleMusic'
   | 'health'
   | 'notifications'
   | 'localNetwork'
@@ -1014,6 +1015,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendar',
   'calendarWriteOnly',
   'reminders',
+  'appleMusic',
   'health',
   'notifications',
   'localNetwork',

@@ -1,6 +1,6 @@
-# Contact, calendar, reminder and Health fakes
+# Contact, calendar, reminder, music and Health fakes
 
-Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders and the Health app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music and the Health app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
 ## Contacts
 
@@ -256,6 +256,52 @@ expect(screen.getByText('Buy milk')).toBeInTheDocument();
 expect(screen.queryByText('Call the bank')).toBeNull();
 ```
 
+## Music
+
+Fakes the Music app [`LynxAppleMusic`](/api/angular-lynx/media/apple-music) reads.
+
+### `setAppleMusicPermission()`
+
+```typescript
+function setAppleMusicPermission(permission: FakeAppleMusicPermission): void;
+```
+
+Sets whether the app may read the music, as if the person had answered the prompt or changed it in Settings.
+
+- **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
+- **`unsupported`** is a host that can't read the music, such as Android: the reads reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setNowPlaying()`
+
+```typescript
+function setNowPlaying(
+  track: FakeMusicTrack | null,
+  options?: { playing?: boolean; position?: number },
+): void;
+```
+
+Has the Music app play `track`, or nothing with `null`. Each test starts with nothing playing.
+
+A track has a `title`, and may have `id`, `artist`, `album`, `duration`, `storeId` and `artwork`, what `artwork()`'s `Blob` holds. Without an `id`, its title is its id.
+
+```typescript
+setNowPlaying(
+  { title: 'Clair de Lune', artwork: jpegBytes },
+  { playing: false, position: 42 },
+);
+```
+
+### `setPlayedTracks()`
+
+```typescript
+function setPlayedTracks(tracks: readonly FakePlayedTrack[]): void;
+```
+
+Fills the library with songs the person played, in place of the ones they had. Each test starts with none.
+
+Each is a track, as `setNowPlaying()` takes, with `lastPlayed`, a `Date`, and may have `playCount`, 1 without it.
+
 ## Health
 
 Fakes the Health data [`LynxHealth`](/api/angular-lynx/media/health) reads. Each test starts with none.
@@ -336,6 +382,10 @@ Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each t
 | `FakeRemindersPermission`    | What `setRemindersPermission()` takes                       |
 | `FakeReminderList`           | One of the lists `setReminderLists()` takes                 |
 | `FakeReminder`               | One of the reminders `setReminders()` takes                 |
+| `FakeAppleMusicPermission`   | What `setAppleMusicPermission()` takes                      |
+| `FakeMusicTrack`             | What `setNowPlaying()` plays                                |
+| `NowPlayingOptions`          | `setNowPlaying()`'s `options`: `playing` and `position`     |
+| `FakePlayedTrack`            | One of the songs `setPlayedTracks()` takes                  |
 | `FakeHealthMetric`           | What `setHealthReadings()` takes readings of                |
 | `FakeHealthReading`          | One of the readings `setHealthReadings()` takes             |
 | `FakeSleepStage`             | One of the stages `setSleepStages()` takes                  |
@@ -349,4 +399,5 @@ Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each t
 - [`LynxContacts`](/api/angular-lynx/media/contacts)
 - [`LynxCalendar`](/api/angular-lynx/media/calendar)
 - [`LynxReminders`](/api/angular-lynx/media/reminders)
+- [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)
 - [`LynxHealth`](/api/angular-lynx/media/health)

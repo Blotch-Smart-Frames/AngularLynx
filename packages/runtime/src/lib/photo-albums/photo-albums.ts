@@ -1,16 +1,14 @@
-import {
-  effect,
-  inject,
-  Injectable,
-  type Signal,
-  signal,
-  untracked,
-} from '@angular/core';
-import { LynxAppState } from '../app-state/app-state';
-import { callOnBackground } from '../background-call';
+import { Injectable, type Signal } from '@angular/core';
 import { base64ToBytes } from '../network/base64';
 import { installBlob } from '../network/index';
-import { pageWindow } from '../share/share';
+import {
+  checkWhole,
+  type DataFields,
+  number,
+  PersonalData,
+  readAll,
+  text,
+} from '../personal-data/personal-data';
 
 /**
  * The native module of the iOS apps `ng build --platform ios` makes with
@@ -148,36 +146,6 @@ export class PhotoAlbumsError extends Error {
   }
 }
 
-/** What the native module answers with. */
-type Answer = {
-  readonly permission?: string;
-  readonly albums?: unknown;
-  readonly photos?: unknown;
-  readonly base64?: string;
-  readonly width?: number;
-  readonly height?: number;
-  readonly error?: string;
-  readonly message?: string;
-};
-
-/** A value with fields to check, as the native module sends each item. */
-type Fields = Readonly<Record<string, unknown>>;
-
-const PERMISSIONS: ReadonlySet<unknown> = new Set<PhotoAlbumsPermission>([
-  'granted',
-  'limited',
-  'denied',
-  'undetermined',
-  'unsupported',
-]);
-
-const CODES: ReadonlySet<unknown> = new Set<PhotoAlbumsErrorCode>([
-  'unavailable',
-  'permission-denied',
-  'not-found',
-  'failed',
-]);
-
 const MESSAGES: Record<PhotoAlbumsErrorCode, string> = {
   unavailable:
     "This host can't read photo albums. Only the iOS apps `ng build --platform ios` makes with angular.json's `permissions.photos` can.",
@@ -186,42 +154,10 @@ const MESSAGES: Record<PhotoAlbumsErrorCode, string> = {
   failed: "The photos couldn't be read.",
 };
 
-/** What {@link callModule} resolves with where the host has no module. */
-const NO_MODULE = Symbol('no photo albums module');
-
-/**
- * A permission the module answered with, or `denied` for one it made up.
- */
-const toPermission = (value: unknown): PhotoAlbumsPermission =>
-  PERMISSIONS.has(value) ? (value as PhotoAlbumsPermission) : 'denied';
-
-/**
- * A text field, or undefined for one that's missing or empty.
- */
-const text = (value: unknown): string | undefined =>
-  typeof value === 'string' && value !== '' ? value : undefined;
-
-/**
- * A number field, or 0 for one that's missing.
- */
-const number = (value: unknown): number =>
-  typeof value === 'number' ? value : 0;
-
-/**
- * The items of an answer's array that `from` can read, without the others.
- */
-const readAll = <T>(
-  items: unknown,
-  from: (item: Fields) => T | undefined,
-): readonly T[] =>
-  Array.isArray(items)
-    ? (items as Fields[]).map(from).filter((item) => item !== undefined)
-    : [];
-
 /**
  * An album the shell read, or undefined for one without an id.
  */
-const albumFromNative = (album: Fields): PhotoAlbum | undefined => {
+const albumFromNative = (album: DataFields): PhotoAlbum | undefined => {
   const id = text(album['id']);
   if (id === undefined) return undefined;
   const kind = album['kind'];
@@ -237,7 +173,7 @@ const albumFromNative = (album: Fields): PhotoAlbum | undefined => {
  * A photo the shell read, with when it was taken in milliseconds, or
  * undefined for one without an id.
  */
-const photoFromNative = (photo: Fields): AlbumPhoto | undefined => {
+const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
   const id = text(photo['id']);
   if (id === undefined) return undefined;
   const taken = photo['taken'];
@@ -249,51 +185,6 @@ const photoFromNative = (photo: Fields): AlbumPhoto | undefined => {
     favorite: photo['favorite'] === true,
     screenshot: photo['screenshot'] === true,
   };
-};
-
-/**
- * Throws a `RangeError` for an option that isn't a whole number from `least`
- * up, which the phone would crash on or read as something else.
- */
-const checkWhole = (name: string, value: number, least: number): void => {
-  if (!Number.isInteger(value) || value < least) {
-    throw new RangeError(
-      `${name} has to be a whole number from ${least}, not ${value}.`,
-    );
-  }
-};
-
-/**
- * Calls the shell's module, and resolves with {@link NO_MODULE} when there's
- * none (Android, Lynx Explorer, or an app built without
- * `permissions.photos`), which each method answers in its own way. Rejects
- * with a {@link PhotoAlbumsError} for an answer with an error.
- */
-const callModule = async (
-  method: string,
-  args: readonly unknown[] = [],
-): Promise<Answer | typeof NO_MODULE> => {
-  let answer: Answer | undefined;
-  try {
-    // callNativeModuleAsync keeps the module's callback on the background
-    // thread, where NativeModules lives, so nothing stays registered once
-    // it answers.
-    answer = (await callOnBackground(
-      'callNativeModuleAsync',
-      PHOTO_ALBUMS_MODULE,
-      method,
-      [...args],
-    )) as Answer | undefined;
-  } catch {
-    return NO_MODULE;
-  }
-  if (answer?.error !== undefined) {
-    const code = (
-      CODES.has(answer.error) ? answer.error : 'failed'
-    ) as PhotoAlbumsErrorCode;
-    throw new PhotoAlbumsError(code, answer.message ?? MESSAGES[code]);
-  }
-  return answer ?? {};
 };
 
 /**
@@ -341,78 +232,27 @@ const callModule = async (
  */
 @Injectable({ providedIn: 'root' })
 export class LynxPhotoAlbums {
-  readonly #permission = signal<PhotoAlbumsPermission>('undetermined');
+  readonly #data = new PersonalData<
+    PhotoAlbumsPermission,
+    PhotoAlbumsErrorCode
+  >({
+    module: PHOTO_ALBUMS_MODULE,
+    permissions: [
+      'granted',
+      'limited',
+      'denied',
+      'undetermined',
+      'unsupported',
+    ],
+    messages: MESSAGES,
+    error: (code, message) => new PhotoAlbumsError(code, message),
+  });
   /**
    * Whether the app may read the person's photos, kept up to date each time
    * the app comes back to the foreground, since the person can change it in
    * Settings meanwhile. Reading it never asks.
    */
-  readonly permission: Signal<PhotoAlbumsPermission> =
-    this.#permission.asReadonly();
-
-  /**
-   * How many calls have asked the person, so a read of the permission that
-   * started before one doesn't overwrite its answer.
-   */
-  #asked = 0;
-
-  constructor() {
-    const appState = inject(LynxAppState);
-    effect(() => {
-      if (appState.active()) untracked(() => void this.#refreshPermission());
-    });
-  }
-
-  async #refreshPermission(): Promise<void> {
-    const asked = this.#asked;
-    let permission: PhotoAlbumsPermission = 'unsupported';
-    if (!pageWindow()) {
-      try {
-        const answer = await callModule('permission');
-        if (answer !== NO_MODULE) permission = toPermission(answer.permission);
-      } catch {
-        // A module that can't say has nothing to read with either.
-      }
-    }
-    if (asked === this.#asked) this.#permission.set(permission);
-  }
-
-  /**
-   * Calls the module for a method that may ask the person, and keeps the
-   * permission it answers with, which asking may have just settled. Resolves
-   * with {@link NO_MODULE} where the host has no module.
-   */
-  async #ask(
-    method: string,
-    args?: readonly unknown[],
-  ): Promise<Answer | typeof NO_MODULE> {
-    // Asking starts now: a read of the permission from before it can't
-    // overwrite the answer.
-    this.#asked++;
-    let answer: Answer | typeof NO_MODULE;
-    try {
-      answer = pageWindow() ? NO_MODULE : await callModule(method, args);
-    } catch (error) {
-      await this.#refreshPermission();
-      throw error;
-    }
-    this.#asked++;
-    this.#permission.set(
-      answer === NO_MODULE ? 'unsupported' : toPermission(answer.permission),
-    );
-    return answer;
-  }
-
-  /**
-   * As {@link #ask}, for a method that needs the module.
-   */
-  async #read(method: string, args?: readonly unknown[]): Promise<Answer> {
-    const answer = await this.#ask(method, args);
-    if (answer === NO_MODULE) {
-      throw new PhotoAlbumsError('unavailable', MESSAGES.unavailable);
-    }
-    return answer;
-  }
+  readonly permission: Signal<PhotoAlbumsPermission> = this.#data.permission;
 
   /**
    * Asks the person to let the app read their photos, if they haven't been
@@ -424,9 +264,8 @@ export class LynxPhotoAlbums {
    * with the photos. Resolves `unsupported` where the host can't read them
    * at all.
    */
-  async requestPermission(): Promise<PhotoAlbumsPermission> {
-    await this.#ask('requestPermission');
-    return this.#permission();
+  requestPermission(): Promise<PhotoAlbumsPermission> {
+    return this.#data.request();
   }
 
   /**
@@ -442,8 +281,8 @@ export class LynxPhotoAlbums {
    * person refused, and `unavailable` where the host can't read albums.
    */
   async albums(): Promise<readonly PhotoAlbum[]> {
-    const answer = await this.#read('albums');
-    return readAll(answer.albums, albumFromNative);
+    const answer = await this.#data.read('albums');
+    return readAll(answer['albums'], albumFromNative);
   }
 
   /**
@@ -458,10 +297,12 @@ export class LynxPhotoAlbums {
     const { album, limit = 100, skip = 0 } = options;
     checkWhole('limit', limit, 1);
     checkWhole('skip', skip, 0);
-    const answer = await this.#read('photos', [
-      { limit, skip, ...(album !== undefined && { album }) },
-    ]);
-    return readAll(answer.photos, photoFromNative);
+    const answer = await this.#data.read('photos', {
+      limit,
+      skip,
+      ...(album !== undefined && { album }),
+    });
+    return readAll(answer['photos'], photoFromNative);
   }
 
   /**
@@ -481,8 +322,8 @@ export class LynxPhotoAlbums {
     if (!(quality >= 0 && quality <= 1)) {
       throw new RangeError(`quality has to be from 0 to 1, not ${quality}.`);
     }
-    const answer = await this.#read('load', [{ id, maxDimension, quality }]);
-    if (text(answer.base64) === undefined) {
+    const answer = await this.#data.read('load', { id, maxDimension, quality });
+    if (text(answer['base64']) === undefined) {
       throw new PhotoAlbumsError('failed', MESSAGES.failed);
     }
     // Not every app's main thread has a Blob (network/enable.ts), and an app
@@ -490,11 +331,11 @@ export class LynxPhotoAlbums {
     // where it's missing.
     installBlob(globalThis as unknown as Record<string, unknown>);
     return {
-      blob: new Blob([base64ToBytes(answer.base64 as string)], {
+      blob: new Blob([base64ToBytes(answer['base64'] as string)], {
         type: 'image/jpeg',
       }),
-      width: number(answer.width),
-      height: number(answer.height),
+      width: number(answer['width']),
+      height: number(answer['height']),
     };
   }
 }

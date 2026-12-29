@@ -89,6 +89,11 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/hardware/biometrics',
     size: 'medium',
   },
+  {
+    label: 'Apple Music',
+    link: '/api/angular-lynx/media/apple-music',
+    size: 'small',
+  },
   { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
   {
     label: 'Audio',

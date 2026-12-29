@@ -166,6 +166,8 @@ Gets a photo's image, upright and with the person's edits. A photo that's only i
 
 Resolves with `{ blob, width, height }`. The `Blob` is always a JPEG, whichever format the photo is kept in, and doesn't say where or when the photo was taken.
 
+Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or more, or `quality` isn't from 0 to 1.
+
 ### `PhotoAlbum`
 
 | Field   | Type                                              | Description                                                                               |

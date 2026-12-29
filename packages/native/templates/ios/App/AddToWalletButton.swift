@@ -1,7 +1,6 @@
 import Lynx
 import PassKit
 import UIKit
-import XElement
 
 /// `<add-to-wallet-button>`: Apple's "Add to Apple Wallet" button
 /// (`PKAddPassButton`), which Apple requires apps to use: it draws the logo
@@ -40,7 +39,7 @@ final class AddToWalletButton: LynxUI<UIView> {
   private func sendTap() {
     let container = view()
     let middle = CGPoint(x: container.bounds.midX, y: container.bounds.midY)
-    guard takesTouch(at: middle), let context, let emitter = context.eventEmitter else { return }
+    guard takesTouch(self, at: middle), let context, let emitter = context.eventEmitter else { return }
     emitter.dispatchTouchEvent(
       LynxTouchEvent(
         name: LynxEventTap,
@@ -48,26 +47,6 @@ final class AddToWalletButton: LynxUI<UIView> {
         clientPoint: container.convert(middle, to: nil),
         pagePoint: container.convert(middle, to: context.rootView),
         viewPoint: middle))
-  }
-
-  /// Whether Lynx would give the element a touch at `point`: it's on the
-  /// screen, and neither it nor an element around it has
-  /// `user-interaction-enabled` off. Only Lynx knows of that attribute. UIKit
-  /// gives Apple's button the touch all the same, and VoiceOver presses it.
-  private func takesTouch(at point: CGPoint) -> Bool {
-    var next: LynxEventTarget? = self
-    while let element = next {
-      // What's shown apart from the page gets its touches without asking the
-      // elements around it, and `<overlay>` always says that it takes none.
-      if element is LynxUIOverlay || (element as? HostElementUI)?.isShowingChildrenElsewhere == true {
-        return true
-      }
-      next = element.parent()
-      // Lynx asks an element with the point as its parent has it.
-      let around = (next as? LynxUI<UIView>)?.view()
-      guard element.shouldHitTest(view().convert(point, to: around), with: nil) else { return false }
-    }
-    return true
   }
 }
 

@@ -569,7 +569,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Purchases, Games, Reviews and Ads',
+          text: 'Sign-in, Payments, Games, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -588,6 +588,7 @@ export default defineConfig({
               text: 'LynxPurchases',
               link: '/api/angular-lynx/accounts/purchases',
             },
+            { text: 'LynxPay', link: '/api/angular-lynx/accounts/pay' },
             {
               text: 'LynxWalletPasses',
               link: '/api/angular-lynx/accounts/wallet-passes',
@@ -739,7 +740,7 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/sharing',
                 },
                 {
-                  text: 'Sign-in, Purchases, Reviews and Tracking',
+                  text: 'Sign-in, Payments, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
                 },
                 {
@@ -777,6 +778,7 @@ export default defineConfig({
           text: '<apple-sign-in-button>',
           link: '/api/elements/apple-sign-in-button',
         },
+        { text: '<pay-button>', link: '/api/elements/pay-button' },
         {
           text: '<add-to-wallet-button>',
           link: '/api/elements/add-to-wallet-button',

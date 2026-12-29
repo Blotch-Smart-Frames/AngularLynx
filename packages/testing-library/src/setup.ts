@@ -50,6 +50,7 @@ import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
+import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
 import { installGamesModule } from './games.js';
 import {
@@ -154,6 +155,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <pay-button> the platform's, while the fake payment sheet is there
+  // (see pay.ts).
+  answerPayButtonOnMainThread(threadGlobals);
   // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
   answerAddToWalletButtonOnMainThread(threadGlobals);
 };
@@ -182,6 +186,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
+  // steer and payRequests() lists (see pay.ts).
+  installPayModule(threadGlobals);
   // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
   // steer and offeredWalletPasses() lists (see wallet-passes.ts).
   installWalletPassesModule(threadGlobals);

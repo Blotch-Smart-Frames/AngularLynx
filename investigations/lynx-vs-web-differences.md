@@ -1379,6 +1379,60 @@ On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiv
 
 That tree wasn't TalkBack's. `UiAutomation` lists views that aren't important for accessibility, and TalkBack 17 doesn't ask for them (its service's `accessibilityFlags` are `0x4f1`, without `flagIncludeNotImportantViews`). Android's `View.isImportantForAccessibility()` is false under an ancestor with `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, which is what Lynx 4.1's Android sets for `accessibility-elements-hidden` (`LynxUI.setAccessibilityElementsHidden`). Driven with a keyboard (Search+Right) on an Android 17 emulator with TalkBack 17.1 (2026-12-18), TalkBack stopped on a labeled button view and skipped a `flatten="false"` `<text>` inside a `flatten="false"` `<view>` with `accessibility-elements-hidden="true"`, and a `<text>` with it set directly. It also skipped a `<text>` with `accessibility-element="false"`, which Lynx's delegate gives no focus, label or visibility. Without any of the three, the button was two stops (the view, then its `<text>`), and a labeled banner with two texts three.
 
+## A native control inside an element can take the press, and `bindtap` doesn't fire
+
+### What you'd expect (web)
+
+A press on a control, from a finger or a screen reader, is a `click`, which bubbles to whatever listens around it.
+
+### What Lynx does
+
+On Android, a touch reaches `bindtap` whatever view is under it: `LynxView.dispatchTouchEvent` runs Lynx's own tap detection before it passes the touch to the views inside.
+
+On iOS, a touch on a `UIButton` doesn't. Lynx sends a `tap` from a `UITapGestureRecognizer` on the LynxView (`LynxEventHandler`), and UIKit asks the view under the finger whether a recognizer may begin. `UIButton` answers no to a single tap of a recognizer on a view around it, so Lynx's never fires, while the button acts on the touch as usual. `PKPaymentButton` and `PKAddPassButton` are `UIButton`s and take over that answer. A plain `UIControl`, such as `ASAuthorizationAppleIDButton`, answers yes. Checked by asking Apple's classes in a Mac Catalyst program (`gestureRecognizerShouldBegin`), and seen on the iOS Simulator: the button's own actions ran at the touch, and no `tap` came.
+
+TalkBack and Switch Access don't touch. They call `ACTION_CLICK` on a view, and Lynx turns that into a `tap` only in the delegate its own views have (`CustomAccessibilityDelegateCompat.fireActionClick`). `UIView` and `UIText` install one. A plain `LynxUI` doesn't (`LynxUI.initAccessibilityDelegate` is empty), and neither do the native views a custom element puts in its own. So the press goes to the native control. When that's clickable, it says it handled the press, Android sends no touch after it, and `bindtap` never fires (Lynx 4.3.0 sources).
+
+Google Pay's `PayButton` (`play-services-wallet` 20.0.0) is one: it listens to the view it draws, so that view is always clickable, and drops the click when the app gave it no listener. Checked with Google's class in a JVM test that ran Android's own view code: `performAccessibilityAction(ACTION_CLICK)` returned true, and nothing else heard it.
+
+On iOS, UIKit asks the view with `accessibilityActivate`, and touches its activation point only when the answer is false (`UIAccessibility.h`). A `<view>` answers false, so VoiceOver's press is a touch to Lynx. Apple doesn't document what its own buttons, such as `PKPaymentButton`, answer.
+
+### What AngularLynx does
+
+`<pay-button>` and `<add-to-wallet-button>` send the `tap` themselves where Lynx doesn't, and make sure no press sends two:
+
+- **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter. For that it makes the button focusable itself, as Android does with a clickable view only from Android 8. It also puts the element's `accessibility-label` on the button: Lynx's own setter makes the frame focusable, which gives Tab a stop where Enter does nothing. The wallet button (`AddToWalletButtonUI`) does show Google's button the touch, so it lights up, but ends it as canceled, so no click follows.
+- **iOS** (`PayButton.swift`, `AddToWalletButton.swift`) listens to Apple's button for `primaryActionTriggered`, which a touch sends once, and sends a `tap` for it. When Lynx's long-press recognizer takes the touch instead, UIKit cancels the button's, and Lynx sends its own `tap`. The element's subclass of Apple's button overrides `accessibilityActivate` to send the same action and answer true, so no touch follows.
+
+A `tap` the element sends itself skips Lynx's hit test, the only place that knows of `user-interaction-enabled`: on iOS that sets a flag of Lynx's own, not the view's `isUserInteractionEnabled` (`LynxUI.m`), and on Android a click asks nobody. So both buttons first ask themselves and each element around them whether it takes touches, as Lynx would (`shouldHitTest` in `TakesTouch.swift`, `isUserInteractionEnabled` in `TakesTouches.kt`). The walk ends at an `<overlay>`, which always says no though its children take touches, and at a host element that shows its children elsewhere.
+
+A custom element that wraps a clickable native control needs the same.
+
+---
+
+## On Android, a keyboard's Tab stops at texts and at labeled elements
+
+### What you'd expect (web)
+
+Tab goes from one control to the next, and skips text.
+
+### What Lynx does
+
+Android's Tab goes to the next view that's focusable, and Lynx makes these so (Lynx 4.3.0 sources):
+
+- Every `<text>` with a view of its own, such as one with `flatten="false"` (`AndroidText`'s constructor).
+- Every element with an `accessibility-label` (`LynxUI.setAccessibilityLabel`).
+
+A `<view>` with only a `bindtap` isn't one.
+
+A Tab pressed in an `<input>` can open the on-screen keyboard, even with `show-soft-input-on-focus="false"`. On CI's emulator (Android 14), Google's keyboard opened itself at that key, before the focus moved on: Android's log gives `SHOW_SOFT_INPUT_FROM_IME` as the reason, which is the keyboard asking, not the app. A tap on the field hadn't opened it.
+
+### What AngularLynx does
+
+Nothing. An E2E flow that presses Tab must expect the texts on the way, and not start from a field: `pay.yaml` waits until the button itself has the focus.
+
+---
+
 ## TalkBack reaches only the elements Lynx built while it was on
 
 ### What you'd expect (web)

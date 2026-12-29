@@ -24,7 +24,9 @@ import {
   type PlatformGames,
   type ResolvedApp,
   type ResolvedNotificationChannel,
+  type ResolvedPay,
   NativeConfigError,
+  PAY_ANDROID_EXAMPLE,
   shortcutIdentifier,
 } from '../options.ts';
 import {
@@ -87,9 +89,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the games module and Google's games library only in
- * one with `games`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the reminders module and Google's
+ * with `inAppPurchases`, the payment module, its button and Google Pay's
+ * library only in one with `pay`, the games module and Google's games library
+ * only in one with `games`, the Google sign-in module and Credential Manager
+ * only in one with `googleSignIn`, the reminders module and Google's
  * authorization library only in one with `permissions.reminders.googleTasks`,
  * the calendar module only in one with `calendar`, the wallet passes module,
  * its button and Google's libraries for them only in one with `walletPasses`, the
@@ -110,7 +113,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the health module
  * only in one with `permissions.health` that names data Android has, the audio
- * player's background service only in one with `backgroundAudio`, and
+ * player's background service only in one with `backgroundAudio`, the watch app
+ * module, its service and Google's wearable library only in one with
+ * `watchApp`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {
@@ -176,6 +181,7 @@ export const androidGenerator: PlatformGenerator = {
       'web-credentials',
       webCredentialsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'pay', payEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -270,6 +276,20 @@ export const androidGenerator: PlatformGenerator = {
       writeFileSync(
         path.join(dir, GOOGLE_SIGN_IN_STRINGS),
         googleSignInStringsXml(app.googleSignIn.webClientId),
+      );
+    }
+
+    // What PayModule and PayButtonUI put in each Google Pay request. leaveOut
+    // deletes the file, with both, without `pay`.
+    if (app.pay) {
+      if (!app.pay.android) {
+        throw new NativeConfigError(
+          `pay needs android to build for Android: Google Pay's environment, and how Google encrypts the card for the app's payment provider. Add it to pay, e.g. ${PAY_ANDROID_EXAMPLE}.`,
+        );
+      }
+      writeFileSync(
+        path.join(dir, PAY_CONFIG),
+        payConfigJson(app.pay, app.pay.android),
       );
     }
 
@@ -439,6 +459,15 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'in-app-purchases');
       }
     }
+    // As on iOS, an app that takes no payments (`pay`) leaves out the module
+    // and the button, the lines that register them and Google Pay's library
+    // (`// angular-lynx:pay`).
+    if (!app.pay) {
+      removeTemplateFiles(dir, [...ANDROID_PAY_SOURCES, PAY_CONFIG]);
+      for (const file of ANDROID_PAY_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'pay');
+      }
+    }
     // As on iOS, an app without `games` leaves out the module, the lines that
     // register it, and Google's games library (`// angular-lynx:games`),
     // which signs the person in as the app starts, with what it reads.
@@ -475,6 +504,11 @@ export const androidGenerator: PlatformGenerator = {
       for (const file of ANDROID_WALLET_PASSES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'wallet-passes');
       }
+    }
+    // Both of those buttons send a tap of their own, so either keeps the
+    // check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [ANDROID_TAKES_TOUCHES_SOURCE]);
     }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
@@ -843,6 +877,12 @@ export const ANDROID_WALLET_PASSES_MARKED = [
 ] as const;
 
 /**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const ANDROID_TAKES_TOUCHES_SOURCE = `${SHELL_SOURCES}/TakesTouches.kt`;
+
+/**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
  * keeps.
  */
@@ -1142,6 +1182,32 @@ export const ANDROID_PURCHASES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
+
+/**
+ * The module behind `LynxPay`, the requests it makes Google Pay, and the
+ * `<pay-button>` element, which only `pay` keeps.
+ */
+export const ANDROID_PAY_SOURCES = [
+  `${SHELL_SOURCES}/PayModule.kt`,
+  `${SHELL_SOURCES}/PayRequests.kt`,
+  `${SHELL_SOURCES}/PayButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:pay` markers register the
+ * payment module and button, open Google Pay's sheet, and pull in its
+ * library, which only `pay` keeps.
+ */
+export const ANDROID_PAY_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/**
+ * res/raw/angular_lynx_pay.json, angular.json's `pay` for the module and the
+ * button. A raw file, so nothing in it needs a string resource's escaping.
+ */
+export const PAY_CONFIG = 'app/src/main/res/raw/angular_lynx_pay.json';
 
 /** The module behind `LynxGames`, which only `games` keeps. */
 export const ANDROID_GAMES_SOURCE = `${SHELL_SOURCES}/GamesModule.kt`;
@@ -1604,6 +1670,21 @@ export const webCredentialsEntries = (app: ResolvedApp): string =>
     : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
 
 /**
+ * The manifest's entry for `pay`. Google's reference (WalletConstants) calls
+ * it the sign that the app uses Google Pay, which a later version of Google
+ * Play services will require, so an app released without it would stop taking
+ * payments on phones that have updated.
+ */
+export const payEntries = (app: ResolvedApp): string =>
+  app.pay
+    ? [
+        '<meta-data',
+        '    android:name="com.google.android.gms.wallet.api.enabled"',
+        '    android:value="true" />',
+      ].join('\n')
+    : '';
+
+/**
  * res/values/web_credentials.xml: `asset_statements`, the app's Digital
  * Asset Links statements, granting each site's sign-ins
  * (`delegate_permission/common.get_login_creds` to its `web` target). The
@@ -1971,6 +2052,17 @@ export const googleSignInStringsXml = (webClientId: string): string =>
     '</resources>',
     '',
   ].join('\n');
+
+/** {@link PAY_CONFIG}: what PayRequests.kt fills Google Pay's requests with. */
+export const payConfigJson = (
+  { merchantName, country, networks }: ResolvedPay,
+  { environment, tokenization }: NonNullable<ResolvedPay['android']>,
+): string =>
+  `${JSON.stringify(
+    { environment, merchantName, country, networks, tokenization },
+    null,
+    2,
+  )}\n`;
 
 /**
  * angular.json's `games`: the game's project ID, which Google's library reads

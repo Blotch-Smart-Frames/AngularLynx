@@ -41,6 +41,7 @@ export const DECLARATION_ONLY_TAGS: ReadonlySet<string> = new Set([
   'cover-view',
   'title-bar-view',
   'apple-sign-in-button',
+  'pay-button',
   'add-to-wallet-button',
 ]);
 

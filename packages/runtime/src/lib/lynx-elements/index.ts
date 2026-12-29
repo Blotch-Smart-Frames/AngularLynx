@@ -72,6 +72,7 @@ export {
 export { LynxList, LynxListItem } from './list';
 export { LynxBlock, LynxFor, LynxIf } from './misc';
 export { LynxOverlay } from './overlay';
+export { LynxPayButton } from './pay-button';
 export { LynxRefresh, LynxRefreshHeader } from './refresh';
 export {
   LynxScrollCoordinator,
@@ -103,6 +104,7 @@ import { LynxInput, LynxTextarea } from './input';
 import { LynxList, LynxListItem } from './list';
 import { LynxBlock, LynxFor, LynxIf } from './misc';
 import { LynxOverlay } from './overlay';
+import { LynxPayButton } from './pay-button';
 import { LynxRefresh, LynxRefreshHeader } from './refresh';
 import {
   LynxScrollCoordinator,
@@ -166,6 +168,7 @@ export const LYNX_ELEMENTS = [
   LynxCoverView,
   LynxTitleBarView,
   LynxAppleSignInButton,
+  LynxPayButton,
   LynxAddToWalletButton,
   // Activates on top of Angular's RouterLinkActive, like the CVA directives
   // on form attributes above: marks the active link `selected` for screen

@@ -471,6 +471,46 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  // An ejected project without pay takes no payments, and its iOS app signs
+  // for none.
+  it('has the payment module and its button only when the app sets pay', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example' },
+      },
+    } as const;
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/PayModule.swift',
+          'App/PayButton.swift',
+          'Config/App.entitlements',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/PayModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/PayButtonUI.kt`,
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const paying = render(platform, undefined, { pay });
+      expect(files.map((file) => without.has(file))).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      expect(files.map((file) => paying.has(file))).toEqual([true, true, true]);
+    }
+  });
+
   it('has the games module, with the IDs it reads, only when the app sets games', () => {
     const games = {
       android: { projectId: '123456789012' },

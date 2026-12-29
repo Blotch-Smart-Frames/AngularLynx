@@ -95,8 +95,8 @@ const permission = (key: string, reason: string): Setting => ({
 
 /**
  * A switch: `true`, or an object for one that takes settings
- * (`inAppPurchases`, `shareTarget`, `googleSignIn`, `games`). `false` leaves
- * the feature out.
+ * (`inAppPurchases`, `pay`, `shareTarget`, `googleSignIn`, `games`). `false`
+ * leaves the feature out.
  */
 const toggle = (key: string, add = `"${key}": true`): Setting => ({
   name: key,
@@ -444,6 +444,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxPurchases',
     needs: [toggle('inAppPurchases')],
     effect: 'every call rejects with unavailable',
+  },
+  {
+    service: 'LynxPay',
+    needs: [
+      toggle('pay', '"pay": { "country": "GB", "ios": …, "android": … }'),
+    ],
+    effect: 'availability() is unsupported and pay() rejects with unavailable',
   },
   {
     service: 'LynxWalletPasses',

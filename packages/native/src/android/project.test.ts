@@ -26,8 +26,12 @@ import {
   ANDROID_GAMES_MARKED,
   ANDROID_GAMES_SOURCE,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_PAY_SOURCES,
+  ANDROID_PAY_MARKED,
+  PAY_CONFIG,
   ANDROID_WALLET_PASSES_MARKED,
   ANDROID_WALLET_PASSES_SOURCES,
+  ANDROID_TAKES_TOUCHES_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
   ANDROID_GOOGLE_TASKS_MARKED,
@@ -1522,6 +1526,122 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  it("keeps the payment module, its button, its settings and Google Pay's library only in an app with pay", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const files = [...ANDROID_PAY_SOURCES, PAY_CONFIG];
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    // Android reads only its own half: an app built for it alone needs no
+    // Apple merchant ID.
+    const tokenization = { gateway: 'example', gatewayMerchantId: 'shop-1' };
+    generate({
+      pay: {
+        merchantName: "Salt & Son's",
+        country: 'GB',
+        android: { environment: 'test', tokenization },
+      },
+    });
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(JSON.parse(read(PAY_CONFIG))).toEqual({
+      environment: 'test',
+      merchantName: "Salt & Son's",
+      country: 'GB',
+      networks: ['amex', 'mastercard', 'visa'],
+      tokenization,
+    });
+    expect(read(activity)).toContain('registerModule(PayModule.NAME');
+    expect(read(activity)).toContain('PayButtonUI.behavior()');
+    expect(read('app/build.gradle.kts')).toContain('play-services-wallet:');
+    expect(read(manifest)).toMatch(
+      /<meta-data\s+android:name="com\.google\.android\.gms\.wallet\.api\.enabled"\s+android:value="true" \/>/,
+    );
+
+    generate({});
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    for (const file of ANDROID_PAY_MARKED) {
+      expect(read(file)).not.toContain('angular-lynx:pay');
+    }
+    expect(read(activity)).not.toMatch(/Pay(Sheet|Module|ButtonUI)/);
+    expect(read('app/build.gradle.kts')).not.toContain('play-services-wallet');
+    expect(read(manifest)).not.toContain('wallet');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would still pay.
+  it("sends the pay button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+      },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, ANDROID_TAKES_TOUCHES_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
+  });
+
+  it('refuses to build for Android with pay but no Google Pay settings', () => {
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          pay: { country: 'GB', ios: { merchantId: 'merchant.com.example' } },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /^pay needs android to build for Android: .* e\.g\. "android": \{ "environment": "test", "tokenization": \{/,
+    );
   });
 
   it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
@@ -3428,6 +3548,10 @@ describe('androidGenerator.leaveOut', () => {
     watchApp: true,
     storeReview: true,
     inAppPurchases: true,
+    pay: {
+      country: 'GB',
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    },
     games: { android: { projectId: '123456789012' } },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,

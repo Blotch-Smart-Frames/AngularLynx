@@ -179,6 +179,11 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   {
+    label: 'Apple & Google Pay',
+    link: '/api/angular-lynx/accounts/pay',
+    size: 'medium',
+  },
+  {
     label: 'Weather',
     link: '/api/angular-lynx/device/weather',
     size: 'medium',

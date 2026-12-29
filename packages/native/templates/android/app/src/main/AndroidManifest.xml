@@ -233,6 +233,12 @@
           autofill and Credential Manager read it from <application>.
         -->
         <!-- angular-lynx:web-credentials -->
+
+        <!--
+          angular.json's pay: tells Google Play services the app uses Google
+          Pay (PayModule.kt), which Google says it will come to require.
+        -->
+        <!-- angular-lynx:pay -->
     </application>
 
 </manifest>

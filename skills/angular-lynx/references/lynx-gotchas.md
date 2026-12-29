@@ -376,6 +376,45 @@ async subscribe() {
 - **The phone can't be trusted by your server:** send `purchase.token` (iOS: the transaction's signed JWS; Android: Play's purchase token) and verify it there, with Apple's App Store Server Library or the Google Play Developer API.
 - **On the iOS Simulator**, StoreKit sells nothing unless Xcode runs the app with a StoreKit configuration file: set `"inAppPurchases": { "storeKitConfig": "src/Products.storekit" }`, run `ng build --platform ios`, and run the generated `App.xcodeproj` from Xcode. Launched any other way, `products()` finds none.
 
+### Take payments for physical goods and services with `LynxPay`
+
+Apple Pay on iOS and Google Pay on Android, for things used outside the app (a parcel, a meal, a ticket). Digital goods must go through `LynxPurchases`: both stores reject the rest. Set `pay` in the `build` target's options, with values from Apple's developer account and the payment provider:
+
+```json
+"pay": {
+  "country": "GB",
+  "ios": { "merchantId": "merchant.com.example.shop" },
+  "android": {
+    "environment": "test",
+    "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" }
+  }
+}
+```
+
+`merchantName` (the app's name) and `networks` (`amex`, `mastercard`, `visa`) are optional. iOS needs a paid team and a Payment Processing certificate on the merchant ID; Android's `production` needs Google's approval in the Pay & Wallet Console. Without `pay`, `availability()` is `unsupported` and `pay()` rejects with a `PayError` of code `unavailable`, as in Lynx Explorer and the web preview.
+
+```typescript
+readonly #pay = inject(LynxPay);
+readonly availability = resource({ defaultValue: 'unsupported', loader: () => this.#pay.availability() });
+
+// <pay-button type="buy" class="h-12 w-full" (bindtap)="buy()" /> unless availability() is 'unsupported'
+async buy() {
+  const result = await this.#pay.pay(
+    { amount: '24.99', currency: 'GBP' },
+    // Send payment.token and payment.wallet to the server, which charges it. Throw when it didn't.
+    (payment) => this.#orders.charge(this.orderId(), payment),
+  );
+  if (result.status === 'paid') this.receipt.set(result.value); // else 'canceled': show nothing
+}
+```
+
+- **Charge the card inside the callback,** not after `pay()` resolves: iOS's sheet stays open until it settles, and shows whether it worked. Android's sheet has closed by then, so show progress too.
+- **The callback can run more than once for one order:** iOS lets the person try again on the same sheet after a failure. Give the server an order ID and charge each order once (the provider's idempotency key).
+- **`pay()` rejects with what the callback threw last,** or a `PayError`: `unavailable`, `busy`, `failed` (nothing was charged), or `timeout` after 25 seconds, when the card may still be charged: ask the server before offering to pay again.
+- **Amounts are decimal strings, never numbers:** `'24.99'`, `'500'` for JPY (no decimals), `'1.250'` for KWD (the last of three must be 0). `items: [{ label, amount }]` must add up to `amount`; a discount is negative.
+- **`email`, `shippingAddress: true | { phone: true }` and `billingAddress`** ask for contact details, which come on the `payment`, once the total is approved.
+- **Never log or store `payment.token`.** Test on an iPhone with a sandbox account, not the Simulator: when Apple Pay gives no token, `pay()` rejects with `failed`.
+
 ### Add a pass to the phone's wallet with `LynxWalletPasses`
 
 A ticket, a boarding pass, or a loyalty or gift card, in Apple Wallet or Google Wallet. Set `"walletPasses": true` in the `build` target's options; it needs no entitlement. Without it, and in Lynx Explorer and the web preview, `canAdd()` is false and `add()` rejects with a `WalletPassError` of code `unavailable`.

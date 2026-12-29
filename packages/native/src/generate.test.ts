@@ -496,6 +496,33 @@ describe('prepareProject', () => {
     ]);
   });
 
+  it('brings the payment files back once the app sets pay, and drops them once it stops', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    } as const;
+    for (const [platform, names] of [
+      ['ios', ['App/PayModule.swift', 'Config/App.entitlements']],
+      [
+        'android',
+        [
+          'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const files = names.map((name) => path.join(workDir, platform, name));
+      const there = () => files.map((file) => existsSync(file));
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+      expect(prepare(platform, { pay }).regenerated).toBe(true);
+      expect(there()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+    }
+  });
+
   it('brings the games module back once the app sets games, and drops it once it stops', () => {
     const games = {
       android: { projectId: '123456789012' },

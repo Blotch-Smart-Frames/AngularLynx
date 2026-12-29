@@ -22,6 +22,8 @@ import {
   IOS_APPLE_SIGN_IN_SOURCES,
   GOOGLE_SIGN_IN_PACKAGE,
   IOS_GOOGLE_SIGN_IN_SOURCE,
+  IOS_PAY_SOURCES,
+  IOS_TAKES_TOUCH_SOURCE,
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
@@ -297,6 +299,7 @@ describe('entitlements', () => {
       ['webCredentialDomains', 'Associated Domains'],
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
+      ['pay', 'Apple Pay Payment Processing'],
       ['games', 'Game Center'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
@@ -1462,7 +1465,7 @@ describe('iosGenerator', () => {
       '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
     ]);
     expect(swift).toMatch(
-      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(at: middle\), /s,
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
     );
   });
 
@@ -1706,6 +1709,142 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxGoogleSignInModule")');
+  });
+
+  it('keeps the payment module, its button, its settings and its entitlement only in an app with pay', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        sources: IOS_PAY_SOURCES.map((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
+        plist: readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+      };
+    };
+
+    const on = generate({
+      pay: {
+        merchantName: 'Salt & Sons',
+        country: 'GB',
+        networks: ['visa', 'amex'],
+        ios: { merchantId: 'merchant.com.example.shop' },
+      },
+    });
+    expect(on.sources).toEqual([true, true]);
+    expect(
+      readFileSync(path.join(dir, 'Config/App.entitlements'), 'utf8'),
+    ).toContain(
+      [
+        '\t<key>com.apple.developer.in-app-payments</key>',
+        '\t<array>',
+        '\t\t<string>merchant.com.example.shop</string>',
+        '\t</array>',
+      ].join('\n'),
+    );
+    // Read without the file's indentation.
+    expect(on.plist.replace(/\s+/g, ' ')).toContain(
+      [
+        '<key>AngularLynxPay</key>',
+        '<dict>',
+        '<key>merchantId</key>',
+        '<string>merchant.com.example.shop</string>',
+        '<key>merchantName</key>',
+        '<string>Salt &amp; Sons</string>',
+        '<key>country</key>',
+        '<string>GB</string>',
+        '<key>networks</key>',
+        '<array>',
+        '<string>visa</string>',
+        '<string>amex</string>',
+        '</array>',
+        '</dict>',
+      ].join(' '),
+    );
+
+    expect(generate({})).toEqual({
+      sources: [false, false],
+      entitlements: false,
+      plist: expect.not.stringContaining('AngularLynxPay'),
+    });
+    /**
+     * The shell finds both by the names they give themselves.
+     */
+    const shell = (file: string) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios/App', file), 'utf8');
+    expect(shell('PayModule.swift')).toContain('@objc(AngularLynxPayModule)');
+    expect(shell('LynxViewController.swift')).toContain(
+      'NSClassFromString("AngularLynxPayModule")',
+    );
+    expect(shell('PayButton.swift')).toContain('@objc(AngularLynxPayButton)');
+    expect(shell('XElementRegistry.swift')).toContain('"AngularLynxPayButton"');
+  });
+
+  // Neither shows in a build: without the first the button is dead to a touch,
+  // and without the second one the app has turned off still pays.
+  it("sends the pay button's tap from the button itself, once, and only where Lynx would", () => {
+    const swift = readFileSync(
+      path.join(TEMPLATES_DIR, 'ios/App/PayButton.swift'),
+      'utf8',
+    );
+    expect(swift.match(/\.addAction\(.*/g)).toEqual([
+      '.addAction(UIAction { [weak self] _ in self?.sendTap() }, for: .primaryActionTriggered)',
+    ]);
+    expect(swift).toMatch(
+      /func sendTap\(\) \{(?:(?!\n {2}\}).)*guard takesTouch\(self, at: middle\), /s,
+    );
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, IOS_TAKES_TOUCH_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
+  });
+
+  it('refuses to build for iOS with pay but no merchant ID', () => {
+    expect(() =>
+      infoPlistEntries(
+        app({
+          pay: {
+            country: 'GB',
+            android: { environment: 'test', tokenization: { gateway: 'x' } },
+          },
+        }),
+      ),
+    ).toThrow(
+      /^pay needs ios\.merchantId to build for iOS: .* e\.g\. "ios": \{ "merchantId": "merchant\.com\.example\.shop" \}\./,
+    );
   });
 
   it('refuses to build for iOS with googleSignIn but no iOS client', () => {

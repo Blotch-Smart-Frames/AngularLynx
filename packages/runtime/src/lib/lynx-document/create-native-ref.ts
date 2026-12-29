@@ -18,6 +18,7 @@ import { createInlineTruncationElement } from './element-creators/create-inline-
 import { createInputElement } from './element-creators/create-input-element';
 import { createListItemElement } from './element-creators/create-list-item-element';
 import { createOverlayElement } from './element-creators/create-overlay-element';
+import { createPayButtonElement } from './element-creators/create-pay-button-element';
 import { createRawTextElement } from './element-creators/create-raw-text-element';
 import {
   createRefreshElement,
@@ -139,6 +140,8 @@ export const createNativeRefByTag = (
         appleSignInButton(true)?.create(pageId) ??
         createDefaultElement(tag, pageId)
       );
+    case 'pay-button':
+      return createPayButtonElement(pageId);
     case 'add-to-wallet-button':
       return createAddToWalletButtonElement(pageId);
     case 'comment':

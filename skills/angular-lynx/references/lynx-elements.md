@@ -21,25 +21,26 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 
 ## Available Elements
 
-| Element                  | Purpose                                      | Key Attributes                                                                                          |
-| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `<view>`                 | Container (like `<div>`)                     | —                                                                                                       |
-| `<text>`                 | Text display (required for all text)         | `text-maxline`                                                                                          |
-| `<image>`                | Image display                                | `src`, `mode` (`aspectFit`/`aspectFill`/`scaleToFill`/`center`)                                         |
-| `<scroll-view>`          | Scrollable container                         | `scroll-orientation` (`vertical`/`horizontal`)                                                          |
-| `<list>`                 | Virtualized list                             | `list-type` (`single`/`flow`), `span-count`, `scroll-orientation`                                       |
-| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (unique; a string or number)                                                                 |
-| `<input>`                | Text input field                             | `type` (`text`/`number`/`password`/`tel`/`email`/`digit`), `placeholder`, `confirm-type`                |
-| `<textarea>`             | Multi-line text input                        | `placeholder`                                                                                           |
-| `<overlay>`              | Modal overlay (outside document flow)        | `visible` (boolean attribute)                                                                           |
-| `<blur-view>`            | Blurs what's behind it; Liquid Glass on iOS  | `blur-effect`, `blur-radius`, `blur-material`, `glass-style`, `glass-tint-color`                        |
-| `<frame>`                | Embedded Lynx page                           | `src` (URL to `.lynx.bundle`)                                                                           |
-| `<svg>`                  | Inline SVG rendering                         | `content` (SVG string)                                                                                  |
-| `<canvas>`               | 2D and WebGL2 drawing surface                | `width`, `height` (drawing buffer, in pixels)                                                           |
-| `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius` |
-| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `accessibility-label` (Android only)                                                                    |
-| `<block>`                | Grouping container                           | —                                                                                                       |
-| `<raw-text>`             | Unprocessed text                             | —                                                                                                       |
+| Element                  | Purpose                                      | Key Attributes                                                                                                           |
+| ------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `<view>`                 | Container (like `<div>`)                     | —                                                                                                                        |
+| `<text>`                 | Text display (required for all text)         | `text-maxline`                                                                                                           |
+| `<image>`                | Image display                                | `src`, `mode` (`aspectFit`/`aspectFill`/`scaleToFill`/`center`)                                                          |
+| `<scroll-view>`          | Scrollable container                         | `scroll-orientation` (`vertical`/`horizontal`)                                                                           |
+| `<list>`                 | Virtualized list                             | `list-type` (`single`/`flow`), `span-count`, `scroll-orientation`                                                        |
+| `<list-item>`            | List item (must be direct child of `<list>`) | `item-key` (unique; a string or number)                                                                                  |
+| `<input>`                | Text input field                             | `type` (`text`/`number`/`password`/`tel`/`email`/`digit`), `placeholder`, `confirm-type`                                 |
+| `<textarea>`             | Multi-line text input                        | `placeholder`                                                                                                            |
+| `<overlay>`              | Modal overlay (outside document flow)        | `visible` (boolean attribute)                                                                                            |
+| `<blur-view>`            | Blurs what's behind it; Liquid Glass on iOS  | `blur-effect`, `blur-radius`, `blur-material`, `glass-style`, `glass-tint-color`                                         |
+| `<frame>`                | Embedded Lynx page                           | `src` (URL to `.lynx.bundle`)                                                                                            |
+| `<svg>`                  | Inline SVG rendering                         | `content` (SVG string)                                                                                                   |
+| `<canvas>`               | 2D and WebGL2 drawing surface                | `width`, `height` (drawing buffer, in pixels)                                                                            |
+| `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius`                  |
+| `<pay-button>`           | Apple Pay's or Google Pay's own button       | `type` (`plain`/`buy`/`book`/`checkout`/`donate`/`order`/`subscribe`), `button-style` (`black`/`white`), `corner-radius` |
+| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `accessibility-label` (Android only)                                                                                     |
+| `<block>`                | Grouping container                           | —                                                                                                                        |
+| `<raw-text>`             | Unprocessed text                             | —                                                                                                                        |
 
 ## Element Rules
 
@@ -210,6 +211,21 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **Pick `button-style` for the background:** `white` or `whiteOutline` on a dark one, `black` on a light one; switch it with `LynxTheme.appearance()` when the app follows dark mode.
 - **Write the tag out in a template:** the build includes the button's code only where a module names `'apple-sign-in-button'` in quotes. One made from a tag built at runtime is a plain `<view>` (with a console warning) unless a module naming it has already run (not one in a lazy route that hasn't loaded); otherwise call `ɵenableAppleSignInButton()` from `@blotch/angular-lynx` first.
 - **In specs** the testing library's fake module makes it iOS's element (`document.querySelector('apple-sign-in-button')`, no text inside); after `setAppleSignInAvailable(false)` it's the drawn one, which `getByText('Sign in with Apple')` finds (`'Se connecter avec Apple'` with a `fr` `LOCALE_ID`).
+
+### The Apple Pay and Google Pay button
+
+`<pay-button>` starts `LynxPay.pay()`. Both companies require their own button, so don't draw one by hand:
+
+```html
+@if (availability.value() !== 'unsupported') {
+<pay-button type="buy" class="h-12 w-full" (bindtap)="buy()" />
+}
+```
+
+- **It's there only in apps built with `pay` in angular.json.** Elsewhere it's an empty `<view>`, so show it only where `LynxPay.availability()` isn't `unsupported`. Keep it for `setupNeeded`: the person can add a card from it.
+- **Give it a size with classes or an inline style:** it has none of its own. It takes no children, and its words are in the phone's language.
+- **Set `corner-radius` for the same look on both:** Google's button has round ends by default and Apple's doesn't. `button-style="white"` is for a dark background.
+- **In specs** find it with `document.querySelector('pay-button')`. After `setPayAvailability('unsupported')` it's an empty view.
 
 ### The Add to Wallet button
 

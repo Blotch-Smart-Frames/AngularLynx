@@ -50,7 +50,9 @@ import {
  * `inAppPurchases`, which leaves the purchases module out of both shells,
  * with Android's Play Billing Library (#933), and without `googleSignIn`,
  * which leaves the Google sign-in module out of both shells, with Google's
- * Swift package and Android's Credential Manager (#934), and without
+ * Swift package and Android's Credential Manager (#934), and without `pay`,
+ * which leaves the payment module and `<pay-button>` out of both shells, with
+ * iOS's Apple Pay entitlement and Google Pay's library, and without
  * `walletPasses`, which leaves the wallet module and `<add-to-wallet-button>`
  * out of both shells, with Google's two libraries on Android, and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
@@ -391,6 +393,24 @@ const PURCHASES_PROBES: Record<Platform, string> = {
 const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
   ios: 'App/GoogleSignInModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/GoogleSignInModule.kt',
+};
+
+/**
+ * The payment module, which the variants build without, as most apps are:
+ * the E2E app sets angular.json's `pay`. With it go `<pay-button>`, iOS's
+ * Apple Pay entitlement, and Google Pay's library on Android. The check it
+ * shares with `<add-to-wallet-button>` goes as well, since the variants have
+ * neither.
+ */
+const PAY_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/PayModule.swift', 'App/PayButton.swift', 'App/TakesTouch.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PayRequests.kt',
+    'app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+    'app/src/main/java/dev/angularlynx/shell/TakesTouches.kt',
+    'app/src/main/res/raw/angular_lynx_pay.json',
+  ],
 };
 
 /**
@@ -796,10 +816,10 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, walletPasses, signInWithApple, weather,
-          // tracking, nfc, microphone, contacts, reminders, photos, appleMusic,
-          // nowPlaying, health (unless the variant keeps it), appleHome,
-          // notifications, stepHistory, motion
+          // Without storeReview, calendar, pay, walletPasses, signInWithApple,
+          // weather, tracking, nfc, microphone, contacts, reminders, photos,
+          // appleMusic, nowPlaying, health (unless the variant keeps it),
+          // appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, watchApp, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -828,6 +848,7 @@ export const compileFeatureVariants = async ({
             inAppPurchases: false,
             walletPasses: false,
             googleSignIn: false,
+            pay: false,
             games: games && GAMES,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
@@ -1008,6 +1029,24 @@ export const compileFeatureVariants = async ({
         if (googleSignInLeft) {
           failures.push(
             `${name}: the generated project still has ${GOOGLE_SIGN_IN_PROBES[platform]}, Google's Swift package or Credential Manager, though the variant builds without googleSignIn.`,
+          );
+        }
+        // The module and the button, and on iOS the entitlement, or on
+        // Android Google Pay's library.
+        const payLeft =
+          PAY_PROBES[platform].some((file) =>
+            existsSync(path.join(projectDir, file)),
+          ) ||
+          (platform === 'ios'
+            ? existsSync(entitlements) &&
+              readFileSync(entitlements, 'utf8').includes('in-app-payments')
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('play-services-wallet'));
+        if (payLeft) {
+          failures.push(
+            `${name}: the generated project still has one of ${PAY_PROBES[platform].join(', ')}, the Apple Pay entitlement or Google Pay's library, though the variant builds without pay.`,
           );
         }
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {

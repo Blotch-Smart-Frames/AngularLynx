@@ -128,6 +128,14 @@ export type {
   FakePurchase,
   FakePurchaseOutcome,
 } from './purchases.js';
+export { payRequests, setPayAvailability, setPayOutcome } from './pay.js';
+export type {
+  FakePayAddress,
+  FakePayAvailability,
+  FakePayment,
+  FakePayOutcome,
+  FakePayRequest,
+} from './pay.js';
 export {
   offeredWalletPasses,
   setWallet,

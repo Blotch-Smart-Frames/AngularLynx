@@ -235,8 +235,13 @@ const toBirthday = (value: unknown): ContactBirthday | undefined => {
   const { month, day, year } = (value ?? {}) as Record<string, unknown>;
   const within = (part: unknown, last: number): part is number =>
     Number.isInteger(part) && (part as number) >= 1 && (part as number) <= last;
-  if (!within(month, 12) || !within(day, 31)) return undefined;
-  return { month, day, ...(within(year, 9999) && { year }) };
+  if (!within(month, 12)) return undefined;
+  const known = within(year, 9999) ? year : undefined;
+  // Day 0 of the next month is this one's last. Without a year, a leap one,
+  // as the birthday can be on February 29.
+  const last = new Date(Date.UTC(known ?? 2000, month, 0)).getUTCDate();
+  if (!within(day, last)) return undefined;
+  return { month, day, ...(known !== undefined && { year: known }) };
 };
 
 /**

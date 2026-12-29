@@ -22,6 +22,8 @@ import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
 import com.lynx.react.bridge.ReadableType
+import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.concurrent.Executors
 
 /**
@@ -249,8 +251,15 @@ class ContactPickerModule(context: Context, param: Any?) : LynxModule(context, p
         fun parseBirthday(text: String): Birthday? {
             val (year, month, day) = BIRTHDAY.find(text.trim())?.destructured ?: return null
             return Birthday(month.toInt(), day.toInt(), year.toIntOrNull()?.takeIf { it != 0 && it != 1604 })
-                .takeIf { it.month in 1..12 && it.day in 1..31 }
+                .takeIf { it.month in 1..12 && it.day in 1..daysIn(it.month, it.year) }
         }
+
+        /**
+         * How many days [month] has in [year], or in a leap year for a
+         * birthday without one, which can be on February 29.
+         */
+        private fun daysIn(month: Int, year: Int?): Int =
+            GregorianCalendar(year ?: 2000, month - 1, 1).getActualMaximum(Calendar.DAY_OF_MONTH)
 
         /** A contact as the runtime takes it. */
         fun contact(

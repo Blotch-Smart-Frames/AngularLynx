@@ -362,6 +362,9 @@ describe('LynxContacts.getAll', () => {
       { month: 13, day: 1 },
       { month: 0, day: 1 },
       { month: 1, day: 32 },
+      { month: 2, day: 30 },
+      { month: 2, day: 29, year: 1990 },
+      { month: 4, day: 31, year: 1990 },
       { month: 1.5, day: 1 },
       { month: 1 },
       'May',
@@ -385,7 +388,7 @@ describe('LynxContacts.getAll', () => {
       { month: 12, day: 10, year: 1815 },
       { month: 2, day: 29 },
       { month: 2, day: 29 },
-      ...Array.from({ length: 7 }),
+      ...Array.from({ length: 10 }),
     ]);
     expect(all.at(-1)).not.toHaveProperty('birthday');
   });

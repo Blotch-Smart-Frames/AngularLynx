@@ -32,4 +32,13 @@ class ContactBirthdayTest {
             assertNull(text, ContactPickerModule.parseBirthday(text))
         }
     }
+
+    @Test
+    fun leavesOutADayTheMonthDoesNotHave() {
+        for (text in listOf("1990-02-31", "1990-02-29", "1990-04-31", "--02-30", "1604-02-30")) {
+            assertNull(text, ContactPickerModule.parseBirthday(text))
+        }
+        val leapDay = Birthday(month = 2, day = 29, year = 1992)
+        assertEquals(leapDay, ContactPickerModule.parseBirthday("1992-02-29"))
+    }
 }

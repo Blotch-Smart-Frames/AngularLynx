@@ -44,7 +44,7 @@ When unsure, leave it out and say why in the PR. Each weak bubble makes the stro
   - A folder's index page ends in `/` (`/guide/routing/`); a single page doesn't (`/guide/forms`).
   - Link a section with its anchor when the feature is part of a broader page (`/guide/http#real-time-with-websockets`).
 - **Size:** how much the feature sells AngularLynx, not how new or how much work it was.
-  - `large`: a reason to pick AngularLynx on its own, the kind of thing on a launch slide (push notifications, in-app purchases, Liquid Glass, live reload on the device, the App Store). Keep these to about a fifth of the bubbles (13 of 67 today); when every bubble is large, none is.
+  - `large`: a reason to pick AngularLynx on its own, the kind of thing on a launch slide (push notifications, in-app purchases, Liquid Glass, live reload on the device, the App Store). Keep these to about a fifth of the bubbles (13 of 68 today); when every bubble is large, none is.
   - `medium`: what people check a framework has before they pick it (geolocation, biometrics, charts, testing).
   - `small`: what they'd expect anyway, or what supports something bigger (HTTP, storage, overlays, a splash screen, a share sheet).
   - The sizes are 1.12, 0.9 and 0.76 times the base text (24px on a desktop), set in `index.module.scss`. On a phone they sit closer together. Don't add a larger size: the largest is only a little over the base, so one bubble never fills half a row.
@@ -61,7 +61,7 @@ When unsure, leave it out and say why in the PR. Each weak bubble makes the stro
 
 - **A page moves or is renamed:** point the bubble at the new URL. The `vercel.json` redirect keeps the old one working, but the bubble shouldn't rely on it.
 - **Two bubbles turn out to be one feature:** merge them.
-- **A group passes ~20 bubbles:** fold the weakest into a broader one rather than adding rows, or split the group in two if both halves have a clear title. With 67 bubbles, the six groups fill 18 rows on a desktop and 32 on a phone. Their length doesn't slow the pop-in (`stagger` spreads it over a fixed 1.6 seconds), but every bubble lengthens the page.
+- **A group passes ~20 bubbles:** fold the weakest into a broader one rather than adding rows, or split the group in two if both halves have a clear title. With 68 bubbles, the six groups fill 18 rows on a desktop and 33 on a phone. Their length doesn't slow the pop-in (`stagger` spreads it over a fixed 1.6 seconds), but every bubble lengthens the page.
 - **A feature is removed:** remove its bubble with it.
 
 ## Check

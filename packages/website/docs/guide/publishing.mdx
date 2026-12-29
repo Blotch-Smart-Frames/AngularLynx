@@ -160,6 +160,7 @@ For the rest, read only the lines about settings your app has. Without a setting
 
 ### Set these up with Google yourself
 
+- **Synced storage** ([`syncedStorage`](/api/angular-lynx/synced-storage#set-up-google-cloud)): publish the Google Cloud project. Until then only your test users can allow it, [up to 100, for 7 days at a time](https://support.google.com/cloud/answer/15549945). Its scope, `drive.appdata`, is [non-sensitive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), so Google [doesn't have to verify](https://support.google.com/cloud/answer/13463073) the app for that alone.
 - **Games** ([`games`](/api/angular-lynx/accounts/games#turn-it-on)): publish the Play Games settings at least two hours before the game goes live. [Google's steps](https://developer.android.com/games/pgs/console/publish)
 - **The map** ([`map`](/api/elements/map-view#get-a-google-maps-key)): restrict the key to your app and to Maps SDK for Android. You pay for what others spend with an open one. [Google's advice](https://developers.google.com/maps/api-security-best-practices)
 

@@ -109,7 +109,7 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()`, `LynxPurchases.purchase()` and `LynxWidgets.show()`.
 - **`LynxNfc`, `LynxAppleSignIn` and `LynxGoogleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
 - **`LynxWeather.forecast()` rejects with `unavailable`** in an iOS app without `weather`, unless the app has a [token](/api/angular-lynx/device/weather#on-android).
-- **Permissions read `unsupported`:** `permission()` for contacts, the calendar, notifications, photo albums, reminders, health, Apple Music, what's playing and Apple Home, and `addPermission()` for the photo library.
+- **Permissions read `unsupported`:** `permission()` for contacts, the calendar, notifications, photo albums, reminders, health, Apple Music, what's playing, Apple Home and synced storage, and `addPermission()` for the photo library.
 - **So do most states:** `state()` for Bluetooth and geolocation, and `status()` for background refresh and tracking. `status()` reads `unavailable` for `LynxWatchApp` and `LynxGames`.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, `LynxPay.availability()` is `unsupported`, `LynxWalletPasses.canAdd()` is false, and `LynxMotion.availability()` lists no sensors.
 - **`<map-view>`, `<pay-button>` and `<add-to-wallet-button>` are empty views,** and the map sends no events.
@@ -125,7 +125,7 @@ Some features bring a library too, which stays out with them. These are Android'
 | `permissions.camera`                                        | Google Play services' code scanner                    |
 | `permissions.biometrics`                                    | AndroidX's Biometric                                  |
 | `permissions.health` with `data`, `permissions.stepHistory` | Health Connect's client                               |
-| `permissions.reminders` with `googleTasks`                  | Google Play services' authorization library           |
+| `permissions.reminders` with `googleTasks`, `syncedStorage` | Google Play services' authorization library           |
 | `permissions.tracking`                                      | Google Play's advertising ID library                  |
 | `storeReview`                                               | Google Play's review library                          |
 | `pushNotifications`                                         | Firebase Cloud Messaging                              |

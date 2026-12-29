@@ -80,6 +80,7 @@
 | Native module bridge          |        ✅ (`LynxNativeModuleService`)        | ✅ (`lynx.getJSModule`) |    ❌    |
 | Session storage service       |       ✅ (`LynxSessionStorageService`)       |      ❌ (raw API)       |    ❌    |
 | Persistent and secure storage | ✅ (`LynxLocalStorage`, `LynxSecureStorage`) |           ❌            |    ❌    |
+| Storage on all their phones   |           ✅ (`LynxSyncedStorage`)           |           ❌            |    ❌    |
 | Biometrics                    |            ✅ (`LynxBiometrics`)             |           ❌            |    ❌    |
 | Tracking permission (ATT)     |             ✅ (`LynxTracking`)              |           ❌            |    ❌    |
 | Wi-Fi network read and join   |               ✅ (`LynxWifi`)                |           ❌            |    ❌    |

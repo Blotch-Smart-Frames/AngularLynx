@@ -51,7 +51,7 @@ A button whose `<view>` is the element, with its words in a `<text>`, is one sto
 ```
 
 - **Do the same in a banner or a card** that is one element with a label: hide each `<text>` inside it, or TalkBack reads the banner, then its heading, then its line.
-- **`[accessibility-element]="false"` on the text works too,** as in [Dolan](/dolan/)'s button, tab bar and dock, except on a screen that was open before TalkBack started (see [Turn TalkBack on first](#turn-talkback-on-first)). `aria-hidden` works there as well.
+- **`[accessibility-element]="false"` on the text works too,** as in [Dolan](/dolan/)'s button, tab bar and dock, except in Lynx Explorer on a screen that was open before TalkBack started (see [Turn TalkBack on first](#turn-talkback-on-first)). `aria-hidden` works there as well.
 - **iOS needs neither.** It leaves out an element's children already, so the attribute changes nothing there.
 
 ## Use ARIA attributes
@@ -410,12 +410,16 @@ You can test either way in [Lynx Explorer](/guide/glossary#lynx-explorer) or in 
 
 ### Turn TalkBack on first
 
-On Android, Lynx gets a screen ready for TalkBack when it builds the screen, not when TalkBack starts. A screen built while TalkBack was off stays that way after TalkBack starts:
+On Android, Lynx gets a screen ready for TalkBack when it builds the screen, not when TalkBack starts. In the app `ng build --platform android` makes, AngularLynx gets the open screens ready when TalkBack starts, so they can be read and used like the ones built later. A long screen takes a moment.
 
-- **A `<text>` without `flatten="false"` can't be reached.** Lynx draws it into the view around it, so TalkBack has nothing to stop on, even with `[accessibility-element]="true"`.
-- **The rest has none of TalkBack's support.** A button doesn't answer TalkBack's click, and `accessibility-traits`, `accessibility-heading` and `[accessibility-element]="false"` aren't applied.
+In [Lynx Explorer](/guide/glossary#lynx-explorer), a screen built while TalkBack was off stays that way: a `<text>` without `flatten="false"` can't be reached, and a button doesn't answer TalkBack's click. So force-stop Lynx Explorer and turn TalkBack on before you open your app in it. The same goes for your own native app that [embeds AngularLynx](/guide/embedding/), unless you copy the shell's [`ScreenReaderCatchUp.kt`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/packages/native/templates/android/app/src/main/java/dev/angularlynx/shell) and call it as its `MainActivity.kt` does.
 
-A screen the app builds after TalkBack starts is complete, and so is every screen once the app is started again. So force-stop the app, turn TalkBack on, then open the app. Someone who turns TalkBack on with your app open gets complete screens from the next one they open. `flatten="false"` keeps a `<text>` reachable on a screen built before, but nothing in the app can give that screen the rest: Lynx 4.1 doesn't build a screen again when TalkBack starts.
+In the app's own build, a few things on a screen that was open before TalkBack started come later or not at all:
+
+- **An `<image>` that gets its first `accessibility-label` after TalkBack started** can't be reached. Give it the label from the start, or add `flatten="false"`.
+- **A labeled element around a text field** waits until the field loses the focus, and one around an open `<overlay>` until it closes. Changing them sooner would close the keyboard or the overlay. The field and what's in the overlay can be used meanwhile.
+
+**Switch Access and Voice Access** miss most of a screen whenever they start. Lynx gets a screen ready only while touch exploration is on, which TalkBack turns on and they don't.
 
 ## Related
 

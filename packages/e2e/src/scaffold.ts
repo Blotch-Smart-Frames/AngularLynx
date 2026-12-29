@@ -1163,6 +1163,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'opened.ts',
     'widgets.ts',
     'weather.ts',
+    'screen-reader.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1310,6 +1311,11 @@ export const routes: Routes = [
   {
     path: 'weather',
     loadComponent: () => import('./weather').then((m) => m.WeatherRoute),
+  },
+  {
+    path: 'screen-reader',
+    loadComponent: () =>
+      import('./screen-reader').then((m) => m.ScreenReaderRoute),
   },
 ];
 `,
@@ -1739,10 +1745,11 @@ const addBackgroundAudio = (appDir: string) => {
 /**
  * Turns on angular.json's `backgroundRefresh`, so the native builds keep the
  * shells' background refresh, gives provideBackgroundRefresh() what
- * fixtures/refresh.ts does in one, and has the app's own link open the refresh
- * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
- * and src/native/background-refresh.ts has Android run them. The same link's
- * scheme opens the games page in the app src/native/games.ts checks.
+ * fixtures/refresh.ts does in one, and gives the app a link of its own, which
+ * opens the refresh page and the screen reader's. native/background-refresh.yaml
+ * turns the refreshes on in the iOS app, and src/native/background-refresh.ts
+ * has Android run them. The same link's scheme opens the games page in the app
+ * src/native/games.ts checks.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addBackgroundRefresh = (appDir: string) => {

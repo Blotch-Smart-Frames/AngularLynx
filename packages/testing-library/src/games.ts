@@ -10,15 +10,34 @@ const MODULE = 'AngularLynxGames';
 const EVENT = 'angularLynxGames';
 
 /**
+ * What the stores know an achievement or a leaderboard by. The fake doesn't
+ * read it: it's here so that {@link setGames} takes angular.json's own.
+ */
+type StoreIds = { readonly ios?: string; readonly android?: string };
+
+/**
  * The achievements and leaderboards {@link setGames} gives the app: the same
  * object as angular.json's `games`, of which the fake reads only the names,
  * `steps` and `score`.
  */
 export type FakeGames = {
-  readonly achievements?: Readonly<Record<string, { readonly steps?: number }>>;
-  readonly leaderboards?: Readonly<
-    Record<string, { readonly score?: 'number' | 'time' }>
+  readonly achievements?: Readonly<
+    Record<string, StoreIds & { readonly steps?: number }>
   >;
+  readonly leaderboards?: Readonly<
+    Record<
+      string,
+      StoreIds & {
+        /**
+         * `number` when left out. Any string, since that's what TypeScript
+         * makes of a value in a JSON file: {@link setGames} refuses others.
+         */
+        readonly score?: 'number' | 'time' | (string & {});
+      }
+    >
+  >;
+  /** Google's project for the game, which the fake doesn't read. */
+  readonly android?: { readonly projectId?: string };
 };
 
 /** A report the app made, as {@link reportedAchievements} lists it. */
@@ -320,6 +339,8 @@ const change = (
  * same names. Each test starts with none, so a report rejects with
  * `unknown-id`, as for a name angular.json doesn't have.
  *
+ * @throws A TypeError for a `score` other than `number` or `time`.
+ *
  * @example
  * ```ts
  * setGames({
@@ -329,6 +350,14 @@ const change = (
  * ```
  */
 export const setGames = (games: FakeGames): void => {
+  for (const [name, { score }] of Object.entries(games.leaderboards ?? {})) {
+    // The type can't tell, and a typo would quietly make it one of numbers.
+    if (score !== undefined && score !== 'number' && score !== 'time') {
+      throw new TypeError(
+        `setGames(): ${name}'s score is ${JSON.stringify(score)}. Use "number" or "time", as in angular.json.`,
+      );
+    }
+  }
   fake('setGames').service.games = games;
 };
 

@@ -24,13 +24,19 @@ expect(reportedScores()).toEqual([
 ## `setGames()`
 
 ```typescript
-function setGames(games: {
-  achievements?: Record<string, { steps?: number }>;
-  leaderboards?: Record<string, { score?: 'number' | 'time' }>;
-}): void;
+function setGames(games: FakeGames): void;
 ```
 
-Gives the fake the app's achievements and leaderboards. It takes angular.json's `games` too, and reads only the names, `steps` and `score` from it.
+Gives the fake the app's achievements and leaderboards:
+
+```typescript
+setGames({
+  achievements: { 'first-win': {}, collector: { steps: 50 } },
+  leaderboards: { 'high-score': {}, 'best-lap': { score: 'time' } },
+});
+```
+
+It takes angular.json's [`games`](/api/angular-lynx/accounts/games#turn-it-on) too, and reads only the names, `steps` and `score` from it. A `score` other than `'number'` or `'time'` throws a `TypeError`.
 
 ## `setGamePlayer()`
 

@@ -64,6 +64,21 @@ appId: ${APP_ID}
     visible: 'Pressed: 1'
     timeout: 10000
     label: 'A touch presses <pay-button> once (2 means the app hears it twice)'
+# A touch while it's off, then one while it's on again: only the second counts.
+- tapOn: Turned on
+- extendedWaitUntil:
+    visible: Turned off
+    timeout: 10000
+- tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
+- tapOn: Turned off
+- extendedWaitUntil:
+    visible: Turned on
+    timeout: 10000
+- tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
+- extendedWaitUntil:
+    visible: 'Pressed: 2'
+    timeout: 10000
+    label: 'A touch presses <pay-button> only while it is on (3 means it did while off)'
 - runFlow:
     when:
       platform: Android
@@ -85,7 +100,7 @@ appId: ${APP_ID}
           label: Tab reaches <pay-button>
       - pressKey: Enter
       - extendedWaitUntil:
-          visible: 'Pressed: 2'
+          visible: 'Pressed: 3'
           timeout: 10000
           label: 'A key presses <pay-button> once'
 - takeScreenshot: pay-pressed

@@ -17,7 +17,9 @@ import { LYNX_ELEMENTS, LynxNativeModule, LynxPay } from '@blotch/angular-lynx';
  * phone is signed in to. The button lies on a magenta view of its size, with
  * a cyan one half as wide beside it, so the flow's screenshot shows whether
  * anything was drawn: payButtonDrawn in src/native/maestro.ts compares the
- * two colors.
+ * two colors. "Turned on" turns the button off and on again, with
+ * `user-interaction-enabled`, which only Lynx knows of: the platform's button
+ * takes the press all the same.
  *
  * The page is a panel at the top of the screen, for the flow's Tab on Android,
  * which must reach the button before the counter page's text field. That
@@ -48,6 +50,7 @@ import { LYNX_ELEMENTS, LynxNativeModule, LynxPay } from '@blotch/angular-lynx';
           <pay-button
             type="buy"
             style="width: 152px; height: 48px;"
+            [user-interaction-enabled]="on()"
             (bindtap)="press()"
           />
         </view>
@@ -55,6 +58,12 @@ import { LYNX_ELEMENTS, LynxNativeModule, LynxPay } from '@blotch/angular-lynx';
           style="margin-left: 8px; width: 76px; height: 48px; background-color: #00ffff;"
         ></view>
       </view>
+      <text
+        flatten="false"
+        style="margin-top: 8px; padding: 12px;"
+        (bindtap)="on.set(!on())"
+        >Turned {{ on() ? 'on' : 'off' }}</text
+      >
     </view>
   `,
 })
@@ -62,6 +71,7 @@ export class PayRoute {
   readonly pay = signal('…');
   readonly module = signal('…');
   readonly pressed = signal(0);
+  readonly on = signal(true);
 
   constructor() {
     void inject(LynxPay)

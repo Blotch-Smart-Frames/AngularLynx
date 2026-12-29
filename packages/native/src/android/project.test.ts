@@ -1351,7 +1351,12 @@ describe('androidGenerator', () => {
     };
     const reason = 'Shows what is due today';
 
-    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
+    expect(generate({ reason, googleTasks: true })).toEqual([
+      true,
+      true,
+      true,
+      true,
+    ]);
     const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
     expect(activity).toContain(
       'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
@@ -1372,7 +1377,7 @@ describe('androidGenerator', () => {
       { reason, googleTasks: false },
       undefined,
     ]) {
-      expect(generate(reminders)).toEqual([false, false, false]);
+      expect(generate(reminders)).toEqual([false, false, false, false]);
       for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
         expect(read(file)).not.toMatch(
           /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,

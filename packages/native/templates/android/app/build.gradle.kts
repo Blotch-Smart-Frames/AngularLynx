@@ -228,7 +228,7 @@ dependencies {
     // shell's Kotlin 2.2 compiler can't read.
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     // /angular-lynx:google-sign-in
-    // Google's Authorization API, which GoogleTasksAccess asks for access to
+    // Google's Authorization API, which GoogleAccess asks for access to
     // the person's Google Tasks with. The tasks themselves come from Google's
     // web API, through OkHttp. Only an app whose angular.json sets
     // permissions.reminders.googleTasks keeps these lines

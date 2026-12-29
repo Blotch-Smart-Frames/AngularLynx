@@ -24,14 +24,14 @@ import org.junit.rules.TemporaryFolder
  * them. A regression shows Google's screen again and again to somebody who
  * refused, shows two at once, or says that somebody nobody has asked refused.
  */
-class TasksAccessTest {
+class GoogleAccessTest {
     @get:Rule
     val folder = TemporaryFolder()
 
     /** Play services, and the person at Google's screen. */
     private class Google : GoogleAuthorization {
         var token: String? = null
-        var failure: RemindersFailure? = null
+        var failure: GoogleFailure? = null
         var asked = 0
 
         /** What happens once, after Google has made up its answer and before it gives it. */
@@ -40,15 +40,15 @@ class TasksAccessTest {
         /** What the person does: the token they allow, or null. */
         var person: () -> String? = { null }
 
-        override fun grant(): TasksGrant {
+        override fun grant(): GoogleGrant {
             failure?.let { throw it }
             val grant = answer()
             meanwhile?.also { meanwhile = null }?.invoke()
             return grant
         }
 
-        private fun answer(): TasksGrant =
-            token?.let { TasksGrant.Allowed(it) } ?: TasksGrant.NotAllowed {
+        private fun answer(): GoogleGrant =
+            token?.let { GoogleGrant.Allowed(it) } ?: GoogleGrant.NotAllowed {
                 asked++
                 person().also { token = it }
             }
@@ -60,7 +60,7 @@ class TasksAccessTest {
     private val file by lazy { folder.root.resolve("access") }
 
     /** The access as an app that starts now has it. */
-    private fun access() = TasksAccess(google, file)
+    private fun access() = GoogleAccess(GOOGLE_TASKS, google, file)
 
     private fun waitFor(thread: Thread, state: Thread.State) {
         val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
@@ -70,7 +70,7 @@ class TasksAccessTest {
         }
     }
 
-    private fun refusal(read: () -> Unit) = assertThrows(RemindersFailure::class.java) { read() }.code
+    private fun refusal(read: () -> Unit) = assertThrows(GoogleFailure::class.java) { read() }.code
 
     @Test
     fun nobodyHasRefusedBeforeTheyWereAsked() {
@@ -116,7 +116,7 @@ class TasksAccessTest {
 
     @Test
     fun theLastAnswerStandsWhileGoogleCannotBeAsked() {
-        google.failure = RemindersFailure("network", "Offline")
+        google.failure = GoogleFailure("network", "Offline")
         assertEquals("undetermined", access().permission())
         assertEquals("network", refusal { access().request() })
         assertEquals("network", refusal { access().token() })
@@ -124,13 +124,13 @@ class TasksAccessTest {
         google.failure = null
         google.token = "token"
         access().permission()
-        google.failure = RemindersFailure("network", "Offline")
+        google.failure = GoogleFailure("network", "Offline")
         assertEquals("granted", access().permission())
     }
 
     @Test
     fun aPhoneWithoutPlayServicesHasNoReminders() {
-        google.failure = RemindersFailure("unavailable", "No Play services")
+        google.failure = GoogleFailure("unavailable", "No Play services")
 
         assertEquals("unsupported", access().permission())
         assertEquals("unsupported", access().request())
@@ -139,7 +139,7 @@ class TasksAccessTest {
 
     @Test
     fun aScreenThatDidNotOpenIsNotTheirAnswer() {
-        google.person = { throw RemindersFailure("failed", "In the background") }
+        google.person = { throw GoogleFailure("failed", "In the background") }
 
         assertEquals("failed", refusal { access().token() })
         assertEquals("failed", refusal { access().request() })
@@ -185,7 +185,7 @@ class TasksAccessTest {
     @Test
     fun whatGoogleSaidBeforeTheyAnsweredDoesNotUndoTheirAnswer() {
         google.person = { "token" }
-        for (call in listOf<(TasksAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
+        for (call in listOf<(GoogleAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
             google.token = null
             file.delete()
             google.asked = 0
@@ -202,7 +202,7 @@ class TasksAccessTest {
     @Test
     fun anAnswerThatComesAsACallActsOnWhatGoogleSaidIsNotUndone() {
         google.person = { "token" }
-        for (call in listOf<(TasksAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
+        for (call in listOf<(GoogleAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
             google.token = null
             file.delete()
             google.asked = 0
@@ -218,7 +218,7 @@ class TasksAccessTest {
             assertTrue(said.await(5, TimeUnit.SECONDS))
 
             // Before it can act on it, the person allows it on another page.
-            synchronized(TasksAccess) {
+            synchronized(GoogleAccess) {
                 goOn.countDown()
                 waitFor(caller, Thread.State.BLOCKED)
                 assertEquals("granted", access().request())
@@ -243,7 +243,7 @@ class TasksAccessTest {
     fun anAnswerAFullPhoneCannotKeepCountsUntilTheAppEnds() {
         // Writing to it fails, as on a full phone.
         val full = folder.root.resolve("missing/access")
-        fun access() = TasksAccess(google, full)
+        fun access() = GoogleAccess(GOOGLE_TASKS, google, full)
 
         assertEquals("denied", access().request())
         assertEquals("permission-denied", refusal { access().token() })
@@ -252,7 +252,7 @@ class TasksAccessTest {
 
         google.person = { "token" }
         assertEquals("granted", access().request())
-        google.failure = RemindersFailure("network", "Offline")
+        google.failure = GoogleFailure("network", "Offline")
         assertEquals("granted", access().permission())
         assertFalse(full.exists())
     }
@@ -261,12 +261,12 @@ class TasksAccessTest {
     fun aCallNeverFindsAnotherOnesAnswerHalfWritten() {
         google.token = "token"
         access().permission()
-        val offline = Google().apply { failure = RemindersFailure("network", "Offline") }
+        val offline = Google().apply { failure = GoogleFailure("network", "Offline") }
         val isOver = AtomicBoolean()
         // Each writes the answer again.
         val writer = thread { while (!isOver.get()) access().permission() }
         try {
-            repeat(5_000) { assertEquals("granted", TasksAccess(offline, file).permission()) }
+            repeat(5_000) { assertEquals("granted", GoogleAccess(GOOGLE_TASKS, offline, file).permission()) }
         } finally {
             isOver.set(true)
             writer.join()
@@ -275,7 +275,7 @@ class TasksAccessTest {
 
     @Test
     fun aPhoneWhosePlayServicesIsTooOldHasNoReminders() {
-        google.failure = playServicesFailure(UnsupportedApiCallException(Feature("authorize", 1)), "com.example.app")
+        google.failure = playServicesFailure(UnsupportedApiCallException(Feature("authorize", 1)), GOOGLE_TASKS, "com.example.app")
 
         assertEquals("unsupported", access().permission())
         assertEquals("unavailable", refusal { access().token() })
@@ -283,18 +283,18 @@ class TasksAccessTest {
 
     @Test
     fun tellsPlayServicesErrorsApart() {
-        fun code(status: Int) = playServicesFailure(ApiException(Status(status)), "com.example.app").code
+        fun code(status: Int) = playServicesFailure(ApiException(Status(status)), GOOGLE_TASKS, "com.example.app").code
 
         assertEquals("unavailable", code(CommonStatusCodes.API_NOT_CONNECTED))
         assertEquals("network", code(CommonStatusCodes.NETWORK_ERROR))
         assertEquals("network", code(CommonStatusCodes.TIMEOUT))
         assertEquals("failed", code(CommonStatusCodes.INTERNAL_ERROR))
-        assertEquals("failed", playServicesFailure(IllegalStateException(), "com.example.app").code)
+        assertEquals("failed", playServicesFailure(IllegalStateException(), GOOGLE_TASKS, "com.example.app").code)
     }
 
     @Test
     fun saysWhatADeveloperHasToSetUpWhenGoogleDoesNotKnowTheApp() {
-        val failure = playServicesFailure(ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR)), "com.example.app")
+        val failure = playServicesFailure(ApiException(Status(CommonStatusCodes.DEVELOPER_ERROR)), GOOGLE_TASKS, "com.example.app")
 
         assertEquals("failed", failure.code)
         assertTrue(failure.message, "com.example.app" in failure.message && "SHA-1" in failure.message)

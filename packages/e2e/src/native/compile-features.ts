@@ -360,7 +360,8 @@ const REMINDERS_PROBES: Record<
   android: [
     { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
     { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
-    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleApi.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleAccess.kt' },
     {
       file: 'app/build.gradle.kts',
       text: 'com.google.android.gms:play-services-auth',

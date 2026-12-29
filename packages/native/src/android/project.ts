@@ -913,7 +913,8 @@ const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 export const ANDROID_GOOGLE_TASKS_SOURCES = [
   `${SHELL_SOURCES}/RemindersModule.kt`,
   `${SHELL_SOURCES}/GoogleTasks.kt`,
-  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
+  `${SHELL_SOURCES}/GoogleApi.kt`,
+  `${SHELL_SOURCES}/GoogleAccess.kt`,
 ] as const;
 
 /**

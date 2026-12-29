@@ -28,30 +28,54 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-/** What Google says about the app reading the person's tasks, before anyone asks them. */
-internal sealed interface TasksGrant {
+/**
+ * Why the app got nothing from one of Google's services. [code] is one the
+ * runtime's error codes have, which an app reads, and the message is for its
+ * developer. A message never has the access token in it.
+ */
+internal open class GoogleFailure(val code: String, override val message: String) : Exception(message) {
+    companion object {
+        const val UNAVAILABLE = "unavailable"
+        const val PERMISSION_DENIED = "permission-denied"
+        const val NETWORK = "network"
+        const val RATE_LIMITED = "rate-limited"
+        const val FAILED = "failed"
+    }
+}
+
+/**
+ * One of Google's services that hold something of the person's: its [name] in
+ * a message, the [scope] the app asks them for, and the [refusal] to tell the
+ * app's developer.
+ */
+internal class GoogleService(val name: String, val scope: String, private val refusal: String) {
+    fun refused() = GoogleFailure(GoogleFailure.PERMISSION_DENIED, refusal)
+}
+
+/** What Google says about the app using a [GoogleService], before anyone asks the person. */
+internal sealed interface GoogleGrant {
     /** They allow it. Not a data class, whose toString() would print the token. */
-    class Allowed(val token: String) : TasksGrant
+    class Allowed(val token: String) : GoogleGrant
 
     /**
      * Google has to ask them. [ask] shows its screen, waits until it closes,
      * and returns the access token, or null when they didn't allow it.
      */
-    class NotAllowed(val ask: () -> String?) : TasksGrant
+    class NotAllowed(val ask: () -> String?) : GoogleGrant
 }
 
 /** Where the access comes from: Play services, or a unit test's stand-in. */
 internal interface GoogleAuthorization {
-    /** Never asks the person. Throws a [RemindersFailure] when it can't tell. */
-    fun grant(): TasksGrant
+    /** Never asks the person. Throws a [GoogleFailure] when it can't tell. */
+    fun grant(): GoogleGrant
 
     /** Has the next [grant] get a new token in place of [token], which Google refused. */
     fun forget(token: String)
 }
 
 /**
- * Whether the app may read the person's Google Tasks, and the token it reads
- * them with.
+ * Whether the app may use one of the person's Google services, and the token
+ * it does so with.
  *
  * The person is asked by themselves only once, as iOS asks: after that the
  * reads throw their refusal, and only [request], which an app calls from a
@@ -63,18 +87,22 @@ internal interface GoogleAuthorization {
  * Every call blocks, so it's for a thread of the module's, and several can
  * call at once.
  */
-internal class TasksAccess(private val google: GoogleAuthorization, private val file: File) {
+internal class GoogleAccess(
+    private val service: GoogleService,
+    private val google: GoogleAuthorization,
+    private val file: File,
+) {
     // Google's screen, while it's open: a call that needs it meanwhile waits
     // for the same answer rather than opening another.
     private var asking: FutureTask<String?>? = null
 
     /** Whether Google's screen is open. */
-    val isAsking: Boolean get() = synchronized(TasksAccess) { asking != null }
+    val isAsking: Boolean get() = synchronized(GoogleAccess) { asking != null }
 
-    /** The runtime's `RemindersPermission`. Never asks. */
+    /** The runtime's `DataPermission`. Never asks. */
     fun permission(): String = try {
         settled { grant ->
-            if (grant is TasksGrant.Allowed) {
+            if (grant is GoogleGrant.Allowed) {
                 allowed = true
             } else if (allowed != null) {
                 // They refused, or took it back.
@@ -82,26 +110,26 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
             }
         }
         lastAnswer()
-    } catch (failure: RemindersFailure) {
+    } catch (failure: GoogleFailure) {
         // Without a connection, say, the last answer still stands.
-        if (failure.code == RemindersFailure.UNAVAILABLE) UNSUPPORTED else lastAnswer()
+        if (failure.code == GoogleFailure.UNAVAILABLE) UNSUPPORTED else lastAnswer()
     }
 
     /** Asks the person if the app has no access, also after a refusal. */
     fun request(): String = try {
         token(again = true)
         lastAnswer()
-    } catch (failure: RemindersFailure) {
-        if (failure.code != RemindersFailure.UNAVAILABLE) throw failure
+    } catch (failure: GoogleFailure) {
+        if (failure.code != GoogleFailure.UNAVAILABLE) throw failure
         UNSUPPORTED
     }
 
-    /** The token to read with. Asks the person the first time alone. */
-    fun token(): String = token(again = false) ?: throw RemindersFailure.refused()
+    /** The token to use the service with. Asks the person the first time alone. */
+    fun token(): String = token(again = false) ?: throw service.refused()
 
     fun forget(token: String) = google.forget(token)
 
-    /** The access turned out not to cover the tasks. */
+    /** The access turned out not to cover the service. */
     fun refused() {
         allowed = false
     }
@@ -113,12 +141,12 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
      * answer comes during [act] either, which has the lock, so it mustn't
      * wait for one.
      */
-    private inline fun <T> settled(act: (TasksGrant) -> T): T {
+    private inline fun <T> settled(act: (GoogleGrant) -> T): T {
         while (true) {
-            val before = synchronized(TasksAccess) { closed }
+            val before = synchronized(GoogleAccess) { closed }
             val grant = google.grant()
-            synchronized(TasksAccess) {
-                if (grant is TasksGrant.Allowed || closed == before) return act(grant)
+            synchronized(GoogleAccess) {
+                if (grant is GoogleGrant.Allowed || closed == before) return act(grant)
             }
         }
     }
@@ -128,11 +156,11 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
         var isMine = false
         val screen = settled { grant ->
             when (grant) {
-                is TasksGrant.Allowed -> {
+                is GoogleGrant.Allowed -> {
                     allowed = true
                     return grant.token
                 }
-                is TasksGrant.NotAllowed -> asking ?: run {
+                is GoogleGrant.NotAllowed -> asking ?: run {
                     if (!again && allowed != null) {
                         allowed = false
                         return null
@@ -151,13 +179,13 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
     }
 
     /** Google's screen. It closes, and their answer is noted, in one step for the other calls. */
-    private fun screenFor(grant: TasksGrant.NotAllowed) = FutureTask {
+    private fun screenFor(grant: GoogleGrant.NotAllowed) = FutureTask {
         // Stays null when the screen didn't open, which is no answer.
         var answer: Boolean? = null
         try {
             grant.ask().also { answer = it != null }
         } finally {
-            synchronized(TasksAccess) {
+            synchronized(GoogleAccess) {
                 answer?.let { allowed = it }
                 asking = null
                 closed++
@@ -173,7 +201,7 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
 
     /** What the person last answered, or null when nobody has asked them. */
     private var allowed: Boolean?
-        get() = synchronized(TasksAccess) {
+        get() = synchronized(GoogleAccess) {
             unwritten[file] ?: try {
                 when (file.readText()) {
                     ALLOWED -> true
@@ -184,7 +212,7 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
                 null
             }
         }
-        set(value) = synchronized(TasksAccess) {
+        set(value) = synchronized(GoogleAccess) {
             try {
                 file.writeText(if (value == true) ALLOWED else REFUSED)
                 unwritten.remove(file)
@@ -215,8 +243,8 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
 }
 
 /**
- * Play services' half of [TasksAccess]: Google's Authorization API, which lets
- * the person choose an account and allow the app to see their tasks. It has
+ * Play services' half of [GoogleAccess]: Google's Authorization API, which lets
+ * the person choose an account and allow the app the service's scope. It has
  * nothing to do with signing in to the app (GoogleSignInModule), though Google
  * offers the account they signed in with first.
  *
@@ -225,6 +253,7 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
  * there's no client ID here.
  */
 internal class PlayServicesAuthorization(
+    private val service: GoogleService,
     private val context: Context,
     // None in a page without an activity (BackgroundRefresh), which can't ask.
     private val consent: GoogleConsent?,
@@ -232,26 +261,26 @@ internal class PlayServicesAuthorization(
     private val client = Identity.getAuthorizationClient(context)
     private val main = Handler(Looper.getMainLooper())
 
-    override fun grant(): TasksGrant {
+    override fun grant(): GoogleGrant {
         val playServices = GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context)
         if (playServices != ConnectionResult.SUCCESS) {
-            throw RemindersFailure(
-                RemindersFailure.UNAVAILABLE,
-                "Google Tasks needs Google Play services, which this phone doesn't have, or has turned off or out of date.",
+            throw GoogleFailure(
+                GoogleFailure.UNAVAILABLE,
+                "${service.name} needs Google Play services, which this phone doesn't have, or has turned off or out of date.",
             )
         }
         val request = AuthorizationRequest.builder()
-            .setRequestedScopes(listOf(Scope(READ_TASKS)))
+            .setRequestedScopes(listOf(Scope(service.scope)))
             // Google otherwise adds whatever else the person has allowed the
-            // app, and this token has no use for more than their tasks.
+            // app, and this token has no use for more than the service.
             .setOptOutIncludingGrantedScopes(true)
             .build()
         val result = finish(client.authorize(request))
         val screen = result.pendingIntent
         return if (result.hasResolution() && screen != null) {
-            TasksGrant.NotAllowed { ask(screen) }
+            GoogleGrant.NotAllowed { ask(screen) }
         } else {
-            TasksGrant.Allowed(token(result))
+            GoogleGrant.Allowed(token(result))
         }
     }
 
@@ -261,8 +290,8 @@ internal class PlayServicesAuthorization(
 
     private fun ask(screen: PendingIntent): String? {
         if (consent == null) {
-            throw RemindersFailure(
-                RemindersFailure.FAILED,
+            throw GoogleFailure(
+                GoogleFailure.FAILED,
                 "Google has to ask the person, and the app is in the background, where it can't.",
             )
         }
@@ -280,67 +309,67 @@ internal class PlayServicesAuthorization(
             // interrupts it.
             closed.get()
         } catch (_: ExecutionException) {
-            throw RemindersFailure(RemindersFailure.FAILED, "The app closed before Google could ask the person.")
+            throw GoogleFailure(GoogleFailure.FAILED, "The app closed before Google could ask the person.")
         }
         // They closed the screen.
         val data = answer.data ?: return null
         if (data.hasExtra(StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)) {
-            throw RemindersFailure(RemindersFailure.FAILED, "Google's screen didn't open.")
+            throw GoogleFailure(GoogleFailure.FAILED, "Google's screen didn't open.")
         }
         return try {
             val result = client.getAuthorizationResultFromIntent(data)
             // The person can go on without what the app asked for.
-            if (READ_TASKS in result.grantedScopes) token(result) else null
+            if (service.scope in result.grantedScopes) token(result) else null
         } catch (error: ApiException) {
-            if (error.statusCode == CommonStatusCodes.CANCELED) null else throw playServicesFailure(error, context.packageName)
+            if (error.statusCode == CommonStatusCodes.CANCELED) null else throw failure(error)
         }
     }
 
     private fun token(result: AuthorizationResult): String =
         result.accessToken
-            ?: throw RemindersFailure(RemindersFailure.FAILED, "Google gave the app no access to the tasks, and didn't say why.")
+            ?: throw GoogleFailure(GoogleFailure.FAILED, "Google gave the app no access to ${service.name}, and didn't say why.")
 
     private fun <T> finish(task: Task<T>): T = try {
         Tasks.await(task, TIMEOUT_SECONDS, TimeUnit.SECONDS)
     } catch (error: ExecutionException) {
-        throw playServicesFailure(error.cause, context.packageName)
+        throw failure(error.cause)
     } catch (_: TimeoutException) {
-        throw RemindersFailure(RemindersFailure.NETWORK, "Google took too long to answer.")
+        throw GoogleFailure(GoogleFailure.NETWORK, "Google took too long to answer.")
     }
 
+    private fun failure(error: Throwable?) = playServicesFailure(error, service, context.packageName)
+
     private companion object {
-        /** To see the person's tasks, and no more. */
-        const val READ_TASKS = "https://www.googleapis.com/auth/tasks.readonly"
         const val TIMEOUT_SECONDS = 30L
     }
 }
 
-/** What [error] from Play services means for [app], a package name. */
-internal fun playServicesFailure(error: Throwable?, app: String): RemindersFailure {
+/** What [error] from Play services means for [app], a package name, and the [service] it asked for. */
+internal fun playServicesFailure(error: Throwable?, service: GoogleService, app: String): GoogleFailure {
     // Not an ApiException: Play services is there, and older than the call.
     // Asking whether it's available doesn't tell, since that looks only for
     // the oldest version the library can talk to at all.
     if (error is UnsupportedApiCallException) {
-        return RemindersFailure(
-            RemindersFailure.UNAVAILABLE,
-            "Google Tasks needs a newer version of Google Play services than this phone has.",
+        return GoogleFailure(
+            GoogleFailure.UNAVAILABLE,
+            "${service.name} needs a newer version of Google Play services than this phone has.",
         )
     }
     if (error !is ApiException) {
-        return RemindersFailure(RemindersFailure.FAILED, "Google Play services failed: ${error?.javaClass?.simpleName}")
+        return GoogleFailure(GoogleFailure.FAILED, "Google Play services failed: ${error?.javaClass?.simpleName}")
     }
     val code = error.statusCode
     val name = "${CommonStatusCodes.getStatusCodeString(code)} ($code)"
     return when (code) {
         CommonStatusCodes.NETWORK_ERROR, CommonStatusCodes.TIMEOUT ->
-            RemindersFailure(RemindersFailure.NETWORK, "Google couldn't be reached. Is the phone online?")
+            GoogleFailure(GoogleFailure.NETWORK, "Google couldn't be reached. Is the phone online?")
         CommonStatusCodes.API_NOT_CONNECTED ->
-            RemindersFailure(RemindersFailure.UNAVAILABLE, "Google Play services on this phone can't give access to Google Tasks: $name")
-        CommonStatusCodes.DEVELOPER_ERROR -> RemindersFailure(
-            RemindersFailure.FAILED,
+            GoogleFailure(GoogleFailure.UNAVAILABLE, "Google Play services on this phone can't give access to ${service.name}: $name")
+        CommonStatusCodes.DEVELOPER_ERROR -> GoogleFailure(
+            GoogleFailure.FAILED,
             "Google doesn't know this app: $name. Its Google Cloud project needs an Android OAuth client with this app's package name, $app, and the SHA-1 of the certificate this build is signed with.",
         )
-        else -> RemindersFailure(RemindersFailure.FAILED, "Google Play services refused: $name")
+        else -> GoogleFailure(GoogleFailure.FAILED, "Google Play services refused: $name")
     }
 }
 
@@ -361,7 +390,7 @@ internal class GoogleConsent(val activity: ComponentActivity) {
     }
 
     /**
-     * Opens [screen], and calls [done] once with how it closed. TasksAccess
+     * Opens [screen], and calls [done] once with how it closed. GoogleAccess
      * has one open at a time. Throws an IllegalStateException once the
      * activity is going.
      */

@@ -410,7 +410,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
 
     // angular-lynx:google-tasks
     // Google's screen, where the person lets the app read their Google Tasks
-    // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
+    // (GoogleConsent in GoogleAccess.kt), registered as the activity is
     // created, as the image picker's launcher is. Only an app whose
     // angular.json sets permissions.reminders.googleTasks keeps these lines
     // and the module (@blotch/angular-lynx-native's android/project.ts).

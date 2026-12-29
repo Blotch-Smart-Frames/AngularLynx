@@ -1335,7 +1335,7 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'wallet-passes.yaml',
-    seconds: 25,
+    seconds: 26,
     description:
       "finds the platform's own Add to Wallet button, whose press sends one tap, on Android a key's too, and gets a clear error for a pass that isn't one",
     // Only the app's own builds have the wallet module and the button, and

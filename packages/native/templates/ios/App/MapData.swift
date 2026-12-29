@@ -109,8 +109,17 @@ enum MapData {
   /// How far from the equator a square map of the world reaches.
   private static let edgeLatitude = 85.05112877980659
 
+  /// A finite number. MapKit ends the app over a region that has none. `true`
+  /// isn't one, though Foundation holds it as an NSNumber.
   static func number(_ value: Any?) -> Double? {
-    (value as? NSNumber).map(\.doubleValue).flatMap { $0.isFinite ? $0 : nil }
+    guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID()
+    else { return nil }
+    return number.doubleValue.isFinite ? number.doubleValue : nil
+  }
+
+  /// `fitCoordinates`' `padding`: none for what isn't a length.
+  static func padding(_ value: Any?) -> Double {
+    max(number(value) ?? 0, 0)
   }
 
   static func points(_ value: Any?) -> [MapPoint] {

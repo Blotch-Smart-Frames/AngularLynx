@@ -748,9 +748,9 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
  * angular.json's `map`: where the Android app's Google Maps API key is. One of
  * the two, and only an Android build reads it.
  *
- * Google charges nothing for the maps the app draws with it, but wants a
- * billing account on the key's project, and the key is in the `.apk`, where
- * anyone can read it. Restrict it to the app (its package name and signing
+ * Google wants a billing account on the key's project (its usage and billing
+ * page says what it charges for), and the key is in the `.apk`, where anyone
+ * can read it. Restrict it to the app (its package name and signing
  * certificate) and to the Maps SDK for Android, or others can spend with it.
  */
 export type MapOptions = {

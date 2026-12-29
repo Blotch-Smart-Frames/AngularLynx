@@ -67,6 +67,9 @@ internal fun mapCamera(value: Any?, zoom: Double? = null): MapCamera? {
     return MapCamera(center, closeness.coerceIn(ZOOMS))
 }
 
+/** `fitCoordinates`' `padding`: none for what isn't a length. */
+internal fun mapPadding(value: Any?): Double = max(number(value) ?: 0.0, 0.0)
+
 internal fun mapPoints(value: Any?): List<MapPoint> =
     (value as? List<*>).orEmpty().mapNotNull(::mapPoint)
 

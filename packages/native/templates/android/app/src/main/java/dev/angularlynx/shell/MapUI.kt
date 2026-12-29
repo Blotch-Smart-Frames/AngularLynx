@@ -73,8 +73,8 @@ import kotlin.math.roundToLong
  * without Play services it never comes: Google's view says so on the screen,
  * and `error` tells the app.
  *
- * No `mapId` is ever set: a map with one is billed as Google's Dynamic Maps,
- * where one without is free.
+ * No `mapId` is ever set: Google counts each map with one against its Dynamic
+ * Maps price, where one without is only the Maps SDK's use.
  */
 class MapUI(
     context: LynxContext,
@@ -313,8 +313,7 @@ class MapUI(
         }
         answering(callback) { map ->
             val density = view.resources.displayMetrics.density.toDouble()
-            val padding = (fields?.get("padding") as? Number)?.toDouble()?.takeIf { it > 0 } ?: 0.0
-            cameraFitting(points, view.width / density, view.height / density, padding)
+            cameraFitting(points, view.width / density, view.height / density, mapPadding(fields?.get("padding")))
                 ?.let { map.go(it, fields) }
         }
     }

@@ -219,7 +219,7 @@ final class MapView: LynxUI<MKMapView>, MKMapViewDelegate, UIGestureRecognizerDe
     whenReady { [weak self] map in
       let camera = MapCamera(
         fitting: points, width: map.bounds.width, height: map.bounds.height,
-        padding: max(MapData.number(params?["padding"]) ?? 0, 0))
+        padding: MapData.padding(params?["padding"]))
       guard let self, let camera else { return }
       self.go(to: camera, on: map, animated: params?["smooth"] as? Bool == true)
     }
@@ -243,6 +243,8 @@ final class MapView: LynxUI<MKMapView>, MKMapViewDelegate, UIGestureRecognizerDe
   /// at zoom 0.
   private static let mapPointsPerPointAtZero = MKMapSize.world.width / MapData.worldSize
 
+  /// Through a rectangle rather than `setRegion`, which ends the app with an
+  /// exception over a span wider than the world, or one that's no number.
   private func go(to camera: MapCamera, on map: MKMapView, animated: Bool) {
     let mapPoints = Self.mapPointsPerPointAtZero / pow(2, camera.zoom)
     let size = MKMapSize(

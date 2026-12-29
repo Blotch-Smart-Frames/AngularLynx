@@ -162,6 +162,14 @@ class MapDataTest {
     }
 
     @Test
+    fun readsAPadding() {
+        assertEquals(24.0, mapPadding(24), 0.0)
+        for (value in listOf(null, "24", -1, Double.NaN, Double.POSITIVE_INFINITY, true)) {
+            assertEquals("$value", 0.0, mapPadding(value), 0.0)
+        }
+    }
+
+    @Test
     fun fitsNothingWithNoPlaces() {
         assertNull(cameraFitting(emptyList(), 256.0, 256.0, 0.0))
     }

@@ -55,6 +55,8 @@ Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/eleme
 
 ## Turn it on
 
+**iOS needs nothing. Android needs a Google Cloud project with billing turned on, and an API key.** Google asks for a payment card even if you're never charged. Its [usage and billing page](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing) says what it charges for. [Get a key](#get-a-google-maps-key) first.
+
 Add `map` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
@@ -69,15 +71,13 @@ Add `map` to the `build` target's options in angular.json:
 | `androidApiKey`    | The key itself, in place of `androidApiKeyEnv`. It's then in your repository                 |
 | `"map": true`      | Enough for iOS, which needs no key. An Android build fails, and says that the key is missing |
 
-- **iOS** gets the map element alone. Apple's map is part of iOS: it's free, with no key and nothing to set up.
+- **iOS** gets the map element alone. Apple's map is part of iOS: there's no key and nothing to set up.
 - **Android** gets the element, Google's Maps library (`play-services-maps`) and your key.
 - **Neither gets a permission.** The person's location needs [`permissions.location`](#show-where-the-person-is), which you add yourself.
 
 Without `map`, both apps leave all of this out.
 
 ### Get a Google Maps key
-
-**It costs nothing to show this map.** Google's price list gives the Maps SDK [unlimited free use](https://developers.google.com/maps/billing-and-pricing/pricing). But Google wants a billing account, so a payment card, on the project of every key.
 
 1. **Make or open a project** in the [Google Cloud console](https://console.cloud.google.com/), and link a billing account to it.
 2. **Turn on the Maps SDK for Android** in the project's API library.
@@ -93,7 +93,11 @@ Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can
 
 :::
 
-**An empty grid with Google's logo and no streets** means Google refused the key. Android's log says why. Check first that the certificate that signed this build is on the key's list.
+**What it costs.** Google's page says that mobile use of the Maps SDK for Android is unlimited. It charges separately for maps with a [map ID](https://developers.google.com/maps/documentation/android-sdk/map-ids/mapid-over), which `<map-view>` never uses. Prices change, so check before you ship.
+
+**An empty grid with Google's logo and no streets** usually means Google refused the key. Android's log says why. Check first that the certificate that signed this build is on the key's list.
+
+**Your app can't tell that a key was refused.** Google's library doesn't say, so `<map-view>` has no event for it. Open the map once in a build signed as you'll ship it.
 
 ### What Google asks of your app
 
@@ -107,7 +111,7 @@ Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can
 
 | Attribute         | Type                       | Default       | Description                                                                                                                                  |
 | ----------------- | -------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `camera`          | `LynxMapCamera`            | The world     | Where the map is: `{ latitude, longitude, zoom }`. It goes there at once when the value changes                                              |
+| `camera`          | `LynxMapCamera`            | Far out       | Where the map is: `{ latitude, longitude, zoom }`. It goes there at once when the value changes                                              |
 | `markers`         | `readonly LynxMapMarker[]` | None          | The pins: `{ id, latitude, longitude, title }`. `title` is what a screen reader says. iOS writes it under the pin too                        |
 | `lines`           | `readonly LynxMapLine[]`   | None          | Lines, such as a route: `{ coordinates, color, width }`. `color` is a CSS color (`#007aff` by default) and `width` is in px (`4` by default) |
 | `show-location`   | `boolean`                  | `false`       | Shows a dot where the person is, [once they've allowed it](#show-where-the-person-is)                                                        |
@@ -116,7 +120,8 @@ Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can
 
 Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
 
-- **`zoom` goes from 0 to 22.** 0 shows the world, about 10 a city, and 15 its streets. Each step doubles the size.
+- **`zoom` goes from 0 to 22.** About 10 shows a city, and 15 its streets. Each step doubles the size.
+- **Each map has limits of its own,** so it can stop before the zoom you ask for, most of all far out. `bindcameraidle` says where it is.
 - **The same `camera` again doesn't move the map.** The person may have moved it on. To bring it back, call [`moveCamera`](#methods).
 - **A place that isn't one is left out:** a latitude or longitude that's missing, or off the globe. So one bad row from your server doesn't put a pin in the sea.
 - **Each marker needs its own `id`.** The last one wins when two share it.
@@ -144,7 +149,8 @@ Call them with `invoke()` on the element (see [Call element methods](/guide/sele
 | `moveCamera`     | `{ latitude, longitude, zoom?, smooth? }` | Moves the map there, keeping its zoom without one                                                                        |
 | `fitCoordinates` | `{ coordinates, padding?, smooth? }`      | Shows all the places, `padding` px from the map's edges. One place alone gets zoom 16. It takes your markers as they are |
 
-`smooth: true` animates the move. `bindcameraidle` tells you when it's done.
+- **`smooth: true`** animates the move. `bindcameraidle` tells you when it's done.
+- **A call with no real place in it does nothing,** on both platforms: a missing or impossible latitude, or an empty list.
 
 ## Show where the person is
 
@@ -195,7 +201,7 @@ Apple and Google each write their name along the map's bottom edge, Apple with a
 
 ## Accessibility
 
-- **Give each marker a `title`.** It's what VoiceOver and TalkBack say when they reach the marker, and a double tap then sends `bindmarkertap`. Without one, nothing tells the person which place it is.
+- **Give each marker a `title`.** It's the name VoiceOver and TalkBack are given for the marker. Without one, nothing tells the person which place it is.
 - **Name the map** with `accessibility-label`, such as "Map of our shops".
 - **Show the same places in a list too.** A map is slow to explore by ear, and a line on it can't be read out at all.
 
@@ -232,7 +238,7 @@ None. To show something over the map, put it in the same parent with `position: 
 
 **The two maps look like their makers' own:** the streets, the pin and the dot differ. Android's pin shows no text.
 
-**It can't do these yet:** turning and tilting the map, your own marker images or colors, grouping close markers, a bubble over a marker, filled shapes, satellite pictures, traffic, a button that finds the person, and maps without a connection.
+**It can't do these yet:** turning and tilting the map, your own marker images or colors, grouping close markers, a bubble over a marker, filled shapes, satellite pictures, traffic, a button that finds the person, telling whether the person or your code moved the map, and maps without a connection.
 
 ## Related
 

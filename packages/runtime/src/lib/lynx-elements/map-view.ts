@@ -13,7 +13,9 @@ export type LynxMapCoordinate = {
 export type LynxMapCamera = LynxMapCoordinate & {
   /**
    * How close, from 0 to 22. At 0 the world is 256 points wide, and each step
-   * doubles it: about 10 shows a city, and 15 its streets.
+   * doubles it: about 10 shows a city, and 15 its streets. Each platform's map
+   * has limits of its own within that, so one may stop short of what's asked:
+   * `bindcameraidle` says where it is.
    */
   readonly zoom: number;
 };
@@ -65,7 +67,8 @@ export class LynxMapView extends LynxElementBase {
   /**
    * Where the map is. It moves there at once when the value changes, and the
    * person can move it on from there: setting the same place again doesn't
-   * bring it back, which `moveCamera` does. The whole world without it.
+   * bring it back, which `moveCamera` does. As far out as the map goes
+   * without it.
    */
   declare camera?: LynxMapCamera;
   /** The pins. One whose place isn't on the globe is left out. */

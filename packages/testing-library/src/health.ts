@@ -164,6 +164,11 @@ export const installHealthModule = (threadGlobals: {
     },
     activityRings(range, done) {
       if (!readable(this, done)) return;
+      // An empty range has no day in it, even one inside a day.
+      if (range.start === range.end) {
+        done({ rings: [] });
+        return;
+      }
       // A day of rings is in a range that covers any part of the day.
       const days = this.rings.map((rings) => {
         const start = new Date(rings.date);

@@ -184,6 +184,12 @@ final class HealthModule: NSObject, LynxModule {
       return
     }
     ask(for: [HKObjectType.activitySummaryType()], or: callback) {
+      // An empty range has no day in it, but HealthKit takes whole days, so it
+      // would find the one the range is in.
+      guard start < end else {
+        callback(["rings": [Any]()])
+        return
+      }
       // HealthKit keeps the rings by day, and needs each day's calendar. The
       // range's end isn't in it, so neither is a day that starts then.
       let calendar = Calendar(identifier: .gregorian)

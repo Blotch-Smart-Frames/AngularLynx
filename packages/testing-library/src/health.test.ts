@@ -43,6 +43,7 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
     <view (bindtap)="ask()"><text>Connect</text></view>
     <view (bindtap)="load()"><text>Load</text></view>
     <view (bindtap)="loadEach()"><text>Load each</text></view>
+    <view (click)="loadNoTime()"><text>Load no time</text></view>
     <text>{{ status() }}</text>
   `,
 })
@@ -66,6 +67,12 @@ class Today {
     this.status.set(
       `Each: ${reads.map((read) => (read as PromiseRejectedResult).reason.code).join(', ')}`,
     );
+  }
+
+  async loadNoTime(): Promise<void> {
+    const noon = new Date(2026, 11, 24, 12);
+    const rings = await this.#health.activityRings({ start: noon, end: noon });
+    this.status.set(`${rings.length} days of rings`);
   }
 
   async load(): Promise<void> {
@@ -139,6 +146,16 @@ describe('LynxHealth under the testing library', () => {
         'steps 800+900, sleep core+rem, move 24:412/500, workouts running:3600+yoga:1200',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('reads no rings for an empty range', async () => {
+    setActivityRings([
+      { date: new Date(2026, 11, 24), move: { value: 412, goal: 500 } },
+    ]);
+    await render(Today);
+    fireEvent.tap(screen.getByText('Load no time'));
+    await settle();
+    expect(screen.getByText('0 days of rings')).toBeInTheDocument();
   });
 
   it('refuses every read while the phone is locked, and without Health data', async () => {

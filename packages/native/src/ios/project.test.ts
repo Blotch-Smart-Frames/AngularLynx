@@ -49,6 +49,7 @@ import {
   IOS_IMAGE_PICKER_SOURCE,
   IOS_AUDIO_RECORDER_SOURCE,
   IOS_CONTACTS_SOURCE,
+  IOS_REMINDERS_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
@@ -1561,6 +1562,57 @@ describe('iosGenerator', () => {
     );
     // The interruption that a call brings still pauses it.
     expect(source).toContain('AVAudioSession.interruptionNotification');
+  });
+
+  it('keeps the reminders module and its usage descriptions only in an app with permissions.reminders', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const plist = readFileSync(path.join(dir, 'App/Info.plist'), 'utf8');
+      return {
+        module: existsSync(path.join(dir, IOS_REMINDERS_SOURCE)),
+        // iOS 17's key, and the one earlier versions ask with.
+        reasons: [
+          'NSRemindersFullAccessUsageDescription',
+          'NSRemindersUsageDescription',
+        ].filter((key) =>
+          new RegExp(
+            `<key>${key}</key>\\s*<string>Shows your reminders</string>`,
+          ).test(plist),
+        ),
+      };
+    };
+    expect(
+      generate({ permissions: { reminders: 'Shows your reminders' } }),
+    ).toEqual({
+      module: true,
+      reasons: [
+        'NSRemindersFullAccessUsageDescription',
+        'NSRemindersUsageDescription',
+      ],
+    });
+    expect(generate({})).toEqual({ module: false, reasons: [] });
+    // LynxViewController finds the module by this name when it's there.
+    const name = 'AngularLynxRemindersModule';
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_REMINDERS_SOURCE),
+        'utf8',
+      ),
+    ).toContain(`@objc(${name})`);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+        'utf8',
+      ),
+    ).toContain(`NSClassFromString("${name}")`);
   });
 
   it('keeps the contacts reading module and its usage description only in an app with permissions.contacts, and the picker in every app', () => {

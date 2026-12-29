@@ -516,6 +516,10 @@ export default defineConfig({
             },
             { text: 'LynxContacts', link: '/api/angular-lynx/media/contacts' },
             { text: 'LynxCalendar', link: '/api/angular-lynx/media/calendar' },
+            {
+              text: 'LynxReminders',
+              link: '/api/angular-lynx/media/reminders',
+            },
           ],
         },
         {
@@ -689,7 +693,7 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/media',
                 },
                 {
-                  text: 'Contacts and Calendar',
+                  text: 'Contacts, Calendar and Reminders',
                   link: '/api/testing-library/fakes/people',
                 },
                 {

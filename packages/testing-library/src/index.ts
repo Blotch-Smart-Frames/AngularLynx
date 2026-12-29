@@ -139,6 +139,16 @@ export type {
   FakeSavedCalendarEvent,
 } from './calendar.js';
 export {
+  setReminderLists,
+  setReminders,
+  setRemindersPermission,
+} from './reminders.js';
+export type {
+  FakeReminder,
+  FakeReminderList,
+  FakeRemindersPermission,
+} from './reminders.js';
+export {
   badgeCount,
   deliverNotification,
   pendingNotifications,

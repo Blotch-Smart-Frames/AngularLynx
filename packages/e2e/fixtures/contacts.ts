@@ -7,6 +7,8 @@ import {
   LYNX_ELEMENTS,
   LynxCalendar,
   LynxContacts,
+  LynxReminders,
+  RemindersError,
 } from '@blotch/angular-lynx';
 
 /**
@@ -40,6 +42,12 @@ import {
  * same reason as the contacts: there it was past the bottom of CI's Android
  * screen, and the line has a row of its own, as an error's code makes it
  * wrap.
+ *
+ * "Reminders", which native/reminders.yaml checks on iOS, reads the person's
+ * lists and then their reminders with LynxReminders, which the app can because
+ * the harness sets angular.json's `permissions.reminders`. It shows the
+ * permission and how many of each it read, or the RemindersError's code where
+ * a call failed.
  */
 @Component({
   selector: 'app-contacts',
@@ -66,6 +74,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readAndSave()"
       >Cal events: {{ calendarEvents() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="readReminders()"
+      >Reminders: {{ reminders() }}</text
+    >
   `,
 })
 export class ContactsRoute {
@@ -73,6 +84,8 @@ export class ContactsRoute {
   readonly contacts = signal('tap');
   readonly #calendar = inject(LynxCalendar);
   readonly calendarEvents = signal('tap');
+  readonly #reminders = inject(LynxReminders);
+  readonly reminders = signal('tap');
 
   pick(select: ContactSelection): void {
     this.contacts.set('…');
@@ -136,6 +149,23 @@ export class ContactsRoute {
     } catch (error) {
       this.calendarEvents.set(
         `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
+      );
+    }
+  }
+
+  async readReminders(): Promise<void> {
+    this.reminders.set('…');
+    let step = 'lists';
+    try {
+      const lists = await this.#reminders.lists();
+      step = 'reminders';
+      const due = await this.#reminders.reminders();
+      this.reminders.set(
+        `${this.#reminders.permission()}, ${lists.length} ${lists.length === 1 ? 'list' : 'lists'}, ${due.length} due`,
+      );
+    } catch (error) {
+      this.reminders.set(
+        `${this.#reminders.permission()}, ${step}: ${error instanceof RemindersError ? error.code : String(error)}`,
       );
     }
   }

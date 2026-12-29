@@ -309,6 +309,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'register() rejects with unavailable',
   },
   {
+    service: 'LynxReminders',
+    needs: [permission('reminders', 'Shows what is due today')],
+    platforms: ['ios'],
+    effect:
+      'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
     service: 'LynxSecureStorage',
     methods: ['setItem'],
     when: { argument: 2, property: 'requireBiometrics', value: true },

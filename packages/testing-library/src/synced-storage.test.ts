@@ -112,7 +112,9 @@ describe('the fake synced storage', () => {
     await tap('Remove');
     expect(screen.getByText('Units: none')).toBeInTheDocument();
     await tap('Sync');
-    expect(screen.getByText('Last: rejected permission-denied')).toBeInTheDocument();
+    expect(
+      screen.getByText('Last: rejected permission-denied'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Error: none')).toBeInTheDocument();
   });
 
@@ -203,7 +205,9 @@ describe('the fake synced storage', () => {
 
     setSyncedStorageFull(false);
     await tap('Save more');
-    expect(screen.getByText('Units: metric, and much more')).toBeInTheDocument();
+    expect(
+      screen.getByText('Units: metric, and much more'),
+    ).toBeInTheDocument();
   });
 
   it('writes nothing over a value that changed since it was read', async () => {
@@ -330,7 +334,10 @@ describe('without the environment', () => {
     (globalThis as any).lynxTestingEnv = undefined;
     for (const [name, call] of [
       ['setSyncedValues', () => setSyncedValues({})],
-      ['setSyncedStoragePermission', () => setSyncedStoragePermission('denied')],
+      [
+        'setSyncedStoragePermission',
+        () => setSyncedStoragePermission('denied'),
+      ],
       ['setSyncedStorageError', () => setSyncedStorageError('network')],
       ['setSyncedStorageFull', () => setSyncedStorageFull()],
     ] as const) {

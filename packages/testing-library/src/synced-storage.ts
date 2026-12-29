@@ -7,8 +7,7 @@ import type {
 const MODULE = 'AngularLynxSyncedStorage';
 const EVENT = 'angularLynxSyncedStorage';
 
-// What the runtime takes for a storage with no room left.
-const MAX_KEYS = 1024;
+/** What the runtime takes for a storage with no room left. */
 const MAX_BYTES = 1_000_000;
 
 /**
@@ -124,8 +123,8 @@ export const installSyncedStorageModule = (threadGlobals: {
       const all = Array.from(this.entries, ([key, entry]) => ({ key, entry }));
       done({
         entries: keys ? all.filter(({ key }) => keys.includes(key)) : all,
-        // A spec's few values are far from the limits by themselves.
-        count: this.isFull ? MAX_KEYS : all.length,
+        count: all.length,
+        // A spec's few values are far from the limit by themselves.
         bytes: this.isFull ? MAX_BYTES : 0,
       });
     },

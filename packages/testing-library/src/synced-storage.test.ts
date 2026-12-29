@@ -211,7 +211,7 @@ describe('the fake synced storage', () => {
       .globalThis.NativeModules.AngularLynxSyncedStorage;
     let answer: unknown;
     module.write(
-      { changes: [{ key: 'units', synced: 'old', entry: 'new' }] },
+      { changes: [{ key: 'units', was: 'old', entry: 'new' }] },
       (given: unknown) => (answer = given),
     );
     expect(answer).toEqual({ written: false });

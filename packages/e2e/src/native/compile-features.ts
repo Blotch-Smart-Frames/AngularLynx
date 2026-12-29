@@ -284,6 +284,7 @@ const SYNCED_STORAGE_PROBES: Record<
 > = {
   ios: [
     { path: 'App/SyncedStorageModule.swift' },
+    { path: 'App/SyncedValues.swift' },
     { path: 'App/AppDelegate.swift', text: 'SyncedStorage' },
     {
       path: 'Config/App.entitlements',

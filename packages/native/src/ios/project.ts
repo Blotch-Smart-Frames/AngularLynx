@@ -305,11 +305,11 @@ export const iosGenerator: PlatformGenerator = {
       );
     }
     // The synced storage goes with its entitlement (see IOS_ENTITLEMENTS):
-    // the module, and AppDelegate's line that starts it
+    // the module with its values, and AppDelegate's line that starts it
     // (`// angular-lynx:synced-storage`). LynxViewController registers the
     // module by name.
     if (!app.syncedStorage) {
-      removeTemplateFiles(dir, [IOS_SYNCED_STORAGE_SOURCE]);
+      removeTemplateFiles(dir, IOS_SYNCED_STORAGE_SOURCES);
       removeMarkedLines(
         path.join(dir, 'App/AppDelegate.swift'),
         'synced-storage',
@@ -741,7 +741,10 @@ export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
 
 /** The code behind `LynxSyncedStorage`, which only `syncedStorage` keeps. */
-export const IOS_SYNCED_STORAGE_SOURCE = 'App/SyncedStorageModule.swift';
+export const IOS_SYNCED_STORAGE_SOURCES = [
+  'App/SyncedStorageModule.swift',
+  'App/SyncedValues.swift',
+];
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`

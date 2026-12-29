@@ -48,8 +48,7 @@ internal object SyncedEntry {
      * would never agree. So two that changed in the same millisecond have an
      * order too, in which a value comes before its removal.
      *
-     * The runtime's `newest()` chooses for iOS, where iCloud holds the values.
-     * Both are tested with the same cases.
+     * iOS's `SyncedValues.newest()` is tested with the same cases.
      */
     fun newest(ours: String, theirs: String): String {
         val our = read(ours) ?: return ours

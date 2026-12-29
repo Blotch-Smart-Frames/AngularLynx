@@ -19,11 +19,9 @@ import {
 import { browserStorage, encode } from '../storage/storage';
 import {
   bytesOf,
-  type Copies,
   type Entry,
   hasValue,
   isForgotten,
-  newestOf,
   readEntry,
   writeEntry,
 } from './entries';
@@ -47,6 +45,12 @@ const WEB_PREFIX = 'angular-lynx-synced:';
 const MAX_KEYS = 1024;
 const MAX_BYTES = 1_000_000;
 const MAX_KEY_BYTES = 64;
+
+/**
+ * How each iPhone's own key in iCloud starts, by which it knows the account
+ * again. The app never sees one.
+ */
+const MARK_PREFIX = 'angular-lynx-phone:';
 
 /** How often to try a change that another page of the app keeps beating. */
 const ATTEMPTS = 20;
@@ -123,16 +127,17 @@ const failure = (
   message: string = MESSAGES[code],
 ): SyncedStorageError => new SyncedStorageError(code, message);
 
-/** Some of what's kept, with how much there is in all. */
+/** Some of the texts that are kept, with how much there is in all. */
 type Reading = {
-  readonly entries: ReadonlyMap<string, Copies>;
+  readonly entries: ReadonlyMap<string, string>;
   readonly count: number;
   readonly bytes: number;
 };
 
-/** The texts that were read under a key, and the one to keep there. */
-type Change = Copies & {
+/** What was read under a key, if anything, and what to keep there. */
+type Change = {
   readonly key: string;
+  readonly was?: string;
   /** None drops the key. */
   readonly entry?: string;
 };
@@ -143,7 +148,8 @@ type Store = {
   read(keys?: readonly string[]): Promise<Reading>;
   /**
    * Makes every change, or none when one of the texts isn't what was read
-   * any more: another page of the app, or another phone, came first.
+   * any more: another page of the app, another phone or another account came
+   * first.
    */
   write(changes: readonly Change[]): Promise<boolean>;
 };
@@ -198,16 +204,11 @@ const texts = (items: unknown): string[] =>
 const nativeStore: Store = {
   read: async (keys) => {
     const answer = await call('read', [keys ? { keys } : {}]);
-    const entries = new Map<string, Copies>();
-    for (const { key, synced, kept } of (answer['entries'] ??
-      []) as readonly DataFields[]) {
-      entries.set(key as string, {
-        ...(typeof synced === 'string' && { synced }),
-        ...(typeof kept === 'string' && { kept }),
-      });
-    }
+    const entries = (answer['entries'] ?? []) as readonly DataFields[];
     return {
-      entries,
+      entries: new Map(
+        entries.map(({ key, entry }) => [key as string, entry as string]),
+      ),
       count: number(answer['count']),
       bytes: number(answer['bytes']),
     };
@@ -224,15 +225,15 @@ const browserStore = (
   storage: NonNullable<ReturnType<typeof browserStorage>>,
 ): Store => ({
   read: async (keys) => {
-    const all = new Map<string, Copies>();
+    const all = new Map<string, string>();
     let bytes = 0;
     for (let i = 0; i < storage.length; i++) {
       const name = storage.key(i);
       if (!name?.startsWith(WEB_PREFIX)) continue;
       const key = name.slice(WEB_PREFIX.length);
-      const synced = storage.getItem(name) as string;
-      all.set(key, { synced });
-      bytes += bytesOf(key) + bytesOf(synced);
+      const entry = storage.getItem(name) as string;
+      all.set(key, entry);
+      bytes += bytesOf(key) + bytesOf(entry);
     }
     const entries = keys
       ? new Map([...all].filter(([key]) => keys.includes(key)))
@@ -241,7 +242,7 @@ const browserStore = (
   },
   write: async (changes) => {
     const now = ({ key }: Change) => storage.getItem(WEB_PREFIX + key);
-    if (changes.some((change) => now(change) !== (change.synced ?? null))) {
+    if (changes.some((change) => now(change) !== (change.was ?? null))) {
       return false;
     }
     for (const { key, entry } of changes) {
@@ -271,8 +272,7 @@ const store = (): Store => {
 /**
  * What a text under `key` says, or undefined where there's none.
  */
-const read = (key: string, copies: Copies): Entry | undefined => {
-  const text = newestOf(copies);
+const read = (key: string, text: string | undefined): Entry | undefined => {
   if (text === undefined) return undefined;
   const entry = readEntry(text);
   if (!entry) {
@@ -285,13 +285,19 @@ const read = (key: string, copies: Copies): Entry | undefined => {
 };
 
 /**
- * Throws a RangeError for a key iCloud doesn't take, on every platform.
+ * Throws a RangeError for a key iCloud doesn't take, or that iPhones use
+ * themselves, on every platform.
  */
 const checkKey = (key: string): void => {
   const bytes = bytesOf(key);
   if (bytes === 0 || bytes > MAX_KEY_BYTES) {
     throw new RangeError(
       `A synced storage key has to be 1 to ${MAX_KEY_BYTES} bytes long, and "${key}" is ${bytes}.`,
+    );
+  }
+  if (key.startsWith(MARK_PREFIX)) {
+    throw new RangeError(
+      `A synced storage key can't start with "${MARK_PREFIX}", which iPhones use themselves.`,
     );
   }
 };
@@ -302,16 +308,14 @@ const checkKey = (key: string): void => {
  */
 const fits = (
   { count, bytes }: Reading,
-  { key, synced, kept, entry = '' }: Change,
+  { key, was, entry = '' }: Change,
 ): boolean => {
-  if (synced === undefined && kept === undefined) {
+  if (was === undefined) {
     return (
       count < MAX_KEYS && bytes + bytesOf(key) + bytesOf(entry) <= MAX_BYTES
     );
   }
-  // iOS counts the larger of the two texts, since it keeps both.
-  const more =
-    bytesOf(entry) - Math.max(bytesOf(synced ?? ''), bytesOf(kept ?? ''));
+  const more = bytesOf(entry) - bytesOf(was);
   return more <= 0 || bytes + more <= MAX_BYTES;
 };
 
@@ -337,9 +341,16 @@ const fits = (
  * newest change wins, so an app that saves its defaults as it starts on a new
  * phone replaces the person's own settings with them.
  *
+ * After somebody else signs in on the phone, the app gets their values, and
+ * the ones from before wait on the phone until the first person is back. An
+ * iPhone doesn't say whose iCloud it has. While it can't tell, such as after
+ * the person signed out, it keeps the values and what the app saves, and sends
+ * none of it.
+ *
  * It's for settings and small things, not files: 1,024 keys and 1 MB in all,
- * with a few bytes for each key's date. It isn't for secrets: iOS keeps it
- * unencrypted. `LynxSecureStorage` is.
+ * with a few bytes for each key's date, and on iOS a key for each of the
+ * person's phones. It isn't for secrets: iOS keeps it unencrypted.
+ * `LynxSecureStorage` is.
  *
  * It needs angular.json's `syncedStorage`, on iOS a paid Apple team, and on
  * Android a Google Cloud project with the Google Drive API. Without the
@@ -416,7 +427,8 @@ export class LynxSyncedStorage {
    * {@link sync}, so an app that stays open there doesn't hear in between.
    *
    * After somebody else signs in, on either, it emits every key that differs.
-   * It never errors, and completes when the app is destroyed.
+   * Load the values again then, before the app saves something it made of
+   * them. It never errors, and completes when the app is destroyed.
    */
   readonly changes: Observable<readonly string[]> =
     this.#changes.asObservable();
@@ -441,7 +453,7 @@ export class LynxSyncedStorage {
     checkKey(key);
     return this.#inOrder(async () => {
       const { entries } = await store().read([key]);
-      const entry = read(key, entries.get(key) ?? {});
+      const entry = read(key, entries.get(key));
       return (entry?.value ?? null) as T | null;
     });
   }
@@ -479,13 +491,13 @@ export class LynxSyncedStorage {
         const { entries } = await from.read();
         const changes: Change[] = [];
         unread = 0;
-        for (const [key, copies] of entries) {
-          const entry = readEntry(newestOf(copies) as string);
+        for (const [key, was] of entries) {
+          const entry = readEntry(was);
           if (!entry) unread++;
           else if (hasValue(entry)) {
             changes.push({
               key,
-              ...copies,
+              was,
               entry: writeEntry(Date.now(), entry, undefined),
             });
           }
@@ -520,9 +532,7 @@ export class LynxSyncedStorage {
     if (browserStorage()) {
       throw failure('unavailable', 'The web preview has nothing to sync with.');
     }
-    const answer = await call('sync', []);
-    await this.#inOrder(() => this.#settle(texts(answer['differing'])));
-    return answer['synced'] === true ? 'synced' : 'unknown';
+    return (await call('sync', []))['synced'] === true ? 'synced' : 'unknown';
   }
 
   /**
@@ -554,14 +564,14 @@ export class LynxSyncedStorage {
     await this.#write(async (from) => {
       for (;;) {
         const reading = await from.read([key]);
-        const copies = reading.entries.get(key) ?? {};
-        const current = read(key, copies);
+        const was = reading.entries.get(key);
+        const current = read(key, was);
         // Nothing to remove. A marker would remove the value of a phone
         // that this one hasn't heard from yet.
         if (json === undefined && !(current && hasValue(current))) return [];
         const change = {
           key,
-          ...copies,
+          ...(was !== undefined && { was }),
           entry: writeEntry(Date.now(), current, json),
         };
         if (fits(reading, change)) return [change];
@@ -593,41 +603,13 @@ export class LynxSyncedStorage {
   async #makeRoom(from: Store): Promise<boolean> {
     const now = Date.now();
     const { entries } = await from.read();
-    const forgotten = [...entries].filter(([, copies]) => {
-      const entry = readEntry(newestOf(copies) as string);
+    const forgotten = [...entries].filter(([, text]) => {
+      const entry = readEntry(text);
       return entry !== undefined && isForgotten(entry, now);
     });
     if (forgotten.length === 0) return false;
-    await from.write(forgotten.map(([key, copies]) => ({ key, ...copies })));
+    await from.write(forgotten.map(([key, was]) => ({ key, was })));
     return true;
-  }
-
-  /**
-   * Has iCloud's store and this phone's own copy agree on the newest text
-   * under each of `keys`, and resolves with the keys where that was this
-   * phone's: iCloud drops a write when another phone changed the key shortly
-   * before, even when this phone's change is the newer one. Android's module
-   * does this by itself, and has no second copy.
-   */
-  async #settle(keys: readonly string[]): Promise<ReadonlySet<string>> {
-    const ours = new Set<string>();
-    if (keys.length === 0) return ours;
-    await this.#write(async (from) => {
-      const { entries } = await from.read(keys);
-      const changes: Change[] = [];
-      ours.clear();
-      for (const [key, copies] of entries) {
-        const { synced, kept } = copies;
-        if (kept === undefined || kept === synced) continue;
-        // Not one that a newer version of the app put there.
-        if (synced !== undefined && !readEntry(synced)) continue;
-        const entry = newestOf(copies);
-        if (entry === kept) ours.add(key);
-        changes.push({ key, ...copies, entry });
-      }
-      return changes;
-    });
-    return ours;
   }
 
   /**
@@ -644,7 +626,7 @@ export class LynxSyncedStorage {
     // only until it's destroyed, and then holds nothing.
     const held: { storage?: LynxSyncedStorage } = { storage: this };
     const listener = (news?: Answer) => {
-      if (news && held.storage) void held.storage.#hear(news);
+      if (news && held.storage) held.storage.#hear(news);
     };
     this.#stopListening = () => {
       held.storage = undefined;
@@ -662,7 +644,7 @@ export class LynxSyncedStorage {
   /** Takes the listener out again, once there's one. */
   #stopListening: () => void = () => undefined;
 
-  async #hear({ keys, error }: Answer): Promise<void> {
+  #hear({ keys, error }: Answer): void {
     if (typeof error === 'string') {
       const code = error === '' ? null : toErrorCode(error);
       // `permission` says those.
@@ -671,11 +653,6 @@ export class LynxSyncedStorage {
       );
     }
     const changed = texts(keys);
-    if (changed.length === 0) return;
-    const ours = await this.#inOrder(() => this.#settle(changed)).catch(
-      () => new Set<string>(),
-    );
-    const theirs = changed.filter((key) => !ours.has(key));
-    if (theirs.length > 0) this.#changes.next(theirs);
+    if (changed.length > 0) this.#changes.next(changed);
   }
 }

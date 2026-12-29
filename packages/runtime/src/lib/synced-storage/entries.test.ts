@@ -1,35 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import {
-  bytesOf,
-  isForgotten,
-  newest,
-  newestOf,
-  readEntry,
-  writeEntry,
-} from './entries';
-import cases from './newest-cases.json';
+import { bytesOf, isForgotten, readEntry, writeEntry } from './entries';
 
-describe('newest', () => {
-  // Android's shell is tested with the same ones (SyncedValuesTest.kt).
-  it.each(cases)('keeps $keeps', ({ ours, theirs, kept }) => {
-    expect(newest(ours, theirs)).toBe(kept === 'ours' ? ours : theirs);
-  });
-
-  it('keeps the same one whichever of two it had first', () => {
-    const readable = cases
-      .flatMap(({ ours, theirs }) => [ours, theirs])
-      .filter((text) => readEntry(text));
-    for (const a of readable) {
-      for (const b of readable) expect(newest(a, b)).toBe(newest(b, a));
+describe('readEntry', () => {
+  it('reads when a value changed, and leaves what it cannot read', () => {
+    expect(readEntry('{"version":1,"changed":0,"value":null}')).toMatchObject({
+      changed: 0,
+      value: null,
+    });
+    expect(readEntry('{"version":1,"changed":5}')).not.toHaveProperty('value');
+    for (const text of [
+      // A newer version of the app wrote it.
+      '{"version":2,"changed":5,"value":1}',
+      '{"version":1,"value":1}',
+      '{"version":1,"changed":"5","value":1}',
+      '{"version":1,"changed":5.5,"value":1}',
+      '{"version":1,"changed":-1,"value":1}',
+      '{"version":1,"chan',
+      'null',
+      '"text"',
+      '',
+    ]) {
+      expect(readEntry(text)).toBeUndefined();
     }
-  });
-});
-
-describe('newestOf', () => {
-  it('takes the only one there is', () => {
-    expect(newestOf({})).toBeUndefined();
-    expect(newestOf({ synced: 'a' })).toBe('a');
-    expect(newestOf({ kept: 'b' })).toBe('b');
   });
 });
 

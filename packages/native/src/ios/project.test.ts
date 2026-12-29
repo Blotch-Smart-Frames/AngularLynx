@@ -25,7 +25,7 @@ import {
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
-  IOS_SYNCED_STORAGE_SOURCE,
+  IOS_SYNCED_STORAGE_SOURCES,
   iosEntitlements,
   IOS_FILE_PICKER_SOURCES,
   IOS_PHOTO_LIBRARY_SOURCES,
@@ -1003,7 +1003,9 @@ describe('iosGenerator', () => {
         resolved,
       );
       return {
-        module: existsSync(path.join(dir, IOS_SYNCED_STORAGE_SOURCE)),
+        sources: IOS_SYNCED_STORAGE_SOURCES.map((file) =>
+          existsSync(path.join(dir, file)),
+        ),
         entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
         starts: readFileSync(
           path.join(dir, 'App/AppDelegate.swift'),
@@ -1012,19 +1014,19 @@ describe('iosGenerator', () => {
       };
     };
     expect(generate({ syncedStorage: true })).toEqual({
-      module: true,
+      sources: [true, true],
       entitlements: true,
       starts: true,
     });
     expect(generate({})).toEqual({
-      module: false,
+      sources: [false, false],
       entitlements: false,
       starts: false,
     });
     // LynxViewController registers it by the name the module gives itself.
     expect(
       readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', IOS_SYNCED_STORAGE_SOURCE),
+        path.join(TEMPLATES_DIR, 'ios/App/SyncedStorageModule.swift'),
         'utf8',
       ),
     ).toContain('@objc(AngularLynxSyncedStorageModule)');

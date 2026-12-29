@@ -31,7 +31,7 @@ type Done = (answer: Readonly<Record<string, unknown>>) => void;
 
 type Change = {
   readonly key: string;
-  readonly synced?: string;
+  readonly was?: string;
   readonly entry?: string;
 };
 
@@ -121,10 +121,7 @@ export const installSyncedStorageModule = (threadGlobals: {
       if (this.access === 'granted') this.sync(() => undefined);
     },
     read({ keys }, done) {
-      const all = Array.from(this.entries, ([key, synced]) => ({
-        key,
-        synced,
-      }));
+      const all = Array.from(this.entries, ([key, entry]) => ({ key, entry }));
       done({
         entries: keys ? all.filter(({ key }) => keys.includes(key)) : all,
         // A spec's few values are far from the limits by themselves.
@@ -134,7 +131,7 @@ export const installSyncedStorageModule = (threadGlobals: {
     },
     write({ changes }, done) {
       const written = changes.every(
-        ({ key, synced }) => this.entries.get(key) === synced,
+        ({ key, was }) => this.entries.get(key) === was,
       );
       if (written) {
         for (const { key, entry } of changes) {

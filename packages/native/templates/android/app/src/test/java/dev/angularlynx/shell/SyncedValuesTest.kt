@@ -38,7 +38,7 @@ class SyncedValuesTest {
     private fun failure(work: () -> Unit) = assertThrows(SyncedValuesFailure::class.java) { work() }.code
 
     @Test
-    fun keepsTheNewestOfTwoAsTheRuntimeDoes() {
+    fun keepsTheNewestOfTwoAsIosDoes() {
         val cases = JSONArray(javaClass.getResource("/newest-cases.json")!!.readText())
         assertTrue(cases.length() > 20)
         for (case in cases.items()) {

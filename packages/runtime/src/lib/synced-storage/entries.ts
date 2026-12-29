@@ -17,13 +17,6 @@ const REMEMBERED_FOR = 180 * 24 * 60 * 60 * 1000;
 export type Entry = { readonly changed: number; readonly value?: unknown };
 
 /**
- * The texts the phone has under one key. Android has one, `synced`. iOS has
- * two that can differ: the one in iCloud's store, and the one this phone
- * wrote last (`kept`), since iCloud can drop a write.
- */
-export type Copies = { readonly synced?: string; readonly kept?: string };
-
-/**
  * Reads a text under a key, or returns undefined for one it can't read: a
  * newer version of the app wrote it, other code did, or it's damaged.
  */
@@ -57,36 +50,6 @@ export const hasValue = (entry: Entry): boolean =>
  */
 export const isForgotten = (entry: Entry, now: number): boolean =>
   !hasValue(entry) && entry.changed < now - REMEMBERED_FOR;
-
-/**
- * Which of two texts under one key to keep: the one that changed last. A text
- * that can't be read neither replaces another nor is replaced.
- *
- * Every phone must choose the same one, whichever it had first, or they would
- * never agree. So two that changed in the same millisecond have an order too,
- * in which a value comes before its removal.
- *
- * Android's shell chooses by itself, in `SyncedEntry.newest()`, while it reads
- * Google Drive. Both are tested with the same cases.
- */
-export const newest = (ours: string, theirs: string): string => {
-  const our = readEntry(ours);
-  const their = readEntry(theirs);
-  if (!our || !their) return ours;
-  if (our.changed !== their.changed) {
-    return their.changed > our.changed ? theirs : ours;
-  }
-  if (hasValue(our) !== hasValue(their)) return hasValue(their) ? theirs : ours;
-  return theirs > ours ? theirs : ours;
-};
-
-/**
- * The text that counts of the ones the phone has under a key, if it has any.
- */
-export const newestOf = ({ synced, kept }: Copies): string | undefined =>
-  synced !== undefined && kept !== undefined
-    ? newest(synced, kept)
-    : (synced ?? kept);
 
 /**
  * The text for a value that the app saves now, as JSON, or for a key it

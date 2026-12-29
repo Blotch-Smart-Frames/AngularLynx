@@ -12,8 +12,9 @@
 # shell, the "Synced:" line says "unavailable" instead.
 #
 # On Android the shell's unit tests (DriveSyncTest, SyncedValuesTest) sync two
-# phones through a stand-in for Google Drive. Nothing in CI checks Google's
-# screen, its real answers, or iCloud's.
+# phones through a stand-in for Google Drive. The iOS shell's tests
+# (synced-values.test.ts) do it through a stand-in for iCloud, but only on a
+# Mac. Nothing in CI checks Google's screen, its real answers, or iCloud's.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
@@ -33,30 +34,31 @@ appId: ${APP_ID}
     visible: 'Synced: kept'
     timeout: 60000
     label: The value is still there after a restart
-# Whether iCloud's own store keeps a value in a Simulator nobody is signed in
-# on. Apple doesn't say, and either is fine: the shell keeps a copy of its own,
-# which the line above read. The log has the label of the one it was.
+# Whether iCloud's own store keeps anything in a Simulator nobody is signed in
+# on. Apple doesn't say, and either is fine: the value is in the shell's own
+# file. The shell sends iCloud nothing while the store hasn't its mark. The log
+# has the label of the one it was.
 - runFlow:
     when:
       platform: iOS
     commands:
       - extendedWaitUntil:
-          visible: 'Module had: kept|Module had: empty'
+          visible: 'Module had: kept, sends|Module had: kept, waits'
           timeout: 10000
       - runFlow:
           when:
-            visible: 'Module had: kept'
+            visible: 'Module had: kept, sends'
           commands:
             - assertVisible:
-                text: 'Module had: kept'
-                label: "iCloud's store kept the value in this Simulator"
+                text: 'Module had: kept, sends'
+                label: "iCloud's store kept the mark in this Simulator, so the shell sends"
       - runFlow:
           when:
-            visible: 'Module had: empty'
+            visible: 'Module had: kept, waits'
           commands:
             - assertVisible:
-                text: 'Module had: empty'
-                label: "iCloud's store lost the value in this Simulator, and the shell's own copy had it"
+                text: 'Module had: kept, waits'
+                label: "iCloud's store lost the mark in this Simulator, so the shell waits"
 - runFlow:
     when:
       platform: Android

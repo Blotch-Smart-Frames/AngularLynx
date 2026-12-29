@@ -27,9 +27,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * [GoogleConsent], as the param.
  *
  * - `read` takes `{ keys? }`, all of them without it, and answers `{ entries,
- *   count, bytes }`: each entry `{ key, synced }` with the text that's kept,
+ *   count, bytes }`: each entry `{ key, entry }` with the text that's kept,
  *   and how many keys there are in all and how much they take.
- * - `write` takes `{ changes }`, each `{ key, synced?, entry? }`: the text
+ * - `write` takes `{ changes }`, each `{ key, was?, entry? }`: the text
  *   that was read, and the one to keep, or none to drop the key. It answers
  *   `{ written }`, which is false, with nothing changed, when one of them
  *   isn't what was read any more.
@@ -95,7 +95,7 @@ class SyncedStorageModule(context: LynxContext, param: Any?) : LynxContextModule
                 entries.pushMap(
                     JavaOnlyMap().apply {
                         putString("key", key)
-                        putString("synced", entry)
+                        putString("entry", entry)
                     },
                 )
             }
@@ -112,7 +112,7 @@ class SyncedStorageModule(context: LynxContext, param: Any?) : LynxContextModule
         val changes = options.getArray("changes")
         val all = (0 until changes.size()).map { index ->
             val change = changes.getMap(index)
-            SyncedValues.Change(change.getString("key"), was = change.text("synced"), entry = change.text("entry"))
+            SyncedValues.Change(change.getString("key"), was = change.text("was"), entry = change.text("entry"))
         }
         answer(STORE, callback) {
             val written = values.write(all)

@@ -8,9 +8,15 @@ import {
 
 const KEY = 'e2e';
 
-/** What the shells' module gives for each key (SyncedStorageModule). */
-type Reading = {
-  readonly entries?: readonly { readonly synced?: string }[];
+/** The part of the shells' module that this reads (SyncedStorageModule). */
+type SyncedStorageModule = {
+  read(
+    options: { readonly keys: readonly string[] },
+    done: (reading: {
+      readonly entries?: readonly { readonly entry?: string }[];
+    }) => void,
+  ): Promise<unknown>;
+  sync(done: (answer: { readonly sends?: boolean }) => void): Promise<unknown>;
 };
 
 /**
@@ -25,9 +31,10 @@ type Reading = {
  * `unavailable` in a shell without the module, and in Lynx Explorer.
  *
  * "Module had" shows what the native module itself gave before the page
- * started the runtime's service, which puts back what iCloud's store lost. On
- * iOS that's what iCloud's store on the phone holds, and on Android the
- * module's own file: `kept`, `empty`, or `missing` without the module.
+ * started the runtime's service, which stores "kept": `kept`, `empty`, or
+ * `missing` without the module. On iOS it also says whether the module gives
+ * iCloud what this phone saves: `sends`, or `waits` while iCloud's store on
+ * the phone hasn't the mark by which the module knows the account again.
  *
  * "Full" saves more than there's room for at a tap, and shows the error's code
  * and what the storage holds then. "Sync" shows whether the app may sync, as
@@ -122,20 +129,27 @@ export class SyncedStorageRoute {
 
   #read(): Promise<string> {
     const module = this.#modules.getNativeModule('AngularLynxSyncedStorage') as
-      | {
-          read(
-            options: { readonly keys: readonly string[] },
-            done: (reading: Reading) => void,
-          ): Promise<unknown>;
-        }
+      | SyncedStorageModule
       | undefined;
     return new Promise((resolve) => {
       if (!module) return resolve('missing');
+      const missing = () => resolve('missing');
       module
-        .read({ keys: [KEY] }, ({ entries }) =>
-          resolve(entries?.[0]?.synced?.includes('"kept"') ? 'kept' : 'empty'),
-        )
-        .catch(() => resolve('missing'));
+        .read({ keys: [KEY] }, ({ entries }) => {
+          const had = entries?.[0]?.entry?.includes('"kept"')
+            ? 'kept'
+            : 'empty';
+          module
+            .sync(({ sends }) =>
+              resolve(
+                sends === undefined
+                  ? had
+                  : `${had}, ${sends ? 'sends' : 'waits'}`,
+              ),
+            )
+            .catch(missing);
+        })
+        .catch(missing);
     });
   }
 }

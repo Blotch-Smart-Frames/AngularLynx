@@ -1188,6 +1188,29 @@
         }
       }
     },
+    "liveActivities": {
+      "type": "array",
+      "description": "The kinds of live activity the app starts with LynxLiveActivities, such as a timer or a delivery: Live Activities on iOS 16.2 and later, in an app extension the build adds, and Live Updates on Android 16, which are ordinary notifications before it. On Android they need permissions.notifications.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What the app's code starts it by, in LynxLiveActivities.start(kind, content), e.g. \"timer\". Letters, digits, hyphens and underscores, starting with a letter."
+          },
+          "swift": {
+            "type": "string",
+            "description": "A folder of Swift that draws it on iOS, relative to the project root, e.g. \"live-activities/delivery\". It has a <Kind>Activity widget, such as DeliveryActivity, and a <Kind>Values.swift when it shows values of the app's own. Without one, iOS shows a plain look with the app's icon. Android draws them all itself. iOS only."
+          },
+          "channel": {
+            "type": "string",
+            "description": "The id of the one of notifications.channels it's in, where the person can turn it off by itself. The first by default. Android only."
+          }
+        }
+      }
+    },
     "ios": {
       "type": "object",
       "additionalProperties": false,

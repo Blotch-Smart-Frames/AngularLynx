@@ -567,6 +567,23 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  it('asks for liveActivities until the list has one', () => {
+    const messages = (liveActivities?: readonly object[]) =>
+      deviceFeatureCheckMessages(
+        [usage('LynxLiveActivities')],
+        { liveActivities },
+        '/app',
+      );
+    const missing = [
+      expect.stringContaining(
+        'To fix it, add "liveActivities": [{ "kind": "timer" }] to',
+      ),
+    ];
+    expect(messages()).toEqual(missing);
+    expect(messages([])).toEqual(missing);
+    expect(messages([{ kind: 'timer' }])).toEqual([]);
+  });
+
   it('names pay for LynxPay, unless the app sets it', () => {
     const uses = [usage('LynxPay')];
     expect(deviceFeatureCheckMessages(uses, { pay: false }, '/app')).toEqual([

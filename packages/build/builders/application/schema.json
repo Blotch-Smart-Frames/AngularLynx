@@ -429,15 +429,66 @@
         },
         "appleMusic": {
           "type": "string",
-          "description": "Why the app reads the person's music, on iOS only, for LynxAppleMusic: what Apple's Music app is playing and what they played last. iOS shows it when the app asks (NSAppleMusicUsageDescription). Without it, the app has no module that reads it. Android declares nothing."
+          "description": "Why the app reads the person's music, on iOS only, for LynxAppleMusic: what Apple's Music app is playing and what they played last. iOS shows it when the app asks (NSAppleMusicUsageDescription). LynxNowPlaying works on iOS with it too. Without it or nowPlaying, the app has no module that reads it. Android declares nothing."
+        },
+        "nowPlaying": {
+          "type": "string",
+          "description": "Why the app reads what's playing with LynxNowPlaying. iOS shows it when the app asks (NSAppleMusicUsageDescription; appleMusic's reason, if both are set), and reads only Apple's Music app. Android reads every app that plays, through the app's notification access, which the person turns on in Settings, where they see this reason: it declares a notification listener, which gets no notifications. Without it, the Android app has no listener and no module that reads what's playing, also with appleMusic."
         },
         "appleHome": {
           "type": "string",
           "description": "Why the app reads the accessories in the person's Home app, on iOS only, for LynxAppleHome. iOS shows it when the app asks (NSHomeKitUsageDescription). It adds the HomeKit entitlement. Without it, the app has no module that reads them. Android declares nothing."
         },
         "health": {
-          "type": "string",
-          "description": "Why the app reads the person's Health data with LynxHealth: iOS shows it in the sheet that asks (NSHealthShareUsageDescription, and NSHealthUpdateUsageDescription, which App Store Connect can ask an app that only reads for). It also adds the HealthKit entitlement, so the team that signs the app needs that capability. iOS only: Android declares nothing."
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "type": "string",
+                  "description": "The reason, as the plain string gives it."
+                },
+                "data": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "steps",
+                      "distance",
+                      "flightsClimbed",
+                      "activeEnergy",
+                      "exerciseTime",
+                      "standTime",
+                      "water",
+                      "timeInDaylight",
+                      "heartRate",
+                      "restingHeartRate",
+                      "heartRateVariability",
+                      "weight",
+                      "sleep",
+                      "activityRings",
+                      "workouts"
+                    ]
+                  },
+                  "description": "What the app reads on Android, by the names LynxHealth takes. Each declares Health Connect's permission to read it, which Google Play asks a reason for, so name only what the app uses. Without it, the Android app has no health module and LynxHealth is unsupported there. Android has no activityRings, standTime or timeInDaylight, which declare nothing. iOS doesn't need it."
+                },
+                "history": {
+                  "type": "boolean",
+                  "description": "Whether the Android app asks to read data from more than 30 days before the person first allowed it to read any (READ_HEALTH_DATA_HISTORY), which Google Play asks a reason for. Defaults to false: a read that starts earlier is then refused. iOS reads it without asking."
+                },
+                "background": {
+                  "type": "boolean",
+                  "description": "Whether the Android app asks to read while it's in the background, such as in provideBackgroundRefresh() (READ_HEALTH_DATA_IN_BACKGROUND), which Google Play asks a reason for. Defaults to false. iOS reads there without asking, while the phone is unlocked."
+                }
+              },
+              "required": ["reason"],
+              "additionalProperties": false
+            }
+          ],
+          "description": "Why the app reads the person's health data with LynxHealth. iOS shows it in the sheet that asks (NSHealthShareUsageDescription, and NSHealthUpdateUsageDescription, which App Store Connect can ask an app that only reads for), and it adds the HealthKit entitlement, so the team that signs the app needs that capability. Android needs what the app reads too: { \"reason\": ..., \"data\": [\"steps\", \"sleep\"] }. It reads that from Health Connect, whose screen links to one of the app's with this reason (with any web address in it a link, such as your privacy policy's), and adds Health Connect's client library. Without it, neither app has any health code."
         },
         "localNetwork": {
           "type": "string",
@@ -533,6 +584,11 @@
       "type": "boolean",
       "default": false,
       "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
+    },
+    "walletPasses": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app offers passes for the phone's wallet, such as a ticket or a boarding pass, with LynxWalletPasses and <add-to-wallet-button>: Apple Wallet on iOS, and Google Wallet on Android. It needs no permission or entitlement. false leaves the native module and the button out of both apps, and Google's libraries out of the Android one."
     },
     "notifications": {
       "type": "object",
@@ -637,6 +693,96 @@
         }
       ]
     },
+    "map": {
+      "description": "Turns on <map-view>, a native map: Apple's (MapKit) on iOS, which needs nothing else, and Google's (the Maps SDK for Android) on Android, which needs an API key from a Google Cloud project with billing turned on. true for iOS alone, or an object with the key. Leave it out, or set false, to leave the map element out of both apps, and Google's library out of the Android one, unless pay brings it.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "androidApiKey": {
+              "type": "string",
+              "description": "The Google Maps API key. It's in the Android app, where anyone can read it, so restrict it in the Google Cloud console to the app's package name and signing certificate, and to the Maps SDK for Android."
+            },
+            "androidApiKeyEnv": {
+              "type": "string",
+              "description": "The environment variable that holds the Google Maps API key, in place of androidApiKey, to keep it out of the repository. It's in the Android app all the same, so restrict it."
+            }
+          }
+        }
+      ]
+    },
+    "pay": {
+      "description": "Turns on LynxPay and <pay-button>, which take payments for physical goods and services: Apple Pay on iOS, and Google Pay on Android. An object of who is paid and how each wallet encrypts the card for the payment provider that charges it. On iOS it adds the com.apple.developer.in-app-payments entitlement, which a free Personal Team can't sign. Leave it out, or set false, to leave the payment module, the button and Google Pay's library out of both apps. A configuration that sets it replaces the whole object.",
+      "oneOf": [
+        {
+          "type": "boolean",
+          "enum": [false]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "merchantName": {
+              "type": "string",
+              "description": "Who the person pays, as the payment sheet shows it. The app's name by default."
+            },
+            "country": {
+              "type": "string",
+              "description": "The two-letter code, in capitals, of the country the payment provider processes the payments in, such as GB. Required."
+            },
+            "networks": {
+              "type": "array",
+              "description": "The card networks the payment provider takes. amex, mastercard and visa by default.",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "amex",
+                  "discover",
+                  "interac",
+                  "jcb",
+                  "mastercard",
+                  "visa"
+                ]
+              }
+            },
+            "ios": {
+              "type": "object",
+              "description": "Apple Pay's settings. Required to build for iOS. Android builds don't read them.",
+              "additionalProperties": false,
+              "properties": {
+                "merchantId": {
+                  "type": "string",
+                  "description": "The merchant ID made in Apple's developer account, such as merchant.com.example.shop, which Apple encrypts each card for."
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "description": "Google Pay's settings. Required to build for Android. iOS builds don't read them.",
+              "additionalProperties": false,
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "enum": ["test", "production"],
+                  "description": "test shows Google's sheet and gives a token no provider can charge; production takes real cards, once Google has approved the app. Required, with no default, so an app is never released with the wrong one by mistake."
+                },
+                "tokenization": {
+                  "type": "object",
+                  "description": "How Google encrypts the card: the tokenization parameters on the payment provider's Google Pay page, such as { \"gateway\": \"example\", \"gatewayMerchantId\": \"1234\" }, or { \"publicKey\": \"...\" } to decrypt the cards on the app's own server.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "inAppPurchases": {
       "description": "Turns on LynxPurchases, which sells digital goods and subscriptions in the app: StoreKit 2 on iOS, and Google Play's Billing Library on Android. true, or an object naming a StoreKit configuration file to test purchases with on iOS. On Android it adds Play's Billing Library, which declares the BILLING permission. Leave it out, or set false, to leave the purchases module and the library out of both apps.",
       "oneOf": [
@@ -650,6 +796,78 @@
             "storeKitConfig": {
               "type": "string",
               "description": "A StoreKit configuration file (.storekit, which Xcode makes with File > New > File > StoreKit Configuration File), relative to the project root. The iOS project's scheme runs with it, so purchases are tested on its products, at its prices, without App Store Connect, when Xcode runs the app. App Store builds ignore it."
+            }
+          }
+        }
+      ]
+    },
+    "games": {
+      "description": "Turns on the phone's game service with LynxGames, for signing in, achievements and leaderboards: Game Center on iOS, and Play Games Services on Android. An object of the app's achievements and leaderboards, with android.projectId for Android builds. true signs in with Game Center on iOS alone. Leave it out, or set false, to leave the games module, iOS's entitlement and Google's games library out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What Google knows the game by. Required to build for Android; iOS builds don't read it.",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "description": "The number Play Console shows as the project ID on the game's Play Games Services configuration page, in quotes, since a number this long could lose its last digits."
+                }
+              }
+            },
+            "achievements": {
+              "type": "object",
+              "description": "The game's achievements, by the names its code uses in unlockAchievement() and setAchievementSteps().",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ios": {
+                    "type": "string",
+                    "description": "The achievement ID chosen in App Store Connect. Required to build for iOS."
+                  },
+                  "android": {
+                    "type": "string",
+                    "description": "The ID Play Console gave the achievement. Required to build for Android."
+                  },
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 10000,
+                    "description": "How many steps earn it, for one earned bit by bit, which has to be the number Play Console has for it. Leave it out for an achievement that's earned at once."
+                  }
+                }
+              }
+            },
+            "leaderboards": {
+              "type": "object",
+              "description": "The game's leaderboards, by the names its code uses in submitScore(), bestScore() and showLeaderboard().",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ios": {
+                    "type": "string",
+                    "description": "The leaderboard ID chosen in App Store Connect. Required to build for iOS."
+                  },
+                  "android": {
+                    "type": "string",
+                    "description": "The ID Play Console gave the leaderboard. Required to build for Android."
+                  },
+                  "score": {
+                    "type": "string",
+                    "enum": ["number", "time"],
+                    "description": "What the scores are: a whole number, the default, or a time in milliseconds."
+                  }
+                }
+              }
             }
           }
         }
@@ -725,6 +943,16 @@
       "type": "boolean",
       "default": false,
       "description": "Whether the app keeps values that follow the person to their other phones of the same platform, with LynxSyncedStorage: iCloud's key-value store on iOS, and on Android the app's own folder in the person's Google Drive, which they allow on Google's screen once the app calls requestPermission(). iOS needs ios.teamId, a team in the paid Apple Developer Program. Android needs a Google Cloud project with the Google Drive API and an Android OAuth client for the app. false leaves the native code, the entitlement and Google's library out of both apps."
+    },
+    "watchApp": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app talks to its own watch app with LynxWatchApp: WatchConnectivity on iOS, and on Android the Wear OS Data Layer, with Google's play-services-wearable library. You write the watch app in Swift or Kotlin. The person sees no prompt. false leaves the native code out of both apps."
+    },
+    "weather": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the iOS app reads the weather for LynxWeather with Apple's WeatherKit framework, on iOS 16 and later: its module, and the com.apple.developer.weatherkit entitlement. Turn WeatherKit on for the App ID first, under both App Services and Capabilities, in a team of the paid Apple Developer Program. false leaves both out. The Android app has no native code for it either way: it asks Apple's web API with the token provideWeatherToken() gives."
     },
     "deepLinkSchemes": {
       "type": "array",
@@ -918,6 +1146,44 @@
           "symbol": {
             "type": "string",
             "description": "The SF Symbol iOS draws beside it, e.g. \"arrow.clockwise\". iOS only."
+          }
+        }
+      }
+    },
+    "widgets": {
+      "type": "array",
+      "description": "The app's Home Screen widgets, which it fills with LynxWidgets: WidgetKit widgets on iOS, in an app extension the build adds, and app widgets on Android. Up to 10. On iOS the app and its extensions share an App Group, which a free Personal Team can't sign.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "sizes"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What the app's code knows the widget by, in LynxWidgets.show(id, view), e.g. \"walk\". Letters, digits, hyphens and underscores, starting with a letter. Keep it once the app is released: the phone keeps the widgets people have placed under it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The widget's name in the phone's list of widgets, e.g. \"Today's walk\", and on the widget until the app fills it."
+          },
+          "description": {
+            "type": "string",
+            "description": "What the phone's list of widgets says under the name, e.g. \"See how far you have walked today.\""
+          },
+          "sizes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["small", "medium", "large"]
+            },
+            "description": "The sizes the person can choose: small is a square, medium is as tall and twice as wide, and large is as wide as that and twice as tall. Android adds the widget at the first, and lets the person stretch it to the others."
+          },
+          "showWhenLocked": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the widget still shows what's in it while the phone is locked, where anyone holding the phone can read it. Changing it after a release can remove the widget from people's Home Screens on iOS."
           }
         }
       }

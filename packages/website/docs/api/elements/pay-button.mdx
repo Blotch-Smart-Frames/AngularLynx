@@ -1,0 +1,97 @@
+# `<pay-button>`
+
+The button that starts a payment with [`LynxPay`](/api/angular-lynx/accounts/pay), drawn by the phone: Apple Pay's button on iOS, and Google Pay's on Android.
+
+Both companies require their own logo, words and colors, and check them. So use this rather than drawing one.
+
+- **Its words are in the phone's language,** for a screen reader too, so it needs no `aria-label`.
+- **Lynx has no such element.** This one is AngularLynx's.
+
+## Usage
+
+```typescript title="src/app/checkout.ts"
+import { Component, inject, resource } from '@angular/core';
+import { LYNX_ELEMENTS, LynxPay } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-checkout',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (availability.value() !== 'unsupported') {
+      <pay-button
+        type="buy"
+        button-style="black"
+        class="h-12 w-full"
+        (bindtap)="buy()"
+      />
+    }
+  `,
+})
+export class Checkout {
+  readonly #pay = inject(LynxPay);
+
+  readonly availability = resource({
+    defaultValue: 'unsupported',
+    loader: () => this.#pay.availability(),
+  });
+
+  async buy() {
+    // Call this.#pay.pay() here.
+  }
+}
+```
+
+Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements/)).
+
+**Give it a size, with classes or an inline style.** It has none of its own. Make it 48 tall and as wide as your other buttons: at least 100 for the logo alone, and 152 with words, which is enough for both companies. Leave 8 clear on every side.
+
+**Show it while `availability()` is `setupNeeded` too.** A person with no card yet can add one from it.
+
+## Attributes
+
+| Attribute       | Type                                                                             | Default        | Description                                                                                                                      |
+| --------------- | -------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `type`          | `'plain' \| 'buy' \| 'book' \| 'checkout' \| 'donate' \| 'order' \| 'subscribe'` | `'plain'`      | The words beside the logo, such as "Buy with". `plain` is the logo alone                                                         |
+| `button-style`  | `'black' \| 'white'`                                                             | `'black'`      | Black for a light background, or white for a dark one                                                                            |
+| `corner-radius` | `number \| string`                                                               | The platform's | The corners' radius, in points on iOS and dp on Android. Google's are round ends by default, so set it for the same look on both |
+
+If the app follows the phone's [light or dark appearance](/api/angular-lynx/device/theme), switch `button-style` with it.
+
+Both companies let only approved non-profits use `donate`.
+
+## Events
+
+`bindtap`, as on any element, once for each press: a touch, a press from a screen reader, or Enter on a keyboard connected to an Android phone. Call [`LynxPay.pay()`](/api/angular-lynx/accounts/pay#payrequest-charge) from it.
+
+`user-interaction-enabled="false"`, on the button or an element around it, turns it off: no press sends a tap. It looks the same, and should: [Apple asks](https://developer.apple.com/design/human-interface-guidelines/apple-pay) apps not to hide the button or make it look unavailable, and [Google](https://developers.google.com/pay/api/android/guides/brand-guidelines) not to change its colors. So leave it on while something's missing, such as a size, and say what's missing after the press.
+
+It needn't be off during a payment: until one ends, `pay()` rejects a second with [`busy`](/api/angular-lynx/accounts/pay#payerror).
+
+## Methods
+
+None.
+
+## Children
+
+None. The phone draws what's in it.
+
+## Platform support
+
+| Where                                                                | What draws it                                                                                                                                 |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS apps with [`pay`](/api/angular-lynx/accounts/pay#turn-it-on)     | Apple Pay's own `PKPaymentButton`                                                                                                             |
+| Android apps with [`pay`](/api/angular-lynx/accounts/pay#turn-it-on) | Google Pay's own `PayButton`                                                                                                                  |
+| The web preview, Lynx Explorer, and apps without `pay`               | Nothing: an empty `<view>`. There's no payment to start, and [`availability()`](/api/angular-lynx/accounts/pay#availability) is `unsupported` |
+
+On Android, the phone's [Google Play services](/guide/glossary#google-play-services) draw the button. Where they're too old for it (before version 23.21), or can't load it, Google's logo is there alone, without the words of `type`. It starts the same payment.
+
+A CSS rule that names the tag (`pay-button { … }`) doesn't match the empty `<view>`, so size it with a class.
+
+## Testing
+
+In the [testing library](/api/testing-library/), `document.querySelector('pay-button')` finds it, with its attributes, and `fireEvent.tap()` taps it. It has no text to find: the phone draws it. After [`setPayAvailability('unsupported')`](/api/testing-library/fakes/accounts#setpayavailability) it's an empty view.
+
+## Related
+
+- [`LynxPay`](/api/angular-lynx/accounts/pay): the payment the button starts
+- Apple's [Apple Pay guidelines](https://developer.apple.com/design/human-interface-guidelines/apple-pay) and Google's [brand guidelines](https://developers.google.com/pay/api/android/guides/brand-guidelines)

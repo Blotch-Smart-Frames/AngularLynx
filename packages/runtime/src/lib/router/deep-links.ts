@@ -16,6 +16,23 @@ import {
 import { LynxLinking, routeOfLink } from '../linking';
 import { LynxLocationStrategy, startHistoryAt } from './lynx-location-strategy';
 
+/**
+ * The global prop holding the route of the widget that started the app
+ * (LynxWidgets). The shells send it with the others before the bundle runs.
+ * It isn't a link: the app declared no address for it, so neither LynxLinking
+ * nor {@link provideDeepLinkRoute} hears of it.
+ */
+const INITIAL_ROUTE_PROP = 'initialRoute';
+
+const initialRoute = (): string | null => {
+  const props =
+    typeof lynx !== 'undefined'
+      ? (lynx.__globalProps as Record<string, unknown> | undefined)
+      : undefined;
+  const route = props?.[INITIAL_ROUTE_PROP];
+  return typeof route === 'string' && route !== '' ? route : null;
+};
+
 /** A link that opened the app, as a {@link DeepLinkRoute} is handed it. */
 export type DeepLink = {
   /** The whole URL, such as `myapp://orders/42?tab=items`. */
@@ -91,14 +108,17 @@ const routeFor = (
 };
 
 /**
- * Takes the app back to `/` if the router can't go to the route the link
- * that started it leads to, such as a path no route matches. The router's
+ * Takes the app back to `/` if the router can't go to the route the link or
+ * widget that started it leads to, such as a path no route matches. The router's
  * first screen would otherwise be blank: `provideRouter()` makes a failed
  * navigation resolve rather than throw, and there's no screen before it to
  * stay on. A later navigation that ends first, such as one a guard redirects
  * to or a link that arrives meanwhile, settles it.
  */
-const fallBackUnlessRouted = (router: Router, url: string): void => {
+const fallBackUnlessRouted = (
+  router: Router,
+  opener: { readonly name: string; readonly fix: string },
+): void => {
   let first: number | undefined;
   const subscription = router.events.subscribe((event) => {
     if (event instanceof NavigationStart) {
@@ -110,11 +130,30 @@ const fallBackUnlessRouted = (router: Router, url: string): void => {
       // In production too: a link that leads nowhere comes from outside the
       // app, such as an old email, and the log is the only trace of it.
       console.warn(
-        `[angular-lynx] The app was opened with ${url}, but the router couldn't go to its route ${event.url}, so the app started at / instead. Add a route for it, or send it elsewhere with provideDeepLinkRoute().`,
+        `[angular-lynx] The app was opened with ${opener.name}, but the router couldn't go to its route ${event.url}, so the app started at / instead. ${opener.fix}`,
       );
       void router.navigateByUrl('/', { replaceUrl: true });
     }
   });
+};
+
+/**
+ * Makes the route the history's first entry, so the router's initial
+ * navigation goes straight to it, unless the app has a LocationStrategy or a
+ * history of its own.
+ */
+const startAt = (
+  route: string,
+  opener: { readonly name: string; readonly fix: string },
+): void => {
+  if (route === '/') return;
+  const strategy = inject(LocationStrategy);
+  if (
+    strategy instanceof LynxLocationStrategy &&
+    startHistoryAt(strategy, route)
+  ) {
+    fallBackUnlessRouted(inject(Router), opener);
+  }
 };
 
 /**
@@ -128,21 +167,28 @@ const fallBackUnlessRouted = (router: Router, url: string): void => {
  *   address in a browser starts there.
  * - A link that arrives while the app is open navigates there, on top of
  *   what's on screen, as `routerLink` does.
+ *
+ * A tap on a widget with a `route` starts the app there in the same way. One
+ * while the app is open comes as a shortcut's route does (LynxShortcuts).
  */
 export const startDeepLinks = (): void => {
   const injector = inject(Injector);
   const linking = inject(LynxLinking);
 
+  const widgetRoute = initialRoute();
   const initialURL = linking.getInitialURL();
-  const initial =
-    initialURL === null ? null : routeFor(injector, initialURL, true);
-  if (initialURL !== null && initial !== null && initial !== '/') {
-    const strategy = inject(LocationStrategy);
-    if (
-      strategy instanceof LynxLocationStrategy &&
-      startHistoryAt(strategy, initial)
-    ) {
-      fallBackUnlessRouted(inject(Router), initialURL);
+  if (widgetRoute !== null) {
+    startAt(widgetRoute, {
+      name: 'a widget',
+      fix: 'Add a route for it, or give the widget another.',
+    });
+  } else if (initialURL !== null) {
+    const route = routeFor(injector, initialURL, true);
+    if (route !== null) {
+      startAt(route, {
+        name: initialURL,
+        fix: 'Add a route for it, or send it elsewhere with provideDeepLinkRoute().',
+      });
     }
   }
 

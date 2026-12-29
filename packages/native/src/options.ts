@@ -1,4 +1,8 @@
-import { PERMISSION_MAP } from './permissions.ts';
+import {
+  HEALTH_CONNECT_PERMISSIONS,
+  type HealthData,
+  PERMISSION_MAP,
+} from './permissions.ts';
 
 /**
  * The app identity and native settings a project declares in angular.json, as
@@ -88,6 +92,15 @@ export type NativeAppOptions = {
    */
   readonly calendar?: boolean;
   /**
+   * Whether the app offers passes for the phone's wallet with the runtime's
+   * `LynxWalletPasses` and `<add-to-wallet-button>`: Apple Wallet's through
+   * PassKit on iOS, and Google Wallet's through Google Play services on
+   * Android. Off by default, which leaves the native module and button out
+   * of both apps, and Google's libraries out of the Android one. Neither
+   * platform needs a permission or an entitlement for it.
+   */
+  readonly walletPasses?: boolean;
+  /**
    * How the app's notifications look and are sorted (see
    * {@link NotificationsOptions}), for an app that posts them with the
    * runtime's `LynxNotifications`, which `permissions.notifications` turns
@@ -130,6 +143,17 @@ export type NativeAppOptions = {
    */
   readonly googleSignIn?: GoogleSignInOptions | false;
   /**
+   * Whether the app shows maps with the runtime's `<map-view>`: Apple's
+   * (MapKit) on iOS, which needs nothing else, and Google's (the Maps SDK for
+   * Android) on Android, which needs an API key: `true` for iOS alone, or an
+   * object that has the key or names it (see {@link MapOptions}).
+   *
+   * Off by default, which leaves the map element out of both apps, and
+   * Google's Maps library and the key out of the Android one. Google Pay's
+   * library asks for the Maps library too, so an app with `pay` has it still.
+   */
+  readonly map?: boolean | MapOptions;
+  /**
    * Whether the app sells digital goods and subscriptions with the
    * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
    * Library on Android. `true`, or an object (see
@@ -142,6 +166,29 @@ export type NativeAppOptions = {
    * Play.
    */
   readonly inAppPurchases?: boolean | InAppPurchasesOptions;
+  /**
+   * Turns on paying for physical goods and services with the runtime's
+   * `LynxPay` and `<pay-button>`: Apple Pay on iOS, and Google Pay on
+   * Android. Says who is paid, and how each wallet encrypts the card for
+   * the provider that charges it (see {@link PayOptions}).
+   *
+   * Off by default, which leaves the native module and button out of both
+   * apps, the `com.apple.developer.in-app-payments` entitlement out of the
+   * iOS one, and Google Pay's library out of the Android one.
+   */
+  readonly pay?: PayOptions | false;
+  /**
+   * Turns on the phone's game service with the runtime's `LynxGames`: Game
+   * Center on iOS, and Play Games Services on Android. An object of the app's
+   * achievements and leaderboards, and what Android needs to know the game by
+   * (see {@link GamesOptions}). `true` is enough to sign in on iOS alone.
+   *
+   * Off by default, which leaves the games module out of both apps, the
+   * `com.apple.developer.game-center` entitlement out of the iOS one (a free
+   * Personal Team can't sign it), and Google's games library out of the
+   * Android one, which would sign the person in as the app starts.
+   */
+  readonly games?: boolean | GamesOptions;
   /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
@@ -231,6 +278,27 @@ export type NativeAppOptions = {
    * by default, which leaves the native code out of both apps.
    */
   readonly syncedStorage?: boolean;
+  /**
+   * Whether the app talks to its own watch app with the runtime's
+   * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
+   * Data Layer on Android, with Google's library, which asks for no
+   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
+   * by default, which leaves the native code out of both apps.
+   *
+   * Not `watch`, which is the builder's own option for building again as
+   * files change.
+   */
+  readonly watchApp?: boolean;
+  /**
+   * Whether the iOS app reads the weather with Apple's WeatherKit framework,
+   * for the runtime's `LynxWeather`: its module, and the
+   * `com.apple.developer.weatherkit` entitlement, for which WeatherKit has to
+   * be turned on for the App ID, in a paid Apple Developer account. Off by
+   * default, which leaves both out. The Android app has no native code for it
+   * either way: it asks Apple's web API, with the token the app gives
+   * `provideWeatherToken()`.
+   */
+  readonly weather?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -279,6 +347,17 @@ export type NativeAppOptions = {
    * The app hears each one through the runtime's `LynxShortcuts`.
    */
   readonly shortcuts?: readonly AppShortcut[];
+  /**
+   * The app's Home Screen widgets (see {@link WidgetOptions}), which it fills
+   * with the runtime's `LynxWidgets`: WidgetKit widgets on iOS, in an app
+   * extension the build adds, and app widgets on Android. Neither phone runs
+   * the app's code in a widget, so a widget shows what the app last gave it.
+   *
+   * Without any, neither app has the extension, the receivers or the module.
+   * On iOS the app and its extensions share an App Group, which a free
+   * Personal Team can't sign.
+   */
+  readonly widgets?: readonly WidgetOptions[];
   /**
    * A 1024×1024 PNG without transparency, relative to the project root. iOS
    * uses it as it is. Android gets it resized for each screen density, round
@@ -509,6 +588,58 @@ export type ResolvedShortcut = {
   readonly symbol?: string;
 };
 
+/**
+ * How large a widget is: `small` is a square, `medium` as tall and twice as
+ * wide, and `large` as wide as that and twice as tall. On Android, 2 × 2,
+ * 4 × 2 and 4 × 4 cells of the Home Screen, which are taller than wide.
+ */
+export type WidgetSize = 'small' | 'medium' | 'large';
+
+/** The sizes, from the smallest. */
+export const WIDGET_SIZES: readonly WidgetSize[] = ['small', 'medium', 'large'];
+
+/** One of the app's Home Screen widgets. */
+export type WidgetOptions = {
+  /**
+   * What the app's code knows the widget by: `LynxWidgets.show(id, …)`.
+   * Letters, digits, hyphens and underscores, starting with a letter. Keep it
+   * once the app is released: the phone keeps the widgets people have placed
+   * under it.
+   */
+  readonly id: string;
+  /**
+   * The widget's name in the phone's list of widgets, such as "Today's walk",
+   * and on the widget until the app fills it.
+   */
+  readonly name: string;
+  /** What the phone's list of widgets says under the name. */
+  readonly description?: string;
+  /**
+   * The sizes the person can choose. iOS lists each, and Android adds the
+   * widget at the first and lets the person stretch it to the others.
+   */
+  readonly sizes: readonly WidgetSize[];
+  /**
+   * Whether the widget still shows what's in it while the phone is locked.
+   * Off by default, since anyone holding the phone could read it.
+   *
+   * iOS hides a whole app extension or nothing, so the widgets with it and
+   * those without are in an extension each. Changing it after a release
+   * moves the widget to the other one, which can remove it from people's
+   * Home Screens.
+   */
+  readonly showWhenLocked?: boolean;
+};
+
+/** A {@link WidgetOptions}, checked, with its default. */
+export type ResolvedWidget = {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly sizes: readonly WidgetSize[];
+  readonly showWhenLocked: boolean;
+};
+
 /** Where a shortcut's phrase names the app. */
 export const APP_NAME_PLACEHOLDER = '{appName}';
 
@@ -524,6 +655,7 @@ export type Permission =
   | 'calendarWriteOnly'
   | 'reminders'
   | 'appleMusic'
+  | 'nowPlaying'
   | 'health'
   | 'appleHome'
   | 'notifications'
@@ -547,6 +679,37 @@ export type Permission =
 export type PermissionOption =
   | string
   | { readonly reason: string; readonly required?: boolean };
+
+/**
+ * `permissions.health` with what the app reads, which Android needs: Health
+ * Connect has a permission for each kind of data, the app declares each one
+ * in its manifest, and Google Play has it justify each one it declares. So
+ * the app names them, rather than getting them all. iOS has one entitlement
+ * for all of them, and its reason alone.
+ */
+export type HealthOptions = {
+  /** Why the app reads the data: iOS's sheet shows it, and Android's screen. */
+  readonly reason: string;
+  /**
+   * What the app reads on Android, by the names `LynxHealth` takes. Without
+   * it, the Android app has no health module, and `LynxHealth` is
+   * `unsupported` there. Android has no `activityRings`, `standTime` or
+   * `timeInDaylight`, so those declare nothing. iOS doesn't need it.
+   */
+  readonly data?: readonly HealthData[];
+  /**
+   * Whether the Android app asks to read data from more than 30 days before
+   * the person first allowed it to read any. Off by default, and a read that
+   * starts earlier is then refused. iOS reads it without asking.
+   */
+  readonly history?: boolean;
+  /**
+   * Whether the Android app asks to read while it's in the background, as
+   * `provideBackgroundRefresh()` does. Off by default. iOS reads there
+   * without asking, while the phone is unlocked.
+   */
+  readonly background?: boolean;
+};
 
 /**
  * `permissions.photos` with more than its reason. The reason alone gives the
@@ -580,17 +743,22 @@ export type RemindersOptions = {
 /**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
  * {@link PermissionOption}), `photos` with whether Android reads them too
- * (see {@link PhotosOptions}), `reminders` with where Android reads them from
- * (see {@link RemindersOptions}), and `preciseLocation`'s reasons for asking
- * iOS for the precise location once (`LynxGeolocation.requestPermission({
+ * (see {@link PhotosOptions}), `health` with what the app reads (see
+ * {@link HealthOptions}), `reminders` with where Android reads them from (see
+ * {@link RemindersOptions}), and `preciseLocation`'s reasons for asking iOS
+ * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Exclude<Permission, 'photos' | 'reminders'>, PermissionOption>
+  Record<
+    Exclude<Permission, 'photos' | 'health' | 'reminders'>,
+    PermissionOption
+  >
 > & {
   readonly photos?: string | PhotosOptions;
+  readonly health?: string | HealthOptions;
   readonly reminders?: string | RemindersOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
@@ -778,6 +946,21 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
   'production',
 ];
 
+/**
+ * angular.json's `map`: where the Android app's Google Maps API key is. One of
+ * the two, and only an Android build reads it.
+ *
+ * Google wants a billing account on the key's project (its usage and billing
+ * page says what it charges for), and the key is in the `.apk`, where anyone
+ * can read it. Restrict it to the app (its package name and signing
+ * certificate) and to the Maps SDK for Android, or others can spend with it.
+ */
+export type MapOptions = {
+  readonly androidApiKey?: string;
+  /** The environment variable that has it, to keep it out of the repository. */
+  readonly androidApiKeyEnv?: string;
+};
+
 /** angular.json's `googleSignIn`: the Google Cloud OAuth clients. */
 export type GoogleSignInOptions = {
   /**
@@ -818,6 +1001,162 @@ export type InAppPurchasesOptions = {
 /** {@link InAppPurchasesOptions}, checked. */
 export type ResolvedInAppPurchases = {
   readonly storeKitConfig?: string;
+};
+
+/**
+ * The card networks both Apple Pay and Google Pay take, by the names
+ * angular.json and `LynxPay` use.
+ */
+export const PAY_NETWORKS = [
+  'amex',
+  'discover',
+  'interac',
+  'jcb',
+  'mastercard',
+  'visa',
+] as const;
+
+/** One of {@link PAY_NETWORKS}. */
+export type PayNetwork = (typeof PAY_NETWORKS)[number];
+
+/** The networks an app takes unless it says: the ones every provider does. */
+const DEFAULT_PAY_NETWORKS: readonly PayNetwork[] = [
+  'amex',
+  'mastercard',
+  'visa',
+];
+
+/** Google Pay's two environments: fake cards, or real ones. */
+export type PayEnvironment = 'test' | 'production';
+
+const PAY_ENVIRONMENTS: readonly PayEnvironment[] = ['test', 'production'];
+
+/**
+ * angular.json's `pay`. It's here rather than in the call because iOS signs
+ * the merchant ID into the app, and because the payment sheet, the button
+ * and the check for a card must all be given the same settings.
+ */
+export type PayOptions = {
+  /**
+   * Who the person pays, as both sheets show it. The app's name unless set.
+   */
+  readonly merchantName?: string;
+  /**
+   * The two-letter code (ISO 3166-1) of the country the payment is
+   * processed in, such as `GB`: where the business's account with its
+   * payment provider is, not where the person is.
+   */
+  readonly country?: string;
+  /**
+   * The card networks the app's payment provider takes. `amex`,
+   * `mastercard` and `visa` unless set.
+   */
+  readonly networks?: readonly PayNetwork[];
+  /** Apple Pay's settings. Only iOS builds need them. */
+  readonly ios?: {
+    /**
+     * The merchant ID made in Apple's developer account, such as
+     * `merchant.com.example.shop`. The entitlement names it, which a free
+     * Personal Team can't sign.
+     */
+    readonly merchantId?: string;
+  };
+  /** Google Pay's settings. Only Android builds need them. */
+  readonly android?: {
+    /**
+     * `test` shows the real sheet and gives a token no provider can charge,
+     * and `production` takes real cards, once Google has approved the app.
+     * There's no default: an app released with the wrong one would take no
+     * money, or real money.
+     */
+    readonly environment?: PayEnvironment;
+    /**
+     * How Google encrypts the card, as Google Pay's
+     * `tokenizationSpecification.parameters`, copied from the payment
+     * provider's Google Pay page: `gateway` and what it needs beside it
+     * (usually `gatewayMerchantId`), or `publicKey` for a business that
+     * decrypts cards itself.
+     */
+    readonly tokenization?: Readonly<Record<string, string>>;
+  };
+};
+
+/** {@link PayOptions}, checked. */
+export type ResolvedPay = {
+  readonly merchantName: string;
+  readonly country: string;
+  readonly networks: readonly PayNetwork[];
+  /** Checked for being there when the iOS project is generated. */
+  readonly ios?: { readonly merchantId: string };
+  /** Checked for being there when the Android project is generated. */
+  readonly android?: {
+    readonly environment: PayEnvironment;
+    readonly tokenization: Readonly<Record<string, string>>;
+  };
+};
+
+/**
+ * angular.json's `games` as an object. The keys of `achievements` and
+ * `leaderboards` are the app's own names for them, which `LynxGames` takes,
+ * so the app's code has neither store's IDs in it.
+ */
+export type GamesOptions = {
+  readonly android?: {
+    /**
+     * The number Play Console shows as the project ID on the game's Play
+     * Games Services configuration page. Only Android builds need it. A
+     * string, since a number this long could lose its last digits.
+     */
+    readonly projectId?: string;
+  };
+  readonly achievements?: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards?: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** An achievement's IDs, of which a build needs its own platform's. */
+export type GameAchievementOptions = {
+  /** The achievement ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the achievement. */
+  readonly android?: string;
+  /**
+   * How many steps earn it, for one earned bit by bit: from 2 to 10,000, and
+   * the same number as Play Console has for it. Leave it out for one that's
+   * earned at once.
+   */
+  readonly steps?: number;
+};
+
+/** A leaderboard's IDs, of which a build needs its own platform's. */
+export type GameLeaderboardOptions = {
+  /** The leaderboard ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the leaderboard. */
+  readonly android?: string;
+  /**
+   * What the scores are: a `number`, by default, or a `time` in
+   * milliseconds, which the shells send as each store wants it.
+   */
+  readonly score?: GameScoreKind;
+};
+
+export type GameScoreKind = 'number' | 'time';
+
+/** {@link GamesOptions}, checked, with every part there. */
+export type ResolvedGames = {
+  readonly projectId?: string;
+  readonly achievements: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** The `games` one platform's app has in it: that store's IDs alone. */
+export type PlatformGames = {
+  readonly achievements: Readonly<
+    Record<string, { readonly id: string; readonly steps?: number }>
+  >;
+  readonly leaderboards: Readonly<
+    Record<string, { readonly id: string; readonly score: GameScoreKind }>
+  >;
 };
 
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
@@ -918,6 +1257,11 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * The Health Connect permissions `permissions.health` declares on Android.
+   * None leaves Android's health module out.
+   */
+  readonly healthConnectPermissions: readonly string[];
+  /**
    * Whether the Android app reads the phone's photos too
    * (`permissions.photos.android`).
    */
@@ -939,6 +1283,7 @@ export type ResolvedApp = {
   readonly webSocketCookies: boolean;
   readonly storeReview: boolean;
   readonly calendar: boolean;
+  readonly walletPasses: boolean;
   /**
    * {@link NativeAppOptions.notifications}, or undefined in an app without
    * `permissions.notifications`, which has no notifications module.
@@ -956,10 +1301,26 @@ export type ResolvedApp = {
    */
   readonly googleSignIn: ResolvedGoogleSignIn | undefined;
   /**
+   * {@link NativeAppOptions.map}, or undefined when it's off, which leaves the
+   * map element out of both apps.
+   */
+  readonly map: MapOptions | undefined;
+  /**
    * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
    * which leaves the purchases module out of both apps.
    */
   readonly inAppPurchases: ResolvedInAppPurchases | undefined;
+  /**
+   * {@link NativeAppOptions.pay}, or undefined when it's off, which leaves
+   * the payment module and button out of both apps.
+   */
+  readonly pay: ResolvedPay | undefined;
+  /**
+   * {@link NativeAppOptions.games}, or undefined when it's off, which leaves
+   * the games module out of both apps. {@link iosGames} and
+   * {@link androidGames} check it has what each needs.
+   */
+  readonly games: ResolvedGames | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -969,6 +1330,8 @@ export type ResolvedApp = {
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
   readonly syncedStorage: boolean;
+  readonly watchApp: boolean;
+  readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -982,6 +1345,7 @@ export type ResolvedApp = {
   /** {@link NativeAppOptions.trackingDomains} in lowercase, each once. */
   readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
+  readonly widgets: readonly ResolvedWidget[];
   readonly icon?: string;
   /**
    * Each platform's splash: the shared `splash` with the platform's own
@@ -1016,6 +1380,11 @@ const APP_ID = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/;
 /** Up to three period-separated integers, as App Store Connect requires. */
 const VERSION = /^\d+(\.\d+){0,2}$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+/**
+ * The scheme a tap on an iOS widget has (`WidgetLink` in the shell's
+ * WidgetContent.swift). It's the widget's own, so Info.plist never lists it.
+ */
+export const WIDGET_SCHEME = 'angularlynx-widget';
 /**
  * A host name of two labels or more, optionally after `*.` for its
  * subdomains, as both the `applinks:` entitlement and an intent filter's
@@ -1061,6 +1430,8 @@ const SF_SYMBOL = /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*$/;
  * about four, the first ones listed.
  */
 const MAX_SHORTCUTS = 10;
+/** The most widgets SwiftUI's WidgetBundle takes in one list. */
+const MAX_WIDGETS = 10;
 /**
  * Whether the text has a line break or another control character, which
  * neither a Swift string literal nor an Android string resource takes as it
@@ -1084,6 +1455,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendarWriteOnly',
   'reminders',
   'appleMusic',
+  'nowPlaying',
   'health',
   'appleHome',
   'notifications',
@@ -1155,15 +1527,23 @@ export const resolveAppOptions = (
 
   const {
     preciseLocation: rawPreciseLocation,
+    health: rawHealth,
     reminders: rawReminders,
     ...otherPermissions
   } = options.permissions ?? {};
   // Read from the options as given: compact() drops an empty object, so a
-  // `googleTasks` of `{}` would read as left out rather than be rejected.
+  // `data` or a `googleTasks` of `{}` would read as left out rather than be
+  // rejected.
+  const healthConnectPermissions = resolveHealthConnect(
+    rawOptions.permissions?.health,
+  );
   const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
-  // Its reason is checked with the others'.
+  // Their reasons are checked with the others'.
   const rawPermissions: Record<string, PermissionOption | undefined> = {
     ...otherPermissions,
+    ...(rawHealth !== undefined && {
+      health: isObject(rawHealth) ? rawHealth.reason : rawHealth,
+    }),
     ...(rawReminders !== undefined && {
       reminders: isObject(rawReminders) ? rawReminders.reason : rawReminders,
     }),
@@ -1254,6 +1634,12 @@ export const resolveAppOptions = (
     rawOptions.calendar,
     'to add events to the calendar with LynxCalendar',
   );
+  // As for calendar.
+  const walletPasses = resolveSwitch(
+    'walletPasses',
+    rawOptions.walletPasses,
+    "to offer passes for the phone's wallet with LynxWalletPasses",
+  );
 
   // An entitlement too, so a string such as "false" would also make a
   // Personal Team's signing fail.
@@ -1267,9 +1653,19 @@ export const resolveAppOptions = (
   // would then read as off rather than be rejected for its missing client.
   const googleSignIn = resolveGoogleSignIn(rawOptions.googleSignIn);
 
+  // As for inAppPurchases, below.
+  const map = resolveMap(rawOptions.map);
+
   // Read from the options as given, as pushNotifications: compact() drops
   // an empty object, which turns purchases on.
   const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
+
+  // As googleSignIn: an empty object is a mistake to report, not off.
+  const pay = resolvePay(rawOptions.pay, name);
+
+  // Read from the options as given, for the same reason: `{}`, or an empty
+  // `achievements`, would read as left out.
+  const games = resolveGames(rawOptions.games);
 
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
@@ -1324,6 +1720,17 @@ export const resolveAppOptions = (
     'syncedStorage',
     rawOptions.syncedStorage,
     'to keep values that follow the person to their other phones with LynxSyncedStorage',
+  );
+  const watchApp = resolveSwitch(
+    'watchApp',
+    rawOptions.watchApp,
+    "to talk to the app's own watch app with LynxWatchApp",
+  );
+  // An entitlement too, as signInWithApple is.
+  const weather = resolveSwitch(
+    'weather',
+    rawOptions.weather,
+    "to read the weather with LynxWeather, through Apple's WeatherKit on iOS",
   );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
@@ -1460,6 +1867,18 @@ export const resolveAppOptions = (
 
   const textScaling = resolveTextScaling(options.textScaling);
   const shortcuts = resolveShortcuts(options.shortcuts ?? []);
+  // Read from the options as given: compact() drops an empty object, so a
+  // `widgets` or a `showWhenLocked` of `{}` would read as left out.
+  const widgets = resolveWidgets(rawOptions.widgets);
+  // The scheme of a widget's tap stays the widget's own.
+  const widgetScheme = deepLinkSchemes.find(
+    (scheme) => scheme.toLowerCase() === WIDGET_SCHEME,
+  );
+  if (widgets.length > 0 && widgetScheme !== undefined) {
+    throw new NativeConfigError(
+      `deepLinkSchemes can't have "${widgetScheme}" in an app with widgets: iOS opens the app with it when the person taps one, and only a widget may use it. Choose another scheme.`,
+    );
+  }
 
   const android = options.android ?? {};
   if (android.adaptiveIcon) {
@@ -1546,6 +1965,7 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    healthConnectPermissions,
     photosOnAndroid,
     googleTasks,
     preciseLocation,
@@ -1554,11 +1974,15 @@ export const resolveAppOptions = (
     webSocketCookies,
     storeReview,
     calendar,
+    walletPasses,
     notifications,
     pushNotifications,
     signInWithApple,
     googleSignIn,
+    map,
     inAppPurchases,
+    pay,
+    games,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -1567,12 +1991,15 @@ export const resolveAppOptions = (
     backgroundRecording,
     backgroundRefresh,
     syncedStorage,
+    watchApp,
+    weather,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,
     canOpenURLSchemes,
     trackingDomains,
     shortcuts,
+    widgets,
     icon: options.icon,
     splash: resolvePlatformSplashes(
       options.splash ?? {},
@@ -1887,6 +2314,68 @@ const resolvePushNotifications = (
 const isObject = <T>(value: T): value is Extract<T, object> =>
   typeof value === 'object' && value !== null;
 
+const HEALTH_OPTIONS = ['reason', 'data', 'history', 'background'];
+
+const HEALTH_DATA = Object.keys(HEALTH_CONNECT_PERMISSIONS);
+
+/**
+ * The Health Connect permissions the app declares for `permissions.health`:
+ * one for each kind of data it names, and one each for `history` and
+ * `background`. None for the reason alone, or when Android has none of the
+ * data.
+ */
+const resolveHealthConnect = (value: unknown): readonly string[] => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return [];
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !HEALTH_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health option "${key}". Supported: ${HEALTH_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  const { data, history, background } = value as Readonly<
+    Record<string, unknown>
+  >;
+  const extras = [
+    resolveSwitch(
+      'permissions.health.history',
+      history,
+      'to read data from more than 30 days before the person allowed it on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_HISTORY',
+    resolveSwitch(
+      'permissions.health.background',
+      background,
+      'to read in the background on Android',
+    ) && 'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+  ].filter((permission) => permission !== false);
+  if (data === undefined) {
+    if (extras.length > 0) {
+      throw new NativeConfigError(
+        'permissions.health.history and permissions.health.background need permissions.health.data too: they widen what the app reads on Android, which that names, e.g. "data": ["steps", "sleep"].',
+      );
+    }
+    return [];
+  }
+  if (!Array.isArray(data) || data.length === 0) {
+    throw new NativeConfigError(
+      'permissions.health.data must list what the app reads on Android, e.g. ["steps", "sleep"].',
+    );
+  }
+  const permissions = (data as unknown[]).map((name) => {
+    if (!HEALTH_DATA.includes(name as string)) {
+      throw new NativeConfigError(
+        `Unknown permissions.health.data ${JSON.stringify(name)}. Supported: ${HEALTH_DATA.join(', ')}.`,
+      );
+    }
+    return HEALTH_CONNECT_PERMISSIONS[name as HealthData];
+  });
+  // `exerciseTime` and `workouts` are both the exercise sessions'.
+  const reads = [...new Set(permissions)].filter((name) => name !== undefined);
+  return reads.length > 0 ? [...reads, ...extras] : [];
+};
+
 const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
 
 /**
@@ -2021,6 +2510,91 @@ const resolveGoogleSignIn = (
 export const reversedGoogleClientId = (clientId: string): string =>
   clientId.split('.').reverse().join('.');
 
+const MAP_EXAMPLE = '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }';
+
+/**
+ * What an API key can be made of. Google doesn't promise a form for its keys,
+ * so this only catches what isn't one: a space or a line break copied with it,
+ * a `$VARIABLE` nothing fills in, or an empty string.
+ */
+const API_KEY = /^[\w.-]+$/;
+
+/**
+ * Checks `map`: off for `false` or nothing, on for `true` or an object.
+ * Whether there's a key is checked when the Android app is built
+ * ({@link withMapKey}), so an app built for iOS alone needs none.
+ */
+const resolveMap = (value: unknown): MapOptions | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `map ${JSON.stringify(value)} is not valid. Use true, false, or an object with the Google Maps key Android needs, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  const settings = value as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'androidApiKey' && key !== 'androidApiKeyEnv') {
+      throw new NativeConfigError(
+        `Unknown map option "${key}". Supported: androidApiKey, androidApiKeyEnv.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { androidApiKey, androidApiKeyEnv } = settings;
+  if (androidApiKey !== undefined && androidApiKeyEnv !== undefined) {
+    throw new NativeConfigError(
+      'map has both androidApiKey and androidApiKeyEnv. Give the key, or the name of the environment variable that has it.',
+    );
+  }
+  if (androidApiKey !== undefined) {
+    if (typeof androidApiKey !== 'string' || !API_KEY.test(androidApiKey)) {
+      throw new NativeConfigError(
+        "map.androidApiKey is not an API key: it has a character none has, or is empty. Copy the key from the Google Cloud console's Credentials page.",
+      );
+    }
+    return { androidApiKey };
+  }
+  if (androidApiKeyEnv === undefined) return {};
+  if (typeof androidApiKeyEnv !== 'string' || !androidApiKeyEnv) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv ${JSON.stringify(androidApiKeyEnv)} is not valid. Name the environment variable that has the key, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  return { androidApiKeyEnv };
+};
+
+/**
+ * The app with its Google Maps key read from the environment, for an Android
+ * build of an app with `map`. A missing key fails here, before anything is
+ * generated: Google's map without one is empty on the phone, with the
+ * reason only in the device's log.
+ */
+export const withMapKey = (
+  app: ResolvedApp,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedApp => {
+  if (!app.map || app.map.androidApiKey) return app;
+  const name = app.map.androidApiKeyEnv;
+  if (!name) {
+    throw new NativeConfigError(
+      `map needs a Google Maps API key to build for Android, which shows Google's map in <map-view>. Make one for the Maps SDK for Android in the Google Cloud console, restrict it to this app (${app.id}), and give it in angular.json, e.g. ${MAP_EXAMPLE}. iOS shows Apple's map, which needs no key.`,
+    );
+  }
+  const androidApiKey = env[name];
+  if (!androidApiKey) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, which isn't set in the environment.`,
+    );
+  }
+  if (!API_KEY.test(androidApiKey)) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, whose value is not an API key: it has a character none has.`,
+    );
+  }
+  return { ...app, map: { androidApiKey } };
+};
+
 /**
  * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an
  * object. Whether the StoreKit configuration file is there is checked when
@@ -2060,6 +2634,392 @@ const resolveInAppPurchases = (
     );
   }
   return { storeKitConfig };
+};
+
+const PAY_EXAMPLE =
+  '{ "country": "GB", "ios": { "merchantId": "merchant.com.example.shop" }, "android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } } }';
+
+/** The part of {@link PAY_EXAMPLE} each platform needs, for its own errors. */
+export const PAY_IOS_EXAMPLE =
+  '"ios": { "merchantId": "merchant.com.example.shop" }';
+export const PAY_ANDROID_EXAMPLE =
+  '"android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } }';
+
+/** What an Apple merchant ID looks like: Apple adds the `merchant.` itself. */
+const APPLE_MERCHANT_ID = /^merchant\.[A-Za-z0-9.-]+$/;
+
+/**
+ * The settings of `value`, an object under `pay` named `path`, without the
+ * properties left undefined: Angular CLI fills in each one the schema
+ * declares. Throws for anything but an object, and for a key it doesn't know.
+ */
+const paySettings = (
+  path: string,
+  value: unknown,
+  supported: readonly string[],
+): Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `${path} ${JSON.stringify(value)} is not valid. Use an object, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const settings = Object.fromEntries(
+    Object.entries(value).filter(([, setting]) => setting !== undefined),
+  );
+  for (const key of Object.keys(settings)) {
+    if (!supported.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${path} option "${key}". Supported: ${supported.join(', ')}.`,
+      );
+    }
+  }
+  return settings;
+};
+
+/**
+ * Checks `pay.networks`: at least one of {@link PAY_NETWORKS}, each once.
+ */
+const resolvePayNetworks = (value: unknown): readonly PayNetwork[] => {
+  if (value === undefined) return DEFAULT_PAY_NETWORKS;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((network) => !PAY_NETWORKS.includes(network as PayNetwork))
+  ) {
+    throw new NativeConfigError(
+      `pay.networks ${JSON.stringify(value)} is not valid. List the card networks the app's payment provider takes: ${PAY_NETWORKS.join(', ')}.`,
+    );
+  }
+  return [...new Set(value as readonly PayNetwork[])];
+};
+
+/**
+ * Checks `pay.ios`, or undefined when it says nothing.
+ */
+const resolvePayIos = (value: unknown): ResolvedPay['ios'] => {
+  if (value === undefined) return undefined;
+  const { merchantId } = paySettings('pay.ios', value, ['merchantId']);
+  if (merchantId === undefined) return undefined;
+  if (typeof merchantId !== 'string' || !APPLE_MERCHANT_ID.test(merchantId)) {
+    throw new NativeConfigError(
+      `pay.ios.merchantId ${JSON.stringify(merchantId)} is not an Apple merchant ID. Make one in Apple's developer account under Identifiers > Merchant IDs, and copy it whole: it starts with "merchant.", e.g. "merchant.com.example.shop".`,
+    );
+  }
+  return { merchantId };
+};
+
+/**
+ * Checks `pay.android`, or undefined when it says nothing.
+ */
+const resolvePayAndroid = (value: unknown): ResolvedPay['android'] => {
+  if (value === undefined) return undefined;
+  const settings = paySettings('pay.android', value, [
+    'environment',
+    'tokenization',
+  ]);
+  if (Object.keys(settings).length === 0) return undefined;
+  const environment = settings['environment'] as PayEnvironment;
+  if (!PAY_ENVIRONMENTS.includes(environment)) {
+    throw new NativeConfigError(
+      `pay.android.environment ${JSON.stringify(environment)} is not valid. Use "test", which charges nobody, or "production" once Google has approved the app.`,
+    );
+  }
+  const tokenization = settings['tokenization'];
+  const parameters =
+    typeof tokenization === 'object' &&
+    tokenization !== null &&
+    !Array.isArray(tokenization)
+      ? (tokenization as Record<string, unknown>)
+      : {};
+  // Google Pay takes strings only, and refuses to open for a request with
+  // both: a gateway decrypts the card itself, with a key of its own.
+  if (
+    Object.values(parameters).some(
+      (parameter) => typeof parameter !== 'string' || !parameter,
+    ) ||
+    'gateway' in parameters === 'publicKey' in parameters
+  ) {
+    throw new NativeConfigError(
+      `pay.android.tokenization ${JSON.stringify(tokenization)} is not valid. Copy the tokenization parameters from the payment provider's Google Pay page, each a string: "gateway" and what it needs beside it, e.g. ${PAY_ANDROID_EXAMPLE}, or "publicKey" to decrypt the cards on the app's own server.`,
+    );
+  }
+  return {
+    environment,
+    tokenization: parameters as Readonly<Record<string, string>>,
+  };
+};
+
+/**
+ * Checks `pay`: off for `false` or nothing, and on for an object that says
+ * which country the payments are processed in. Whether `ios` and `android`
+ * are there is checked when each project is generated, so an app built for
+ * one platform needs only its half.
+ */
+const resolvePay = (
+  value: unknown,
+  appName: string,
+): ResolvedPay | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const settings = paySettings('pay', value, [
+    'merchantName',
+    'country',
+    'networks',
+    'ios',
+    'android',
+  ]);
+  const { merchantName = appName, country } = settings;
+  if (typeof merchantName !== 'string' || !merchantName.trim()) {
+    throw new NativeConfigError(
+      `pay.merchantName ${JSON.stringify(merchantName)} is not valid. Use the business's name as the payment sheet should show it, or leave it out to use the app's name.`,
+    );
+  }
+  if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) {
+    throw new NativeConfigError(
+      `pay.country ${JSON.stringify(country)} is not valid. Use the two-letter code, in capitals, of the country the payment provider processes the payments in, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const ios = resolvePayIos(settings['ios']);
+  const android = resolvePayAndroid(settings['android']);
+  return {
+    merchantName,
+    country,
+    networks: resolvePayNetworks(settings['networks']),
+    ...(ios && { ios }),
+    ...(android && { android }),
+  };
+};
+
+const GAMES_EXAMPLE =
+  '{ "android": { "projectId": "123456789012" }, "achievements": { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } } }';
+
+/** The most characters App Store Connect takes for an ID. */
+const MAX_APPLE_GAME_ID = 100;
+/** The fewest and most steps Play Console takes for an achievement. */
+const LEAST_GAME_STEPS = 2;
+const MOST_GAME_STEPS = 10_000;
+
+/**
+ * Checks an object of `games` and its keys. One with nothing in it is a
+ * mistake rather than a way to turn something off, and Angular CLI hands an
+ * empty one over with its keys set to undefined, so those are no entries.
+ */
+const gameEntries = (
+  name: string,
+  value: unknown,
+  { keys, use }: { readonly keys?: readonly string[]; readonly use: string },
+): (readonly [string, unknown])[] => {
+  const entries =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.entries(value).filter(([, entry]) => entry !== undefined)
+      : [];
+  if (entries.length === 0) {
+    throw new NativeConfigError(
+      `${name} ${JSON.stringify(value)} is not valid. ${use}`,
+    );
+  }
+  for (const [key] of entries) {
+    if (keys && !keys.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${name} option "${key}". Supported: ${keys.join(', ')}.`,
+      );
+    }
+    if (!key.trim()) {
+      throw new NativeConfigError(
+        `${name} has an entry without a name. Give it the name the app's code uses, such as "first-win".`,
+      );
+    }
+  }
+  return entries;
+};
+
+/**
+ * Checks the store IDs the achievements, or the leaderboards, have.
+ */
+const checkGameIds = (
+  name: string,
+  entries: readonly (readonly [string, Readonly<Record<string, unknown>>])[],
+): void => {
+  for (const store of ['ios', 'android'] as const) {
+    const names = new Map<unknown, string>();
+    for (const [key, entry] of entries) {
+      const id = entry[store];
+      if (id === undefined) continue;
+      const option = `${name}.${key}.${store}`;
+      if (typeof id !== 'string' || !/^\S+$/.test(id)) {
+        throw new NativeConfigError(
+          `${option} ${JSON.stringify(id)} is not an ID. Copy it from ${store === 'ios' ? 'App Store Connect' : 'Play Console'}.`,
+        );
+      }
+      if (store === 'ios' && id.length > MAX_APPLE_GAME_ID) {
+        throw new NativeConfigError(
+          `${option} has ${id.length} characters. App Store Connect's IDs have at most ${MAX_APPLE_GAME_ID}.`,
+        );
+      }
+      const other = names.get(id);
+      if (other !== undefined) {
+        throw new NativeConfigError(
+          `${name}.${other} and ${name}.${key} have the same ${store} ID, ${JSON.stringify(id)}. Each needs its own.`,
+        );
+      }
+      names.set(id, key);
+    }
+  }
+};
+
+const resolveAchievements = (value: unknown): ResolvedGames['achievements'] => {
+  if (value === undefined) return {};
+  const name = 'games.achievements';
+  const achievements = gameEntries(name, value, {
+    use: 'Give each achievement a name of your own and its ID in each store, e.g. { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } }, or leave achievements out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'steps'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "first_win", "android": "CgkI…AQ" }.',
+      }),
+    );
+    const { steps } = entry;
+    if (
+      steps !== undefined &&
+      (!Number.isInteger(steps) ||
+        (steps as number) < LEAST_GAME_STEPS ||
+        (steps as number) > MOST_GAME_STEPS)
+    ) {
+      throw new NativeConfigError(
+        `${name}.${key}.steps ${JSON.stringify(steps)} is not valid. Use a whole number from ${LEAST_GAME_STEPS} to ${MOST_GAME_STEPS}, the same as Play Console has for it, or leave it out for an achievement that's earned at once.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, achievements);
+  return Object.fromEntries(achievements);
+};
+
+const resolveLeaderboards = (value: unknown): ResolvedGames['leaderboards'] => {
+  if (value === undefined) return {};
+  const name = 'games.leaderboards';
+  const leaderboards = gameEntries(name, value, {
+    use: 'Give each leaderboard a name of your own and its ID in each store, e.g. { "high-score": { "ios": "high_score", "android": "CgkI…Aw" } }, or leave leaderboards out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'score'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "high_score", "android": "CgkI…Aw" }.',
+      }),
+    );
+    const { score } = entry;
+    if (score !== undefined && score !== 'number' && score !== 'time') {
+      throw new NativeConfigError(
+        `${name}.${key}.score ${JSON.stringify(score)} is not valid. Use "number", or "time" for scores in milliseconds.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, leaderboards);
+  return Object.fromEntries(leaderboards);
+};
+
+/**
+ * Checks `games`: off for `false` or nothing, on for `true` or an object. An
+ * ID that's there is checked whatever is being built, and one that's missing
+ * only by the platform that needs it ({@link iosGames},
+ * {@link androidGames}), so an app built for one store needs nothing from the
+ * other.
+ */
+const resolveGames = (value: unknown): ResolvedGames | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { achievements: {}, leaderboards: {} };
+  const { android, achievements, leaderboards } = Object.fromEntries(
+    gameEntries('games', value, {
+      keys: ['android', 'achievements', 'leaderboards'],
+      use: `Use an object, e.g. ${GAMES_EXAMPLE}, true to sign in with Game Center on iOS alone, or false.`,
+    }),
+  );
+  let projectId: unknown;
+  if (android !== undefined) {
+    ({ projectId } = Object.fromEntries(
+      gameEntries('games.android', android, {
+        keys: ['projectId'],
+        use: 'Use { "projectId": "123456789012" }, or leave android out of an app that is built for iOS alone.',
+      }),
+    ));
+    if (typeof projectId !== 'string' || !/^\d+$/.test(projectId)) {
+      throw new NativeConfigError(
+        `games.android.projectId ${JSON.stringify(projectId)} is not valid. Use the number Play Console shows as the project ID on the game's Play Games Services configuration page, in quotes, e.g. "123456789012".`,
+      );
+    }
+  }
+  return {
+    ...(projectId !== undefined && { projectId: projectId as string }),
+    achievements: resolveAchievements(achievements),
+    leaderboards: resolveLeaderboards(leaderboards),
+  };
+};
+
+/**
+ * The achievements and leaderboards with one store's IDs, all of them there.
+ */
+const storeGames = (
+  games: ResolvedGames,
+  store: 'ios' | 'android',
+): PlatformGames => {
+  const id = (option: string, entry: { ios?: string; android?: string }) => {
+    const given = entry[store];
+    if (given === undefined) {
+      throw new NativeConfigError(
+        `${option} needs ${store} to build for ${store === 'ios' ? 'iOS: the ID it has in App Store Connect' : 'Android: the ID Play Console gave it'}.`,
+      );
+    }
+    return given;
+  };
+  return {
+    achievements: Object.fromEntries(
+      Object.entries(games.achievements).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.achievements.${name}`, entry),
+          ...(entry.steps !== undefined && { steps: entry.steps }),
+        },
+      ]),
+    ),
+    leaderboards: Object.fromEntries(
+      Object.entries(games.leaderboards).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.leaderboards.${name}`, entry),
+          score: entry.score ?? 'number',
+        },
+      ]),
+    ),
+  };
+};
+
+/**
+ * What the iOS app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError naming the achievement or leaderboard that has no
+ * ID in App Store Connect.
+ */
+export const iosGames = (app: ResolvedApp): PlatformGames | undefined =>
+  app.games && storeGames(app.games, 'ios');
+
+/**
+ * What the Android app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError for a missing project ID, without which Google
+ * can't tell which game is asking, or a missing Play Console ID.
+ */
+export const androidGames = (
+  app: ResolvedApp,
+): (PlatformGames & { readonly projectId: string }) | undefined => {
+  if (!app.games) return undefined;
+  const { projectId } = app.games;
+  if (projectId === undefined) {
+    throw new NativeConfigError(
+      `games needs android.projectId to build for Android: the number Play Console shows as the project ID on the game's Play Games Services configuration page, e.g. "games": ${GAMES_EXAMPLE}.`,
+    );
+  }
+  return { projectId, ...storeGames(app.games, 'android') };
 };
 
 /**
@@ -2134,6 +3094,85 @@ const resolveTextScaling = (
  * neither of which takes a hyphen: `show-photos` → `show_photos`.
  */
 export const shortcutIdentifier = (id: string): string => id.replace(/-/g, '_');
+
+const WIDGET_EXAMPLE =
+  '{ "id": "walk", "name": "Today\'s walk", "sizes": ["small", "medium"] }';
+
+/**
+ * Checks `widgets`, here rather than in Xcode or Gradle, whose errors would be
+ * about the code and resources made from it.
+ */
+const resolveWidgets = (value: unknown): readonly ResolvedWidget[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `widgets must list the app's widgets, e.g. [${WIDGET_EXAMPLE}].`,
+    );
+  }
+  if (value.length > MAX_WIDGETS) {
+    throw new NativeConfigError(
+      `widgets lists ${value.length}. An app can have no more than ${MAX_WIDGETS}.`,
+    );
+  }
+  const identifiers = new Set<string>();
+  return (value as unknown[]).map((entry, index) => {
+    const widget = (entry ?? {}) as Partial<
+      Record<keyof WidgetOptions, unknown>
+    >;
+    const { id, sizes, showWhenLocked } = widget;
+    if (typeof id !== 'string' || !SHORTCUT_ID.test(id)) {
+      throw new NativeConfigError(
+        `widgets[${index}].id "${String(id)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "walk".`,
+      );
+    }
+    // As for the shortcuts: Swift, Kotlin and Android's resources are named
+    // after the ID.
+    const identifier = shortcutIdentifier(id).toLowerCase();
+    if (identifiers.has(identifier)) {
+      throw new NativeConfigError(
+        `widgets has two entries with the id "${id}". Each needs its own (a hyphen and an underscore count as the same, and so do capitals).`,
+      );
+    }
+    identifiers.add(identifier);
+
+    const name = typeof widget.name === 'string' ? widget.name.trim() : '';
+    if (!name || hasControlCharacter(name)) {
+      throw new NativeConfigError(
+        `widgets "${id}" needs a name on one line, which the phone lists it under, e.g. "Today's walk".`,
+      );
+    }
+    const { description } = widget;
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || hasControlCharacter(description))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has a description that isn't text on one line.`,
+      );
+    }
+    if (
+      !Array.isArray(sizes) ||
+      sizes.length === 0 ||
+      new Set(sizes).size !== sizes.length ||
+      sizes.some((size) => !WIDGET_SIZES.includes(size as WidgetSize))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has the sizes ${JSON.stringify(sizes)}. List one or more of ${WIDGET_SIZES.join(', ')}, each once, e.g. ["small", "medium"].`,
+      );
+    }
+    return {
+      id,
+      name,
+      ...(description?.trim() && { description: description.trim() }),
+      sizes: sizes as WidgetSize[],
+      showWhenLocked: resolveSwitch(
+        `widgets "${id}" showWhenLocked`,
+        showWhenLocked,
+        "to show what's in the widget while the phone is locked",
+      ),
+    };
+  });
+};
 
 /**
  * Checks each shortcut and gives it its default phrase. What's wrong is

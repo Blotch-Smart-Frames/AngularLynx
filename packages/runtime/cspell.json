@@ -9,5 +9,6 @@
     "WHATWG",
     "quicktime",
     "IDFA"
-  ]
+  ],
+  "ignorePaths": ["src/lib/weather/time-zones.ts"]
 }

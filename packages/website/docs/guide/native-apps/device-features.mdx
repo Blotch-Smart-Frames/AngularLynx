@@ -32,6 +32,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Background audio](/api/angular-lynx/hardware/audio-player#play-in-the-background) (`LynxAudioPlayer`)                                        | `"backgroundAudio": true`                                                                      | No               | iOS, Android     |
 | [Recording in the background](/api/angular-lynx/hardware/audio-recorder#record-in-the-background) (`LynxAudioRecorder`)                       | `"backgroundRecording": true`, `permissions.microphone`                                        | No               | iOS, Android     |
 | [Background refresh](/api/angular-lynx/device/background-refresh#turn-it-on) (`LynxBackgroundRefresh`)                                        | `"backgroundRefresh": true`                                                                    | No               | iOS, Android     |
+| [Watch app](/api/angular-lynx/device/watch-app#turn-it-on) (`LynxWatchApp`)                                                                   | `"watchApp": true`                                                                             | No               | iOS, Android     |
 | [Barcode scanner](/api/angular-lynx/hardware/barcode-scanner#turn-it-on) (`LynxBarcodeScanner`)                                               | `permissions.camera`                                                                           | No               | iOS, Android     |
 | [Biometrics](/api/angular-lynx/hardware/biometrics#turn-it-on) (`LynxBiometrics`, `LynxSecureStorage`'s `requireBiometrics`)                  | `permissions.biometrics`                                                                       | No               | iOS, Android     |
 | [Bluetooth LE](/api/angular-lynx/hardware/bluetooth#turn-it-on) (`LynxBluetooth`)                                                             | `permissions.bluetooth`                                                                        | No               | iOS, Android     |
@@ -42,27 +43,34 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Photo albums](/api/angular-lynx/media/photo-albums#turn-it-on) (`LynxPhotoAlbums`)                                                           | `permissions.photos`, and its `android` for Android                                            | No               | iOS, Android     |
 | [Reminders](/api/angular-lynx/media/reminders#turn-it-on) (`LynxReminders`)                                                                   | `permissions.reminders`, with its `googleTasks` on Android                                     | No               | iOS, Android     |
 | [Apple Music](/api/angular-lynx/media/apple-music#turn-it-on) (`LynxAppleMusic`)                                                              | `permissions.appleMusic`                                                                       | No               | iOS              |
-| [Health](/api/angular-lynx/media/health#turn-it-on) (`LynxHealth`)                                                                            | `permissions.health`                                                                           | No               | iOS              |
+| [Now playing](/api/angular-lynx/media/now-playing#turn-it-on) (`LynxNowPlaying`)                                                              | `permissions.nowPlaying`                                                                       | No               | iOS, Android     |
+| [Health](/api/angular-lynx/media/health#turn-it-on) (`LynxHealth`)                                                                            | `permissions.health`, with its `data` for Android                                              | No               | iOS, Android     |
+| [Home Screen widgets](/api/angular-lynx/device/widgets#turn-it-on) (`LynxWidgets`)                                                            | `"widgets": [{ "id": "…", "name": "…", "sizes": [...] }]`                                      | Yes              | iOS, Android     |
 | [Apple Home](/api/angular-lynx/media/apple-home#turn-it-on) (`LynxAppleHome`)                                                                 | `permissions.appleHome`                                                                        | No               | iOS              |
 | [File picker](/api/angular-lynx/media/file-picker#turn-it-on) (`LynxFilePicker`)                                                              | `"filePicker": true`                                                                           | No               | iOS, Android     |
 | [A folder in the Files app](/api/angular-lynx/media/file-picker#turn-it-on), for `LynxFilePicker` to save to                                  | `"fileSharing": true`                                                                          | No               | iOS              |
 | [Geolocation](/api/angular-lynx/hardware/geolocation#turn-it-on) (`LynxGeolocation`)                                                          | `permissions.location`                                                                         | No               | iOS, Android     |
 | [Geolocation in the background](/api/angular-lynx/hardware/geolocation#follow-the-phone-in-the-background) (`watchPosition({ background })`)  | `"backgroundLocation": true`, `permissions.location`                                           | No               | iOS, Android     |
 | [Geolocation areas](/api/angular-lynx/hardware/geolocation#hear-when-the-phone-enters-an-area) (`LynxGeolocation.watchRegion()`, `always`)    | `permissions.locationAlways`, `permissions.location`                                           | No               | iOS, Android     |
+| [Maps](/api/elements/map-view#turn-it-on) (`<map-view>`), with a Google Maps key for Android                                                  | `"map": { "androidApiKeyEnv": "…" }`                                                           | No               | iOS, Android     |
 | [Motion sensors and compass](/api/angular-lynx/hardware/motion#turn-it-on) (`LynxMotion`)                                                     | `"motion": true`                                                                               | No               | iOS, Android     |
 | [Step counting](/api/angular-lynx/hardware/motion#count-steps) (`LynxMotion.steps()`, `stepsBetween()`)                                       | `"motion": true`, `permissions.motion`                                                         | No               | iOS, Android     |
 | [Step history from Health Connect](/api/angular-lynx/hardware/motion#stepsbetween) (`LynxMotion.stepsBetween()`)                              | `permissions.stepHistory`, `"motion": true`, `permissions.motion`                              | No               | Android          |
 | [NFC tags](/api/angular-lynx/hardware/nfc#turn-it-on) (`LynxNfc`)                                                                             | `permissions.nfc`                                                                              | Yes              | iOS, Android     |
 | [Notifications](/api/angular-lynx/device/notifications#turn-it-on) (`LynxNotifications`), with Android's channels and icon in `notifications` | `permissions.notifications`                                                                    | No               | iOS, Android     |
 | [In-app purchases](/api/angular-lynx/accounts/purchases#turn-it-on) (`LynxPurchases`)                                                         | `"inAppPurchases": true`                                                                       | No               | iOS, Android     |
+| [Achievements and leaderboards](/api/angular-lynx/accounts/games#turn-it-on) (`LynxGames`)                                                    | `"games": { "android": { "projectId": "…" } }`                                                 | Yes              | iOS, Android     |
 | [Push notifications](/api/angular-lynx/device/push-notifications#turn-it-on) (`LynxPushNotifications`), with APNs and Firebase                | `"pushNotifications": true`, `permissions.notifications`                                       | Yes              | iOS, Android     |
 | [Save to the photo library](/api/angular-lynx/media/photo-library#turn-it-on) (`LynxPhotoLibrary`)                                            | `permissions.savePhotos`                                                                       | No               | iOS, Android     |
 | [Share target](/api/angular-lynx/sharing/share-target#turn-it-on) (`LynxShareTarget`)                                                         | `"shareTarget": { "mimeTypes": [...] }`                                                        | Yes              | iOS, Android     |
 | [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in#turn-it-on) (`LynxAppleSignIn`)                                                 | `"signInWithApple": true`                                                                      | Yes              | iOS              |
 | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in#turn-it-on) (`LynxGoogleSignIn`)                                              | `"googleSignIn": { "webClientId": "…", "iosClientId": "…" }`                                   | No               | iOS, Android     |
+| [Pay for physical goods and services](/api/angular-lynx/accounts/pay#turn-it-on) (`LynxPay`, `<pay-button>`)                                  | `"pay": { "country": "GB", "ios": { … }, "android": { … } }`                                   | Yes              | iOS, Android     |
 | [Store review](/api/angular-lynx/accounts/store-review#turn-it-on) (`LynxStoreReview`)                                                        | `"storeReview": true`                                                                          | No               | iOS, Android     |
 | [Synced storage](/api/angular-lynx/synced-storage#turn-it-on) (`LynxSyncedStorage`)                                                           | `"syncedStorage": true`                                                                        | Yes              | iOS, Android     |
 | [Tracking](/api/angular-lynx/accounts/tracking#turn-it-on) (`LynxTracking`)                                                                   | `permissions.tracking`                                                                         | No               | iOS, Android     |
+| [Wallet passes](/api/angular-lynx/accounts/wallet-passes#turn-it-on) (`LynxWalletPasses`, `<add-to-wallet-button>`)                           | `"walletPasses": true`                                                                         | No               | iOS, Android     |
+| [Weather](/api/angular-lynx/device/weather#turn-it-on) (`LynxWeather`)                                                                        | `"weather": true` on iOS. Android needs no setting, but a token from your server               | Yes              | iOS, Android     |
 | [Wi-Fi: join a network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `join()`, `leave()`)                                        | `"wifi": { "join": true }`                                                                     | Yes              | iOS, Android 10+ |
 | [Wi-Fi: read the network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `currentNetwork()`)                                       | `"wifi": { "readCurrentNetwork": true }`, `permissions.location`                               | Yes              | iOS, Android     |
 
@@ -98,16 +106,17 @@ These options let other apps, websites and Siri reach your app, or add your own 
 
 The build leaves the feature's native code out of both apps. Your code still compiles and runs, but the API can't reach the phone:
 
-- **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()` and `LynxPurchases.purchase()`.
+- **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()`, `LynxPurchases.purchase()` and `LynxWidgets.show()`.
 - **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
-- **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking.
-- **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, and `LynxMotion.availability()` lists no sensors.
+- **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking. `LynxWatchApp`'s `status()` reads `unavailable`.
+- **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, `LynxPay.availability()` is `unsupported`, `LynxWalletPasses.canAdd()` is false, and `LynxMotion.availability()` lists no sensors.
+- **`<map-view>`, `<pay-button>` and `<add-to-wallet-button>` are empty views,** and the map sends no events.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
 - **`backgroundAudio` leaves nothing out.** `LynxAudioPlayer` is in every app and plays while the app is on the screen; without the setting, it pauses when the app leaves.
 - **`backgroundRecording` leaves out only what it adds.** With `permissions.microphone` alone, `LynxAudioRecorder` records while the app is on the screen, and pauses when it leaves.
 - **`backgroundLocation` and `permissions.locationAlways` leave out only what they add.** With `permissions.location` alone, `LynxGeolocation` finds the phone while the app is in use; a background watch, `requestPermission({ always: true })` and `watchRegion()` reject with `unavailable`.
 
-Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
+Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, `pay` Google Pay's library and the Google Maps one it uses, `walletPasses` Google Wallet's library and button, `watchApp` Google Play services' wearable library, `games` Google's Play Games Services library, `map` Google's Maps library on Android, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
 
 Leaving code out is on purpose. App Store Connect flags an app whose code uses the camera, the location or Bluetooth without saying why. See [Permissions](/guide/native-apps/permissions#where-ios-shows-it).
 
@@ -125,6 +134,7 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 - **It checks every feature in the table above but three:** `backgroundAudio`, `backgroundRecording` and `fileSharing`, which change how a feature works rather than turn it on.
 - **It checks the methods that need a setting of their own,** such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
 - **It checks the apps angular.json decides:** the one `ng build --platform` builds or `ng serve --platform` opens, or both without it. It leaves out an [ejected](#ejected-apps) app, which keeps the features it was ejected with.
+- **For `LynxWeather` on Android it looks for `provideWeatherToken()`,** which does there what `weather` does on iOS.
 - **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.stepHistory` for `stepsBetween()` on Android.
 - **It finds a method call on a service you get with `inject()`:** in a field, a variable, or `inject(LynxWifi).join()`. It doesn't see a call on a constructor parameter, on a field or variable your code also sets to something else, or one whose options are in a variable.
 - **It reads your own code,** not packages'.
@@ -134,17 +144,21 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 
 Some features need an [**entitlement**](/guide/glossary#entitlement): a capability Apple lets an app use only when its signature says so. The build adds each one to the iOS app:
 
-| Option                    | Capability              |
-| ------------------------- | ----------------------- |
-| `permissions.nfc`         | NFC Tag Reading         |
-| `pushNotifications`       | Push Notifications      |
-| `signInWithApple`         | Sign in with Apple      |
-| `shareTarget`             | App Groups              |
-| `syncedStorage`           | iCloud                  |
-| `wifi.join`               | Hotspot Configuration   |
-| `wifi.readCurrentNetwork` | Access WiFi Information |
-| `appLinkDomains`          | Associated Domains      |
-| `webCredentialDomains`    | Associated Domains      |
+| Option                    | Capability                   |
+| ------------------------- | ---------------------------- |
+| `permissions.nfc`         | NFC Tag Reading              |
+| `pushNotifications`       | Push Notifications           |
+| `signInWithApple`         | Sign in with Apple           |
+| `pay`                     | Apple Pay Payment Processing |
+| `shareTarget`             | App Groups                   |
+| `syncedStorage`           | iCloud                       |
+| `widgets`                 | App Groups                   |
+| `wifi.join`               | Hotspot Configuration        |
+| `wifi.readCurrentNetwork` | Access WiFi Information      |
+| `weather`                 | WeatherKit                   |
+| `appLinkDomains`          | Associated Domains           |
+| `webCredentialDomains`    | Associated Domains           |
+| `games`                   | Game Center                  |
 
 A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run the app on an iPhone, set `ios.teamId` to a team in the paid [Apple Developer Program](https://developer.apple.com/programs/). Otherwise the build stops and names the option it can't sign.
 
@@ -152,7 +166,8 @@ A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run th
 - **The iOS Simulator needs no team.** It has no NFC reader, though.
 - **Or leave the feature out** of the [configuration](/guide/native-apps/app-identity#per-environment-values) you build for that iPhone.
 - **`shareTarget` adds a [Share Extension](/guide/glossary#share-extension)** to the iOS app. It hands each share to the app through an [App Group](/guide/glossary#app-group), the capability that needs the paid team.
-- **Android has no entitlements.** These features need no paid account there.
+- **`widgets` adds one or two [app extensions](/guide/glossary#app-extension),** which read what the widgets show from the same App Group. See [the iOS app's bundle IDs](/api/angular-lynx/device/widgets#the-ios-apps-bundle-ids).
+- **Android has no entitlements.** These features need no paid account there, except `games`, which you set up in the Play Console, `pay`, whose real cards work only in [an app Google has approved](/api/angular-lynx/accounts/pay#set-up-google-pay) and Play distributes, and [`LynxWeather`](/api/angular-lynx/device/weather#on-android), whose weather is Apple's on both.
 
 ## Lynx Explorer and the web preview
 

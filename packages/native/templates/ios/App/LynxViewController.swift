@@ -162,6 +162,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let purchases = NSClassFromString("AngularLynxPurchasesModule") as? LynxModule.Type {
       config.register(purchases)
     }
+    // Game Center behind LynxGames (GamesModule), by name too: the generator
+    // leaves its source out of an app whose angular.json doesn't set games,
+    // with the entitlement it needs.
+    if let games = NSClassFromString("AngularLynxGamesModule") as? LynxModule.Type {
+      config.register(games)
+    }
     // The event editor behind LynxCalendar (CalendarModule), by name too:
     // the generator leaves its source out of an app whose angular.json
     // doesn't set calendar.
@@ -188,6 +194,24 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // angular.json doesn't set signInWithApple, with the entitlement it needs.
     if let appleSignIn = NSClassFromString("AngularLynxAppleSignInModule") as? LynxModule.Type {
       config.register(appleSignIn)
+    }
+    // Apple Pay behind LynxPay (PayModule), by name too: the generator leaves
+    // its source out of an app whose angular.json doesn't set pay, with the
+    // button and the entitlement it needs.
+    if let pay = NSClassFromString("AngularLynxPayModule") as? LynxModule.Type {
+      config.register(pay)
+    }
+    // Apple Wallet behind LynxWalletPasses (WalletPassesModule), by name too:
+    // the generator leaves its source out of an app whose angular.json doesn't
+    // set walletPasses, with the button.
+    if let walletPasses = NSClassFromString("AngularLynxWalletPassesModule") as? LynxModule.Type {
+      config.register(walletPasses)
+    }
+    // What tells the runtime that <map-view> is here (MapModule), by name too:
+    // the generator leaves it and the map (MapView) out of an app whose
+    // angular.json doesn't set map.
+    if let map = NSClassFromString("AngularLynxMapModule") as? LynxModule.Type {
+      config.register(map)
     }
     // Google's sign-in behind LynxGoogleSignIn (GoogleSignInModule), by name
     // too: the generator leaves its source, and Google's SDK it imports, out
@@ -268,12 +292,28 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let syncedStorage = NSClassFromString("AngularLynxSyncedStorageModule") as? LynxModule.Type {
       config.register(syncedStorage)
     }
-    // The Music app behind LynxAppleMusic (AppleMusicModule), by name too: the
+    // The Home Screen's widgets behind LynxWidgets (WidgetsModule), by name
+    // too: the generator leaves its source, and the extensions that draw them,
+    // out of an app whose angular.json lists no widgets.
+    if let widgets = NSClassFromString("AngularLynxWidgetsModule") as? LynxModule.Type {
+      config.register(widgets)
+    }
+    // The watch app behind LynxWatchApp (WatchAppModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
-    // set permissions.appleMusic, since iOS ends an app that reads the music
+    // set watchApp.
+    if let watchApp = NSClassFromString("AngularLynxWatchAppModule") as? LynxModule.Type {
+      config.register(watchApp)
+    }
+    // The Music app behind LynxAppleMusic and LynxNowPlaying
+    // (AppleMusicModule), by name too: the generator leaves its source out of
+    // an app whose angular.json sets neither permissions.appleMusic nor
+    // permissions.nowPlaying, since iOS ends an app that reads the music
     // without NSAppleMusicUsageDescription.
     if let appleMusic = NSClassFromString("AngularLynxAppleMusicModule") as? LynxModule.Type {
       config.register(appleMusic)
+    }
+    if let nowPlaying = NSClassFromString("AngularLynxNowPlayingModule") as? LynxModule.Type {
+      config.register(nowPlaying)
     }
     // The albums behind LynxPhotoAlbums (PhotoAlbumsModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
@@ -295,6 +335,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     // NSHealthShareUsageDescription.
     if let health = NSClassFromString("AngularLynxHealthModule") as? LynxModule.Type {
       config.register(health)
+    }
+    // WeatherKit behind LynxWeather (WeatherModule), by name too: the
+    // generator leaves its source out of an app whose angular.json doesn't
+    // set weather, with the entitlement it needs.
+    if let weather = NSClassFromString("AngularLynxWeatherModule") as? LynxModule.Type {
+      config.register(weather)
     }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)
@@ -691,6 +737,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let url = LinkCenter.shared.initialURL {
       props["initialURL"] = url
     }
+    // angular-lynx:widgets
+    // The route of the widget whose tap started the app, which the router
+    // starts at instead.
+    if let route = WidgetTap.initialRoute {
+      props["initialRoute"] = route
+    }
+    // /angular-lynx:widgets
     // Without useBoolLiterals, Lynx turns a Bool into 1 or 0.
     return LynxTemplateData(dictionary: props, useBoolLiterals: true)
   }

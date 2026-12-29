@@ -1471,6 +1471,7 @@ export const TAKES_RAW_TEXT: ReadonlySet<string> = new Set([
   'video',
   'canvas',
   'webview',
+  'map-view',
   'frame',
   'list',
   'comment',

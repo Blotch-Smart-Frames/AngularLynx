@@ -90,9 +90,14 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
-    label: 'Apple Music',
-    link: '/api/angular-lynx/media/apple-music',
+    label: 'Now playing',
+    link: '/api/angular-lynx/media/now-playing',
     size: 'small',
+  },
+  {
+    label: 'Home Screen widgets',
+    link: '/api/angular-lynx/device/widgets',
+    size: 'large',
   },
   { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
   {
@@ -105,6 +110,7 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/hardware/geolocation',
     size: 'medium',
   },
+  { label: 'Maps', link: '/api/elements/map-view', size: 'medium' },
   {
     label: 'Barcode scanner',
     link: '/api/angular-lynx/hardware/barcode-scanner',
@@ -128,6 +134,11 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
+    label: 'Watch app messages',
+    link: '/api/angular-lynx/device/watch-app',
+    size: 'small',
+  },
+  {
     label: 'In-app purchases',
     link: '/api/angular-lynx/accounts/purchases',
     size: 'large',
@@ -138,11 +149,21 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   {
+    label: 'Achievements',
+    link: '/api/angular-lynx/accounts/games',
+    size: 'medium',
+  },
+  {
     label: 'Sign in with Apple',
     link: '/api/angular-lynx/accounts/apple-sign-in',
     size: 'medium',
   },
   { label: 'App shortcuts', link: '/guide/shortcuts', size: 'small' },
+  {
+    label: 'Wallet passes',
+    link: '/api/angular-lynx/accounts/wallet-passes',
+    size: 'medium',
+  },
   {
     label: 'Google Sign-In',
     link: '/api/angular-lynx/accounts/google-sign-in',
@@ -154,7 +175,7 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'small',
   },
   {
-    label: 'Apple Health',
+    label: 'Health data',
     link: '/api/angular-lynx/media/health',
     size: 'medium',
   },
@@ -162,6 +183,16 @@ const features: { label: string; link: string; size: Size }[] = [
     label: 'Apple Home',
     link: '/api/angular-lynx/media/apple-home',
     size: 'small',
+  },
+  {
+    label: 'Apple & Google Pay',
+    link: '/api/angular-lynx/accounts/pay',
+    size: 'medium',
+  },
+  {
+    label: 'Weather',
+    link: '/api/angular-lynx/device/weather',
+    size: 'medium',
   },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
   {

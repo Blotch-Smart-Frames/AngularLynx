@@ -2,7 +2,8 @@
 const MODULE = 'AngularLynxShortcuts';
 const EVENT = 'angularLynxShortcut';
 
-type Shortcut = { readonly id: string; readonly route?: string };
+/** A shortcut, or without an `id` a tap on a widget with a route. */
+type Shortcut = { readonly id?: string; readonly route?: string };
 
 type FakeShortcutsModule = {
   readonly waiting: Shortcut[];
@@ -75,7 +76,17 @@ export const installShortcutsModule = (threadGlobals: {
 export const runShortcut = (
   id: string,
   options: { readonly route?: string } = {},
-): void => {
+): void =>
+  sendShortcut('runShortcut', {
+    id,
+    ...(options.route !== undefined && { route: options.route }),
+  });
+
+/**
+ * Leaves a shortcut for the app and tells it, as the shells do. `caller` is
+ * the function a spec called, for the error.
+ */
+export const sendShortcut = (caller: string, shortcut: Shortcut): void => {
   // Read through the environment rather than kept here: under `ng test`, the
   // setup file and the specs can load different copies of this module.
   const env = (globalThis as any).lynxTestingEnv as
@@ -87,13 +98,10 @@ export const runShortcut = (
     | undefined;
   if (!env || !module) {
     throw new Error(
-      "runShortcut() needs the testing library's environment, which its setup file installs.",
+      `${caller}() needs the testing library's environment, which its setup file installs.`,
     );
   }
-  module.waiting.push({
-    id,
-    ...(options.route !== undefined && { route: options.route }),
-  });
+  module.waiting.push(shortcut);
   // What the shells send when a shortcut arrives: LynxShortcuts answers by
   // taking the ones waiting. A global event arrives on the background
   // thread, and the listener there calls the app's on the main thread

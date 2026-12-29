@@ -148,19 +148,6 @@ class PhotoStoreTest {
         assertFalse(isScreenshotFolder(null))
     }
 
-    @Test
-    fun answersAPromptNobodySawFailedRatherThanDenied() {
-        // Each call checks the permission itself once Android has answered.
-        assertNull(photosPromptError(PermissionPrompt.Ended.Answered(mapOf(IMAGES to false))))
-        assertNull(photosPromptError(PermissionPrompt.Ended.NoHost))
-
-        assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Busy)?.code)
-        assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Closed)?.code)
-        // Android closed it before the person answered. Without an error the
-        // module would take it for a refusal, and never ask again.
-        assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Answered(emptyMap()))?.code)
-    }
-
     private fun access(sdk: Int, vararg held: String) = photoAccess(sdk) { it in held }
 
     private companion object {

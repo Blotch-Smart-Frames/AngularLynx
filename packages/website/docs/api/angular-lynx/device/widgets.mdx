@@ -1,0 +1,307 @@
+# LynxWidgets
+
+Puts something of your app's **on the person's Home Screen**: the steps they walked today, their next meeting, or the weather. `import { LynxWidgets, WidgetError, type WidgetView } from '@blotch/angular-lynx';`
+
+**A widget can't hold an Angular component.** Neither iOS nor Android runs an app's code in a widget. You describe what it shows, out of columns, rows, text, images and progress bars. The phone keeps that and draws it, also while the app is closed, until you give it something else.
+
+## Turn it on
+
+List the app's widgets in the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "widgets": [
+    {
+      "id": "walk",
+      "name": "Today's walk",
+      "description": "See how far you have walked today.",
+      "sizes": ["small", "medium"]
+    }
+  ]
+}
+```
+
+Each has:
+
+| Field            | Type       | Default  | Description                                                                                                                                                             |
+| ---------------- | ---------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | `string`   | Required | What your code calls the widget. Letters, digits, hyphens and underscores, starting with a letter. Two IDs can't differ only by `-`/`_` or capitals                     |
+| `name`           | `string`   | Required | Its name in the phone's list of widgets, and on the widget until you fill it                                                                                            |
+| `description`    | `string`   | —        | What the phone's list says under the name                                                                                                                               |
+| `sizes`          | `string[]` | Required | One or more of `small`, `medium` and `large`. iOS lists each. Android adds the widget at the first size, and the person can stretch it from the smallest to the largest |
+| `showWhenLocked` | `boolean`  | `false`  | Whether it shows what's in it while the phone is locked. See [On a locked phone](#on-a-locked-phone)                                                                    |
+
+An app can have 10. The person adds one from the phone's own list of widgets: an app can't place it for them.
+
+What the setting adds:
+
+- **iOS:** one or two [app extensions](/guide/glossary#app-extension) that draw the widgets with WidgetKit, and an [App Group](/guide/glossary#app-group) they share with the app, `group.` and your `appId`.
+- **Android:** an app widget for each, with the receiver that draws it. It adds no permission.
+
+Without it, that code is left out of the app, and every call rejects with `unavailable`.
+
+:::warning Decide these before you release
+
+- **Keep each `id`, and its `showWhenLocked`.** The phone knows the widgets people have placed by them. Changing one can remove those widgets from people's Home Screens.
+- **The App Group needs a team in the paid Apple Developer Program.** A free [Personal Team](/guide/glossary#personal-team) can't sign it, and the build says so. The Simulator app needs no team.
+
+:::
+
+### The iOS app's bundle IDs
+
+Each extension has a bundle ID of its own, which your Apple team registers beside the app's:
+
+| Bundle ID                             | When the app has it                                            |
+| ------------------------------------- | -------------------------------------------------------------- |
+| `<appId>`                             | Always                                                         |
+| `<appId>.ProtectedWidgetKitExtension` | It has a widget without `showWhenLocked`                       |
+| `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`                          |
+| `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target) |
+
+So an app with widgets needs two or three, and one more with `shareTarget`. Xcode registers them and makes a [provisioning profile](/guide/glossary#provisioning-profile) for each as it signs the app.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript title="src/app/walk-widget.ts"
+import { Service, inject } from '@angular/core';
+import { LynxWidgets, type WidgetView } from '@blotch/angular-lynx';
+import { Walks } from './walks';
+
+@Service()
+export class WalkWidget {
+  readonly #widgets = inject(LynxWidgets);
+  readonly #walks = inject(Walks);
+
+  async update(): Promise<void> {
+    const { steps, goal } = await this.#walks.today();
+    const midnight = new Date();
+    midnight.setHours(24, 0, 0, 0);
+    await this.#widgets.show('walk', this.#view(steps, goal), {
+      later: [{ at: midnight, ...this.#view(0, goal) }],
+    });
+  }
+
+  #view(steps: number, goal: number): WidgetView {
+    return {
+      route: '/walks/today',
+      background: { light: '#ffffff', dark: '#1c1c1e' },
+      content: {
+        type: 'column',
+        justify: 'between',
+        children: [
+          { type: 'text', text: 'Steps today' },
+          { type: 'text', text: `${steps}`, fontSize: 32, fontWeight: 'bold' },
+          {
+            type: 'progress',
+            value: Math.min(steps / goal, 1),
+            color: '#16a34a',
+            label: 'Steps toward your goal',
+          },
+        ],
+      },
+    };
+  }
+}
+```
+
+Until the first `show()`, the widget has the app's icon and its own name on it, and a tap opens the app.
+
+### Keep it up to date
+
+- **Call `show()` whenever what it shows changes** while the app is open.
+- **Give what you already know with `later`,** such as an empty count from midnight. The phone changes to it without running the app.
+- **Update it while the app is closed** with [`provideBackgroundRefresh()`](/api/angular-lynx/device/background-refresh), once its [setting](/api/angular-lynx/device/background-refresh#turn-it-on) is on:
+
+  ```typescript title="src/app/app.config.ts"
+  import { type ApplicationConfig, inject } from '@angular/core';
+  import {
+    provideBackgroundRefresh,
+    provideRenderer,
+    provideRouter,
+  } from '@blotch/angular-lynx';
+  import { routes } from './app.routes';
+  import { WalkWidget } from './walk-widget';
+
+  export const appConfig: ApplicationConfig = {
+    providers: [
+      provideRenderer(),
+      provideRouter(routes),
+      provideBackgroundRefresh(() => inject(WalkWidget).update()),
+    ],
+  };
+  ```
+
+iOS limits how often a widget changes while the app is in the background: typically [40 to 70 times a day](https://developer.apple.com/documentation/widgetkit/keeping-a-widget-up-to-date) for one the person sees often. A `show()` with nothing new doesn't count.
+
+### Open a page
+
+A tap opens the app at the view's `route`, starting the app if it has to. Without one, it opens the app where it was.
+
+- **It needs [`provideRouter()`](/api/angular-lynx/routing/)** from `@blotch/angular-lynx`, and no other code. `LynxLinking` doesn't hear it: it isn't a link.
+- **A column or row can have a `route` of its own,** such as each meeting in a list.
+- **A `small` widget has one place to tap.** `content` can be shared by every size, so a `route` on a column or row in it is no mistake there: a tap anywhere opens the widget's own `route`.
+- **It's a path in your app:** it starts with one `/`, and has no scheme or host.
+- **Only your own widget can send it.** A tap starts the app in a way that only the app itself can use.
+
+### On a locked phone
+
+Both phones can show widgets to someone who hasn't unlocked them, so a widget **shows no content on a locked phone** unless its `showWhenLocked` is `true`. It shows a placeholder instead. Leave it off for anything private.
+
+- **It's for the whole widget.** Android can't hide a part of one.
+- **On Android 16 and later,** the lock screen's own list of widgets doesn't offer one without it.
+- **On a Mac,** iPhone widgets without it aren't available.
+
+Empty the widgets when the person signs out, since the phone keeps drawing them:
+
+```typescript
+await this.#widgets.clear();
+```
+
+What a widget shows stays on the phone. It's in no backup.
+
+## API
+
+### `show(id, view, options?)`
+
+```typescript
+show(
+  id: string,
+  view: WidgetView,
+  options?: { readonly later?: readonly LaterWidgetView[] },
+): Promise<void>;
+```
+
+Makes the widget `id` show `view`, and keeps it for when the person adds the widget. It replaces what the widget had, `later` too. It resolves once the phone has saved it.
+
+`later` lists up to 24 views, each with the `Date` it starts `at`, five minutes or more after the one before. Android can change to one ten minutes late or more.
+
+### `clear(id?)`
+
+```typescript
+clear(id?: string): Promise<void>;
+```
+
+Empties the widget `id`, or all of them without one, and deletes what they showed.
+
+### `placed()`
+
+```typescript
+placed(): Promise<readonly { id: string; size: WidgetSize }[]>;
+```
+
+The app's widgets on the person's Home Screen, one for each they've added. Use it to skip work for a widget nobody has.
+
+### `WidgetView`
+
+| Field        | Type                                           | Default                           | Description                                      |
+| ------------ | ---------------------------------------------- | --------------------------------- | ------------------------------------------------ |
+| `content`    | [`WidgetBlock`](#blocks)                       | Required                          | What it shows in every size without its own      |
+| `sizes`      | `{ small?, medium?, large? }` of `WidgetBlock` | —                                 | What it shows in one size, in place of `content` |
+| `background` | [`WidgetColor`](#colors)                       | White, and dark gray in dark mode | Behind the content                               |
+| `padding`    | `number`                                       | `16`                              | The space around the content, up to 100          |
+| `route`      | `string`                                       | —                                 | The [page a tap opens](#open-a-page)             |
+
+Sizes and spaces are in points on iOS and dp on Android, about the same size on both.
+
+| Size     | iOS                                                                                                               | Android                     |
+| -------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| `small`  | [A square, 141 to 170 wide](https://developer.apple.com/design/human-interface-guidelines/widgets#Specifications) | 2×2 cells, taller than wide |
+| `medium` | As tall, 292 to 364 wide                                                                                          | 4×2 cells                   |
+| `large`  | As wide, 311 to 382 tall                                                                                          | 4×4 cells                   |
+
+### Blocks
+
+**`{ type: 'column' }` and `{ type: 'row' }`** put `children` one under the other, or side by side in the phone's reading direction:
+
+| Field      | Type                                        | Default   | Description                                                                                                                                                                          |
+| ---------- | ------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `children` | `WidgetBlock[]`                             | Required  | What's in it                                                                                                                                                                         |
+| `spacing`  | `number`                                    | `0`       | The space between the children, up to 100                                                                                                                                            |
+| `padding`  | `number`                                    | `0`       | The space around them, up to 100                                                                                                                                                     |
+| `align`    | `'start' \| 'center' \| 'end'`              | —         | Where the children are across it. Without it, text, columns and rows in a column are as wide as the column. Columns and rows in a row are as tall as the row, which centers the rest |
+| `justify`  | `'start' \| 'center' \| 'end' \| 'between'` | `'start'` | Where they are along it. `between` puts the first at one end and the last at the other                                                                                               |
+| `fill`     | `boolean`                                   | `false`   | Takes the space its own column or row has left                                                                                                                                       |
+| `route`    | `string`                                    | —         | The page a tap on it opens, in `medium` and `large`                                                                                                                                  |
+
+**`{ type: 'text' }`** grows with the phone's text size:
+
+| Field        | Type                             | Default                       | Description                                |
+| ------------ | -------------------------------- | ----------------------------- | ------------------------------------------ |
+| `text`       | `string`                         | Required                      | The text                                   |
+| `fontSize`   | `number`                         | `14`                          | Its size, up to 200                        |
+| `fontWeight` | `'normal' \| 'medium' \| 'bold'` | `'normal'`                    | Its weight                                 |
+| `color`      | `WidgetColor`                    | Black, and white in dark mode | Its color                                  |
+| `align`      | `'start' \| 'center' \| 'end'`   | `'start'`                     | Where its lines are                        |
+| `maxLines`   | `number`                         | —                             | Cuts longer text off with an ellipsis      |
+| `fill`       | `boolean`                        | `false`                       | Takes the space its column or row has left |
+
+**`{ type: 'image' }`** covers the size it's given, and is cropped to it:
+
+| Field             | Type             | Default                 | Description                                                                          |
+| ----------------- | ---------------- | ----------------------- | ------------------------------------------------------------------------------------ |
+| `source`          | `Blob \| string` | Required                | A `Blob`, or an image of your app's as importing it gives. A PNG, JPEG or WebP       |
+| `width`, `height` | `number`         | Required without `fill` | Its size, up to 500 each                                                             |
+| `fill`            | `true`           | —                       | Takes the space its column or row has left, and all of it across, in place of a size |
+| `tint`            | `WidgetColor`    | —                       | Draws its shape in this color, as an icon                                            |
+| `label`           | `string`         | —                       | What a screen reader says for it. It skips an image without one                      |
+
+For an image on the web, download it and give its `Blob`.
+
+**`{ type: 'progress' }`** is a bar that shows how much is done:
+
+| Field   | Type          | Default                                               | Description                                                       |
+| ------- | ------------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
+| `value` | `number`      | Required                                              | From 0 to 1                                                       |
+| `color` | `WidgetColor` | Blue, or from Android 12 the person's own theme color | The color of what's done                                          |
+| `label` | `string`      | —                                                     | What a screen reader says before the percentage                   |
+| `fill`  | `boolean`     | `true`                                                | Takes the space its row has left. Without it, the bar is 100 wide |
+
+### Colors
+
+`WidgetColor` is a hex color, such as `#16a34a`, or `rgb()` or `rgba()` with commas. `{ light, dark }` gives one for each mode, and the widget follows the phone's while the app is closed.
+
+The person can have iOS draw every widget in one tint. It then takes the place of your colors.
+
+### Limits
+
+`show()` rejects with a `RangeError` for a view over one of these, in development and in production. It never cuts anything off by itself.
+
+| What                     | Most  |
+| ------------------------ | ----- |
+| Blocks in each size      | 50    |
+| Blocks inside each other | 4     |
+| Characters in a text     | 500   |
+| Images in each size      | 8     |
+| An image's file          | 10 MB |
+| Views in `later`         | 24    |
+
+A mistake in the view, such as a field a block doesn't have, is a `TypeError`. Both name the place, such as `content.children[2].value`.
+
+### `WidgetError`
+
+What else a call rejects with. Its `code` is:
+
+| Code             | Meaning                                                                                                                |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`    | The host has no widgets: an app without the setting, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+| `unknown-widget` | angular.json has no widget with this `id`. Build the app again after adding one                                        |
+| `invalid-image`  | An image couldn't be read, isn't a PNG, JPEG or WebP, or has more than 100 million pixels. The message says which one  |
+| `failed`         | The phone couldn't save the widget, such as when it's out of space, or couldn't say which are placed                   |
+
+## Where the phones differ
+
+Each phone lays the widget out itself, so check both:
+
+- **Give text that has to fit a `maxLines`.** When there isn't enough height, iOS shortens a text with an ellipsis, and Android cuts it off.
+- **Give a long text in a row `fill: true`.** On Android, it can otherwise push what comes after it out of the widget. iOS shares the space.
+- **On Android 11 and older,** an image that reaches the widget's edge has square corners.
+
+In a spec, the testing library's [`shownWidget()`](/api/testing-library/fakes/device#shownwidget) reads what a widget shows, and [`tapWidget()`](/api/testing-library/fakes/device#tapwidget) taps it.
+
+## Related
+
+- [Background refresh](/api/angular-lynx/device/background-refresh): update a widget while the app is closed
+- [Shortcuts](/api/angular-lynx/sharing/shortcuts): the app's actions in Siri and the app icon's menu
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

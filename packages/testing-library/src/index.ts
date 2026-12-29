@@ -101,6 +101,13 @@ export type {
 } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
+export {
+  setPlacedWidgets,
+  setWidgetError,
+  shownWidget,
+  tapWidget,
+} from './widgets.js';
+export type { ShownWidget, ShownWidgetView } from './widgets.js';
 export { receiveShare } from './share-target.js';
 export {
   backgroundRefreshMinutes,
@@ -108,6 +115,15 @@ export {
   setBackgroundRefreshStatus,
 } from './background-refresh.js';
 export type { FakeShare } from './share-target.js';
+export {
+  answerOnWatch,
+  requestFromWatch,
+  sendFromWatch,
+  sentToWatch,
+  setStateOnWatch,
+  setWatchAppStatus,
+  unreadFromWatch,
+} from './watch-app.js';
 export { reviewRequests } from './store-review.js';
 export {
   addProduct,
@@ -119,6 +135,41 @@ export type {
   FakePurchase,
   FakePurchaseOutcome,
 } from './purchases.js';
+export { payRequests, setPayAvailability, setPayOutcome } from './pay.js';
+export type {
+  FakePayAddress,
+  FakePayAvailability,
+  FakePayment,
+  FakePayOutcome,
+  FakePayRequest,
+} from './pay.js';
+export {
+  offeredWalletPasses,
+  setWallet,
+  setWalletPassOutcome,
+} from './wallet-passes.js';
+export type {
+  FakeWallet,
+  FakeWalletPassOffer,
+  FakeWalletPassOutcome,
+} from './wallet-passes.js';
+export {
+  openedGameScreens,
+  reportedAchievements,
+  reportedScores,
+  setBestScore,
+  setGamePlayer,
+  setGames,
+  setGamesError,
+  setGameSignInAnswer,
+  setGamesStatus,
+} from './games.js';
+export type {
+  FakeGames,
+  OpenedGameScreen,
+  ReportedAchievement,
+  ReportedScore,
+} from './games.js';
 export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,
@@ -149,18 +200,23 @@ export {
   setActivityRings,
   setHealthLocked,
   setHealthPermission,
+  setHealthReadableFrom,
   setHealthReadings,
+  setHealthRefused,
   setSleepStages,
   setWorkouts,
 } from './health.js';
 export type {
   FakeActivityRings,
+  FakeHealthData,
   FakeHealthMetric,
   FakeHealthPermission,
   FakeHealthReading,
   FakeSleepStage,
   FakeWorkout,
 } from './health.js';
+export { setWeather } from './weather.js';
+export type { FakeWeather } from './weather.js';
 export {
   setAppleHomePermission,
   setHomeAccessories,
@@ -183,6 +239,11 @@ export type {
   FakePlayedTrack,
   NowPlayingOptions,
 } from './apple-music.js';
+export { setNowPlayingItem, setNowPlayingPermission } from './now-playing.js';
+export type {
+  FakeNowPlayingItem,
+  FakeNowPlayingPermission,
+} from './now-playing.js';
 export { setPhotoAlbums, setPhotoAlbumsPermission } from './photo-albums.js';
 export type {
   FakeAlbumPhoto,
@@ -303,6 +364,7 @@ export type {
   FakeGoogleSignInResult,
   GoogleSignInRequest,
 } from './google-sign-in.js';
+export { tapMapMarker } from './map-view.js';
 export { screen, within, getQueriesForElement, queries } from './queries.js';
 export type {
   BoundAccessibilityLabelQueries,

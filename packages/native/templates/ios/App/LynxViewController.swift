@@ -262,6 +262,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     {
       config.register(backgroundRefresh)
     }
+    // The watch app behind LynxWatchApp (WatchAppModule), by name too: the
+    // generator leaves its source out of an app whose angular.json doesn't
+    // set watchApp.
+    if let watchApp = NSClassFromString("AngularLynxWatchAppModule") as? LynxModule.Type {
+      config.register(watchApp)
+    }
     // The Music app behind LynxAppleMusic and LynxNowPlaying
     // (AppleMusicModule), by name too: the generator leaves its source out of
     // an app whose angular.json sets neither permissions.appleMusic nor

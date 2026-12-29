@@ -220,6 +220,17 @@ export type NativeAppOptions = {
    * apps.
    */
   readonly backgroundRefresh?: boolean;
+  /**
+   * Whether the app talks to its own watch app with the runtime's
+   * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
+   * Data Layer on Android, with Google's library, which asks for no
+   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
+   * by default, which leaves the native code out of both apps.
+   *
+   * Not `watch`, which is the builder's own option for building again as
+   * files change.
+   */
+  readonly watchApp?: boolean;
   /** Custom URL schemes that open the app, e.g. `["myapp"]`. */
   readonly deepLinkSchemes?: readonly string[];
   /**
@@ -958,6 +969,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly watchApp: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
   readonly appLinkDomains: readonly string[];
@@ -1309,6 +1321,11 @@ export const resolveAppOptions = (
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
   );
+  const watchApp = resolveSwitch(
+    'watchApp',
+    rawOptions.watchApp,
+    "to talk to the app's own watch app with LynxWatchApp",
+  );
   // The calendar's permissions are for LynxCalendar's module, which only
   // `calendar` keeps: without it they'd ship a usage description, and on
   // Android a permission, that no code uses, which App Review asks about.
@@ -1550,6 +1567,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    watchApp,
     deepLinkSchemes,
     appLinkDomains,
     webCredentialDomains,

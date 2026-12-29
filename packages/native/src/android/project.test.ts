@@ -65,6 +65,7 @@ import {
   backgroundLocationEntries,
   backgroundRefreshEntries,
   backgroundRecordingEntries,
+  watchAppEntries,
   ANDROID_RECORDING_SERVICE_SOURCES,
   locationRegionEntries,
   notificationChannelsXml,
@@ -72,6 +73,8 @@ import {
   nowPlayingStringsXml,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_BACKGROUND_REFRESH_SOURCE,
+  ANDROID_BACKGROUND_PAGE_SOURCE,
+  ANDROID_WATCH_APP_SOURCES,
   ANDROID_LOCATION_SERVICE_SOURCES,
   shareTargetEntries,
   shareTargetStringsXml,
@@ -2046,6 +2049,59 @@ describe('androidGenerator', () => {
     expect(off.manifest).not.toContain('BackgroundRefreshService');
   });
 
+  it('keeps what talks to the watch only in an app with watchApp', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+      return {
+        files: ANDROID_WATCH_APP_SOURCES.filter((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        page: existsSync(path.join(dir, ANDROID_BACKGROUND_PAGE_SOURCE)),
+        activity: read(
+          'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+        ),
+        manifest: read('app/src/main/AndroidManifest.xml'),
+        gradle: read('app/build.gradle.kts'),
+      };
+    };
+    const library = 'com.google.android.gms:play-services-wearable:';
+    const setPage = 'BackgroundPage.page = BackgroundPage.Page(lynxView)';
+
+    const on = generate({ watchApp: true });
+    expect(on.files).toEqual(ANDROID_WATCH_APP_SOURCES);
+    expect(on.page).toBe(true);
+    expect(on.activity).toContain('registerModule(WatchAppModule.NAME');
+    expect(on.activity).toContain('WatchApp.open(this)');
+    expect(on.activity).toContain('WatchApp.close(this)');
+    expect(on.activity).toContain(setPage);
+    // The page is shared with the refreshes, and the rest of theirs isn't.
+    expect(on.activity).not.toContain('BackgroundRefresh');
+    expect(on.manifest).toContain('android:name=".WatchAppService"');
+    expect(on.gradle).toContain(library);
+
+    const off = generate({});
+    expect(off.files).toEqual([]);
+    expect(off.page).toBe(false);
+    expect(off.activity).not.toMatch(/WatchApp|BackgroundPage/);
+    expect(off.manifest).not.toContain('WatchAppService');
+    expect(off.gradle).not.toContain(library);
+
+    const refresh = generate({ backgroundRefresh: true });
+    expect(refresh.files).toEqual([]);
+    expect(refresh.page).toBe(true);
+    expect(refresh.activity).toContain(setPage);
+    expect(refresh.activity).not.toContain('WatchApp');
+  });
+
   it('keeps the location service, its icon and its permissions only in an app with backgroundLocation', () => {
     const manifestPath = path.join(dir, 'app/src/main/AndroidManifest.xml');
     const generate = (options: object) => {
@@ -3124,6 +3180,7 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     backgroundRefresh: true,
+    watchApp: true,
     storeReview: true,
     inAppPurchases: true,
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
@@ -3384,6 +3441,37 @@ describe('backgroundRefreshEntries', () => {
         '    android:permission="android.permission.BIND_JOB_SERVICE" />',
       ].join('\n'),
     );
+  });
+});
+
+describe('watchAppEntries', () => {
+  it('writes nothing for an app without watchApp', () => {
+    expect(watchAppEntries(app())).toBe('');
+  });
+
+  it('declares the service for what the watch asks, and that alone', () => {
+    const entries = watchAppEntries(app({ watchApp: true }));
+    expect(entries).toContain('android:name=".WatchAppService"');
+    expect(entries).toContain(
+      'com.google.android.gms.wearable.REQUEST_RECEIVED',
+    );
+    // The path the shell answers at.
+    const [, path_] = /android:path="([^"]+)"/.exec(entries)!;
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'android', ANDROID_WATCH_APP_SOURCES[1]),
+        'utf8',
+      ),
+    ).toContain(`const val WATCH_REQUEST = "${path_}"`);
+  });
+
+  it("keeps the capability's list, which only Google Play services reads, from the resource shrinker", () => {
+    const [, , values, keep] = ANDROID_WATCH_APP_SOURCES.map((file) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'android', file), 'utf8'),
+    );
+    expect(values).toContain('<string-array name="android_wear_capabilities"');
+    expect(values).toContain('<item>angular_lynx_phone</item>');
+    expect(keep).toContain('tools:keep="@array/android_wear_capabilities"');
   });
 });
 

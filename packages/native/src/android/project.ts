@@ -142,6 +142,7 @@ export const androidGenerator: PlatformGenerator = {
       'background-refresh',
       backgroundRefreshEntries(app),
     );
+    manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
       'location-regions',
@@ -594,6 +595,28 @@ export const androidGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // As on iOS, only an app with `watchApp` talks to a watch: the module and
+    // its service, which the manifest names, the capability the watch app
+    // finds this one by, Google's library, and MainActivity's lines
+    // (`// angular-lynx:watch-app`).
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, ANDROID_WATCH_APP_SOURCES);
+      for (const file of [
+        path.join(SHELL_SOURCES, 'MainActivity.kt'),
+        'app/build.gradle.kts',
+      ]) {
+        removeMarkedLines(path.join(dir, file), 'watch-app');
+      }
+    }
+    // What both run the page with while it's off the screen, and the lines
+    // that tell it which page (`// angular-lynx:background-page`).
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [ANDROID_BACKGROUND_PAGE_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'background-page',
+      );
+    }
     // The photo library module, and the lines that register it, are only
     // for an app that asks for savePhotos.
     if (!app.permissions.savePhotos) {
@@ -918,6 +941,23 @@ export const ANDROID_LOCATION_SERVICE_SOURCES = [
  * with the job Android runs, which only `backgroundRefresh` keeps.
  */
 export const ANDROID_BACKGROUND_REFRESH_SOURCE = `${SHELL_SOURCES}/BackgroundRefreshModule.kt`;
+
+/**
+ * The code behind `LynxWatchApp`, and what the watch app finds this one by,
+ * which only `watchApp` keeps.
+ */
+export const ANDROID_WATCH_APP_SOURCES = [
+  `${SHELL_SOURCES}/WatchAppModule.kt`,
+  `${SHELL_SOURCES}/WatchLink.kt`,
+  'app/src/main/res/values/wear.xml',
+  'app/src/main/res/raw/angular_lynx_watch_keep.xml',
+] as const;
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const ANDROID_BACKGROUND_PAGE_SOURCE = `${SHELL_SOURCES}/BackgroundPage.kt`;
 
 /**
  * The permission that lets the job come back after the phone restarts,
@@ -1551,6 +1591,30 @@ export const backgroundRefreshEntries = (app: ResolvedApp): string =>
         '    android:name=".BackgroundRefreshService"',
         '    android:exported="false"',
         '    android:permission="android.permission.BIND_JOB_SERVICE" />',
+      ].join('\n')
+    : '';
+
+/**
+ * angular.json's `watchApp`: the service Google Play services calls with what
+ * the watch app asks (WatchAppModule.kt). It's exported, since Play services
+ * is another app, and Google's library lets no other call it. It hears only
+ * what goes to that path, so an app's own native plugin can have another
+ * service for its own.
+ */
+export const watchAppEntries = (app: ResolvedApp): string =>
+  app.watchApp
+    ? [
+        '<service',
+        '    android:name=".WatchAppService"',
+        '    android:exported="true">',
+        '    <intent-filter>',
+        '        <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />',
+        '        <data',
+        '            android:host="*"',
+        '            android:path="/angular-lynx/watch/request"',
+        '            android:scheme="wear" />',
+        '    </intent-filter>',
+        '</service>',
       ].join('\n')
     : '';
 

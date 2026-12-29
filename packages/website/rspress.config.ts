@@ -325,6 +325,10 @@ export default defineConfig({
               link: '/guide/native-apps/device-features',
             },
             { text: 'Permissions', link: '/guide/native-apps/permissions' },
+            {
+              text: 'Make the Watch App',
+              link: '/guide/native-apps/watch-app',
+            },
             { text: 'Eject', link: '/guide/native-apps/eject' },
           ],
         },
@@ -452,6 +456,10 @@ export default defineConfig({
             {
               text: 'LynxBackgroundRefresh',
               link: '/api/angular-lynx/device/background-refresh',
+            },
+            {
+              text: 'LynxWatchApp',
+              link: '/api/angular-lynx/device/watch-app',
             },
             { text: 'LynxNetwork', link: '/api/angular-lynx/device/network' },
             {

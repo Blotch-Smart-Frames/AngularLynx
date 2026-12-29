@@ -207,6 +207,7 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addWatchApp(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1148,6 +1149,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'watch.ts',
     'opened.ts',
   ]) {
     copyFileSync(
@@ -1259,6 +1261,10 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'watch',
+    loadComponent: () => import('./watch').then((m) => m.WatchRoute),
   },
   {
     path: 'opened',
@@ -1729,6 +1735,31 @@ const addBackgroundRefresh = (appDir: string) => {
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
   );
+};
+
+/**
+ * Turns on angular.json's `watchApp`, so the native builds keep the shells'
+ * watch module, which fixtures/watch.ts uses and native/watch-app.yaml checks.
+ * Nothing shows at launch: neither platform asks the person.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addWatchApp = (appDir: string) => {
+  step('Layer 2: talk to a watch app, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWatchApp() in packages/e2e/src/scaffold.ts.",
+  );
+  options['watchApp'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**

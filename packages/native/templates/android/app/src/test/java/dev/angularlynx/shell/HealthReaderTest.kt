@@ -6,7 +6,10 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -447,6 +450,62 @@ class HealthReaderTest {
         assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-05-01T00:00")))
     }
 
+    @Test
+    fun aRefreshInTheBackgroundKeepsWhatTheAppAskedMeanwhile() = test {
+        // Its page has none of the permissions, and has looked, as the person
+        // opens the app, whose page is another.
+        val refresh = page(host = null)
+        answer { refresh.permission(listOf("steps"), it) }
+        request("steps", "sleep")
+        runCurrent()
+        host.answer(STEPS)
+        runCurrent()
+
+        // It finds the steps allowed, which it has yet to note.
+        answer { refresh.permission(listOf("steps"), it) }
+        refresh.close()
+        restart()
+        assertEquals("asked", permission("sleep"))
+        answer { reader.sleep(0, 86_400_000, it) }
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
+    fun aRefreshInTheBackgroundKnowsWhatThePersonRefusedMeanwhile() = test {
+        val refresh = page(host = null)
+        assertEquals("undetermined", answer { refresh.permission(listOf("sleep"), it) }.getString("permission"))
+        request("sleep")
+        runCurrent()
+        host.answer()
+        runCurrent()
+        // What they refused reads as nothing, rather than as not asked for.
+        val read = answer { refresh.sleep(0, 86_400_000, it) }
+        refresh.close()
+        assertFalse(read.hasKey("error"))
+        assertEquals(0, read.getArray("stages").size())
+    }
+
+    @Test
+    fun pagesThatNoteAtTheSameTimeKeepEachOthers() {
+        val pages = List(4) { AskedPermissions(file) }
+        atOnce(pages.size) { page -> repeat(50) { pages[page].add(setOf("$page-$it")) } }
+        val asked = AskedPermissions(file)
+        assertEquals(emptyList<String>(), pages.indices.flatMap { page -> List(50) { "$page-$it" } }.filter { it !in asked })
+    }
+
+    @Test
+    fun pagesThatFirstLookAtTheSameTimeNoteOneTime() {
+        val clock = AtomicLong(1_000)
+        repeat(50) { round ->
+            val noted = LongArray(4)
+            val pages = List(noted.size) {
+                AllowedSince(File(folder.root, "allowed-$round")) { clock.incrementAndGet() }
+            }
+            atOnce(pages.size) { page -> noted[page] = checkNotNull(pages[page].note(setOf(STEPS))) }
+            assertEquals(1, noted.toSet().size)
+        }
+    }
+
     // Hours and days.
 
     @Test
@@ -781,16 +840,30 @@ class HealthReaderTest {
     }
 
     private fun TestScope.start(host: PermissionHost? = this@HealthReaderTest.host) {
-        reader = HealthReader(
-            store = store,
-            asked = AskedPermissions(file),
-            since = AllowedSince(allowedFile) { now.toEpochMilli() },
-            host = host,
-            main = Executor { it.run() },
-            dispatcher = StandardTestDispatcher(testScheduler),
-            inFront = { inFront },
-            zone = { zone },
-        ) { told += it }
+        reader = page(host)
+    }
+
+    /** The reader of one of the app's pages, which all have the same files. */
+    private fun TestScope.page(host: PermissionHost?) = HealthReader(
+        store = store,
+        asked = AskedPermissions(file),
+        since = AllowedSince(allowedFile) { now.toEpochMilli() },
+        host = host,
+        main = Executor { it.run() },
+        dispatcher = StandardTestDispatcher(testScheduler),
+        inFront = { inFront },
+        zone = { zone },
+    ) { told += it }
+
+    /** Runs [work] on so many threads, which start it together. */
+    private fun atOnce(threads: Int, work: (Int) -> Unit) {
+        val start = CyclicBarrier(threads)
+        List(threads) {
+            thread {
+                start.await()
+                work(it)
+            }
+        }.forEach(Thread::join)
     }
 
     /** The app loads its page again, or starts anew. */

@@ -34,20 +34,12 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 internal class AskedPermissions(file: File) {
     private val notes = Notes(file)
-    private var names: Set<String>? = null
 
-    @Synchronized
-    operator fun contains(name: String): Boolean = name in read()
+    operator fun contains(name: String): Boolean = name in notes.read()
 
-    @Synchronized
-    fun add(more: Set<String>) {
-        val all = read() + more
-        if (all == names) return
-        names = all
-        notes.write(all.toList())
+    fun add(names: Set<String>) {
+        notes.update { it union names }
     }
-
-    private fun read(): Set<String> = names ?: notes.read().toSet().also { names = it }
 }
 
 /**

@@ -31,8 +31,10 @@ internal fun healthConnectUnavailable(context: Context): String? {
  * what's noted here must not stop the app from reading Health Connect, which
  * is fine.
  *
- * Whichever of the app's modules asks finds the same lines: they're kept by
- * file, not by instance.
+ * The app can have two pages at once, each with modules of its own: a refresh
+ * in the background goes on in its page when the person opens the app. So no
+ * instance keeps the lines for itself. Each call reads what the others wrote,
+ * and [update] lets none of them write in between.
  */
 internal class Notes(private val file: File) {
     /**
@@ -48,8 +50,14 @@ internal class Notes(private val file: File) {
         }
     }
 
+    /** Writes what [change] makes of the lines, unless that's the same, and returns it. */
+    fun update(change: (List<String>) -> Collection<String>): List<String> = synchronized(UNWRITTEN) {
+        val before = read()
+        change(before).toList().also { if (it != before) write(it) }
+    }
+
     /** Writes a file of its own first, so that failing leaves the lines there were. */
-    fun write(lines: List<String>): Unit = synchronized(UNWRITTEN) {
+    private fun write(lines: List<String>) {
         val whole = File("${file.path}.new")
         val isWritten = try {
             whole.writeText(lines.joinToString("") { "$it\n" })
@@ -99,18 +107,16 @@ internal class AllowedSince(file: File, private val now: () -> Long = System::cu
      * or null when that's none. Health Connect forgets the time once the app
      * has none left, and so does this.
      */
-    fun note(granted: Set<String>): Long? = synchronized(LOCK) {
+    fun note(granted: Set<String>): Long? {
         if (granted.isEmpty()) {
             notes.clear()
             return null
         }
-        notes.read().firstOrNull()?.toLongOrNull() ?: now().also { notes.write(listOf(it.toString())) }
+        // The first to look notes the time, and the others find it there.
+        return notes.update { lines -> lines.takeIf { time(it) != null } ?: listOf(now().toString()) }.let(::time)
     }
 
-    private companion object {
-        /** For both modules' instances: the first to look notes the time. */
-        val LOCK = Any()
-    }
+    private fun time(lines: List<String>) = lines.firstOrNull()?.toLongOrNull()
 }
 
 private const val NO_HEALTH_CONNECT =

@@ -2316,6 +2316,27 @@ describe('androidGenerator', () => {
     const withShares = readFileSync(activity, 'utf8');
     expect(withShares).toContain('registerModule(ShareTargetModule.NAME');
     expect(withShares).toContain('ShareTargetModule.receive(this, intent)');
+    // SharedAddressTest.kt has which addresses it takes, and SharedFilesTest.kt
+    // that a file its app can't give is left out. What the JVM's tests can't
+    // try, as they have no intents: each address is asked about before
+    // anything reads it, and only readFile, which SharedFiles calls, reads.
+    const target = readFileSync(module, 'utf8');
+    expect(target).toMatch(
+      /private fun readFile\([^)]*\): SharedFile\? \{\s*if \(!isAnotherApps\(context, uri\)\) \{[^}]*\breturn null\s*\}/,
+    );
+    expect(target).toMatch(
+      /SharedFiles\.given\(\s*streams,[^)]*\) \},\s*\) \{ uri ->\s*readFile\(context, uri, accepted, remaining\)/,
+    );
+    // And that an entry of the share that isn't an address is left out.
+    expect(target).toContain(
+      'return streams.orEmpty().filterIsInstance<Uri>()',
+    );
+    expect(target.match(/\breadFile\(/g)).toHaveLength(2);
+    expect(target.match(/\bdisplayName\(/g)).toHaveLength(2);
+    expect(target.match(/\.(?:getType|openInputStream)\(uri\)/g)).toEqual([
+      '.getType(uri)',
+      '.openInputStream(uri)',
+    ]);
 
     generate({});
     expect(existsSync(module)).toBe(false);

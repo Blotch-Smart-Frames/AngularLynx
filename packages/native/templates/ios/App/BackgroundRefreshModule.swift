@@ -230,11 +230,14 @@ final class BackgroundRefreshModule: NSObject, LynxModule {
 
   @objc func finish(_ id: Double, succeeded: Bool, callback: @escaping LynxCallbackBlock) {
     DispatchQueue.main.async {
-      self.taken = nil
       callback([String: Any]())
       // The runtime's ids are whole numbers; Int() would end the app on one
       // that isn't, from anything else that calls the module.
-      if let id = Int(exactly: id) { BackgroundRefresh.shared.finish(id, succeeded: succeeded) }
+      guard let id = Int(exactly: id) else { return }
+      // Not when a later one was taken since, after this one's time ran out:
+      // that one is still this page's to end.
+      if self.taken == id { self.taken = nil }
+      BackgroundRefresh.shared.finish(id, succeeded: succeeded)
     }
   }
 

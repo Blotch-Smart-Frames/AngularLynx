@@ -313,7 +313,9 @@ class BackgroundRefreshModule(context: LynxContext, param: Any?) : LynxContextMo
     @LynxMethod
     fun finish(id: Double, @Suppress("UNUSED_PARAMETER") succeeded: Boolean, callback: Callback) {
         main.post {
-            taken = null
+            // Not when a later one was taken since, after this one's time ran
+            // out: that one is still this page's to end.
+            if (taken == id.toInt()) taken = null
             callback.invoke(JavaOnlyMap())
             BackgroundRefresh.finish(appContext, id.toInt())
         }

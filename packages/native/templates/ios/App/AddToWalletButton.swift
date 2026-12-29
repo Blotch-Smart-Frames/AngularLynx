@@ -11,7 +11,8 @@ import UIKit
 /// - VoiceOver and Switch Control press the button itself
 ///   (PressableAddPassButton), which sends the `tap`.
 ///
-/// `button-style` is `black`, or `black-outline` for a dark background.
+/// It's Apple's black one: Google has no other, and an option only one platform
+/// follows would do nothing on the other.
 ///
 /// The generator keeps this file only in an app whose angular.json sets
 /// `walletPasses`, with WalletPassesModule, whose `button` method tells the
@@ -19,14 +20,6 @@ import UIKit
 /// Objective-C name only when it is, hence the `@objc` name.
 @objc(AngularLynxAddToWalletButton)
 final class AddToWalletButton: LynxUI<UIView> {
-  private weak var button: PressableAddPassButton?
-
-  /// The attribute, as Lynx finds a Swift element's: an Objective-C one
-  /// declares it with LYNX_PROP_SETTER.
-  @objc static func propSetterLookUp() -> [[String]] {
-    [["button-style", NSStringFromSelector(#selector(setButtonStyle(_:requestReset:)))]]
-  }
-
   override func createView() -> UIView? {
     let container = UIView()
     let button = PressableAddPassButton(addPassButtonStyle: .black)
@@ -35,15 +28,7 @@ final class AddToWalletButton: LynxUI<UIView> {
     button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     button.frame = container.bounds
     container.addSubview(button)
-    self.button = button
     return container
-  }
-
-  /// Lynx passes the value as it is (an `id`), and `NSNull` with
-  /// `requestReset` when the attribute is removed.
-  @objc func setButtonStyle(_ value: Any?, requestReset: Bool) {
-    button?.addPassButtonStyle =
-      !requestReset && value as? String == "black-outline" ? .blackOutline : .black
   }
 
   /// Sends the element the `tap` a touch in its middle would. Returns whether

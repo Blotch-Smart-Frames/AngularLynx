@@ -37,7 +37,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<svg>`                  | Inline SVG rendering                         | `content` (SVG string)                                                                                  |
 | `<canvas>`               | 2D and WebGL2 drawing surface                | `width`, `height` (drawing buffer, in pixels)                                                           |
 | `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius` |
-| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `button-style` (`black`/`black-outline`)                                                                |
+| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `accessibility-label` (Android only)                                                                    |
 | `<block>`                | Grouping container                           | —                                                                                                       |
 | `<raw-text>`             | Unprocessed text                             | —                                                                                                       |
 
@@ -222,7 +222,7 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 ```
 
 - **It's there only in apps built with `walletPasses` in angular.json.** Elsewhere it's an empty `<view>`, so show it only where `LynxWalletPasses.canAdd()` is true.
-- **Give it a size with classes or an inline style:** it has none of its own. 48 tall, and about 280 wide: in a narrower one Google's words go on two lines. It takes no children.
+- **Give it a size with classes or an inline style:** it has none of its own. 48 tall, and 240 wide or more. Apple's button fills it. Google's is never stretched: it's 280 wide, or 240 in a narrower element, and stays in the middle. It takes no children, and has no options for its look.
 - **On Android, give `accessibility-label` in the person's language:** Google's words are a picture, which a screen reader can't read, so it says "Add to Google Wallet" in English without one. iOS reads Apple's own words.
 - **In specs** find it with `document.querySelector('add-to-wallet-button')`.
 

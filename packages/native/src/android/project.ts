@@ -710,11 +710,13 @@ export const ANDROID_WALLET_PASSES_SOURCES = [
 /**
  * The files whose lines between `// angular-lynx:wallet-passes` markers
  * register the module and the button, hand the module what Google's sheet
- * answers, and pull in Google's libraries, which only `walletPasses` keeps.
+ * answers, and pull in Google's libraries and the Compose compiler its button
+ * needs, which only `walletPasses` keeps.
  */
 export const ANDROID_WALLET_PASSES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
+  'build.gradle.kts',
 ] as const;
 
 /**

@@ -2,6 +2,11 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // Compiles AddToWalletButtonUI's Compose. Only an app whose angular.json
+    // sets walletPasses keeps it, and the Compose library below.
+    // angular-lynx:wallet-passes
+    id("org.jetbrains.kotlin.plugin.compose")
+    // /angular-lynx:wallet-passes
 }
 
 // App identity comes from angular.json, which the generator writes into
@@ -169,7 +174,7 @@ android {
 
     // Google Play gives a phone only its own languages' resources, and Google
     // files some languages' pictures of its wallet button under another's code
-    // (AddToWalletButton asks for them by it). So an app with the button gives
+    // (WalletButtonFrame asks for them by it). So an app with the button gives
     // every phone all of them, which adds under a megabyte to the download.
     // angular-lynx:wallet-passes
     bundle {
@@ -247,17 +252,18 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
-    // Google Wallet's library, which WalletPassesModule shows the sheet for a
-    // pass with, and Google's pictures of its button, which AddToWalletButton
-    // draws. The pictures come with a Compose button the shell doesn't use, so
-    // without Compose (isTransitive), which would add megabytes to the app.
+    // Google Wallet, whose sheet WalletPassesModule opens to add a pass with,
+    // and Google's button, which AddToWalletButtonUI shows unchanged. The
+    // button is made with Compose, which nothing else in the shell uses. It
+    // asks for Compose's Material library too, but uses only Foundation.
     // Only an app whose angular.json sets walletPasses keeps these lines
     // (@blotch/angular-lynx-native's android/project.ts).
     // angular-lynx:wallet-passes
     implementation("com.google.android.gms:play-services-pay:16.5.0")
     implementation("com.google.wallet.button:compose-wallet-button:0.1.0-beta01") {
-        isTransitive = false
+        exclude(group = "androidx.compose.material")
     }
+    implementation("androidx.compose.foundation:foundation:1.12.1")
     // /angular-lynx:wallet-passes
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It

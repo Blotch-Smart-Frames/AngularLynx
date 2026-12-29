@@ -36,8 +36,7 @@ import {
         (bindtap)="offer()"
       />
       <add-to-wallet-button
-        button-style="black-outline"
-        style="margin-top: 32px; width: 180px; height: 48px;"
+        style="margin-top: 32px; width: 240px; height: 48px;"
       />
     </view>
   `,

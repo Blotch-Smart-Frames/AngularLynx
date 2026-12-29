@@ -1,20 +1,37 @@
 package dev.angularlynx.shell
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.res.ColorStateList
+import android.content.ContextWrapper
 import android.content.res.Configuration
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
-import android.widget.Button
 import android.widget.FrameLayout
-import com.google.wallet.button.R as WalletR
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.findViewTreeSavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.google.wallet.button.ButtonType
+import com.google.wallet.button.WalletButton
 import com.lynx.react.bridge.Dynamic
 import com.lynx.react.bridge.ReadableType
 import com.lynx.tasm.behavior.Behavior
@@ -22,36 +39,24 @@ import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.event.LynxTouchEvent
 import java.util.Locale
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * `<add-to-wallet-button>`: Google's "Add to Google Wallet" button. Google
- * requires apps to use its own, and supplies it as pictures rather than as a
- * view, so [AddToWalletButton] draws them. The app hears `bindtap` to call
- * `LynxWalletPasses.add()`, once for each press:
+ * requires apps to use its own, unchanged, so this is `WalletButton` from
+ * its compose-wallet-button library, in a [WalletButtonFrame]. The app hears
+ * `bindtap` to call `LynxWalletPasses.add()`, once for each press:
  * - A touch is Lynx's, as on any element: LynxView sees it before the views in
- *   it, and [AddToWalletButton] never clicks for one.
- * - TalkBack, Switch Access and a keyboard press the button itself, with a
- *   click and no touch. Lynx answers those only for its own views, so
+ *   it, and [WalletButtonFrame] keeps Google's button from clicking for one.
+ * - TalkBack, Switch Access and a keyboard press Google's button itself, with
+ *   a click and no touch. Lynx answers those only for its own views, so
  *   [sendTap] does here.
- *
- * `button-style` picks between Apple's two looks. Google has one, so nothing
- * reads it here.
  *
  * MainActivity registers it only in an app whose angular.json sets
  * `walletPasses`, with [WalletPassesModule], whose `button` method tells the
  * runtime it's here.
  */
-class AddToWalletButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
-    // A frame around the button, as Lynx gives an element's own view the
-    // background and corners its CSS asks for, and Google's may not change.
-    override fun createView(context: Context): FrameLayout = FrameLayout(context).apply {
-        addView(
-            AddToWalletButton(context).apply { setOnClickListener { sendTap() } },
-            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
-        )
-    }
+class AddToWalletButtonUI(context: LynxContext) : LynxUI<WalletButtonFrame>(context) {
+    override fun createView(context: Context) = WalletButtonFrame(context, ::sendTap)
 
     /**
      * What a screen reader says for the button. Set on the button alone: a
@@ -59,7 +64,7 @@ class AddToWalletButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
      */
     override fun setAccessibilityLabel(value: Dynamic?) {
         val label = if (value?.type == ReadableType.String) value.asString() else null
-        view.getChildAt(0).contentDescription = label?.ifEmpty { null } ?: AddToWalletButton.LABEL
+        view.label = label?.ifEmpty { null } ?: WalletButtonFrame.LABEL
     }
 
     /**
@@ -84,86 +89,106 @@ class AddToWalletButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
 }
 
 /**
- * Google's button, as its own Compose one (`WalletButton` in
- * compose-wallet-button) draws it: a black pill with a gray line, and Google's
- * picture of the logo and the words in its middle. The pictures come from that
- * library; none of them is in AngularLynx.
+ * Google's button in the middle of a view of any size, which calls [onPress]
+ * for a press that isn't a touch.
  *
- * It has two: the words on one line, and, for a button too narrow for that,
- * on two. Neither is ever enlarged, as Google's brand guidelines ask.
+ * Google's button is always the size Google gave it, as its brand guidelines
+ * ask, so it's neither stretched nor squeezed by the size the app's CSS gives
+ * the element. A frame that's too small has it stick out.
  */
-internal class AddToWalletButton(context: Context) : View(context) {
-    private val density = resources.displayMetrics.density
-    private val wide: Drawable
-    private val narrow: Drawable
+class WalletButtonFrame(context: Context, private val onPress: () -> Unit) : FrameLayout(context) {
+    /** What a screen reader says: Google's button has its words only as a picture. */
+    var label by mutableStateOf(LABEL)
 
     init {
-        val pictures = inPictureLanguage(context)
-        wide = pictures.getDrawable(WalletR.drawable.add_to_googlewallet_button_content)!!
-        narrow = pictures.getDrawable(WalletR.drawable.badge_add_to_googlewallet_button_content)!!
-        background = pill(Color.BLACK).apply {
-            setStroke(density.roundToInt().coerceAtLeast(1), OUTLINE)
+        clipChildren = false
+        val button = ComposeView(inPictureLanguage(context))
+        button.setContent { GoogleButton() }
+        addView(button, LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    @Composable
+    private fun GoogleButton() = BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
+        // The words on one line, or, where the element or Google's own button
+        // is too narrow for them, on two. Google cuts off what doesn't fit:
+        // in many languages the one line doesn't.
+        val oneLine = with(LocalDensity.current) {
+            painterResource(ButtonType.Add.resourceId).intrinsicSize.width.toDp()
         }
-        // Lightens it while it's pressed or a keyboard has it, inside its ends.
-        foreground = RippleDrawable(ColorStateList.valueOf(PRESSED), null, pill(Color.WHITE))
-        isClickable = true
-        isFocusable = true
-        // The words are drawn, so there's no text for a screen reader to find.
-        contentDescription = LABEL
-    }
-
-    /** A radius past half its height, which Android draws as round ends. */
-    private fun pill(color: Int) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = Float.MAX_VALUE
-    }
-
-    /** Has a screen reader say that it's a button. */
-    override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val roomAcross = width - 2 * SIDE_PADDING * density
-        val roomDown = height.toFloat()
-        fun scaleOf(picture: Drawable) =
-            pictureScale(roomAcross, roomDown, picture.intrinsicWidth, picture.intrinsicHeight)
-        val picture = if (scaleOf(wide) == 1f) wide else narrow
-        val scale = scaleOf(picture)
-        val across = (picture.intrinsicWidth * scale).roundToInt()
-        val down = (picture.intrinsicHeight * scale).roundToInt()
-        val left = (width - across) / 2
-        val top = (height - down) / 2
-        picture.setBounds(left, top, left + across, top + down)
-        picture.draw(canvas)
+        val fits = maxWidth >= ButtonType.Add.width &&
+            oneLine + ROUND_ENDS <= ButtonType.Add.width
+        Box(
+            Modifier
+                .wrapContentSize(unbounded = true)
+                // Google's says neither what it is nor what it's called.
+                .clearAndSetSemantics {
+                    contentDescription = label
+                    role = Role.Button
+                    onClick {
+                        onPress()
+                        true
+                    }
+                },
+        ) {
+            WalletButton(onClick = onPress, type = if (fits) ButtonType.Add else ButtonType.AddCondensed)
+        }
     }
 
     /**
-     * Shows the press, and never clicks: Lynx has already sent the element a
-     * `tap` for the touch, and a click would send a second.
+     * Compose runs with the lifecycle of the screen it's on, which it looks
+     * for in the views above. An activity's window has it. The dialog Lynx's
+     * `<overlay>` shows doesn't, and the app would end.
      */
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        val down = event.actionMasked == MotionEvent.ACTION_DOWN ||
-            event.actionMasked == MotionEvent.ACTION_MOVE
-        if (down) drawableHotspotChanged(event.x, event.y)
-        isPressed = down && event.x >= 0 && event.x < width && event.y >= 0 && event.y < height
-        return true
+    override fun onAttachedToWindow() {
+        val screen = generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .filterIsInstance<ComponentActivity>()
+            .firstOrNull()
+        if (screen != null) {
+            if (findViewTreeLifecycleOwner() == null) rootView.setViewTreeLifecycleOwner(screen)
+            if (findViewTreeSavedStateRegistryOwner() == null) {
+                rootView.setViewTreeSavedStateRegistryOwner(screen)
+            }
+        }
+        super.onAttachedToWindow()
+    }
+
+    /** Compose can't measure a view that isn't on a screen yet, and ends the app if asked to. */
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (isAttachedToWindow) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        } else {
+            setMeasuredDimension(
+                MeasureSpec.getSize(widthMeasureSpec),
+                MeasureSpec.getSize(heightMeasureSpec),
+            )
+        }
+    }
+
+    /**
+     * Shows Google's button the touch, so it lights up, but never the finger
+     * leaving, which is what it clicks for: Lynx has already sent the element
+     * a `tap` for the touch, and a click would send a second.
+     */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked != MotionEvent.ACTION_UP) return super.dispatchTouchEvent(event)
+        val canceled = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+        return try {
+            super.dispatchTouchEvent(canceled)
+        } finally {
+            canceled.recycle()
+        }
     }
 
     companion object {
         /**
-         * What Google calls the button, for a screen reader. An app says it in
-         * the person's language with `accessibility-label`: Google's library
-         * has the words of its pictures only in the pictures.
+         * What Google calls the button. An app says it in the person's
+         * language with `accessibility-label`: Google's library has the words
+         * of its pictures only in the pictures.
          */
         const val LABEL = "Add to Google Wallet"
 
-        /** The line around Google's button, and the light a press puts over it. */
-        private const val OUTLINE = 0xFF747675.toInt()
-        private const val PRESSED = 0x33FFFFFF
-
-        /** Kept clear at each end, where the corners are round, in dp. */
-        private const val SIDE_PADDING = 16
+        /** Kept clear of the words, where the button's ends are round. */
+        private val ROUND_ENDS = 32.dp
 
         /**
          * [context] in the language compose-wallet-button 0.1.0-beta01 has the
@@ -197,10 +222,3 @@ internal class AddToWalletButton(context: Context) : View(context) {
         )
     }
 }
-
-/**
- * How much to draw a picture of [across] by [down] at to fit the room there
- * is: 1 when it fits, and never more.
- */
-internal fun pictureScale(roomAcross: Float, roomDown: Float, across: Int, down: Int): Float =
-    min(1f, min(roomAcross / across, roomDown / down)).coerceAtLeast(0f)

@@ -35,11 +35,7 @@ const SOURCES: WalletPassSources = {
   imports: [LYNX_ELEMENTS],
   template: `
     @if (canAdd.value()) {
-      <add-to-wallet-button
-        class="h-12 w-full"
-        button-style="black-outline"
-        (bindtap)="add()"
-      />
+      <add-to-wallet-button class="h-12 w-full" (bindtap)="add()" />
     }
     <text>{{ status() }}</text>
   `,
@@ -77,8 +73,6 @@ const button = () =>
 describe('the fake wallet', () => {
   it("takes a pass from the platform's button, as the person decides", async () => {
     await render(TicketScreen);
-    expect((await button()).getAttribute('button-style')).toBe('black-outline');
-
     // Until a spec says otherwise, the person closes the sheet.
     fireEvent.tap(await button());
     expect(await screen.findByText('canceled')).toBeInTheDocument();

@@ -1549,7 +1549,7 @@ describe('androidGenerator', () => {
         existsSync(path.join(dir, file)),
       );
     };
-    const [activity, gradle] = ANDROID_WALLET_PASSES_MARKED;
+    const [activity, gradle, rootGradle] = ANDROID_WALLET_PASSES_MARKED;
 
     expect(generate({ walletPasses: true })).toEqual([true, true]);
     expect(read(activity)).toContain('registerModule(WalletPassesModule.NAME');
@@ -1558,11 +1558,12 @@ describe('androidGenerator', () => {
     // add() would ever end.
     expect(read(activity)).toContain('passSheet.onResult(');
     expect(read(gradle)).toContain('play-services-pay');
-    // Compose would come with Google's pictures otherwise.
-    expect(read(gradle)).toMatch(
-      /compose-wallet-button:[^"]+"\) \{\s+isTransitive = false/,
+    // Google's button is a Compose one, which only the compiler plugin can
+    // call. Its version is in the root build file.
+    expect(read(gradle)).toContain('id("org.jetbrains.kotlin.plugin.compose")');
+    expect(read(rootGradle)).toMatch(
+      /id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "[\d.]+" apply false/,
     );
-
     // Google Play would leave out the languages filed under another's code.
     expect(read(gradle)).toContain('enableSplit = false');
 
@@ -1571,15 +1572,16 @@ describe('androidGenerator', () => {
       /angular-lynx:wallet-passes|WalletPasses|passSheet|AddToWallet/,
     );
     expect(read(gradle)).not.toMatch(
-      /angular-lynx:wallet-passes|play-services-pay|compose-wallet-button|enableSplit/,
+      /angular-lynx:wallet-passes|play-services-pay|compose|enableSplit/,
     );
+    expect(read(rootGradle)).not.toMatch(/angular-lynx:wallet-passes|compose/);
     expect(read(activity)).toContain('// angular-lynx:canvas');
   });
 
-  // AddToWalletButton asks for some languages by the wrong codes this version
+  // WalletButtonFrame asks for some languages by the wrong codes this version
   // files its pictures under. A later one has them right (Google's repository
   // does), and the wrong codes would then show the button in English.
-  it("has the version of Google's button whose languages AddToWalletButton knows", () => {
+  it("has the version of Google's button whose languages WalletButtonFrame knows", () => {
     expect(
       readFileSync(
         path.join(TEMPLATES_DIR, 'android/app/build.gradle.kts'),

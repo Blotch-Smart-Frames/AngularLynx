@@ -21,7 +21,7 @@ Add `walletPasses` to the `build` target's options in angular.json:
 What it adds:
 
 - **iOS:** the native code behind Apple Wallet's sheet and button. It needs no [entitlement](/guide/glossary#entitlement), so a free Personal Team can sign the app.
-- **Android:** the native code, Google Wallet's library, and Google's button.
+- **Android:** the native code, Google Wallet's library, and Google's button, with the parts of Compose (Google's UI toolkit) it's made with. The app gets about 1.4 MB bigger.
 
 Without it, all of that is left out of both apps: `canAdd()` is false, and `add()` rejects with `unavailable`.
 
@@ -179,7 +179,7 @@ It rejects with whatever your source threw, such as a server that couldn't be re
 | `invalid`     | What your server gave isn't a pass: a file iOS can't read or whose signature is wrong, text that isn't a signed token, or something too big. No sheet opened |
 | `failed`      | The sheet couldn't open, or the wallet refused the pass                                                                                                      |
 
-The message says why, for you rather than the person. AngularLynx never puts the token in it, or logs it.
+The message says why, for you rather than the person. On Android it can end with Google's own text. AngularLynx takes the token out of that, and never logs one, but Google could still quote something from the pass. Think before you send it to a log service.
 
 - **A broken token is `invalid` only if it isn't a JWT at all.** Google checks the rest. A wrong signature, a class that doesn't exist or an app it doesn't know is `failed`, with Google's reason when it gives one.
 - **iOS says little about a bad `.pkpass`.** Connect the iPhone and open the Console app on your Mac: PassKit writes there what's wrong with it.
@@ -199,6 +199,7 @@ The message says why, for you rather than the person. AngularLynx never puts the
 - **Asking whether the wallet has a pass.** Google gives apps no way to ask. To hide the button once a pass is `added`, remember it yourself, and keep a way back to it: the person can remove the pass at any time. Google can [tell your server](https://developers.google.com/wallet/generic/use-cases/use-callbacks-for-saves-and-deletions) when they do.
 - **Reading, replacing or removing passes.** Google Wallet has no such thing, and on iOS it needs the Wallet entitlement.
 - **Changing a pass that's been added.** Your server does that, without the app: see Apple's [Adding a web service to update passes](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) and Google's [guide to updates](https://developers.google.com/wallet/generic/use-cases/updates).
+- **Google's unsigned passes.** Google also takes a pass as plain JSON, which an app could make by itself. Then anyone who changes the app can make a pass, iOS has nothing like it, and your server would still have to sign one for a website. So `android` takes only a signed token.
 - **Bank cards.** Those go in the same wallets, but both companies let only card issuers add them.
 
 ## Testing

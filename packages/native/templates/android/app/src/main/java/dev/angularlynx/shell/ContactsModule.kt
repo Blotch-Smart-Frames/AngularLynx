@@ -27,10 +27,12 @@ import com.lynx.react.bridge.ReadableMap
  *   has no limited access to contacts.
  * - `requestPermission` asks for `READ_CONTACTS` through MainActivity's
  *   prompt, and answers `{ permission }` once the person has chosen.
- * - `getAll` takes `{ fields }` (`phones`, `emails`, `postalAddresses`),
- *   asks first if it needs to, and answers `{ permission, contacts }`, each
- *   `{ id, name, phones, emails, postalAddresses }` with its lookup key as
- *   the id and only the lists of `fields` filled, sorted by name as the
+ * - `getAll` takes `{ fields }` (`phones`, `emails`, `postalAddresses`,
+ *   `birthday`), asks first if it needs to, and answers
+ *   `{ permission, contacts }`, each `{ id, name, phones, emails,
+ *   postalAddresses, birthday? }` with its lookup key as the id, only the
+ *   lists of `fields` filled, and the birthday as `{ month, day, year? }`,
+ *   sorted by name as the
  *   contacts app sorts them; or `{ error, message }`: `permission-denied`,
  *   `busy` while another module's prompt is open, `failed`.
  *
@@ -165,6 +167,7 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
                         phones = found?.phones.orEmpty(),
                         emails = found?.emails.orEmpty(),
                         postalAddresses = found?.postalAddresses.orEmpty(),
+                        birthday = found?.birthday,
                     ),
                 )
             }

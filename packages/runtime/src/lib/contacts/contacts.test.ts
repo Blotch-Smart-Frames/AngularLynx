@@ -354,6 +354,42 @@ describe('LynxContacts.getAll', () => {
     );
   });
 
+  it('reads birthdays, with a year only where there is one, and leaves out what is no day', async () => {
+    const birthdays = [
+      { month: 12, day: 10, year: 1815 },
+      { month: 2, day: 29 },
+      { month: 2, day: 29, year: 0 },
+      { month: 13, day: 1 },
+      { month: 0, day: 1 },
+      { month: 1, day: 32 },
+      { month: 1.5, day: 1 },
+      { month: 1 },
+      'May',
+      undefined,
+    ];
+    const modules = stubModules({
+      contacts: {
+        getAll: {
+          permission: 'granted',
+          contacts: birthdays.map((birthday) => ({ ...ADA, birthday })),
+        },
+      },
+    });
+    const contacts = await createContacts();
+    const all = await contacts.getAll({ fields: ['birthday'] });
+    expect(modules.contacts.getAll).toHaveBeenCalledWith(
+      { fields: ['birthday'] },
+      expect.any(Function),
+    );
+    expect(all.map(({ birthday }) => birthday)).toEqual([
+      { month: 12, day: 10, year: 1815 },
+      { month: 2, day: 29 },
+      { month: 2, day: 29 },
+      ...Array.from({ length: 7 }),
+    ]);
+    expect(all.at(-1)).not.toHaveProperty('birthday');
+  });
+
   it('resolves no contacts for an answer without a list, and reads the permission again', async () => {
     const modules = stubModules({
       contacts: {
@@ -399,7 +435,7 @@ describe('LynxContacts.getAll', () => {
     const modules = stubModules();
     const contacts = await createContacts();
     await expect(
-      contacts.getAll({ fields: ['birthday' as never] }),
+      contacts.getAll({ fields: ['shoeSize' as never] }),
     ).rejects.toBeInstanceOf(TypeError);
     expect(modules.contacts.getAll).not.toHaveBeenCalled();
   });

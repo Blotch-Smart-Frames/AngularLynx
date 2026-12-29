@@ -139,13 +139,23 @@ final class ContactPickerModule: NSObject, LynxModule, CNContactPickerDelegate {
         CNPostalAddressFormatter.string(from: $0.value, style: .mailingAddress)
       }
     }
-    return [
+    var described: [String: Any] = [
       "id": contact.identifier,
       "name": name(of: contact),
       "phones": phones,
       "emails": emails,
       "postalAddresses": postalAddresses,
     ]
+    if fields.contains("birthday"), contact.isKeyAvailable(CNContactBirthdayKey),
+      let birthday = contact.birthday, let month = birthday.month, let day = birthday.day
+    {
+      var date = ["month": month, "day": day]
+      // Apple's vCards write a birthday without a year as one in 1604, which
+      // an account that syncs them can pass on as if it were the year.
+      if let year = birthday.year, year != 1604 { date["year"] = year }
+      described["birthday"] = date
+    }
+    return described
   }
 
   /// The name as the phone shows it, or the company's for a company.

@@ -42,6 +42,9 @@ const describeContact = (contact: Contact) =>
     ...contact.phones,
     ...contact.emails,
     ...contact.postalAddresses,
+    ...(contact.birthday
+      ? [`born ${contact.birthday.month}/${contact.birthday.day}`]
+      : []),
   ].join(' | ');
 
 @Component({
@@ -55,6 +58,7 @@ const describeContact = (contact: Contact) =>
     <view (bindtap)="ask()"><text>Ask</text></view>
     <view (bindtap)="findAll()"><text>Find all</text></view>
     <view (bindtap)="findNames()"><text>Find names</text></view>
+    <view (bindtap)="findBirthdays()"><text>Find birthdays</text></view>
     <text>{{ status() }}</text>
     <text>Permission: {{ contacts.permission() }}</text>
   `,
@@ -80,6 +84,11 @@ class InviteFriend {
 
   async findNames(): Promise<void> {
     const found = await this.contacts.getAll({ fields: [] });
+    this.status.set(`Found ${found.map(describeContact).join(', ')}`);
+  }
+
+  async findBirthdays(): Promise<void> {
+    const found = await this.contacts.getAll({ fields: ['birthday'] });
     this.status.set(`Found ${found.map(describeContact).join(', ')}`);
   }
 
@@ -281,6 +290,27 @@ describe('the address book', () => {
         'Found Ada Lovelace | +44 20 7946 0000 | +44 20 7946 0001 | ada@example.com | countess@example.com',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('reads birthdays only when asked, and picks a contact without one', async () => {
+    const birthday = { month: 12, day: 10, year: 1815 };
+    expect(addContact({ ...ADA, birthday }).birthday).toEqual(birthday);
+    addContact({ name: 'Grace Hopper' });
+    await render(InviteFriend);
+    fireEvent.tap(screen.getByText('Find birthdays'));
+    await settle();
+    expect(
+      screen.getByText('Found Ada Lovelace | born 12/10, Grace Hopper'),
+    ).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Find names'));
+    await settle();
+    expect(
+      screen.getByText('Found Ada Lovelace, Grace Hopper'),
+    ).toBeInTheDocument();
+    answerContactPicker({ name: 'Ada', birthday });
+    fireEvent.tap(screen.getByText('Pick a contact'));
+    await settle();
+    expect(screen.getByText('Picked Ada')).toBeInTheDocument();
   });
 
   it('reads names alone with no fields', async () => {

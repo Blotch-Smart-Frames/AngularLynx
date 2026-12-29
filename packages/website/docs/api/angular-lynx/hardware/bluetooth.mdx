@@ -119,7 +119,7 @@ Where Bluetooth stands, kept up to date as the person turns it on or off or answ
 requestPermission(): Promise<BluetoothState>;
 ```
 
-Asks the person for permission, if they haven't been asked, and resolves with the state after they answer.
+Asks the person for permission, if they haven't been asked, and resolves with the state after they answer. When Android closes the prompt before they do, it rejects with `failed`: ask again.
 
 [`scan()`](#scan) and [`connect()`](#connect) ask by themselves. Call this first to ask at a moment you choose, such as after a screen that says what Bluetooth is for.
 

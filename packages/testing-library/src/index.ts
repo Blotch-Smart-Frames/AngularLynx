@@ -108,6 +108,15 @@ export {
   setBackgroundRefreshStatus,
 } from './background-refresh.js';
 export type { FakeShare } from './share-target.js';
+export {
+  answerOnWatch,
+  requestFromWatch,
+  sendFromWatch,
+  sentToWatch,
+  setStateOnWatch,
+  setWatchAppStatus,
+  unreadFromWatch,
+} from './watch-app.js';
 export { reviewRequests } from './store-review.js';
 export {
   addProduct,

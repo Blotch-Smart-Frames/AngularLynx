@@ -179,11 +179,13 @@ class StepHistoryTest {
     }
 
     @Test
-    fun withoutAHostTheReadIsRefusedWithoutAsking() = test(host = null) {
+    fun withoutAScreenTheReadFailsRatherThanRefused() = test(host = null) {
+        // As in a background refresh: nobody was asked.
         read()
         advanceUntilIdle()
 
-        assertEquals(listOf(DENIED), errors())
+        assertEquals(listOf("failed"), errors())
+        assertEquals(PermissionPrompt.noScreen.message, results.single().getString("message"))
         assertEquals(0, host.requests.size)
     }
 

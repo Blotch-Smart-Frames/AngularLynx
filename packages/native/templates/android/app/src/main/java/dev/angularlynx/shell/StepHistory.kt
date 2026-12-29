@@ -93,6 +93,8 @@ class StepHistory internal constructor(
         data object Busy : Asked
 
         data object Closed : Asked
+
+        data object NoScreen : Asked
     }
 
     /**
@@ -136,6 +138,7 @@ class StepHistory internal constructor(
             is Asked.Answered -> if (READ_STEPS !in asked.granted) return failure(PERMISSION_DENIED, REFUSED)
             Asked.Busy -> return failure(BUSY, "Another permission prompt is open: try again once it's answered.")
             Asked.Closed -> return failure(FAILED, "The page closed before the person answered.")
+            Asked.NoScreen -> return PermissionPrompt.noScreen.let { failure(it.code, it.message) }
         }
         val from = start.toLong()
         val to = end.toLong()
@@ -192,14 +195,14 @@ class StepHistory internal constructor(
 
     /**
      * Shows Health Connect's screen for [READ_STEPS], which answers with
-     * what the person granted. Without a host nothing can ask, which is as
-     * good as refused, as for the step counter.
+     * what the person granted. Without a host there's no screen to ask on,
+     * so they refused nothing, as for the step counter's prompt.
      */
     private suspend fun ask(host: PermissionHost?): Asked =
         suspendCancellableCoroutine { continuation ->
             main.execute {
                 if (closed) return@execute continuation.resume(Asked.Closed)
-                if (host == null) return@execute continuation.resume(Asked.Answered(emptySet()))
+                if (host == null) return@execute continuation.resume(Asked.NoScreen)
                 val asked = try {
                     host.requestHealthPermissions(setOf(READ_STEPS)) { granted ->
                         continuation.resume(Asked.Answered(granted))

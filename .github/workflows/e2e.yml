@@ -804,6 +804,17 @@ jobs:
           node packages/e2e/src/native/compile-features.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/features"
+      # The website shows these files as the watch app to start from (its
+      # "Make the watch app" page), so they have to compile. Only a type
+      # check, with the watchOS SDK that comes with the image's Xcode: a watch
+      # app needs its own target to be built. Seconds.
+      - name: 'Layer 6: the Apple Watch example'
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard == 1 }}
+        timeout-minutes: 5
+        run: >-
+          xcrun --sdk watchos swiftc -typecheck -warnings-as-errors
+          -swift-version 6 -target arm64-apple-watchos10.0
+          packages/website/watch-app/apple-watch/*.swift
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -970,6 +981,16 @@ jobs:
           --app "$RUNNER_TEMP/app"
           --native "$RUNNER_TEMP/native/node_modules/@blotch/angular-lynx-native"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+      # As the ios job's Apple Watch example. With the shell's Gradle, since
+      # the example has no wrapper of its own.
+      - name: 'Layer 6: the Wear OS example'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: >-
+          packages/native/templates/android/gradlew
+          -p packages/website/watch-app/wear-os assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

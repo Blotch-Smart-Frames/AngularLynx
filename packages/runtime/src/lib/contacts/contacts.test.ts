@@ -326,6 +326,20 @@ describe('LynxContacts.requestPermission', () => {
     expect(modules.contacts.permission).toHaveBeenCalledOnce();
     expect(contacts.permission()).toBe('undetermined');
   });
+
+  it('rejects with failed when the prompt closed unanswered, and stays undetermined', async () => {
+    stubModules({
+      contacts: {
+        permission: { permission: 'undetermined' },
+        requestPermission: { error: 'failed', message: 'Closed.' },
+      },
+    });
+    const contacts = await createContacts();
+    const error = await rejection(contacts.requestPermission());
+    expect([error.code, error.message]).toEqual(['failed', 'Closed.']);
+    await settle();
+    expect(contacts.permission()).toBe('undetermined');
+  });
 });
 
 describe('LynxContacts.getAll', () => {

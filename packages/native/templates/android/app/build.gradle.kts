@@ -269,6 +269,12 @@ dependencies {
     // angular-lynx:health-connect
     implementation("androidx.health.connect:connect-client:1.1.0")
     // /angular-lynx:health-connect
+    // The Wear OS Data Layer, which WatchAppModule talks to the app's watch
+    // app with. It asks for no permission. Only an app whose angular.json sets
+    // watchApp keeps these lines.
+    // angular-lynx:watch-app
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // /angular-lynx:watch-app
     // The shell's own JVM unit tests (app/src/test), which packages/native's
     // test:android runs in a project made from this template. The
     // generator leaves the tests and these lines out of every app's project.

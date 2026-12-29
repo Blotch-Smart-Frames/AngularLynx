@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      How the watch app finds this one: Google Play services reads the list by
+      this name, and tells the watch. Only an app whose angular.json sets
+      watchApp has it.
+    -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>angular_lynx_phone</item>
+    </string-array>
+</resources>

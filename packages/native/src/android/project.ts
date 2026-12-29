@@ -143,6 +143,7 @@ export const androidGenerator: PlatformGenerator = {
       'background-refresh',
       backgroundRefreshEntries(app),
     );
+    manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
       'location-regions',
@@ -159,6 +160,7 @@ export const androidGenerator: PlatformGenerator = {
       'push-notifications',
       pushNotificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'push-tap', pushTapEntries(app));
     manifest = replaceMarker(
       manifest,
       'health-connect',
@@ -559,9 +561,9 @@ export const androidGenerator: PlatformGenerator = {
     // As on iOS, push is only for an app that turns it on
     // (`pushNotifications`, whose manifest entries configure writes): the
     // module and its service, Firebase's library, and the lines in
-    // MainActivity and the notifications module that hand them the pushes
-    // and their taps (`// angular-lynx:push-notifications`). First, while
-    // the notifications module, which push needs, is still there.
+    // MainActivity, ShellApplication and the notifications module that hand
+    // them the pushes and their taps (`// angular-lynx:push-notifications`).
+    // First, while the notifications module, which push needs, is still there.
     if (!app.pushNotifications) {
       removeTemplateFiles(dir, [ANDROID_PUSH_SOURCE]);
       for (const file of ANDROID_PUSH_MARKED) {
@@ -596,6 +598,28 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'background-refresh',
+      );
+    }
+    // As on iOS, only an app with `watchApp` talks to a watch: the module and
+    // its service, which the manifest names, the capability the watch app
+    // finds this one by, Google's library, and MainActivity's lines
+    // (`// angular-lynx:watch-app`).
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, ANDROID_WATCH_APP_SOURCES);
+      for (const file of [
+        path.join(SHELL_SOURCES, 'MainActivity.kt'),
+        'app/build.gradle.kts',
+      ]) {
+        removeMarkedLines(path.join(dir, file), 'watch-app');
+      }
+    }
+    // What both run the page with while it's off the screen, and the lines
+    // that tell it which page (`// angular-lynx:background-page`).
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [ANDROID_BACKGROUND_PAGE_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'background-page',
       );
     }
     // The photo library module, and the lines that register it, are only
@@ -906,6 +930,7 @@ export const ANDROID_PUSH_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   `${SHELL_SOURCES}/NotificationsModule.kt`,
   `${SHELL_SOURCES}/Notifications.kt`,
+  `${SHELL_SOURCES}/ShellApplication.kt`,
 ] as const;
 
 /** Firebase's settings from google-services.json, which Firebase reads. */
@@ -936,6 +961,23 @@ export const ANDROID_LOCATION_SERVICE_SOURCES = [
  * with the job Android runs, which only `backgroundRefresh` keeps.
  */
 export const ANDROID_BACKGROUND_REFRESH_SOURCE = `${SHELL_SOURCES}/BackgroundRefreshModule.kt`;
+
+/**
+ * The code behind `LynxWatchApp`, and what the watch app finds this one by,
+ * which only `watchApp` keeps.
+ */
+export const ANDROID_WATCH_APP_SOURCES = [
+  `${SHELL_SOURCES}/WatchAppModule.kt`,
+  `${SHELL_SOURCES}/WatchLink.kt`,
+  'app/src/main/res/values/wear.xml',
+  'app/src/main/res/raw/angular_lynx_watch_keep.xml',
+] as const;
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const ANDROID_BACKGROUND_PAGE_SOURCE = `${SHELL_SOURCES}/BackgroundPage.kt`;
 
 /**
  * The permission that lets the job come back after the phone restarts,
@@ -1605,6 +1647,30 @@ export const backgroundRefreshEntries = (app: ResolvedApp): string =>
     : '';
 
 /**
+ * angular.json's `watchApp`: the service Google Play services calls with what
+ * the watch app asks (WatchAppModule.kt). It's exported, since Play services
+ * is another app, and Google's library lets no other call it. It hears only
+ * what goes to that path, so an app's own native plugin can have another
+ * service for its own.
+ */
+export const watchAppEntries = (app: ResolvedApp): string =>
+  app.watchApp
+    ? [
+        '<service',
+        '    android:name=".WatchAppService"',
+        '    android:exported="true">',
+        '    <intent-filter>',
+        '        <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />',
+        '        <data',
+        '            android:host="*"',
+        '            android:path="/angular-lynx/watch/request"',
+        '            android:scheme="wear" />',
+        '    </intent-filter>',
+        '</service>',
+      ].join('\n')
+    : '';
+
+/**
  * angular.json's `backgroundRecording`: the foreground service of the
  * `microphone` type that keeps `LynxAudioRecorder` recording with the app in
  * the background (RecordingService.kt). Not exported: only
@@ -1679,6 +1745,23 @@ export const pushNotificationsEntries = (app: ResolvedApp): string =>
         '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />',
         `<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="${escapeXml(app.notifications.channels[0]!.id)}" />`,
         '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_angular_lynx_notification" />',
+      ].join('\n')
+    : '';
+
+/**
+ * The intent filter that has a tap on a push Firebase showed start MainActivity
+ * by the name only the app can use (PrivateStart.kt): Firebase names what a tap
+ * starts by an action (`PushTap` in PushModule.kt), not by a component.
+ * Android starts an activity by an action only if its filter has the default
+ * category.
+ */
+export const pushTapEntries = (app: ResolvedApp): string =>
+  app.pushNotifications
+    ? [
+        '<intent-filter>',
+        '    <action android:name="dev.angularlynx.shell.PUSH_TAP" />',
+        '    <category android:name="android.intent.category.DEFAULT" />',
+        '</intent-filter>',
       ].join('\n')
     : '';
 

@@ -71,17 +71,21 @@ describe('buildIos', () => {
       path.join(bin, 'xcodebuild'),
       `echo "$@" >> "${calls}"
 [ -n "$XCODEBUILD_FAILS" ] && [ "\${XCODEBUILD_FAILS_ON:-$1}" = "$1" ] && { echo "$XCODEBUILD_FAILS" >&2; exit 65; }
-dd=""; archive=""; export_path=""; sdk=""; configuration=""; prev=""
+dd=""; archive=""; export_path=""; sdk=""; destination=""; configuration=""; prev=""
 for arg in "$@"; do
   case "$prev" in
     -derivedDataPath) dd="$arg" ;;
     -sdk) sdk="$arg" ;;
+    -destination) destination="$arg" ;;
     -configuration) configuration="$arg" ;;
     -archivePath) archive="$arg" ;;
     -exportPath) export_path="$arg" ;;
   esac
   prev="$arg"
 done
+if [ -z "$sdk" ]; then
+  case "$destination" in *Simulator*) sdk=iphonesimulator ;; *) sdk=iphoneos ;; esac
+fi
 case "$1" in
   build) mkdir -p "$dd/Build/Products/$configuration-$sdk/MyApp.app" && echo "$configuration $sdk" > "$dd/Build/Products/$configuration-$sdk/MyApp.app/MyApp" ;;
   archive) mkdir -p "$archive" ;;
@@ -266,6 +270,19 @@ esac`,
         "Couldn't read the Swift package Kit's Package.swift with `swift package dump-package`",
       );
     });
+  });
+
+  it("lets Xcode pick each target's SDK in an ejected project, which can have a watch app's", async () => {
+    const options = setup();
+    await buildIos({
+      ...options,
+      project: { ...options.project, ejected: true },
+      app: app(),
+      signing: undefined,
+    });
+    expect(readFileSync(calls, 'utf8')).toBe(
+      `build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}\n`,
+    );
   });
 
   it('builds the simulator app and links the frameworks', async () => {

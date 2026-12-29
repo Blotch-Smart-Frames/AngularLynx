@@ -504,25 +504,27 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         FilePickerModule.deleteUnusedSaves(this, lostDocumentRequest?.saving)
         // /angular-lynx:file-picker
 
-        // A shortcut that started the app waits for the runtime to take it.
+        // A tap that started the app waits for the runtime to take it.
         // Android hands a recreated activity the intent it started with
         // again, and so does reopening the app from Recents, neither of
-        // which is the person running the shortcut again.
+        // which is the person tapping again.
         if (savedInstanceState == null &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         ) {
-            ShortcutsModule.run(intent)
-            // angular-lynx:notifications
-            // A notification the person tapped, which started the app, waits
-            // for the runtime's LynxNotifications to take it.
-            NotificationsModule.tapped(intent)
-            // /angular-lynx:notifications
-            // angular-lynx:push-notifications
-            // A push the person tapped, which Firebase showed while the app
-            // wasn't running, and which started it: it waits with the
-            // notifications' taps (PushModule).
-            PushModule.tapped(intent)
-            // /angular-lynx:push-notifications
+            // On something of the app's own, which starts it by a name of
+            // its own (PrivateStart).
+            if (PrivateStart.sent(intent)) {
+                ShortcutsModule.run(intent)
+                // angular-lynx:notifications
+                // For the runtime's LynxNotifications.
+                NotificationsModule.tapped(intent)
+                // /angular-lynx:notifications
+                // angular-lynx:push-notifications
+                // A push that Firebase showed while the app wasn't running:
+                // it waits with the notifications' taps (PushModule).
+                PushModule.tapped(intent)
+                // /angular-lynx:push-notifications
+            }
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
             // waits for the runtime's LynxShareTarget to take it.
@@ -769,6 +771,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // lines.
             registerModule(BackgroundRefreshModule.NAME, BackgroundRefreshModule::class.java, null)
             // /angular-lynx:background-refresh
+            // angular-lynx:watch-app
+            // The watch app behind LynxWatchApp (WatchAppModule.kt). An app
+            // whose angular.json doesn't set watchApp is built without the
+            // module and these lines.
+            registerModule(WatchAppModule.NAME, WatchAppModule::class.java, null)
+            // /angular-lynx:watch-app
             // angular-lynx:contacts
             // The address book behind LynxContacts.getAll() (ContactsModule.kt),
             // which asks for READ_CONTACTS through this activity's prompt. An
@@ -872,10 +880,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // shell's own modules that need one do.
             AngularLynxPlugins.register(this, this@MainActivity)
         }.build(this)
-        // angular-lynx:background-refresh
-        // Where a refresh runs while the app is in memory.
-        BackgroundRefresh.page = BackgroundRefresh.Page(lynxView) { resumed }
-        // /angular-lynx:background-refresh
+        // angular-lynx:background-page
+        // Where a refresh runs, and a question from the watch is answered,
+        // while the app is in memory.
+        BackgroundPage.page = BackgroundPage.Page(lynxView) { resumed }
+        // /angular-lynx:background-page
         // The LynxView is focusable, so it takes focus whenever the window
         // isn't in touch mode: after any key press, from a hardware keyboard,
         // a D-pad, the keyboard's Enter, or a key sent with adb.
@@ -1044,27 +1053,26 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // here rather than starting another.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A shortcut run while the app is open (ShortcutActivity): the
+        // A tap on something of the app's own while the app is open or in the
+        // background, which comes by a name of its own (PrivateStart): the
         // runtime takes it when it hears the event.
-        if (ShortcutsModule.run(intent)) {
-            lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
+        if (PrivateStart.sent(intent)) {
+            if (ShortcutsModule.run(intent)) {
+                lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
+            }
+            // angular-lynx:notifications
+            if (NotificationsModule.tapped(intent)) {
+                lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            }
+            // /angular-lynx:notifications
+            // angular-lynx:push-notifications
+            // A push that Firebase showed.
+            if (PushModule.tapped(intent)) {
+                lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            }
+            // /angular-lynx:push-notifications
             return
         }
-        // angular-lynx:notifications
-        // A notification tapped while the app is open or in the background:
-        // the runtime takes it when it hears the event.
-        if (NotificationsModule.tapped(intent)) {
-            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
-            return
-        }
-        // /angular-lynx:notifications
-        // angular-lynx:push-notifications
-        // A push Firebase showed, tapped while the app is in the background.
-        if (PushModule.tapped(intent)) {
-            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
-            return
-        }
-        // /angular-lynx:push-notifications
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
         if (ShareTargetModule.receive(this, intent)) return
@@ -1314,6 +1322,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         resumed = true
         // After the timers resume, so what the app starts on its return runs.
         sendAppState(if (topResumed) "active" else "inactive")
+        // angular-lynx:watch-app
+        // What the watch sent meanwhile, and from now on.
+        WatchApp.open(this)
+        // /angular-lynx:watch-app
         // Back from a Custom Tab without its redirect: the person closed it.
         // Android says nothing else when a Custom Tab closes.
         webAuthSession?.takeIf { it.opened }?.let {
@@ -1334,6 +1346,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
 
     override fun onPause() {
         resumed = false
+        // angular-lynx:watch-app
+        // Google Play services keeps what comes until the app is back.
+        WatchApp.close(this)
+        // /angular-lynx:watch-app
         // Before Lynx pauses the timers, so the app hears it on its way out.
         sendAppState("inactive")
         lynxView.onEnterBackground()
@@ -1380,10 +1396,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // As for the shares.
         if (PushModule.arrived === pushArrived) PushModule.arrived = null
         // /angular-lynx:push-notifications
-        // angular-lynx:background-refresh
+        // angular-lynx:background-page
         // As for the shares.
-        if (BackgroundRefresh.page?.lynxView === lynxView) BackgroundRefresh.page = null
-        // /angular-lynx:background-refresh
+        if (BackgroundPage.page?.lynxView === lynxView) BackgroundPage.page = null
+        // /angular-lynx:background-page
         engineThreadHint?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)

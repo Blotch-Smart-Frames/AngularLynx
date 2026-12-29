@@ -43,6 +43,7 @@ describe('resolveAppOptions', () => {
       backgroundLocation: false,
       backgroundRecording: false,
       backgroundRefresh: false,
+      watchApp: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
@@ -1616,6 +1617,19 @@ describe('resolveAppOptions', () => {
     expect(() => backgroundRefresh('true')).toThrow(
       /backgroundRefresh .* is not valid/,
     );
+  });
+
+  it('talks to the watch app only when watchApp is true', () => {
+    const watchApp = (value: unknown) =>
+      resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
+    // As Angular CLI gives an option angular.json leaves out.
+    expect(watchApp(undefined)).toBe(false);
+    expect(resolveAppOptions({}, defaults).watchApp).toBe(false);
+    expect(watchApp(false)).toBe(false);
+    expect(watchApp(true)).toBe(true);
+    for (const wrong of [{}, 'true', null, []]) {
+      expect(() => watchApp(wrong)).toThrow(/watchApp .* is not valid/);
+    }
   });
 
   it('records on in the background only when backgroundRecording is true', () => {

@@ -124,25 +124,15 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     @Volatile private var closed = false
 
     // The prompt for the calendar, which a second call joins while it's
-    // open instead of opening another. Each call waiting gets null once the
-    // person has answered, or the error to answer with.
-    private val prompt = PermissionPrompt<JavaOnlyMap?>(
+    // open instead of opening another.
+    private val prompt = PermissionPrompt(
         names = CALENDAR_PERMISSIONS,
         host = { host as? PermissionHost },
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { closed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                refused = !granted()
-                null
-            }
-            PermissionPrompt.Ended.Busy -> error(FAILED, "Another permission prompt is already open.")
-            PermissionPrompt.Ended.Closed -> error(FAILED, "The page closed before the person answered.")
-        }
-    }
+        answered = { refused = !granted() },
+    )
 
     init {
         // angular-lynx:calendar-full
@@ -153,7 +143,7 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     override fun destroy() {
         closed = true
         handler.post {
-            prompt.cancel(error(FAILED, "The page closed before the person answered."))
+            prompt.cancel()
             // angular-lynx:calendar-full
             watches.clear()
             // /angular-lynx:calendar-full
@@ -276,8 +266,7 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
     /**
      * Calls [done] on this module's thread once the app has the calendar or
      * the person has refused it, asking them first when it doesn't know, or
-     * with the error to answer with: another module's prompt being open, or
-     * the page closing.
+     * with the error to answer with when nobody answered the prompt.
      */
     private fun whenAnswered(done: (JavaOnlyMap?) -> Unit) {
         if (granted()) return done(null)
@@ -285,7 +274,7 @@ class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(cont
         // as LynxCalendar promises: Android would show the prompt once more.
         // Allowing it in Settings meanwhile passes the check above.
         if (refused) return done(null)
-        prompt.ask(done)
+        prompt.ask { problem -> done(problem?.let { error(it.code, it.message) }) }
     }
 
     private fun ReadableMap.flag(name: String): Boolean =

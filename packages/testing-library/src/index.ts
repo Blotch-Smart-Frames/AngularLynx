@@ -202,6 +202,16 @@ export type {
   FakeRemindersPermission,
 } from './reminders.js';
 export {
+  setSyncedStorageError,
+  setSyncedStorageFull,
+  setSyncedStoragePermission,
+  setSyncedValues,
+} from './synced-storage.js';
+export type {
+  FakeSyncedStorageError,
+  FakeSyncedStoragePermission,
+} from './synced-storage.js';
+export {
   badgeCount,
   deliverNotification,
   pendingNotifications,

@@ -323,7 +323,8 @@ export const setPhotoAlbumsPermission = (
  * `LynxPhotoAlbums`. Each test starts with an empty library.
  *
  * The whole library comes first in `albums()` without being given, as
- * "Recents", whose id is `recents`: it has the photos of every album but the
+ * "Recents", whose id is `recents`, unless an album of kind `recents` has a
+ * title and an id of its own. It has the photos of every album but the
  * shared ones, as on iOS, and a photo in no other album goes in one of kind
  * `recents`.
  *

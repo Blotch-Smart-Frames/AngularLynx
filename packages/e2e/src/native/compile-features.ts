@@ -376,10 +376,25 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 
 /**
  * The module that reads the reminders, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.reminders`.
- * iOS's alone.
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
+ * `googleTasks`. On Android its Google Tasks reader and Google's
+ * authorization library go too.
  */
-const REMINDERS_PROBE = 'App/RemindersModule.swift';
+const REMINDERS_PROBES: Record<
+  Platform,
+  readonly { readonly file: string; readonly text?: string }[]
+> = {
+  ios: [{ file: 'App/RemindersModule.swift' }],
+  android: [
+    { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    {
+      file: 'app/build.gradle.kts',
+      text: 'com.google.android.gms:play-services-auth',
+    },
+  ],
+};
 
 /**
  * The module that reads the Music app, which the variants build without, as
@@ -880,10 +895,16 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
-        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
-          );
+        for (const { file, text } of REMINDERS_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          if (
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_MUSIC_PROBE))) {
           failures.push(

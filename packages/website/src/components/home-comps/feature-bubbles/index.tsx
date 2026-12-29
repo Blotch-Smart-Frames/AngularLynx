@@ -154,7 +154,7 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
-    label: 'Apple Reminders',
+    label: 'Reminders',
     link: '/api/angular-lynx/media/reminders',
     size: 'small',
   },

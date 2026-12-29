@@ -87,7 +87,7 @@ On iOS, closing the app in the app switcher stops the refreshes until the person
 
 A refresh can read the [calendar](/api/angular-lynx/media/calendar), [reminders](/api/angular-lynx/media/reminders) or [Health data](/api/angular-lynx/media/health) and send it on:
 
-- **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh.
+- **Ask for permission while the app is open,** and call `start()` once you have it. Nobody is there to answer a prompt in a refresh. On Android, a call that has to ask rejects with `failed`, and the app can still ask once it's open.
 - **Read, and catch what it rejects with,** rather than check a service's `permission()` first. In an app the phone has just started, that isn't known yet.
 - **The [location](/api/angular-lynx/hardware/geolocation) needs permission for all the time,** with `permissions.locationAlways` and `requestPermission({ always: true })`. The usual one covers only an app that's on the screen.
 - **Health data can't be read while the phone is locked.** The read rejects with `locked`: send what you have, and leave the rest to the next refresh.

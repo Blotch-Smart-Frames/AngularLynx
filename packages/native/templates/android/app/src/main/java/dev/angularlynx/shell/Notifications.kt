@@ -57,8 +57,9 @@ internal object Notifications {
     /** Each notification's key in [PREFERENCES]: this, then its id. */
     private const val KEY_PREFIX = "notification:"
 
-    /** Whether NotificationsModule has shown the permission prompt. */
-    const val ASKED = "asked"
+    /** NotificationsModule's [SavedAnswer]: whether the person has answered the permission prompt. */
+    const val ANSWERED = "answered"
+    const val EARLIER_ASKED = "asked"
 
     /** What MainActivity's intent for a tapped notification carries. */
     const val TAP_ACTION = "dev.angularlynx.shell.NOTIFICATION_TAP"

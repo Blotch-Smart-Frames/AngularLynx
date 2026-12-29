@@ -65,34 +65,31 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     // The activity's permission prompt runs on the UI thread.
     private val main = Handler(Looper.getMainLooper())
 
-    private enum class Answer { ANSWERED, BUSY, CLOSED, CANCELED }
-
     // Set once Lynx lets the module go (a reload), so a prompt posted to the
     // UI thread before then isn't opened after (PermissionPrompt). The calls
-    // waiting are answered CLOSED by destroy().
+    // waiting are answered by destroy().
     @Volatile private var closed = false
 
     // The prompt for POST_NOTIFICATIONS, which a second call joins while
     // it's open instead of opening another.
-    private val prompt = PermissionPrompt(
+    private val prompt: PermissionPrompt = PermissionPrompt(
         names = arrayOf(POST_NOTIFICATIONS),
         host = { mParam as? PermissionHost },
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { closed },
-    ) { ended ->
-        when (ended) {
-            // An empty result is a prompt Android closed before the person
-            // answered: they refused nothing, so it isn't recorded as asked,
-            // and the next call asks again.
-            is PermissionPrompt.Ended.Answered ->
-                if (ended.results.containsKey(POST_NOTIFICATIONS)) answered() else Answer.CANCELED
-            // No host can't ask, which is as good as refused.
-            PermissionPrompt.Ended.NoHost -> answered()
-            PermissionPrompt.Ended.Busy -> Answer.BUSY
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        answered = { answered.set(true) },
+    )
+
+    // Android can't tell an app whether it asked for a permission it doesn't
+    // hold, so the module keeps that itself, across launches: once the
+    // person has answered, it's `denied` rather than asked again, as on iOS.
+    private val answered = SavedAnswer(
+        Notifications.preferences(appContext),
+        key = Notifications.ANSWERED,
+        earlierKey = Notifications.EARLIER_ASKED,
+        canAskAgain = { prompt.canAskAgain() },
+    )
 
     init {
         // Before anything is posted, and so the person finds the channels in
@@ -103,7 +100,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     override fun destroy() {
         closed = true
         handler.post {
-            prompt.cancel(Answer.CLOSED)
+            prompt.cancel()
             thread.quitSafely()
         }
         super.destroy()
@@ -117,7 +114,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
     @LynxMethod
     fun requestPermission(callback: Callback) {
         handler.post {
-            whenAnswered { answer -> callback.invoke(answerFor(answer) ?: permissionAnswer()) }
+            whenAnswered { error -> callback.invoke(error?.let(::failure) ?: permissionAnswer()) }
         }
     }
 
@@ -130,8 +127,8 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
                 callback.invoke(failure(FAILED, error.message ?: "The notification isn't one Android can post."))
                 return@post
             }
-            whenAnswered { answer ->
-                answerFor(answer)?.let { return@whenAnswered callback.invoke(it) }
+            whenAnswered { unanswered ->
+                if (unanswered != null) return@whenAnswered callback.invoke(failure(unanswered))
                 if (permissionName() != GRANTED) {
                     return@whenAnswered callback.invoke(
                         failure(DENIED_CODE, "The person didn't allow the app to post notifications."),
@@ -214,43 +211,23 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "denied"
         // Android 13 and later turn them off when the person refuses, or
         // in Settings once they'd allowed them.
-        asked() || appContext.checkSelfPermission(POST_NOTIFICATIONS) == GRANTED_CODE -> "denied"
+        answered.get() || appContext.checkSelfPermission(POST_NOTIFICATIONS) == GRANTED_CODE -> "denied"
         else -> "undetermined"
     }
 
     private fun permissionAnswer() = JavaOnlyMap().apply { putString("permission", permissionName()) }
 
-    /** Null to go on, or what to answer a prompt that couldn't be answered with. */
-    private fun answerFor(answer: Answer): JavaOnlyMap? = when (answer) {
-        Answer.ANSWERED -> null
-        Answer.BUSY -> failure(FAILED, PROMPT_OPEN)
-        Answer.CLOSED -> failure(FAILED, PAGE_CLOSED)
-        Answer.CANCELED -> failure(FAILED, PROMPT_CANCELED)
-    }
-
     /**
-     * Android can't tell an app whether it asked for a permission it doesn't
-     * hold, so the module keeps that itself, across launches: once the
-     * person has answered, it's `denied` rather than asked again, as on iOS.
+     * Calls [done] once the person has answered whether the app may post,
+     * asking them first while it's `undetermined`, or with the error to
+     * answer with when nobody answered the prompt.
      */
-    private fun asked(): Boolean = Notifications.preferences(appContext).getBoolean(Notifications.ASKED, false)
-
-    /**
-     * Calls [done] once the app has asked for the permission, if it had to:
-     * at once while it isn't `undetermined`, [Answer.BUSY] while another
-     * module's prompt is open, which says nothing about notifications,
-     * [Answer.CANCELED] when Android closed the prompt without an answer, and
-     * [Answer.CLOSED] once the page has closed.
-     */
-    private fun whenAnswered(done: (Answer) -> Unit) {
-        if (permissionName() != "undetermined") return done(Answer.ANSWERED)
+    private fun whenAnswered(done: (PermissionPrompt.Error?) -> Unit) {
+        if (permissionName() != "undetermined") return done(null)
         prompt.ask(done)
     }
 
-    private fun answered(): Answer {
-        Notifications.preferences(appContext).edit().putBoolean(Notifications.ASKED, true).apply()
-        return Answer.ANSWERED
-    }
+    private fun failure(error: PermissionPrompt.Error) = failure(error.code, error.message)
 
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
@@ -277,11 +254,8 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         private const val GRANTED = "granted"
         private const val DENIED_CODE = "permission-denied"
         private const val FAILED = "failed"
-        private const val PAGE_CLOSED = "The page closed before the person answered."
-        private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
         private const val ALARM_LIMIT =
             "Android refused the notification's alarm: an app can set only so many (500 from Android 12). Cancel some first."
-        private const val PROMPT_CANCELED = "The permission prompt closed before the person answered: try again."
         private val NUMBERS = setOf(ReadableType.Int, ReadableType.Long, ReadableType.Number)
 
         // A constant from API 33, which the app's minSdk predates: Android 12

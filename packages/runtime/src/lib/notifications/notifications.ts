@@ -122,8 +122,8 @@ export type NotificationTap = {
  *   shade.
  * - `permission-denied`: the person didn't allow notifications.
  * - `failed`: anything else, such as a channel angular.json doesn't list,
- *   or another permission prompt that's open on Android. The message says
- *   why.
+ *   or on Android another permission prompt that's open, or one that closed
+ *   before the person answered. The message says why.
  */
 export type NotificationsErrorCode =
   | 'unavailable'
@@ -840,7 +840,8 @@ export class LynxNotifications {
    * Resolves `unsupported` where the host can't post notifications: Lynx
    * Explorer, the web preview, or an app without angular.json's
    * `permissions.notifications`. Rejects with a {@link NotificationsError}
-   * `failed` while Android shows another permission prompt.
+   * `failed` while Android shows another permission prompt, or when its
+   * prompt closed before the person answered: ask again.
    */
   async requestPermission(): Promise<NotificationsPermission> {
     try {

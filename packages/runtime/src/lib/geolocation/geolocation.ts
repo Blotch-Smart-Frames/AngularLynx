@@ -117,8 +117,9 @@ const ALLOWED: ReadonlySet<string> = new Set<GeolocationState>([
  * - `timeout`: no position came in time.
  * - `busy`: another permission prompt is open (Android shows one at a
  *   time).
- * - `failed`: anything else, such as no fix at all; the message has the
- *   platform's reason.
+ * - `failed`: anything else, such as no fix at all, or on Android a
+ *   permission prompt that closed before the person answered; the message
+ *   has the platform's reason.
  */
 export type GeolocationErrorCode =
   | 'unavailable'
@@ -856,6 +857,10 @@ export class LynxGeolocation {
    * moment of the app's choosing, such as after a screen that says what
    * the location is for, which Google Play requires before an app asks for
    * the location all the time.
+   *
+   * On Android it rejects with a {@link GeolocationError} when nobody
+   * answered the prompt: `busy` while another one is open, and `failed` when
+   * it closed first. The {@link state} stays what it was: ask again.
    */
   async requestPermission(
     options?: GeolocationPermissionOptions,

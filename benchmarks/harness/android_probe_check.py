@@ -27,9 +27,15 @@ from android_scroll import DEVICE_TRACE, find_trace_processor, query, screen_siz
 from android_tap import PROBE_LINE, probe_log, set_property, tap_script, PROBE_PROPERTY  # noqa: E402
 from ios_tap import PLANS, POINTS, message_values, taps_of  # noqa: E402
 
+# An app's own slice ends when it had its frame ready, not when the screen
+# showed it. That's the end of SurfaceFlinger's slice for the display frame the
+# app's frame went into, the one with no surface frame of its own.
 PRESENTS_QUERY = """
-select a.surface_frame_token as vsync, a.ts + a.dur as present, a.present_type as type
-from actual_frame_timeline_slice a join process p on a.upid = p.upid
+select app.surface_frame_token as vsync, display.ts + display.dur as present, display.present_type as type
+from actual_frame_timeline_slice app
+join process p on app.upid = p.upid
+join actual_frame_timeline_slice display
+  on display.display_frame_token = app.display_frame_token and display.surface_frame_token is null
 where p.name = '{package}'
 """
 
@@ -82,7 +88,9 @@ def check(device, trace_processor, package):
         device.shell("am", "start", "-S", "-W", "-n", device.activity(package))
         pid = device.shell("pidof", package).strip()
         time.sleep(start_wait)
-        duration = round((count * interval + 3) * 1000)
+        # Each tap also starts a process on the phone, so the taps take longer
+        # than their intervals: with 3 s to spare, the last was cut off.
+        duration = round((count * interval + 6) * 1000)
         subprocess.run(
             [device.adb, "-s", device.serial, "shell", "perfetto", "--background", "--txt", "-c", "-", "-o",
              DEVICE_TRACE],

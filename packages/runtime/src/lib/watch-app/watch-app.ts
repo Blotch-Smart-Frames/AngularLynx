@@ -15,6 +15,7 @@ import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import { utf8Length } from '../network/websocket';
 import { pageWindow } from '../share/share';
+import { LynxLocalStorage } from '../storage/storage';
 
 /**
  * The native module and global event of the apps `ng build --platform` makes
@@ -36,6 +37,21 @@ const ANSWER_LIMIT_MS = 30_000;
 const START_LIMIT_MS = 10_000;
 /** How long an app has to call onMessage() before it's warned. */
 const HANDLER_LIMIT_MS = 5_000;
+/** How long the handlers have to read a message before the next one goes. */
+const READ_LIMIT_MS = 30_000;
+/**
+ * At how many starts of the app a message may fail before it's dropped. Many,
+ * since what makes a handler fail may pass, such as a phone that's offline,
+ * and one that fails for good costs little until then.
+ */
+const MOST_TRIES = 10;
+/** How many messages the shells keep for the app. */
+const MOST_WAITING = 200;
+/**
+ * Where the tries are counted, in {@link LynxLocalStorage}: pairs of a
+ * message's id and how many starts it failed at, the latest last.
+ */
+const TRIES_KEY = 'angular-lynx-watch-app-tries';
 
 declare const ngDevMode: unknown;
 
@@ -275,6 +291,13 @@ const toJson = (value: unknown): string => {
 };
 
 /**
+ * Tells the developer something, and nobody in production.
+ */
+const warn = (message: string): void => {
+  if (typeof ngDevMode === 'undefined' || ngDevMode) console.warn(message);
+};
+
+/**
  * Adds `handler` until the function this returns is called, or until the
  * component or service that's being made is destroyed.
  */
@@ -308,7 +331,7 @@ const add = <Handler>(
  *
  * angular.json's `watchApp` puts the native code in the app. Without it, in
  * Lynx Explorer and in the web preview, `status` is `unavailable` and the
- * calls reject with that code. Under the testing library, `setWatchApp()` and
+ * calls reject with that code. Under the testing library, `setWatchAppStatus()` and
  * the functions beside it stand in for the watch.
  *
  * @usageNotes
@@ -336,6 +359,7 @@ const add = <Handler>(
 @Injectable({ providedIn: 'root' })
 export class LynxWatchApp {
   readonly #errorHandler = inject(ErrorHandler);
+  readonly #storage = inject(LynxLocalStorage);
   readonly #status = signal<WatchAppStatus>('starting');
   readonly #state = signal<WatchValue | undefined>(undefined);
   /** The JSON `#state` was read from. */
@@ -349,10 +373,14 @@ export class LynxWatchApp {
   }>();
   /**
    * The messages this page is done with that still wait in the shell: the
-   * ones a handler failed on, and any the shell couldn't delete. They come
-   * again when the app next starts, rather than over and over until then.
+   * ones a handler failed on or is still busy with, and any the shell couldn't
+   * delete. They come again when the app next starts, rather than over and
+   * over until then.
    */
   readonly #leftForNextStart = new Set<string>();
+  /** At how many starts each message has failed, once it's been read. */
+  #tries: Promise<Map<string, number>> | undefined;
+  #readLimit: ReturnType<typeof setTimeout> | undefined;
 
   /** The calls waiting for the phone to say whether there's a watch. */
   readonly #waiting: (() => void)[] = [];
@@ -412,6 +440,7 @@ export class LynxWatchApp {
       this.#destroyed = true;
       clearTimeout(this.#startLimit);
       clearTimeout(this.#handlerLimit);
+      clearTimeout(this.#readLimit);
       void added
         .then(() => emitter?.removeListener(WATCH_APP_EVENT, listener))
         .catch(() => {
@@ -487,7 +516,16 @@ export class LynxWatchApp {
    * handler has returned and the promises they returned have resolved. So
    * return the promise when you save it asynchronously. One whose handler
    * throws or rejects hasn't been read, nor one the app closed or reloaded
-   * during: it comes again, with the same id, the next time the app starts.
+   * during: it comes again, to every handler and with the same id, the next
+   * time the app starts. The error goes to the app's `ErrorHandler`.
+   *
+   * The next message doesn't wait for one that failed, nor for longer than
+   * half a minute for one that takes its time. That one is read once its
+   * handlers have finished, if the app is still running then.
+   *
+   * A message that has failed at ten starts of the app is dropped. Ignore
+   * what you don't understand rather than throw: an older or newer watch app
+   * may have sent it, and it won't read any better the next time.
    *
    * Messages wait for as long as no handler is given, up to 200 of them. The
    * oldest are dropped after that.
@@ -629,12 +667,68 @@ export class LynxWatchApp {
       const isRead = !parsed || (await this.#hand({ id, value: parsed.value }));
       // The app was destroyed while its handler ran, so the next one gets it.
       if (this.#destroyed) return false;
-      const deleted = isRead && (await callModule('read', [id]));
-      if (!deleted || deleted.error !== undefined) {
-        this.#leftForNextStart.add(id);
-      }
+      if (isRead) await this.#delete(id);
+      else await this.#countTry(id);
     }
     return messages.length > 0;
+  }
+
+  /**
+   * Has the shell delete a message, and forgets how often it failed.
+   */
+  async #delete(id: string): Promise<void> {
+    const deleted = await callModule('read', [id]);
+    if (!deleted || deleted.error !== undefined) this.#leftForNextStart.add(id);
+    const tries = await this.#readTries();
+    if (tries.delete(id)) await this.#saveTries(tries);
+  }
+
+  /**
+   * Leaves a message that wasn't read for the next start, or drops it when
+   * this was its last.
+   */
+  async #countTry(id: string): Promise<void> {
+    this.#leftForNextStart.add(id);
+    const tries = await this.#readTries();
+    const count = (tries.get(id) ?? 0) + 1;
+    if (count >= MOST_TRIES) {
+      warn(
+        `LynxWatchApp dropped a message from the watch app: onMessage()'s handlers failed on it at ${MOST_TRIES} starts of the app. Have them ignore what they don't understand, which an older or newer watch app may have sent, rather than throw.`,
+      );
+      return this.#delete(id);
+    }
+    // At the end, so the first is the one that failed longest ago.
+    tries.delete(id);
+    tries.set(id, count);
+    // A message can go without the app having read it, such as with its
+    // watch. No more than the shell keeps can still be there.
+    for (const old of tries.keys()) {
+      if (tries.size <= MOST_WAITING) break;
+      tries.delete(old);
+    }
+    await this.#saveTries(tries);
+  }
+
+  /**
+   * Reads the tries once, and has everyone change the same ones.
+   */
+  #readTries(): Promise<Map<string, number>> {
+    return (this.#tries ??= this.#storage
+      .getItem<[string, number][]>(TRIES_KEY)
+      .then((saved) => new Map(saved))
+      // Counting starts over when they can't be read, which only means that a
+      // message gets more tries.
+      .catch(() => new Map<string, number>()));
+  }
+
+  async #saveTries(tries: ReadonlyMap<string, number>): Promise<void> {
+    try {
+      await (tries.size > 0
+        ? this.#storage.setItem(TRIES_KEY, Array.from(tries))
+        : this.#storage.removeItem(TRIES_KEY));
+    } catch {
+      // As above: the message gets another try.
+    }
   }
 
   /**
@@ -646,9 +740,29 @@ export class LynxWatchApp {
   }
 
   /**
-   * Calls every handler with the message. Returns whether all have read it.
+   * Calls every handler with the message. Returns whether all have read it, as
+   * far as is known when their time is up.
    */
   async #hand(message: WatchMessage): Promise<boolean> {
+    const read = this.#callHandlers(message);
+    const isRead = await Promise.race([
+      read,
+      new Promise<undefined>((resolve) => {
+        this.#readLimit = setTimeout(() => resolve(undefined), READ_LIMIT_MS);
+      }),
+    ]);
+    clearTimeout(this.#readLimit);
+    if (isRead !== undefined) return isRead;
+    warn(
+      `LynxWatchApp handed over the next message from the watch app, since onMessage()'s handlers took more than ${READ_LIMIT_MS / 1000} seconds for one. It stays unread until the promises they returned have resolved.`,
+    );
+    void read.then((isReadLate) => {
+      if (isReadLate && !this.#destroyed) void this.#delete(message.id);
+    });
+    return false;
+  }
+
+  async #callHandlers(message: WatchMessage): Promise<boolean> {
     const read = await Promise.all(
       Array.from(this.#messageHandlers, async ({ handler }) => {
         try {
@@ -707,10 +821,9 @@ export class LynxWatchApp {
    * they'd wait until the phone drops the oldest.
    */
   #warnUnread(): void {
-    if (typeof ngDevMode !== 'undefined' && !ngDevMode) return;
     this.#handlerLimit ??= setTimeout(() => {
       if (this.#messageHandlers.size > 0) return;
-      console.warn(
+      warn(
         'The watch app has sent messages, and nothing reads them. Give LynxWatchApp.onMessage() a function as the app starts. They wait on the phone until then, up to 200 of them.',
       );
     }, HANDLER_LIMIT_MS);

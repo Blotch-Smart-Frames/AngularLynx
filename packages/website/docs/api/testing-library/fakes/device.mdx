@@ -175,7 +175,7 @@ Queues a message for the app's `onMessage()`. Before `render()`, it's one that c
 function unreadFromWatch(): readonly WatchValue[];
 ```
 
-The messages the app hasn't read, oldest first: nothing takes them, a handler is still busy with one, or it failed. Use it to check that a message isn't read before you've saved it.
+The messages the app hasn't read, oldest first: nothing takes them, a handler is still busy with one, or it failed. The next app a test renders gets them again. Use it to check that a message isn't read before you've saved it.
 
 ### `requestFromWatch()`
 

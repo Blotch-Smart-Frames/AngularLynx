@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import '@angular/compiler';
 import {
+  Component,
   createEnvironmentInjector,
   EnvironmentInjector,
   ErrorHandler,
+  inject,
   provideZonelessChangeDetection,
   runInInjectionContext,
   signal,
@@ -83,6 +85,32 @@ const stubModule = (
   };
   vi.stubGlobal('NativeModules', { AngularLynxWatchApp: module });
   return { module, messages, requests, shell };
+};
+
+/**
+ * Gives the host of `stubModule()` the module that keeps an app's values
+ * from one start to the next.
+ */
+const stubStorage = () => {
+  const values = new Map<string, string>();
+  const storage = {
+    getItem: vi.fn((key: string, done: Done) =>
+      done({ value: values.get(key) }),
+    ),
+    setItem: vi.fn((key: string, value: string, done: Done) => {
+      values.set(key, value);
+      done({});
+    }),
+    removeItem: vi.fn((key: string, done: Done) => {
+      values.delete(key);
+      done({});
+    }),
+  };
+  vi.stubGlobal('NativeModules', {
+    ...(globalThis as unknown as { NativeModules: object }).NativeModules,
+    AngularLynxLocalStorage: storage,
+  });
+  return { storage, values };
 };
 
 const message = (id: string, value: unknown = id): Waiting => ({
@@ -653,6 +681,259 @@ describe('LynxWatchApp.onMessage', () => {
     start();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('a message that fails every time', () => {
+  /**
+   * What a handler does that can't read the message `bad`.
+   */
+  const failOnBad = ({ id }: WatchMessage) => {
+    if (id === 'bad') throw new Error('What is this?');
+  };
+
+  it('is dropped at its tenth start, and holds up none in between', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { messages } = stubModule({ messages: [message('bad')] });
+    const { values } = stubStorage();
+    for (let run = 1; run <= 10; run++) {
+      messages.push(message(`good ${run}`));
+      const { watch, handleError, emit } = start();
+      const handler = vi.fn(failOnBad);
+      watch.onMessage(handler);
+      await settle();
+      // More that comes in the same run isn't another try.
+      emit();
+      await settle();
+      expect(handler.mock.calls.map(([{ id }]) => id)).toEqual([
+        'bad',
+        `good ${run}`,
+      ]);
+      expect(handleError).toHaveBeenCalledTimes(1);
+      expect(messages).toHaveLength(run < 10 ? 1 : 0);
+      expect(warn).toHaveBeenCalledTimes(run < 10 ? 0 : 1);
+    }
+    expect(warn.mock.calls[0]![0]).toMatch(/dropped a message .* 10 starts/);
+    expect(warn.mock.calls[0]![0]).not.toContain('bad');
+    expect(values.size).toBe(0);
+  });
+
+  it('is dropped without a word in production', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.stubGlobal('ngDevMode', false);
+    const { messages } = stubModule({ messages: [message('bad')] });
+    stubStorage();
+    for (let run = 1; run <= 10; run++) {
+      start().watch.onMessage(failOnBad);
+      await settle();
+    }
+    expect(messages).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('starts from none again once it was read', async () => {
+    const { messages } = stubModule({ messages: [message('bad')] });
+    const { storage, values } = stubStorage();
+    start().watch.onMessage(failOnBad);
+    await settle();
+    expect(Array.from(values.values())).toEqual(['[["bad",1]]']);
+    start().watch.onMessage(() => undefined);
+    await settle();
+    expect(messages).toEqual([]);
+    expect(values.size).toBe(0);
+    // One that never failed has nothing to forget.
+    messages.push(message('good'));
+    start().watch.onMessage(() => undefined);
+    await settle();
+    expect(storage.removeItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('is counted for no more messages than the phone keeps', async () => {
+    stubModule({
+      messages: Array.from({ length: 201 }, (_, i) => message(`${i}`)),
+    });
+    const { values } = stubStorage();
+    start().watch.onMessage(() => Promise.reject(new Error('Broken.')));
+    await settle();
+    const counted = JSON.parse(Array.from(values.values())[0]!) as [
+      string,
+      number,
+    ][];
+    // The one that failed longest ago is forgotten.
+    expect(counted).toHaveLength(200);
+    expect(counted[0]).toEqual(['1', 1]);
+    expect(counted[199]).toEqual(['200', 1]);
+  });
+
+  it("goes on when the tries can't be read or kept", async () => {
+    const { messages } = stubModule({
+      messages: [message('bad'), message('good')],
+    });
+    const { storage } = stubStorage();
+    storage.getItem.mockImplementation((_key, done) => done({ error: 'No.' }));
+    storage.setItem.mockImplementation((_key, _value, done) =>
+      done({ error: 'No space left.' }),
+    );
+    const { watch, handleError } = start();
+    watch.onMessage(failOnBad);
+    await settle();
+    expect(messages.map(({ id }) => id)).toEqual(['bad']);
+    expect(handleError).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a handler that takes its time', () => {
+  const setUp = () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const shell = stubModule({ messages: [message('slow'), message('next')] });
+    const { values } = stubStorage();
+    const app = start();
+    const got: string[] = [];
+    let end!: { resolve: () => void; reject: (error: Error) => void };
+    app.watch.onMessage(({ id }) => {
+      got.push(id);
+      if (id !== 'slow') return undefined;
+      return new Promise<void>(
+        (resolve, reject) => (end = { resolve, reject }),
+      );
+    });
+    return {
+      ...shell,
+      ...app,
+      warn,
+      values,
+      got,
+      resolve: () => end.resolve(),
+      reject: (error: Error) => end.reject(error),
+    };
+  };
+
+  it("holds up the next message for half a minute, and isn't done with its own", async () => {
+    const { got, messages, values, warn, handleError } = setUp();
+    await settle();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(got).toEqual(['slow']);
+    expect(warn).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(got).toEqual(['slow', 'next']);
+    expect(messages.map(({ id }) => id)).toEqual(['slow']);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('more than 30 seconds');
+    // One that never ends is dropped in time, as one that throws is.
+    expect(Array.from(values.values())).toEqual(['[["slow",1]]']);
+    expect(handleError).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('has read it when it ends after all', async () => {
+    const { got, messages, values, resolve, emit } = setUp();
+    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    // Something else that comes doesn't bring it again.
+    emit();
+    await settle();
+    resolve();
+    await settle();
+    expect(messages).toEqual([]);
+    expect(values.size).toBe(0);
+    expect(got).toEqual(['slow', 'next']);
+  });
+
+  it("hasn't when it fails after all, and the ErrorHandler hears why", async () => {
+    const { module, messages, reject, handleError } = setUp();
+    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    reject(new Error('Offline.'));
+    await settle();
+    expect(handleError.mock.calls).toEqual([[new Error('Offline.')]]);
+    expect(messages.map(({ id }) => id)).toEqual(['slow']);
+    expect(module.read).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves it for the next app when this one ends first', async () => {
+    const { module, resolve, warn } = setUp();
+    await settle();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(module.read).toHaveBeenCalledTimes(1);
+    TestBed.resetTestingModule();
+    resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(module.read).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('is waited for no longer once the app has ended', async () => {
+    const { got, warn, values } = setUp();
+    await settle();
+    TestBed.resetTestingModule();
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(got).toEqual(['slow']);
+    expect(warn).not.toHaveBeenCalled();
+    expect(values.size).toBe(0);
+  });
+});
+
+describe('two handlers', () => {
+  it('have read a message once both have, and both get it again', async () => {
+    const { messages } = stubModule({ messages: [message('a')] });
+    const { watch } = start();
+    let saved!: () => void;
+    watch.onMessage(() => undefined);
+    watch.onMessage(() => new Promise<void>((resolve) => (saved = resolve)));
+    await settle();
+    expect(messages).toHaveLength(1);
+    saved();
+    await settle();
+    expect(messages).toEqual([]);
+
+    messages.push(message('b'));
+    const works = vi.fn();
+    for (let run = 1; run <= 2; run++) {
+      const next = start();
+      next.watch.onMessage(works);
+      next.watch.onMessage(() => {
+        throw new Error('Broken.');
+      });
+      await settle();
+      expect(works).toHaveBeenCalledTimes(run);
+    }
+  });
+});
+
+describe('the component that gave the functions', () => {
+  it('takes both along when it is destroyed', async () => {
+    const { module, messages, requests } = stubModule();
+    const { emit } = start();
+    const onMessage = vi.fn();
+    const onRequest = vi.fn(() => 'yes');
+    @Component({ template: '' })
+    class Kitchen {
+      readonly #watch = inject(LynxWatchApp);
+
+      constructor() {
+        this.#watch.onMessage(onMessage);
+        this.#watch.onRequest(onRequest);
+      }
+    }
+    const fixture = TestBed.createComponent(Kitchen);
+    messages.push(message('a'));
+    requests.push(message('1'));
+    emit();
+    await settle();
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(module.answer).toHaveBeenCalledTimes(1);
+
+    fixture.destroy();
+    messages.push(message('b'));
+    requests.push(message('2'));
+    emit();
+    await settle();
+    expect(onMessage).toHaveBeenCalledTimes(1);
+    expect(onRequest).toHaveBeenCalledTimes(1);
+    // Both wait for whoever comes next.
+    expect(messages).toHaveLength(1);
+    expect(requests).toHaveLength(1);
   });
 });
 

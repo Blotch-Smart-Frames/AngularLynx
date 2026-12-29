@@ -98,7 +98,7 @@ export const appConfig: ApplicationConfig = {
 };
 ```
 
-**Check what comes from the watch before you use it,** as `textOf()` does. An older version of your watch app may have sent it.
+**Check what comes from the watch before you use it,** as `textOf()` does, and ignore what you don't understand. An older or newer version of your watch app may have sent it.
 
 ### Which call to use
 
@@ -115,10 +115,18 @@ The watch app has the same three: its state is `state()`, and `onMessage()` and 
 The phone keeps each message from the watch until your app has read it. That's **when every `onMessage()` handler has returned, and the promises they returned have resolved**.
 
 - **Return the promise when you save something,** or use `async` and `await`. Without it, the message counts as read while it's still being saved, and is lost if the app ends then.
-- **A handler that throws or rejects hasn't read it,** nor has one the app closed or reloaded during. The message comes again the next time the app starts.
-- **So one can come twice,** with the same `id`. Save it under its `id`, as the example does.
+- **With several handlers,** each gets every message. When one of them fails, all of them get it again.
+- **A message can come twice,** with the same `id`. Save it under its `id`, as the example does.
 
 Messages wait while there's no handler too, up to 200 of them. After that the oldest is dropped. A development build says in the log when messages wait and nothing reads them.
+
+### When a handler fails
+
+A handler that throws or rejects hasn't read the message, nor has one the app closed or reloaded during. **The message comes again the next time the app starts.** The error goes to your `ErrorHandler`, and the next message comes as usual.
+
+- **Ignore what you don't understand, rather than throw.** It won't read any better the next time.
+- **After failing at ten starts of the app, a message is dropped.** A development build says so in the log.
+- **A handler has 30 seconds** before the next message goes, and a development build says so then too. The slow message is read if the handler finishes later. If the app closes first, it comes again.
 
 ### When the app isn't open
 
@@ -182,7 +190,7 @@ Asks the watch app, and resolves with its answer. It rejects with `no-answer` af
 
 ### `onMessage(handler)`
 
-Calls `handler` with each message, `{ id, value }`, one at a time and oldest first. See [When a message has been read](#when-a-message-has-been-read).
+Calls `handler` with each message, `{ id, value }`, one at a time and oldest first. See [When a message has been read](#when-a-message-has-been-read) and [When a handler fails](#when-a-handler-fails).
 
 It returns a function that removes the handler. Called from an [injection context](https://angular.dev/guide/di/dependency-injection-context), such as a constructor, the handler also goes with its component or service.
 

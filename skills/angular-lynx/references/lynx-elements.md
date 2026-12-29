@@ -38,6 +38,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<canvas>`               | 2D and WebGL2 drawing surface                | `width`, `height` (drawing buffer, in pixels)                                                                            |
 | `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius`                  |
 | `<pay-button>`           | Apple Pay's or Google Pay's own button       | `type` (`plain`/`buy`/`book`/`checkout`/`donate`/`order`/`subscribe`), `button-style` (`black`/`white`), `corner-radius` |
+| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `accessibility-label` (Android only)                                                                                     |
 | `<block>`                | Grouping container                           | —                                                                                                                        |
 | `<raw-text>`             | Unprocessed text                             | —                                                                                                                        |
 
@@ -225,6 +226,21 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **Give it a size with classes or an inline style:** it has none of its own. It takes no children, and its words are in the phone's language.
 - **Set `corner-radius` for the same look on both:** Google's button has round ends by default and Apple's doesn't. `button-style="white"` is for a dark background.
 - **In specs** find it with `document.querySelector('pay-button')`. After `setPayAvailability('unsupported')` it's an empty view.
+
+### The Add to Wallet button
+
+`<add-to-wallet-button>` starts `LynxWalletPasses.add()`. Both companies require their own button, so don't draw one by hand:
+
+```html
+@if (canAdd.value()) {
+<add-to-wallet-button class="m-2 h-12 w-72" (bindtap)="add()" />
+}
+```
+
+- **It's there only in apps built with `walletPasses` in angular.json.** Elsewhere it's an empty `<view>`, so show it only where `LynxWalletPasses.canAdd()` is true.
+- **Give it a size with classes or an inline style:** it has none of its own, so without one it has no height. 48 tall, 240 wide or more, and 8 clear on every side (Google's rules; Apple names no size). Apple's button fills it. Google's is never stretched: it's 280 wide, or 240 in a narrower element, and stays in the middle. It takes no children, and has no options for its look.
+- **On Android, give `accessibility-label` in the person's language:** Google's words are a picture, which a screen reader can't read, so it says "Add to Google Wallet" in English without one. iOS reads Apple's own words.
+- **In specs** find it with `document.querySelector('add-to-wallet-button')`.
 
 ### Blur and Liquid Glass
 

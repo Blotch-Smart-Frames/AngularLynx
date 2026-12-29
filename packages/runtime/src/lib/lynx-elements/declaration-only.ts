@@ -42,6 +42,7 @@ export const DECLARATION_ONLY_TAGS: ReadonlySet<string> = new Set([
   'title-bar-view',
   'apple-sign-in-button',
   'pay-button',
+  'add-to-wallet-button',
 ]);
 
 /** What this reads of a directive's definition. */

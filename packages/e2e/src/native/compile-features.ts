@@ -53,6 +53,8 @@ import {
  * Swift package and Android's Credential Manager (#934), and without `pay`,
  * which leaves the payment module and `<pay-button>` out of both shells, with
  * iOS's Apple Pay entitlement and Google Pay's library, and without
+ * `walletPasses`, which leaves the wallet module and `<add-to-wallet-button>`
+ * out of both shells, with Google's two libraries on Android, and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
  * background mode out (#928), and without `backgroundRecording`, which goes
  * with the microphone and leaves Android's recording service out (#1038).
@@ -320,6 +322,19 @@ const CALENDAR_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * The wallet passes module and `<add-to-wallet-button>`, which the variants
+ * build without, as most apps are: the E2E app sets angular.json's
+ * `walletPasses`. Google's libraries for them go too.
+ */
+const WALLET_PASSES_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/WalletPassesModule.swift', 'App/AddToWalletButton.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/WalletPassesModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+  ],
+};
+
+/**
  * The share target module, which the variants build without, as most apps
  * are: the E2E app sets angular.json's `shareTarget` (issue #936).
  */
@@ -365,10 +380,25 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 
 /**
  * The module that reads the reminders, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.reminders`.
- * iOS's alone.
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
+ * `googleTasks`. On Android its Google Tasks reader and Google's
+ * authorization library go too.
  */
-const REMINDERS_PROBE = 'App/RemindersModule.swift';
+const REMINDERS_PROBES: Record<
+  Platform,
+  readonly { readonly file: string; readonly text?: string }[]
+> = {
+  ios: [{ file: 'App/RemindersModule.swift' }],
+  android: [
+    { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    {
+      file: 'app/build.gradle.kts',
+      text: 'com.google.android.gms:play-services-auth',
+    },
+  ],
+};
 
 /**
  * The module that reads the Music app, which the variants build without, as
@@ -620,7 +650,7 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, pay, tracking, nfc,
+          // Without storeReview, calendar, pay, walletPasses, signInWithApple, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
@@ -646,6 +676,7 @@ export const compileFeatureVariants = async ({
             // As do pushes.
             pushNotifications: false,
             inAppPurchases: false,
+            walletPasses: false,
             googleSignIn: false,
             pay: false,
             permissions: Object.fromEntries(
@@ -882,10 +913,16 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
-        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
-          );
+        for (const { file, text } of REMINDERS_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          if (
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_MUSIC_PROBE))) {
           failures.push(
@@ -952,6 +989,22 @@ export const compileFeatureVariants = async ({
         ) {
           failures.push(
             `${name}: ${WIFI_PROBES[platform]} still has the lines that read the network, though the variant builds without wifi.readCurrentNetwork.`,
+          );
+        }
+        if (
+          WALLET_PASSES_PROBES[platform].some((file) =>
+            existsSync(path.join(projectDir, file)),
+          ) ||
+          (platform === 'android' &&
+            /play-services-pay|compose-wallet-button/.test(
+              readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ),
+            ))
+        ) {
+          failures.push(
+            `${name}: the generated project still has one of ${WALLET_PASSES_PROBES[platform].join(', ')}, or Google's wallet libraries, though the variant builds without walletPasses.`,
           );
         }
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {

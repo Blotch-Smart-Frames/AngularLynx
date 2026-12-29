@@ -25,12 +25,14 @@ describe('resolveAppOptions', () => {
       permissions: {},
       requiredHardware: [],
       photosOnAndroid: false,
+      googleTasks: false,
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
       webSocketCookies: true,
       storeReview: false,
       calendar: false,
+      walletPasses: false,
       notifications: undefined,
       signInWithApple: false,
       shareTarget: undefined,
@@ -219,6 +221,70 @@ describe('resolveAppOptions', () => {
         ).calendar,
       ).toBe(true);
     }
+  });
+
+  describe('permissions.reminders', () => {
+    const resolve = (reminders: unknown) =>
+      resolveAppOptions(
+        { permissions: { reminders } } as NativeAppOptions,
+        defaults,
+      );
+    const reason = 'Shows what is due today';
+
+    it('reads Google Tasks on Android only when googleTasks says so', () => {
+      for (const [reminders, googleTasks] of [
+        [reason, false],
+        [{ reason }, false],
+        [{ reason, googleTasks: undefined }, false],
+        [{ reason, googleTasks: false }, false],
+        [{ reason, googleTasks: true }, true],
+      ] as const) {
+        const app = resolve(reminders);
+        expect(app.permissions).toEqual({ reminders: reason });
+        expect(app.googleTasks).toBe(googleTasks);
+      }
+      const without = resolveAppOptions({}, defaults);
+      expect(without.permissions).toEqual({});
+      expect(without.googleTasks).toBe(false);
+    });
+
+    it('takes what Angular CLI fills in as left out', () => {
+      const app = resolve({ reason: undefined, googleTasks: undefined });
+      expect(app.permissions).toEqual({});
+      expect(app.googleTasks).toBe(false);
+      expect(resolve({ reason, required: undefined }).googleTasks).toBe(false);
+    });
+
+    it('needs the reason, which iOS shows, with googleTasks too', () => {
+      for (const reminders of [
+        '',
+        true,
+        { googleTasks: true },
+        { reason: ' ', googleTasks: true },
+      ]) {
+        expect(() => resolve(reminders)).toThrow(
+          new NativeConfigError(
+            'permissions.reminders needs the reason shown to the user, e.g. "Scan receipts".',
+          ),
+        );
+      }
+    });
+
+    it('rejects a googleTasks that is not a boolean, and options it has none of', () => {
+      expect(() => resolve({ reason, googleTasks: 'false' })).toThrow(
+        /permissions\.reminders\.googleTasks "false" is not valid/,
+      );
+      expect(() => resolve({ reason, googleTasks: {} })).toThrow(
+        /permissions\.reminders\.googleTasks \{\} is not valid/,
+      );
+      for (const required of [true, {}]) {
+        expect(() => resolve({ reason, required })).toThrow(
+          new NativeConfigError(
+            'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
+          ),
+        );
+      }
+    });
   });
 
   describe('notifications', () => {
@@ -1455,6 +1521,21 @@ describe('resolveAppOptions', () => {
     expect(calendar(undefined)).toBe(false);
     expect(calendar(false)).toBe(false);
     expect(calendar(true)).toBe(true);
+  });
+
+  it('keeps the wallet passes module only when walletPasses is true', () => {
+    const walletPasses = (value: unknown) =>
+      resolveAppOptions({ walletPasses: value } as never, defaults)
+        .walletPasses;
+    expect(walletPasses(undefined)).toBe(false);
+    expect(walletPasses(false)).toBe(false);
+    expect(walletPasses(true)).toBe(true);
+  });
+
+  it.each(['false', 'true', 1, {}])('rejects walletPasses %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ walletPasses: value } as never, defaults),
+    ).toThrow(/walletPasses .* is not valid/);
   });
 
   it.each(['false', 'true', 1, {}])('rejects calendar %j', (value) => {

@@ -79,7 +79,7 @@ The phone often ends an app it needs the memory of. It then starts the app for t
 
 - **Your providers and app initializers run.** No component is made and no route opens, so put the function in the app's own providers, not a route's.
 - **`inject()` works as usual,** and so do `HttpClient`, `LynxLocalStorage` and `LynxSecureStorage`.
-- **On Android, only what needs no screen is there:** storage, networking, the calendar, contacts, photo albums, the location, notifications and the step counter. The other services act as they do on a host without them, and so do your own [native plugins](/guide/native-plugins/).
+- **On Android, only what needs no screen is there:** storage, networking, the calendar, contacts, photo albums, reminders, the location, notifications and the step counter. The other services act as they do on a host without them, and so do your own [native plugins](/guide/native-plugins/).
 
 On iOS, closing the app in the app switcher stops the refreshes until the person opens it again.
 

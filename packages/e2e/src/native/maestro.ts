@@ -1291,10 +1291,9 @@ export const FLOWS: readonly Flow[] = [
     file: 'reminders.yaml',
     seconds: 20,
     description:
-      "reads the person's lists and reminders with LynxReminders, which the harness grants",
-    // Android has no reminders of the system's own, and Lynx Explorer has no
-    // module.
-    only: { platform: 'ios', host: 'shell' },
+      "asks LynxReminders' module whether it may read, and on iOS, where the harness grants it, reads the person's lists and reminders",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
   },
   {
     file: 'background-refresh.yaml',
@@ -1378,6 +1377,15 @@ export const FLOWS: readonly Flow[] = [
       "draws text in a font added at runtime, under an @font-face font's name or its own",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'wallet-passes.yaml',
+    seconds: 26,
+    description:
+      "finds the platform's own Add to Wallet button, whose press sends one tap, on Android a key's too, and gets a clear error for a pass that isn't one",
+    // Only the app's own builds have the wallet module and the button, and
+    // only with angular.json's walletPasses, which the harness sets.
     only: { host: 'shell' },
   },
   {

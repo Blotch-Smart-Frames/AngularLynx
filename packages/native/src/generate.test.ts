@@ -237,6 +237,28 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the wallet passes files back once the app sets walletPasses, and drops them once it stops', () => {
+    for (const [platform, sources, names] of [
+      ['ios', 'App', ['WalletPassesModule.swift', 'AddToWalletButton.swift']],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell',
+        ['WalletPassesModule.kt', 'AddToWalletButtonUI.kt'],
+      ],
+    ] as const) {
+      const there = () =>
+        names.map((name) =>
+          existsSync(path.join(workDir, platform, sources, name)),
+        );
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+      expect(prepare(platform, { walletPasses: true }).regenerated).toBe(true);
+      expect(there()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+    }
+  });
+
   it('brings the geolocation module back once the app asks for location, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/GeolocationModule.swift'],
@@ -369,6 +391,25 @@ describe('prepareProject', () => {
     ).toBe(true);
     expect(existsSync(file)).toBe(true);
     expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("brings Android's reminders module back once the app sets googleTasks, and drops it once it stops", () => {
+    const file = path.join(
+      workDir,
+      'android',
+      'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt',
+    );
+    const reason = 'Shows what is due';
+    expect(prepare('android').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('android', {
+        permissions: { reminders: { reason, googleTasks: true } },
+      }).regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    prepare('android', { permissions: { reminders: reason } });
     expect(existsSync(file)).toBe(false);
   });
 

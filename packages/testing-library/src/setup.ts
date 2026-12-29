@@ -51,6 +51,10 @@ import { installStoreReviewModule } from './store-review.js';
 import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
 import {
+  answerAddToWalletButtonOnMainThread,
+  installWalletPassesModule,
+} from './wallet-passes.js';
+import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
 } from './apple-sign-in.js';
@@ -150,6 +154,8 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // And <pay-button> the platform's, while the fake payment sheet is there
   // (see pay.ts).
   answerPayButtonOnMainThread(threadGlobals);
+  // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
+  answerAddToWalletButtonOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -176,6 +182,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
   // steer and payRequests() lists (see pay.ts).
   installPayModule(threadGlobals);
+  // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
+  // steer and offeredWalletPasses() lists (see wallet-passes.ts).
+  installWalletPassesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);

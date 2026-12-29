@@ -214,6 +214,24 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the wallet passes module and its button only when the app sets walletPasses', () => {
+    for (const [platform, files] of [
+      ['ios', ['App/WalletPassesModule.swift', 'App/AddToWalletButton.swift']],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/WalletPassesModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const offering = render(platform, undefined, { walletPasses: true });
+      expect(files.map((file) => without.has(file))).toEqual([false, false]);
+      expect(files.map((file) => offering.has(file))).toEqual([true, true]);
+    }
+  });
+
   it('has the share target module, and on iOS the Share Extension, only when the app sets shareTarget', () => {
     const shareTarget = { mimeTypes: ['image/*'] };
     for (const [platform, module] of [
@@ -341,15 +359,21 @@ describe('renderEjectedProject', () => {
     expect(render('android', undefined, onBoth).has(android)).toBe(true);
   });
 
-  // Android has no reminders of the system's own, so its shell has no module.
-  it('has the reminders module only when the app sets permissions.reminders', () => {
-    const module = 'App/RemindersModule.swift';
-    expect(render('ios').has(module)).toBe(false);
-    expect(
-      render('ios', undefined, {
-        permissions: { reminders: 'Shows what is due' },
-      }).has(module),
-    ).toBe(true);
+  it('has the reminders module only when the app sets permissions.reminders, and on Android with googleTasks', () => {
+    const ios = 'App/RemindersModule.swift';
+    const android = `${ANDROID_SHELL_SOURCES}/RemindersModule.kt`;
+    const reason = 'Shows what is due';
+    for (const [reminders, onIos, onAndroid] of [
+      [undefined, false, false],
+      [reason, true, false],
+      [{ reason, googleTasks: true }, true, true],
+    ] as const) {
+      const options = reminders && { permissions: { reminders } };
+      expect(render('ios', undefined, options).has(ios)).toBe(onIos);
+      expect(render('android', undefined, options).has(android)).toBe(
+        onAndroid,
+      );
+    }
   });
 
   // HealthKit is iOS's alone, so Android's shell has no module.

@@ -195,6 +195,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let pay = NSClassFromString("AngularLynxPayModule") as? LynxModule.Type {
       config.register(pay)
     }
+    // Apple Wallet behind LynxWalletPasses (WalletPassesModule), by name too:
+    // the generator leaves its source out of an app whose angular.json doesn't
+    // set walletPasses, with the button.
+    if let walletPasses = NSClassFromString("AngularLynxWalletPassesModule") as? LynxModule.Type {
+      config.register(walletPasses)
+    }
     // Google's sign-in behind LynxGoogleSignIn (GoogleSignInModule), by name
     // too: the generator leaves its source, and Google's SDK it imports, out
     // of an app whose angular.json doesn't set googleSignIn.

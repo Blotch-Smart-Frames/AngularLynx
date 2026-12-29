@@ -1,6 +1,6 @@
-# Sign-in, payment, review and tracking fakes
+# Sign-in, payment, wallet, review and tracking fakes
 
-Sign in with Apple or Google, sell from a fake store, pay on a fake payment sheet, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, setGoogleSignInResult, addProduct, setPayOutcome, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
+Sign in with Apple or Google, sell from a fake store, pay on a fake payment sheet, offer passes to a fake wallet, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, setGoogleSignInResult, addProduct, setPayOutcome, setWalletPassOutcome, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
 
 ## Sign in with Apple
 
@@ -258,6 +258,59 @@ function payRequests(): readonly FakePayRequest[];
 
 The sheets the app opened in this test, oldest first: what each asked for, and in `charges` what the app told it each charge came to, `paid` or `failed`.
 
+## Wallet passes
+
+A fake wallet for [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes), and the [`<add-to-wallet-button>`](/api/elements/add-to-wallet-button) that offers it a pass.
+
+- **Each test starts** with an iPhone, and nothing offered.
+- **Until a spec says otherwise**, the person closes the sheet, and `add()` resolves with `canceled`.
+- **Answers reach the app through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for them with `findByText()` or `waitForUpdate()`.
+
+```typescript
+setWallet('android');
+setWalletPassOutcome('added');
+await render(Ticket);
+
+fireEvent.tap(document.querySelector('add-to-wallet-button')!);
+expect(await screen.findByText("It's in your wallet.")).toBeInTheDocument();
+expect(offeredWalletPasses()).toEqual([
+  { wallet: 'android', token: 'header.payload.signature' },
+]);
+```
+
+### `setWallet()`
+
+```typescript
+function setWallet(wallet: FakeWallet): void;
+```
+
+Sets the wallet the phone has: `ios` (the default), `android`, or `none` for a phone that can't add passes, where `canAdd()` is false. It decides which of the app's two sources `add()` calls. Call it before `render()`.
+
+### `setWalletPassOutcome()`
+
+```typescript
+function setWalletPassOutcome(outcome: FakeWalletPassOutcome): void;
+```
+
+Sets how each pass the app offers ends from now on:
+
+| `outcome`                  | `add()`                                                                               |
+| -------------------------- | ------------------------------------------------------------------------------------- |
+| `'canceled'` (the default) | Resolves with `canceled`                                                              |
+| `'added'`                  | Resolves with `added`                                                                 |
+| `'invalid'`                | Rejects with a `WalletPassError` of code `invalid`, as for a `.pkpass` iOS can't read |
+| `'failed'`                 | Rejects with a `WalletPassError` of code `failed`, as when Google refuses the pass    |
+
+What the app's sources give is checked before it reaches the wallet, as in the app: text that isn't a token is `invalid` whatever the outcome.
+
+### `offeredWalletPasses()`
+
+```typescript
+function offeredWalletPasses(): readonly FakeWalletPassOffer[];
+```
+
+The passes the app offered in this test, oldest first. Each has the `wallet` it went to, with `files` on `ios` (a `Uint8Array` for each `.pkpass`) or the `token` on `android`.
+
 ## Store review
 
 Counts the rating requests [`LynxStoreReview`](/api/angular-lynx/accounts/store-review) makes.
@@ -379,6 +432,9 @@ expect(
 | `FakePayment`              | A payment for `setPayOutcome()`: any part of a `Payment`                                          |
 | `FakePayAddress`           | An address in it, the same as `PayAddress`                                                        |
 | `FakePayRequest`           | One of `payRequests()`: what `pay()` asked for, and `charges`                                     |
+| `FakeWallet`               | What `setWallet()` takes                                                                          |
+| `FakeWalletPassOutcome`    | What `setWalletPassOutcome()` takes                                                               |
+| `FakeWalletPassOffer`      | One of `offeredWalletPasses()`                                                                    |
 
 ## Related
 
@@ -386,5 +442,6 @@ expect(
 - [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in)
 - [`LynxPurchases`](/api/angular-lynx/accounts/purchases)
 - [`LynxPay`](/api/angular-lynx/accounts/pay)
+- [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes)
 - [`LynxStoreReview`](/api/angular-lynx/accounts/store-review)
 - [`LynxTracking`](/api/angular-lynx/accounts/tracking)

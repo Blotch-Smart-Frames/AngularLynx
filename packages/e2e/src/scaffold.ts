@@ -201,6 +201,7 @@ export const scaffoldApp = async (
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
   addPay(appDir);
+  addWalletPasses(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -1149,6 +1150,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'wallet-passes.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1263,6 +1265,11 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'wallet-passes',
+    loadComponent: () =>
+      import('./wallet-passes').then((m) => m.WalletPassesRoute),
   },
 ];
 `,
@@ -2086,13 +2093,13 @@ const addPhotoAlbums = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's reminders (`permissions.reminders`), so the iOS
- * build keeps the shell's module that reads them, which reminders.yaml's
- * "Reminders" line (fixtures/contacts.ts) runs. Android has none.
+ * Asks to read the person's reminders (`permissions.reminders`), with
+ * `googleTasks`, so both builds keep the shells' module that reads them, which
+ * reminders.yaml's "Reminders" line (fixtures/contacts.ts) runs.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addReminders = (appDir: string) => {
-  step('Layer 2: ask to read the reminders, so the iOS build keeps the module');
+  step('Layer 2: ask to read the reminders, so both builds keep the module');
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2107,8 +2114,11 @@ const addReminders = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addReminders() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    reminders: 'Shows what is due in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    reminders: {
+      reason: 'Shows what is due in the end-to-end tests',
+      googleTasks: true,
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
@@ -2278,6 +2288,33 @@ const addPay = (appDir: string) => {
       },
     },
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on `walletPasses`, so the native builds keep the shells' wallet
+ * module and `<add-to-wallet-button>`, with Google's two libraries on
+ * Android: only a build shows they still compile and link, and that the
+ * button's pictures survive Android's resource shrinking.
+ * native/wallet-passes.yaml presses the button. compile-features.ts builds
+ * the shells without it, as most apps get them.
+ */
+const addWalletPasses = (appDir: string) => {
+  step("Layer 2: offer passes for the phone's wallet, for the native builds");
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWalletPasses() in packages/e2e/src/scaffold.ts.",
+  );
+  options['walletPasses'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

@@ -89,8 +89,10 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * `storeReview`, the purchases module and Play's Billing Library only in one
  * with `inAppPurchases`, the payment module, its button and Google Pay's
  * library only in one with `pay`, the Google sign-in module and Credential
- * Manager only in one with `googleSignIn`, the calendar module only in one
- * with `calendar`, the
+ * Manager only in one with `googleSignIn`, the reminders module and Google's
+ * authorization library only in one with `permissions.reminders.googleTasks`,
+ * the calendar module only in one with `calendar`, the wallet passes module,
+ * its button and Google's libraries for them only in one with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -399,6 +401,17 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
     }
+    // The reminders module reads the person's Google Tasks, so it's only for
+    // an app that says so (`permissions.reminders.googleTasks`): the reason
+    // `permissions.reminders` gives for iOS doesn't bring the module, the
+    // lines that register it and Google's library
+    // (`// angular-lynx:google-tasks`).
+    if (!app.googleTasks) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      }
+    }
     // As on iOS, an app that doesn't sell in-app purchases
     // (`inAppPurchases`) leaves out the module, the lines that register it
     // and Play's Billing Library (`// angular-lynx:in-app-purchases`). The
@@ -436,6 +449,16 @@ export const androidGenerator: PlatformGenerator = {
         app.permissions,
         { writeOnlyMarkers: false },
       );
+    }
+    // An app that offers no passes for the wallet (angular.json's
+    // `walletPasses`) leaves out the module and the button, the lines that
+    // register them and hand the module Google's answers, and Google's
+    // libraries (`// angular-lynx:wallet-passes`).
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, ANDROID_WALLET_PASSES_SOURCES);
+      for (const file of ANDROID_WALLET_PASSES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'wallet-passes');
+      }
     }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
@@ -733,6 +756,27 @@ export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
 /**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_SOURCES = [
+  `${SHELL_SOURCES}/WalletPassesModule.kt`,
+  `${SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:wallet-passes` markers
+ * register the module and the button, hand the module what Google's sheet
+ * answers, and pull in Google's libraries and the Compose compiler its button
+ * needs, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+  'build.gradle.kts',
+] as const;
+
+/**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
  * keeps.
  */
@@ -920,6 +964,26 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
+
+/**
+ * The module behind `LynxReminders`, its Google Tasks reader and its access
+ * to them, which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_SOURCES = [
+  `${SHELL_SOURCES}/RemindersModule.kt`,
+  `${SHELL_SOURCES}/GoogleTasks.kt`,
+  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-tasks` markers
+ * register the reminders module and pull in Google's authorization library,
+ * which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
 
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;

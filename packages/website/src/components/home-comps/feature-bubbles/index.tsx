@@ -144,12 +144,17 @@ const features: { label: string; link: string; size: Size }[] = [
   },
   { label: 'App shortcuts', link: '/guide/shortcuts', size: 'small' },
   {
+    label: 'Wallet passes',
+    link: '/api/angular-lynx/accounts/wallet-passes',
+    size: 'medium',
+  },
+  {
     label: 'Google Sign-In',
     link: '/api/angular-lynx/accounts/google-sign-in',
     size: 'medium',
   },
   {
-    label: 'Apple Reminders',
+    label: 'Reminders',
     link: '/api/angular-lynx/media/reminders',
     size: 'small',
   },

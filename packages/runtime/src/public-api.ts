@@ -188,6 +188,7 @@ export {
   LYNX_ELEMENTS,
   LYNX_FORM_ACCESSORS,
   LynxAccessibilityTraits,
+  LynxAddToWalletButton,
   LynxAppleSignInButton,
   LynxBlock,
   // The attributes every element has, as a directive to extend for an
@@ -458,6 +459,12 @@ export type {
   PayRequest,
   PayResult,
 } from './lib/pay';
+export { LynxWalletPasses, WalletPassError } from './lib/wallet-passes';
+export type {
+  WalletPassErrorCode,
+  WalletPassResult,
+  WalletPassSources,
+} from './lib/wallet-passes';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';

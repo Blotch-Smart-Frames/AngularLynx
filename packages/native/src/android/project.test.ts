@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { resolveAppOptions } from '../options.ts';
+import { type PermissionOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
@@ -27,8 +27,12 @@ import {
   ANDROID_PAY_SOURCES,
   ANDROID_PAY_MARKED,
   PAY_CONFIG,
+  ANDROID_WALLET_PASSES_MARKED,
+  ANDROID_WALLET_PASSES_SOURCES,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
+  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
@@ -1418,6 +1422,54 @@ describe('androidGenerator', () => {
     );
   });
 
+  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (reminders?: PermissionOptions['reminders']) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(reminders && { permissions: { reminders } });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const reason = 'Shows what is due today';
+
+    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
+    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
+    expect(activity).toContain(
+      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+    );
+    expect(activity).toContain('googleConsent = GoogleConsent(this)');
+    expect(read('app/build.gradle.kts')).toContain(
+      'com.google.android.gms:play-services-auth:',
+    );
+    // Google asks the person itself, so Android has no permission to declare.
+    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+      /REMINDERS|TASKS|GET_ACCOUNTS/,
+    );
+
+    // The reason alone is what an app that only reads them on iOS has.
+    for (const reminders of [
+      reason,
+      { reason },
+      { reason, googleTasks: false },
+      undefined,
+    ]) {
+      expect(generate(reminders)).toEqual([false, false, false]);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        expect(read(file)).not.toMatch(
+          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+        );
+      }
+    }
+  });
+
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
     const module = path.join(dir, ANDROID_PURCHASES_SOURCE);
     const activity = path.join(
@@ -1653,6 +1705,78 @@ describe('androidGenerator', () => {
     expect(kept).not.toContain('CalendarModule');
     expect(kept).not.toContain('angular-lynx:calendar');
     expect(kept).toContain('// angular-lynx:canvas');
+  });
+
+  it("keeps the wallet passes module, its button and Google's libraries only in an app with walletPasses", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_WALLET_PASSES_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const [activity, gradle, rootGradle] = ANDROID_WALLET_PASSES_MARKED;
+
+    expect(generate({ walletPasses: true })).toEqual([true, true]);
+    expect(read(activity)).toContain('registerModule(WalletPassesModule.NAME');
+    expect(read(activity)).toContain('AddToWalletButtonUI.behavior()');
+    // Google's sheet answers here and nowhere else, so without the line no
+    // add() would ever end.
+    expect(read(activity)).toContain('passSheet.onResult(');
+    expect(read(gradle)).toContain('play-services-pay');
+    // Google's button is a Compose one, which only the compiler plugin can
+    // call. Its version is in the root build file.
+    expect(read(gradle)).toContain('id("org.jetbrains.kotlin.plugin.compose")');
+    expect(read(rootGradle)).toMatch(
+      /id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "[\d.]+" apply false/,
+    );
+    // Google Play would leave out the languages filed under another's code.
+    expect(read(gradle)).toContain('enableSplit = false');
+
+    expect(generate({})).toEqual([false, false]);
+    expect(read(activity)).not.toMatch(
+      /angular-lynx:wallet-passes|WalletPasses|passSheet|AddToWallet/,
+    );
+    expect(read(gradle)).not.toMatch(
+      /angular-lynx:wallet-passes|play-services-pay|compose|enableSplit/,
+    );
+    expect(read(rootGradle)).not.toMatch(/angular-lynx:wallet-passes|compose/);
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would open the wallet.
+  it("sends the wallet button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // WalletButtonFrame asks for some languages by the wrong codes this version
+  // files its pictures under. A later one has them right (Google's repository
+  // does), and the wrong codes would then show the button in English.
+  it("has the version of Google's button whose languages WalletButtonFrame knows", () => {
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'android/app/build.gradle.kts'),
+        'utf8',
+      ),
+      "Check PICTURE_LANGUAGES in AddToWalletButtonUI.kt against the new version's drawable folders, then change the version here.",
+    ).toContain('compose-wallet-button:0.1.0-beta01"');
   });
 
   it("keeps only the calendar access code, and declares the calendar's permissions, an app's permissions ask for", () => {
@@ -3074,6 +3198,7 @@ describe('androidGenerator.leaveOut', () => {
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
       photos: { reason: 'x', android: true },
+      reminders: { reason: 'Shows what is due today', googleTasks: true },
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',
@@ -3089,6 +3214,7 @@ describe('androidGenerator.leaveOut', () => {
     },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
+    walletPasses: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },
     motion: true,

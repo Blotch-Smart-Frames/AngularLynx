@@ -412,8 +412,20 @@
           "description": "Why the app saves events with LynxCalendar.saveEvent(), without reading any: iOS 17 and later show it when the app asks for write-only calendar access (NSCalendarsWriteOnlyAccessUsageDescription; earlier versions ask for full access with NSCalendarsUsageDescription). Android has one calendar permission prompt, and declares READ_CALENDAR and WRITE_CALENDAR, since its calendar provider lets only an app that reads it find a calendar to save into; the app still can't read events. Needs \"calendar\": true."
         },
         "reminders": {
-          "type": "string",
-          "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). iOS only: Android has no reminders of the system's own, so it declares nothing there. Without it, the app has no module that reads reminders."
+          "type": ["string", "object"],
+          "properties": {
+            "reason": {
+              "type": "string",
+              "description": "The reason, as the plain string gives it."
+            },
+            "googleTasks": {
+              "type": "boolean",
+              "description": "Whether the Android app reads the person's Google Tasks, where Google keeps reminders. Defaults to false, which leaves LynxReminders unsupported on Android. It adds Google's authorization library to the Android app, and needs a Google Cloud project with the Google Tasks API turned on and an Android OAuth client for the app. Google may have to verify the app before the public uses it. iOS reads Apple's Reminders either way."
+            }
+          },
+          "required": ["reason"],
+          "additionalProperties": false,
+          "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). Or { \"reason\": ..., \"googleTasks\": true }, which has the Android app read the person's Google Tasks: Android has no reminders of the system's own. The plain string is for iOS alone, and leaves the Android app without the module. Without either, no app has a module that reads reminders."
         },
         "appleMusic": {
           "type": "string",
@@ -521,6 +533,11 @@
       "type": "boolean",
       "default": false,
       "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
+    },
+    "walletPasses": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app offers passes for the phone's wallet, such as a ticket or a boarding pass, with LynxWalletPasses and <add-to-wallet-button>: Apple Wallet on iOS, and Google Wallet on Android. It needs no permission or entitlement. false leaves the native module and the button out of both apps, and Google's libraries out of the Android one."
     },
     "notifications": {
       "type": "object",

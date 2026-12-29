@@ -128,6 +128,16 @@ export type {
   FakePayRequest,
 } from './pay.js';
 export {
+  offeredWalletPasses,
+  setWallet,
+  setWalletPassOutcome,
+} from './wallet-passes.js';
+export type {
+  FakeWallet,
+  FakeWalletPassOffer,
+  FakeWalletPassOutcome,
+} from './wallet-passes.js';
+export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,
   setTrackingAnswer,
@@ -200,11 +210,13 @@ export type {
 export {
   setReminderLists,
   setReminders,
+  setRemindersError,
   setRemindersPermission,
 } from './reminders.js';
 export type {
   FakeReminder,
   FakeReminderList,
+  FakeRemindersError,
   FakeRemindersPermission,
 } from './reminders.js';
 export {

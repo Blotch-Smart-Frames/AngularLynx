@@ -110,6 +110,73 @@ function setBackgroundRefreshStatus(
 
 Sets what `status()` reads, as if the person had changed it in Settings. Call it before `render()`: the service reads it as it's made, and as the app comes back to the foreground.
 
+## Synced storage
+
+Fakes the person's other phones for [`LynxSyncedStorage`](/api/angular-lynx/synced-storage). It works as on Android, which asks the person and says how a sync went. Each test starts with nothing saved and nobody asked.
+
+### `setSyncedValues()`
+
+```typescript
+function setSyncedValues(values: Readonly<Record<string, unknown>>): void;
+```
+
+Has another of the person's phones save `values`, by key. `undefined` is a key it removed.
+
+```typescript
+setSyncedStoragePermission('granted');
+setSyncedValues({ units: 'imperial' });
+await render(Settings);
+await waitForUpdate();
+expect(screen.getByText('Units: imperial')).toBeInTheDocument();
+
+// Changed on the other phone while this app is open.
+setSyncedValues({ units: 'metric' });
+await waitForUpdate();
+expect(screen.getByText('Units: metric')).toBeInTheDocument();
+```
+
+**They wait until the app may sync.** Without `setSyncedStoragePermission('granted')`, they arrive once the app calls `requestPermission()`. So a spec shows when an app never does.
+
+### `setSyncedStoragePermission()`
+
+```typescript
+function setSyncedStoragePermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Sets whether the phone may sync, as if the person had answered Google's screen. Call it before `render()`.
+
+- **`undetermined`**, as each test starts, is a person who allows an app that asks.
+- **`denied`** is one who refuses each time.
+- **`granted`** is also every iPhone.
+- **`unsupported`** is an Android phone without Google Play services. What the app saves stays on the phone.
+
+### `setSyncedStorageError()`
+
+```typescript
+function setSyncedStorageError(code: FakeSyncedStorageError | undefined): void;
+```
+
+Has every sync fail with `code`, until you set `undefined`. The phone syncs right away, so `syncError` changes in an app that's open. It needs the `granted` permission.
+
+```typescript
+setSyncedStoragePermission('granted');
+await render(Settings);
+
+setSyncedStorageError('full');
+await waitForUpdate();
+expect(screen.getByText('Your Google Drive is full')).toBeInTheDocument();
+```
+
+### `setSyncedStorageFull()`
+
+```typescript
+function setSyncedStorageFull(isFull?: boolean): void;
+```
+
+Has the app's own storage hold all it can: `setItem()` rejects with `full` for a new key or a longer value. `false` makes room again.
+
 ## Home Screen widgets
 
 Fakes the phone behind [`LynxWidgets`](/api/angular-lynx/device/widgets). Each test starts with empty widgets, and none on the Home Screen.
@@ -481,6 +548,8 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 | `ShownWidget`, `ShownWidgetView` | What `shownWidget()` returns: a view, with `later` and `images`                                                  |
 | `FakeNotificationPermission`     | What `setNotificationPermission()` takes                                                                         |
 | `FakePendingNotification`        | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
+| `FakeSyncedStoragePermission`    | What `setSyncedStoragePermission()` takes                                                                        |
+| `FakeSyncedStorageError`         | What `setSyncedStorageError()` takes                                                                             |
 | `FakePush`                       | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
 
 ## Related
@@ -488,6 +557,7 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxSystemInfo`](/api/angular-lynx/device/system-info)
 - [`LynxAppState`](/api/angular-lynx/device/app-state)
+- [`LynxSyncedStorage`](/api/angular-lynx/synced-storage)
 - [`LynxNetwork`](/api/angular-lynx/device/network)
 - [`LynxBackButton`](/api/angular-lynx/host/back-button)
 - [`LynxNotifications`](/api/angular-lynx/device/notifications)

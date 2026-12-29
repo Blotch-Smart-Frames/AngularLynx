@@ -95,8 +95,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * library only in one with `pay`, the games module and Google's games library
  * only in one with `games`, the Google sign-in module and Credential Manager
  * only in one with `googleSignIn`, the map element, Google's Maps library and
- * its key only in one with `map`, the reminders module and Google's
- * authorization library only in one with `permissions.reminders.googleTasks`,
+ * its key only in one with `map`, the reminders module only in one with
+ * `permissions.reminders.googleTasks`, the synced storage only in one with
+ * `syncedStorage`, Google's authorization library only in one with either,
  * the calendar module only in one with `calendar`, the wallet passes module,
  * its button and Google's libraries for them only in one with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
@@ -461,13 +462,30 @@ export const androidGenerator: PlatformGenerator = {
     }
     // The reminders module reads the person's Google Tasks, so it's only for
     // an app that says so (`permissions.reminders.googleTasks`): the reason
-    // `permissions.reminders` gives for iOS doesn't bring the module, the
-    // lines that register it and Google's library
-    // (`// angular-lynx:google-tasks`).
+    // `permissions.reminders` gives for iOS doesn't bring the module and the
+    // lines that register it (`// angular-lynx:google-tasks`).
     if (!app.googleTasks) {
       removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
-      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
-        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'google-tasks',
+      );
+    }
+    // The synced storage's module and its Google Drive code are only for an
+    // app that keeps values there (`syncedStorage`), as on iOS.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_SYNCED_STORAGE_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'synced-storage',
+      );
+    }
+    // Both ask the person through Google, with its authorization library
+    // (`// angular-lynx:google-access`).
+    if (!app.googleTasks && !app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_ACCESS_SOURCES);
+      for (const file of ANDROID_GOOGLE_ACCESS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-access');
       }
     }
     // As on iOS, an app that doesn't sell in-app purchases
@@ -1195,21 +1213,38 @@ export const ANDROID_MAP_MARKED = [
 ] as const;
 
 /**
- * The module behind `LynxReminders`, its Google Tasks reader and its access
- * to them, which only `permissions.reminders.googleTasks` keeps.
+ * The module behind `LynxReminders` and its Google Tasks reader, which only
+ * `permissions.reminders.googleTasks` keeps.
  */
 export const ANDROID_GOOGLE_TASKS_SOURCES = [
   `${SHELL_SOURCES}/RemindersModule.kt`,
   `${SHELL_SOURCES}/GoogleTasks.kt`,
-  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
 ] as const;
 
 /**
- * The files whose lines between `// angular-lynx:google-tasks` markers
- * register the reminders module and pull in Google's authorization library,
- * which only `permissions.reminders.googleTasks` keeps.
+ * The module behind `LynxSyncedStorage`, the values it keeps on the phone and
+ * their copy in Google Drive, which only `syncedStorage` keeps.
  */
-export const ANDROID_GOOGLE_TASKS_MARKED = [
+export const ANDROID_SYNCED_STORAGE_SOURCES = [
+  `${SHELL_SOURCES}/SyncedStorageModule.kt`,
+  `${SHELL_SOURCES}/SyncedValues.kt`,
+  `${SHELL_SOURCES}/DriveSync.kt`,
+] as const;
+
+/**
+ * The access to the person's Google services, which
+ * `permissions.reminders.googleTasks` and `syncedStorage` each keep.
+ */
+export const ANDROID_GOOGLE_ACCESS_SOURCES = [
+  `${SHELL_SOURCES}/GoogleApi.kt`,
+  `${SHELL_SOURCES}/GoogleAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-access` markers show
+ * Google's screen and pull in its authorization library, for the same two.
+ */
+export const ANDROID_GOOGLE_ACCESS_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;

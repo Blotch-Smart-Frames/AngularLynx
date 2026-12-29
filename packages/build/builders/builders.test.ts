@@ -2533,6 +2533,7 @@ describe('unit-test builder', () => {
       'backgroundLocation',
       'backgroundRecording',
       'backgroundRefresh',
+      'syncedStorage',
       'watchApp',
       'weather',
       'deepLinkSchemes',

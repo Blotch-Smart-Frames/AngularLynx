@@ -939,6 +939,11 @@
       "default": false,
       "description": "Whether the phone may run the app now and then while nobody has it open, for the function provideBackgroundRefresh() gives, once LynxBackgroundRefresh.start() has turned it on: iOS's fetch background mode (UIBackgroundModes) with a BGAppRefreshTask, and on Android a JobScheduler job with RECEIVE_BOOT_COMPLETED. The person sees no prompt. false leaves the native code out of both apps."
     },
+    "syncedStorage": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app keeps values that follow the person to their other phones of the same platform, with LynxSyncedStorage: iCloud's key-value store on iOS, and on Android the app's own folder in the person's Google Drive, which they allow on Google's screen once the app calls requestPermission(). iOS needs ios.teamId, a team in the paid Apple Developer Program. Android needs a Google Cloud project with the Google Drive API and an Android OAuth client for the app. false leaves the native code, the entitlement and Google's library out of both apps."
+    },
     "watchApp": {
       "type": "boolean",
       "default": false,

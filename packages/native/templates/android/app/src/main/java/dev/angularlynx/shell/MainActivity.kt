@@ -428,14 +428,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private val paySheet = PaySheet(this)
     // /angular-lynx:pay
 
-    // angular-lynx:google-tasks
+    // angular-lynx:google-access
     // Google's screen, where the person lets the app read their Google Tasks
-    // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
-    // created, as the image picker's launcher is. Only an app whose
-    // angular.json sets permissions.reminders.googleTasks keeps these lines
-    // and the module (@blotch/angular-lynx-native's android/project.ts).
+    // or keep its data in their Google Drive (GoogleConsent in
+    // GoogleAccess.kt), registered as the activity is created, as the image
+    // picker's launcher is. Only an app whose angular.json sets
+    // permissions.reminders.googleTasks or syncedStorage keeps these lines
+    // and the file (@blotch/angular-lynx-native's android/project.ts).
     private val googleConsent = GoogleConsent(this)
-    // /angular-lynx:google-tasks
+    // /angular-lynx:google-access
 
     // angular-lynx:wallet-passes
     // Google Wallet's sheet (PassSheet in WalletPassesModule.kt). Only an app
@@ -871,6 +872,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // these lines and Google's library.
             registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)
             // /angular-lynx:google-tasks
+            // angular-lynx:synced-storage
+            // The values behind LynxSyncedStorage (SyncedStorageModule.kt),
+            // in the person's Google Drive, which Google asks them for over
+            // this activity. An app whose angular.json doesn't set
+            // syncedStorage is built without the module and these lines.
+            registerModule(SyncedStorageModule.NAME, SyncedStorageModule::class.java, googleConsent)
+            // /angular-lynx:synced-storage
             // angular-lynx:photo-albums
             // The phone's photos behind LynxPhotoAlbums
             // (PhotoAlbumsModule.kt), which asks for them through this

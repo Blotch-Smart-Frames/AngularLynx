@@ -40,6 +40,7 @@ import { installAppleMusicModule } from './apple-music.js';
 import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
+import { installSyncedStorageModule } from './synced-storage.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
 import { installPushModule } from './push-notifications.js';
@@ -225,6 +226,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxReminders' lists and reminders, which setReminderLists(),
   // setReminders() and setRemindersPermission() fill (see reminders.ts).
   installRemindersModule(threadGlobals);
+  // LynxSyncedStorage's values, which setSyncedValues() changes as another
+  // phone does (see synced-storage.ts).
+  installSyncedStorageModule(threadGlobals);
   // LynxHealth's readings, sleep, Activity rings and workouts, which
   // setHealthReadings(), setSleepStages(), setActivityRings() and
   // setWorkouts() fill (see health.ts).

@@ -152,6 +152,11 @@ const groups: { title: string; features: Feature[] }[] = [
       },
       { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
       {
+        label: 'iCloud & Drive sync',
+        link: '/api/angular-lynx/synced-storage',
+        size: 'medium',
+      },
+      {
         label: 'Achievements',
         link: '/api/angular-lynx/accounts/games',
         size: 'medium',

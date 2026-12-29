@@ -22,7 +22,7 @@ import java.util.concurrent.RejectedExecutionException
  * NativeModules lives), as it calls iOS's `RemindersModule.swift`. That one
  * reads Apple's Reminders. Android has no reminders of the system's own, so
  * this one reads Google Tasks ([GoogleTasks]), once the person has allowed it
- * on Google's screen ([TasksAccess]). MainActivity registers it with that
+ * on Google's screen ([GoogleAccess]). MainActivity registers it with that
  * screen, a [GoogleConsent], as the param.
  *
  * - `permission` answers `{ permission }` without asking: `granted`, `denied`,
@@ -37,14 +37,15 @@ import java.util.concurrent.RejectedExecutionException
  *   says no time of day, so one that's due is always `allDay`, and no
  *   priority, which the runtime reads as none.
  * Each answers `{ error, message }` instead when it can't, with a code of
- * [RemindersFailure]'s.
+ * [GoogleFailure]'s.
  * - `watch` takes an id and options, and sends the runtime [DataWatches]'
  *   event each time the app comes back to the screen, until `unwatch` takes
  *   the id. The runtime calls it only once the person has allowed access.
  *
- * The generator leaves this file, GoogleTasks.kt, GoogleTasksAccess.kt, the
- * `google-tasks` lines in MainActivity and Google's library out of an app
- * whose angular.json doesn't set `permissions.reminders.googleTasks`.
+ * The generator leaves this file, GoogleTasks.kt, GoogleApi.kt,
+ * GoogleAccess.kt, the `google-tasks` lines in MainActivity and Google's
+ * library out of an app whose angular.json doesn't set
+ * `permissions.reminders.googleTasks`.
  */
 class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(context, param) {
     // None in a page without an activity (BackgroundRefresh), which can't
@@ -56,13 +57,14 @@ class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(con
     // person, and one that does mustn't hold up the others.
     private val threads = Executors.newCachedThreadPool()
 
-    private val access: TasksAccess
+    private val access: GoogleAccess
     private val tasks: GoogleTasks
 
     init {
         val appContext = context.applicationContext
-        access = TasksAccess(
-            PlayServicesAuthorization(appContext, consent),
+        access = GoogleAccess(
+            GOOGLE_TASKS,
+            PlayServicesAuthorization(GOOGLE_TASKS, appContext, consent),
             // Never in a backup: the person's answer is this phone's.
             File(appContext.noBackupFilesDir, "angular-lynx-google-tasks"),
         )
@@ -144,13 +146,14 @@ class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(con
      * to come back to.
      */
     private fun watchReturns(changed: () -> Unit): (() -> Unit)? {
-        val lifecycle = consent?.activity?.lifecycle ?: return null
+        val consent = consent ?: return null
+        val lifecycle = consent.activity.lifecycle
         var away = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 // Google's screen covers the app too, and nobody leaves the
                 // app for it.
-                Lifecycle.Event.ON_STOP -> away = !access.isAsking
+                Lifecycle.Event.ON_STOP -> away = !consent.isOpen
                 Lifecycle.Event.ON_START -> {
                     if (away) changed()
                     away = false
@@ -168,19 +171,19 @@ class RemindersModule(context: LynxContext, param: Any?) : LynxContextModule(con
             threads.execute {
                 val answer = try {
                     read()
-                } catch (failure: RemindersFailure) {
+                } catch (failure: GoogleFailure) {
                     failed(failure.code, failure.message)
                 } catch (_: InterruptedException) {
-                    failed(RemindersFailure.FAILED, PAGE_CLOSED)
+                    failed(GoogleFailure.FAILED, PAGE_CLOSED)
                 } catch (error: RuntimeException) {
                     // The class alone: nothing says what a library puts in
                     // its message, and a request has the access token in it.
-                    failed(RemindersFailure.FAILED, "The reminders couldn't be read: ${error.javaClass.simpleName}")
+                    failed(GoogleFailure.FAILED, "The reminders couldn't be read: ${error.javaClass.simpleName}")
                 }
                 callback.invoke(answer)
             }
         } catch (_: RejectedExecutionException) {
-            callback.invoke(failed(RemindersFailure.FAILED, PAGE_CLOSED))
+            callback.invoke(failed(GoogleFailure.FAILED, PAGE_CLOSED))
         }
     }
 

@@ -268,6 +268,17 @@ export type NativeAppOptions = {
    */
   readonly backgroundRefresh?: boolean;
   /**
+   * Whether the app keeps values that follow the person to their other
+   * phones, with the runtime's `LynxSyncedStorage`: in iCloud's key-value
+   * store on iOS, with its entitlement
+   * (`com.apple.developer.ubiquity-kvstore-identifier`), which takes a paid
+   * Apple team, and on Android in the app's own folder in the person's
+   * Google Drive, with Google's authorization library. Google finds the app
+   * by an Android OAuth client in the developer's Google Cloud project. Off
+   * by default, which leaves the native code out of both apps.
+   */
+  readonly syncedStorage?: boolean;
+  /**
    * Whether the app talks to its own watch app with the runtime's
    * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
    * Data Layer on Android, with Google's library, which asks for no
@@ -1318,6 +1329,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly syncedStorage: boolean;
   readonly watchApp: boolean;
   readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
@@ -1703,6 +1715,12 @@ export const resolveAppOptions = (
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
   );
+  // As for backgroundAudio.
+  const syncedStorage = resolveSwitch(
+    'syncedStorage',
+    rawOptions.syncedStorage,
+    'to keep values that follow the person to their other phones with LynxSyncedStorage',
+  );
   const watchApp = resolveSwitch(
     'watchApp',
     rawOptions.watchApp,
@@ -1972,6 +1990,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    syncedStorage,
     watchApp,
     weather,
     deepLinkSchemes,

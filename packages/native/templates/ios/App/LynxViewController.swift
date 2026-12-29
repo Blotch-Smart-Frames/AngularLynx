@@ -286,6 +286,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     {
       config.register(backgroundRefresh)
     }
+    // The person's iCloud behind LynxSyncedStorage (SyncedStorageModule), by
+    // name too: the generator leaves its source out of an app whose
+    // angular.json doesn't set syncedStorage, with the entitlement it needs.
+    if let syncedStorage = NSClassFromString("AngularLynxSyncedStorageModule") as? LynxModule.Type {
+      config.register(syncedStorage)
+    }
     // The Home Screen's widgets behind LynxWidgets (WidgetsModule), by name
     // too: the generator leaves its source, and the extensions that draw them,
     // out of an app whose angular.json lists no widgets.

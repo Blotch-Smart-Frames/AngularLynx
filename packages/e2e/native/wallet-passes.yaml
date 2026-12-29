@@ -33,18 +33,21 @@ appId: ${APP_ID}
     text: 'Passes: (yes|no), module here'
     label: 'canAdd() asked the wallet ("module missing" means the shell has no wallet module)'
 - takeScreenshot: wallet-passes
+# The last match, not the second: Apple's button holds labels of the same name,
+# so on iOS the second is still the first button.
 - tapOn:
     text: 'Add to (Apple|Google) Wallet'
-    index: 1
+    index: -1
 - tapOn:
     text: 'Add to (Apple|Google) Wallet'
     index: 0
 - extendedWaitUntil:
     visible: 'Pass: (invalid|unavailable)'
     timeout: 30000
+    label: 'The press reached the app and add() answered ("Pass: tap" means the app never heard it)'
 - assertVisible:
     text: 'Taps: 1'
-    label: 'One press sends one tap (0 means the app never hears a touch, 2 that it hears one twice, or the button that is off)'
+    label: 'One press sent one tap (2 means it sent two, or the button that is off sent one)'
 # The two answers agree: "invalid" with a wallet, "unavailable" without one.
 - extendedWaitUntil:
     visible: 'Passes: yes, module here|Passes: no, module here'

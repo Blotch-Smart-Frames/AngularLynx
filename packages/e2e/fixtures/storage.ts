@@ -14,7 +14,6 @@ import {
   LynxFilePicker,
   LynxGoogleSignIn,
   LynxLocalStorage,
-  LynxPay,
   LynxPurchases,
   LynxSecureStorage,
   LynxStoreReview,
@@ -110,6 +109,10 @@ const collectedFromArrays = async (): Promise<string> => {
  * goes, the check allocates more garbage and looks again. "freed" means both
  * others went too.
  *
+ * "Pay", at the end of that row, opens pay.ts, a page of its own because
+ * this one already fills the emulator's screen. It's one word so the row
+ * fits there too.
+ *
  * "Clipboard", on a row of its own, copies a line with LynxClipboard and
  * shows what the clipboard reads back (issue #303): the shells' native
  * module on a device, the page's Clipboard API on the web. Lynx Explorer has
@@ -171,15 +174,6 @@ const collectedFromArrays = async (): Promise<string> => {
  * error's code, with "(held)" when the sign-in stayed open for 2 seconds or
  * more. On the iOS Simulator, iOS asks whether the app may use
  * accounts.google.com to sign in, and Cancel there shows `canceled (held)`.
- *
- * "Pay", on the last row, shows on a tap whether the person can pay with
- * LynxPay: `ready` or `setupNeeded` from the wallet, in the app's own builds,
- * which have the module because the harness sets angular.json's `pay`, and
- * `unsupported` without the module, as in Lynx Explorer. Beside it is a
- * `<pay-button>`, Apple's or Google's own in those builds and an empty view
- * elsewhere, so opening the page makes the real one on both platforms. The
- * flow doesn't tap it: what the sheet says depends on the cards of the
- * account the phone is signed in to.
  */
 @Component({
   selector: 'app-storage',
@@ -217,6 +211,9 @@ const collectedFromArrays = async (): Promise<string> => {
         style="margin-left: 16px;"
         (bindtap)="checkArraySlots()"
         >Array slots: {{ arraySlots() }}</text
+      >
+      <text flatten="false" style="margin-left: 16px;" routerLink="/pay"
+        >Pay</text
       >
     </view>
     <view style="display: flex; flex-direction: row; margin-top: 8px;">
@@ -258,15 +255,6 @@ const collectedFromArrays = async (): Promise<string> => {
         >Google: {{ google() }}</text
       >
     </view>
-    <view
-      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
-    >
-      <text flatten="false" (bindtap)="checkPay()">Pay: {{ pay() }}</text>
-      <pay-button
-        type="buy"
-        style="margin-left: 16px; width: 200px; height: 48px;"
-      />
-    </view>
   `,
 })
 export class StorageRoute implements OnInit {
@@ -290,8 +278,6 @@ export class StorageRoute implements OnInit {
   readonly store = signal('tap');
   readonly #googleSignIn = inject(LynxGoogleSignIn);
   readonly google = signal('…');
-  readonly #pay = inject(LynxPay);
-  readonly pay = signal('tap');
 
   ngOnInit(): void {
     void this.#appleSignIn
@@ -413,13 +399,6 @@ export class StorageRoute implements OnInit {
           error instanceof PurchaseError ? error.code : String(error),
         ),
     );
-  }
-
-  checkPay(): void {
-    this.pay.set('…');
-    void this.#pay
-      .availability()
-      .then((availability) => this.pay.set(availability));
   }
 
   rate(): void {

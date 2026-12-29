@@ -839,6 +839,40 @@ export const displayNoneLabels: ScreenshotCheck = (colors) => {
   return undefined;
 };
 
+/**
+ * The color of the view pay.ts's `<pay-button>` lies on, and covers when it's
+ * drawn. Nothing else on the screen has it.
+ */
+export const PAY_BUTTON_BACKDROP = '255,0,255';
+
+/**
+ * The color of the view beside it, as tall and half as wide, so the check
+ * needs neither the button's size nor the screen's density.
+ */
+export const PAY_BUTTON_HALF = '0,255,255';
+
+/**
+ * Fails when pay.yaml's `<pay-button>` drew nothing. Its element is on the
+ * page with its size either way: the drawing is the platform's, and Google's
+ * library has more than one way to draw none (PayButtonUI.kt). The corners are
+ * round and a platform may leave a margin, so some of the view under the
+ * button still shows, but less than half.
+ */
+export const payButtonDrawn: ScreenshotCheck = (colors) => {
+  const page = colors('pay');
+  if (!page) {
+    return 'the flow saved no pay screenshot';
+  }
+  const half = page.get(PAY_BUTTON_HALF) ?? 0;
+  if (half < SHOWN_PIXELS) {
+    return `the view beside <pay-button> covered only ${half} pixels of ${PAY_BUTTON_HALF} in pay.png, too few to tell whether the button is drawn: has pay.ts changed?`;
+  }
+  const bare = page.get(PAY_BUTTON_BACKDROP) ?? 0;
+  return bare < half
+    ? undefined
+    : `<pay-button> wasn't drawn: ${bare} pixels of the ${PAY_BUTTON_BACKDROP} under it show in pay.png, and half its size is ${half}`;
+};
+
 export const FLOWS: readonly Flow[] = [
   {
     file: 'app.yaml',
@@ -959,13 +993,16 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'pay.yaml',
-    seconds: 20,
-    description: 'asks Apple Pay whether the person can pay',
-    // Only the app's own builds have the payment module, and only with
-    // angular.json's pay, which the harness sets. Lynx Explorer has none,
-    // and on Android the row is below the emulator's screen, and the answer
-    // depends on the emulator's Google Play services rather than the app.
-    only: { platform: 'ios', host: 'shell' },
+    // A guess until it has run in CI with a page of its own: the 18 it took
+    // on the storage page, and two taps and a screenshot more.
+    seconds: 24,
+    description:
+      "asks Apple Pay or Google Pay whether the person can pay, and presses the platform's own button, on Android with a key too",
+    // Only the app's own builds have the payment module and its button, and
+    // only with angular.json's pay, which the harness sets. Lynx Explorer
+    // has neither.
+    only: { host: 'shell' },
+    screenshots: payButtonDrawn,
   },
   {
     file: 'tracking.yaml',

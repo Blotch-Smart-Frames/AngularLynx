@@ -1130,6 +1130,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'lazy-route.ts',
     'gestures.ts',
     'storage.ts',
+    'pay.ts',
     'canvas.ts',
     'linking.ts',
     'photo.ts',
@@ -1179,6 +1180,10 @@ export const routes: Routes = [
   {
     path: 'storage',
     loadComponent: () => import('./storage').then((m) => m.StorageRoute),
+  },
+  {
+    path: 'pay',
+    loadComponent: () => import('./pay').then((m) => m.PayRoute),
   },
   {
     path: 'canvas',
@@ -2232,11 +2237,10 @@ const addInAppPurchases = (appDir: string) => {
 /**
  * Turns on `pay`, so the native builds keep the shells' payment module and
  * `<pay-button>`, with Google Pay's library on Android and the Apple Pay
- * entitlement on iOS: only a build shows they still compile and link, and
- * the storage page makes the platform's button. The merchant ID is made up
- * and the gateway is the one Google's docs use for tests, so nobody is
- * charged. native/pay.yaml asks the module whether the person can pay.
- * compile-features.ts builds the shells without it, as most apps get them.
+ * entitlement on iOS. native/pay.yaml checks both on the page fixtures/pay.ts
+ * draws. The merchant ID is made up and the gateway is the one Google's docs
+ * use for tests, so nobody is charged. compile-features.ts builds the shells
+ * without it, as most apps get them.
  */
 const addPay = (appDir: string) => {
   step('Layer 2: take payments, for the native builds');

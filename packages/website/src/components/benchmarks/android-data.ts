@@ -91,5 +91,8 @@ export const ANDROID_SCROLLS = read('scroll').flatMap(({ file, text }) =>
 
 /** The apps measured on the phone, in the order apps.json lists them. */
 export const ANDROID_APPS: readonly string[] = Object.keys(APPS).filter((app) =>
-  ANDROID_LAUNCHES.some((launch) => launch.app === app),
+  [
+    ...ANDROID_LAUNCHES,
+    ...ANDROID_MOUNTS.flatMap((mount) => mount.launches),
+  ].some((launch) => launch.app === app),
 );

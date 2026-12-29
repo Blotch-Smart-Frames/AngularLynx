@@ -10,9 +10,27 @@ import { APPS, percentile, runKey } from './data';
 import { MetricChart } from './metric-chart';
 import styles from './index.module.scss';
 
-const LABELS = ANDROID_APPS.map((app) => APPS[app].label);
-
 const KINDS = { view: 'views', text: 'texts', image: 'images' } as const;
+
+/**
+ * An app this many times slower than every other one, in its fastest run,
+ * isn't drawn: on an axis long enough for it, the others' rows would all look
+ * the same (Angular Native's 5,000 images take over 15 s, the others' two at
+ * most). Its median is written above the chart instead.
+ */
+const OFF_CHART = 4;
+
+const offChart = (points: readonly { app: string; value: number }[]) =>
+  ANDROID_APPS.filter((app) => {
+    const own = points.filter((point) => point.app === app);
+    const others = points.filter((point) => point.app !== app);
+    return (
+      own.length > 0 &&
+      others.length > 0 &&
+      Math.min(...own.map((point) => point.value)) >
+        OFF_CHART * Math.max(...others.map((point) => point.value))
+    );
+  });
 
 /**
  * One metric, a row per app. A launch right after the app's own last one and
@@ -50,14 +68,29 @@ const AndroidChart = <Run extends Parameters<typeof runKey>[0]>({
           },
         ];
   });
-  const most = Math.max(...points.map((point) => point.value), step);
+  const off = offChart(points);
+  const drawn = points.filter((point) => !off.includes(point.app));
+  const most = Math.max(...drawn.map((point) => point.value), step);
   return (
     <figure className={styles['figure']}>
       <figcaption className={styles['title']}>{title}</figcaption>
-      <p className={styles['summary']}>{summary}</p>
+      <p className={styles['summary']}>
+        {summary}
+        {off.map((app) => {
+          const typical = percentile(
+            points
+              .filter((point) => point.app === app)
+              .map((point) => point.value),
+            0.5,
+          );
+          return ` ${APPS[app].label} is off the chart: its median is ${Math.round(typical).toLocaleString('en-US')} ${unit}.`;
+        })}
+      </p>
       <MetricChart
-        points={points}
-        labels={LABELS}
+        points={drawn}
+        labels={ANDROID_APPS.filter((app) => !off.includes(app)).map(
+          (app) => APPS[app].label,
+        )}
         unit={unit}
         axisLabel={axisLabel}
         xMax={Math.ceil(most / step) * step}
@@ -165,7 +198,8 @@ const MedianTable = ({
 );
 
 /**
- * The medians the charts leave out: the first frame, and scrolling.
+ * Scrolling the list. The first frame is in the results' README: a fourth
+ * measure wouldn't fit the page.
  */
 export const AndroidScrollTable = () => {
   const scrolls = (app: string) =>
@@ -173,14 +207,6 @@ export const AndroidScrollTable = () => {
   return (
     <MedianTable
       columns={[
-        {
-          name: 'First frame',
-          values: (app) =>
-            ANDROID_LAUNCHES.filter((launch) => launch.app === app).map(
-              (launch) => launch.firstFrameMs,
-            ),
-          format: ms,
-        },
         {
           name: 'Frames per second',
           values: (app) => scrolls(app).map((run) => run.fps),
@@ -207,15 +233,13 @@ export const AndroidScrollTable = () => {
  */
 export const AndroidMountTable = () => (
   <MedianTable
-    columns={[1500, 5000].flatMap((count) =>
-      (['view', 'text', 'image'] as const).map((kind) => ({
-        name: `${count.toLocaleString('en-US')} ${KINDS[kind]}`,
-        values: (app: string) =>
-          mountLaunches(kind, count)
-            .filter((launch) => launch.app === app)
-            .map((launch) => launch.mountMs),
-        format: ms,
-      })),
-    )}
+    columns={(['view', 'text', 'image'] as const).map((kind) => ({
+      name: `5,000 ${KINDS[kind]}`,
+      values: (app: string) =>
+        mountLaunches(kind, 5000)
+          .filter((launch) => launch.app === app)
+          .map((launch) => launch.mountMs),
+      format: ms,
+    }))}
   />
 );

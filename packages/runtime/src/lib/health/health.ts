@@ -194,10 +194,10 @@ export type Workout = {
  *   data they don't have. iOS doesn't say what that is, and Android does:
  *   see {@link LynxHealth.refused}.
  * - `unsupported`: the host has none of it to read: Lynx Explorer, the web
- *   preview, a device without the Health app or Health Connect, an app
- *   without angular.json's `permissions.health`, or on Android without the
- *   data in its `data`. Data the host doesn't have is left out when it's
- *   named with some it does.
+ *   preview, a device without the Health app or Health Connect, an iPhone
+ *   before iOS 17 for `timeInDaylight`, an app without angular.json's
+ *   `permissions.health`, or on Android without the data in its `data`. Data
+ *   the host doesn't have is left out when it's named with some it does.
  */
 export type HealthPermission = 'undetermined' | 'asked' | 'unsupported';
 

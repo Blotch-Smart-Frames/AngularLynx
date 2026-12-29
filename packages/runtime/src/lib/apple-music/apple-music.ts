@@ -171,7 +171,7 @@ const playedFromNative = (played: DataFields): PlayedTrack | undefined => {
  * It needs angular.json's `permissions.appleMusic`, with the reason iOS shows
  * as it asks (or `permissions.nowPlaying`, which `LynxNowPlaying` takes), and
  * no Apple Music subscription or developer token. Everywhere
- * else its {@link permission} is `unsupported` and every call rejects with
+ * else its {@link permission} is `unsupported` and every read rejects with
  * `unavailable`: Android has no Music app of the system's own. The testing
  * library's `setNowPlaying()`, `setPlayedTracks()` and
  * `setAppleMusicPermission()` steer it in specs.

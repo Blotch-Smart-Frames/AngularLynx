@@ -131,6 +131,7 @@ A share can carry files along with text or a link.
 
 - **Files over 20 MiB in all.** A share's files travel to JavaScript as base64, so together they're at most 20 MiB. A file that doesn't fit is left out.
 - **Anything of a type `mimeTypes` doesn't list.**
+- **On Android, a file that isn't shared by another app's `content:` address.** That's how Android has apps share a file. One shared by its path (`file:`) is left out, and so is the app's own, when the person picks the app itself in the share sheet [`LynxShare`](/api/angular-lynx/sharing/share) opens.
 - **A share left with nothing** doesn't arrive at all.
 
 ## The `shareTarget` option

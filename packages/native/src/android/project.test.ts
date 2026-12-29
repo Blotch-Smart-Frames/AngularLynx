@@ -1805,6 +1805,12 @@ describe('androidGenerator', () => {
     const withShares = readFileSync(activity, 'utf8');
     expect(withShares).toContain('registerModule(ShareTargetModule.NAME');
     expect(withShares).toContain('ShareTargetModule.receive(this, intent)');
+    // SharedAddressTest.kt has which addresses it takes. Each is asked about
+    // before anything reads it, which the JVM's tests can't try: they have no
+    // intents.
+    expect(readFileSync(module, 'utf8')).toMatch(
+      /for \(uri in streams\) \{\s*if \(!isAnotherApps\(context, uri\)\) \{[^}]*\bcontinue\s*\}\s*val type = resolver\.getType\(uri\)/,
+    );
 
     generate({});
     expect(existsSync(module)).toBe(false);

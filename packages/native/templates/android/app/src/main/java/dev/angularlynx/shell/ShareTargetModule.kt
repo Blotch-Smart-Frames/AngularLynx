@@ -1,5 +1,6 @@
 package dev.angularlynx.shell
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -35,7 +36,8 @@ import java.util.concurrent.Executors
  *
  * The shared files are read as soon as the share arrives: the app may read
  * another app's `content://` URI only while the activity it was granted to
- * is alive. `take` calls back with `{ shares }`: each `{ title?, text?, url?,
+ * is alive. Only an address of another app's is read ([SharedAddress]).
+ * `take` calls back with `{ shares }`: each `{ title?, text?, url?,
  * files: [{ base64, name, type }] }` since the last call, oldest first.
  *
  * The generator leaves this file, and the lines in MainActivity that hand it
@@ -123,6 +125,10 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
                 val files = JavaOnlyArray()
                 var remaining = MAX_BYTES
                 for (uri in streams) {
+                    if (!isAnotherApps(context, uri)) {
+                        Log.w(TAG, "Left out $uri: only a content: address of another app's is taken")
+                        continue
+                    }
                     val type = resolver.getType(uri) ?: typeFromName(uri) ?: "application/octet-stream"
                     if (!accepts(accepted, type)) continue
                     val bytes = try {
@@ -186,6 +192,11 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
             return listOfNotNull(uri)
         }
 
+        private fun isAnotherApps(context: Context, uri: Uri): Boolean =
+            SharedAddress.isAnotherApps(uri.scheme, uri.authority, context.packageName) { authority ->
+                context.packageManager.resolveContentProvider(authority, 0)?.packageName
+            }
+
         /**
          * Whether angular.json's `shareTarget.mimeTypes` takes [type]: the
          * type itself, a wildcard for its subtype, or the wildcard for
@@ -231,4 +242,29 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
             return output.toByteArray()
         }
     }
+}
+
+/** Which of the addresses in a share are read. */
+internal object SharedAddress {
+    /**
+     * Whether an address is one another app shares a file by: a `content:` one,
+     * of a provider that isn't in [thisApp].
+     *
+     * [appOf] names the app a provider is in, or gives null for one Android
+     * doesn't tell this app about, which is always another app's.
+     *
+     * [authority] is the decoded one, as Android looks it up. It may have a
+     * user's id before an @, as in a share from a work profile or from some
+     * phones' file apps. Android drops that to find the provider, and so does
+     * this.
+     */
+    fun isAnotherApps(
+        scheme: String?,
+        authority: String?,
+        thisApp: String,
+        appOf: (String) -> String?,
+    ): Boolean =
+        scheme == ContentResolver.SCHEME_CONTENT &&
+            authority != null &&
+            appOf(authority.substringAfterLast('@')) != thisApp
 }

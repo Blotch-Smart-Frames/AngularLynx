@@ -235,6 +235,19 @@ describe('LynxPhotoAlbums in specs', () => {
     await expect(albums.photos()).resolves.toHaveLength(2);
   });
 
+  it('changes what the app may read to what the spec sets, for a person who chooses their photos again', async () => {
+    setPhotoAlbumsPermission('limited');
+    setPhotoAlbums([HOLIDAY]);
+    const albums = await renderAlbums();
+    await expect(albums.changeSelection()).resolves.toBe('limited');
+
+    setPhotoAlbumsPermission('granted');
+    await expect(albums.changeSelection()).resolves.toBe('granted');
+    await settle();
+    expect(screen.getByText('Permission: granted')).toBeInTheDocument();
+    await expect(albums.albums()).resolves.toHaveLength(2);
+  });
+
   it('rejects once the person refused, and where the host has no albums', async () => {
     setPhotoAlbumsPermission('denied');
     const albums = await renderAlbums();
@@ -250,6 +263,8 @@ describe('LynxPhotoAlbums in specs', () => {
     expect(await codes()).toEqual(Array(3).fill('permission-denied'));
     setPhotoAlbumsPermission('unsupported');
     expect(await codes()).toEqual(Array(3).fill('unavailable'));
+    await expect(albums.requestPermission()).resolves.toBe('unsupported');
+    await expect(albums.changeSelection()).resolves.toBe('unsupported');
   });
 });
 

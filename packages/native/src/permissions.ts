@@ -95,12 +95,12 @@ export const PERMISSION_MAP: Record<
     ios: ['NSLocationAlwaysAndWhenInUseUsageDescription'],
     android: ['android.permission.ACCESS_BACKGROUND_LOCATION'],
   },
-  // Reading the photo library, for LynxPhotoAlbums, on iOS only, whose
-  // photo albums module is only in apps that ask for this. LynxImagePicker
-  // doesn't need it: PHPicker and Android's Photo Picker need no permission.
-  // Android declares nothing for it, since Google Play rejects an app that
-  // declares READ_MEDIA_IMAGES without a core need for the whole library
-  // (its Photo and Video Permissions policy).
+  // Reading the photo library, for LynxPhotoAlbums, whose photo albums module
+  // is only in apps that ask for this. LynxImagePicker doesn't need it:
+  // PHPicker and Android's Photo Picker need no permission. Android declares
+  // nothing for the reason alone: Google Play reviews an app that declares
+  // READ_MEDIA_IMAGES (its Photo and Video Permissions policy), so
+  // `photos.android` asks for PHOTOS_ANDROID_PERMISSIONS instead.
   photos: {
     ios: ['NSPhotoLibraryUsageDescription'],
     android: [],
@@ -315,3 +315,18 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.health.READ_STEPS'],
   },
 };
+
+/**
+ * What `permissions.photos.android` declares, to read the phone's photos:
+ * Android 12 and earlier have one permission for every file in shared
+ * storage, Android 13 one for the images alone, and Android 14 lets the
+ * person choose which images, which an app hears about by declaring the
+ * third. The app declares neither the videos' permission, since
+ * LynxPhotoAlbums reads none, nor ACCESS_MEDIA_LOCATION, so Android keeps
+ * where each photo was taken from it.
+ */
+export const PHOTOS_ANDROID_PERMISSIONS: readonly AndroidPermission[] = [
+  { name: 'android.permission.READ_EXTERNAL_STORAGE', maxSdkVersion: 32 },
+  'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+];

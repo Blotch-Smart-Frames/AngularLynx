@@ -1,5 +1,6 @@
 import Lynx
 import Photos
+import PhotosUI
 import UIKit
 
 // PhotoKit's name for what a computer synced.
@@ -13,6 +14,10 @@ import UIKit
 ///   `undetermined`, without asking.
 /// - `requestPermission` asks if the person hasn't answered, and answers
 ///   `{ permission }`.
+/// - `changeSelection` opens iOS's own screen for choosing which photos the
+///   app may read, for a person who chose some of them (`limited`), and
+///   answers `{ permission }` once they're done. Any other permission it
+///   answers at once.
 /// - `albums` asks if it needs to, and answers `{ permission, albums }`, each
 ///   `{ id, title, kind, count }`.
 /// - `photos` takes `{ limit, skip, album? }`, asks if it needs to, and
@@ -21,7 +26,8 @@ import UIKit
 ///   since 1970.
 /// - `load` takes `{ id, maxDimension, quality }`, and answers
 ///   `{ permission, base64, width, height }`, a JPEG.
-/// The last three answer `{ error, message }` instead when they can't read.
+/// Those three answer `{ error, message }` instead when they can't read, and
+/// `changeSelection` when it can't open the screen.
 /// - `watch` takes an id and options, and sends the runtime `DataWatches`'
 ///   event after each change until `unwatch` takes the id. The runtime calls
 ///   it only once the person has allowed access.
@@ -40,6 +46,7 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
     [
       "permission": NSStringFromSelector(#selector(permission(_:))),
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
+      "changeSelection": NSStringFromSelector(#selector(changeSelection(_:))),
       "albums": NSStringFromSelector(#selector(albums(_:))),
       "photos": NSStringFromSelector(#selector(photos(_:callback:))),
       "load": NSStringFromSelector(#selector(load(_:callback:))),
@@ -54,6 +61,11 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
 
   /// Who hears about changes to the data this module reads.
   private let watches: DataWatches
+
+  /// The `changeSelection` calls waiting for iOS's screen. Main thread only.
+  private let choosing = SelectionCalls {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: $0)
+  }
 
   // Swift can't import an optional initializer as optional, so all of Lynx's
   // are required here. Registered without a param, the module ignores it.
@@ -105,6 +117,76 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
     PHPhotoLibrary.requestAuthorization(for: .readWrite) {
       callback(["permission": Self.name(of: $0)])
     }
+  }
+
+  @objc func changeSelection(_ callback: @escaping LynxCallbackBlock) {
+    let permission = Self.status()
+    guard permission == "limited" else {
+      callback(["permission": permission])
+      return
+    }
+    DispatchQueue.main.async {
+      let waiting = self.choosing.wait({ callback(["permission": Self.status()]) }) { done in
+        // UIKit refuses to present over a controller that's still coming or
+        // going.
+        guard let presenter = Self.topViewController(),
+          !presenter.isBeingPresented, !presenter.isBeingDismissed
+        else { return nil }
+        PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: presenter) { _ in
+          DispatchQueue.main.async(execute: done)
+        }
+        return Self.look(over: presenter)
+      }
+      if !waiting {
+        callback([
+          "error": "failed",
+          "message": "There's no screen to choose the photos over, or it's still opening or closing.",
+        ])
+      }
+    }
+  }
+
+  /// How to look for the screen iOS shows over `presenter`, which it gives no
+  /// other hold of.
+  private static func look(over presenter: UIViewController) -> () -> SelectionCalls.Screen {
+    weak var screen: UIViewController?
+    var seen = false
+    let look = { [weak presenter] () -> SelectionCalls.Screen in
+      if !seen, let shown = presenter?.presentedViewController, !shown.isBeingDismissed {
+        screen = shown
+        seen = true
+      }
+      guard seen else { return .opening }
+      guard let screen, isPresented(screen) else { return .gone }
+      return .open
+    }
+    // At once, so a screen of the app's own that opens later isn't taken for
+    // it.
+    _ = look()
+    return look
+  }
+
+  /// Whether `controller` is on a window, also while it's closing.
+  private static func isPresented(_ controller: UIViewController) -> Bool {
+    windows().contains { window in
+      guard let root = window.rootViewController else { return false }
+      return sequence(first: root, next: \.presentedViewController).contains { $0 === controller }
+    }
+  }
+
+  private static func windows() -> [UIWindow] {
+    UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+  }
+
+  /// The view controller on top, which the screen opens over.
+  private static func topViewController() -> UIViewController? {
+    var top = windows().first(where: \.isKeyWindow)?.rootViewController
+    while let presented = top?.presentedViewController, !presented.isBeingDismissed {
+      top = presented
+    }
+    return top
   }
 
   @objc func watch(_ id: Double, options: [String: Any]) {
@@ -255,6 +337,84 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
     ]
     if let taken = photo.creationDate { answer["taken"] = taken.timeIntervalSince1970 * 1000 }
     return answer
+  }
+}
+
+/// The `changeSelection` calls waiting for the person to be done with iOS's
+/// screen, which calls made while it's open share.
+///
+/// Apple says iOS calls back once the person has finished choosing, and
+/// nothing of a screen that goes another way, such as with the controller
+/// it's over. The calls waiting for it would then never be answered, nor
+/// would any later one that joined them. So while some wait, this looks for
+/// the screen itself, once a second, and answers them when it's gone.
+///
+/// It knows nothing of UIKit, so photo-albums-module.test.ts can run it on a
+/// Mac. Main thread only.
+final class SelectionCalls {
+  /// `opening` is a screen that hasn't been seen yet.
+  enum Screen { case opening, open, gone }
+
+  private var waiting: [() -> Void] = []
+  private var look: () -> Screen = { .gone }
+  /// Which screen the calls wait for, so an earlier one that calls back late
+  /// doesn't answer them.
+  private var current = 0
+  private let inASecond: (@escaping () -> Void) -> Void
+
+  init(inASecond: @escaping (@escaping () -> Void) -> Void) {
+    self.inASecond = inASecond
+  }
+
+  /// Calls `answer` once the person is done with the screen: the one that's
+  /// there, or one that `open` opens. `open` gets what to call when iOS says
+  /// they're done, and gives how to look for the screen, or nil if it can't
+  /// open one. Then this is false, and `answer` isn't called.
+  func wait(
+    _ answer: @escaping () -> Void, open: (_ done: @escaping () -> Void) -> (() -> Screen)?
+  ) -> Bool {
+    if !waiting.isEmpty {
+      if look() != .gone {
+        waiting.append(answer)
+        return true
+      }
+      answerAll()
+    }
+    current += 1
+    let screen = current
+    waiting = [answer]
+    guard let look = open({ [weak self] in self?.done(with: screen) }) else {
+      waiting = []
+      return false
+    }
+    self.look = look
+    watch(screen, missed: false)
+    return true
+  }
+
+  private func done(with screen: Int) {
+    if screen == current { answerAll() }
+  }
+
+  /// Looks again and again until the calls are answered. The screen has to be
+  /// missed twice in a row: iOS can take a moment to show it, and to call
+  /// back after it has gone, once it has kept what the person chose.
+  private func watch(_ screen: Int, missed: Bool) {
+    inASecond { [weak self] in
+      guard let self, screen == self.current, !self.waiting.isEmpty else { return }
+      let missing = self.look() != .open
+      if missing && missed {
+        self.answerAll()
+      } else {
+        self.watch(screen, missed: missing)
+      }
+    }
+  }
+
+  private func answerAll() {
+    let answering = waiting
+    waiting = []
+    answering.forEach { $0() }
   }
 }
 

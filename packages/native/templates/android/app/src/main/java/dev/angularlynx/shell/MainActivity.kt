@@ -774,6 +774,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // these lines and Google's library.
             registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)
             // /angular-lynx:google-tasks
+            // angular-lynx:photo-albums
+            // The phone's photos behind LynxPhotoAlbums
+            // (PhotoAlbumsModule.kt), which asks for them through this
+            // activity's prompt. An app whose angular.json doesn't turn on
+            // permissions.photos for Android is built without the module and
+            // these lines.
+            registerModule(PhotoAlbumsModule.NAME, PhotoAlbumsModule::class.java, permissionHost)
+            // /angular-lynx:photo-albums
             // angular-lynx:notifications
             // The notifications behind LynxNotifications
             // (NotificationsModule.kt), which asks for POST_NOTIFICATIONS

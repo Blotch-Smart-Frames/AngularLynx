@@ -546,10 +546,11 @@ const readPermission = async (
  * first allowed the app to read any, and `background` for reading in
  * {@link provideBackgroundRefresh}. Both are permissions of their own, which
  * {@link requestPermission} asks for with the data. iOS needs neither. Without
- * `history`, or when the person refuses it, a read that starts earlier rejects
- * with `unavailable`, rather than give a part of the range that looks like all
- * of it: {@link HealthError.readableFrom} says from when the app can read. So
- * handle that in an app that reads more than the last 30 days.
+ * `history`, or when the person refuses it, a read that starts earlier, by more
+ * than a few minutes, rejects with `unavailable`, rather than give a part of the
+ * range that looks like all of it: {@link HealthError.readableFrom} says from
+ * when the app can read. So handle that in an app that reads more than the last
+ * 30 days.
  *
  * Android 14 and later have Health Connect built in. On Android 9 to 13 it's
  * an app from Google Play, and this is `unsupported` until the person has it.

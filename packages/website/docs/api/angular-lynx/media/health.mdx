@@ -125,7 +125,7 @@ On iOS, `requestPermission()` asks about each kind of data once. Android asks ag
 
 ### Data from before the app
 
-**Health Connect lets an app read only from 30 days before the person first allowed it.** A read that starts earlier rejects with `unavailable`, so you never get a part of the range that looks like all of it. The error's `readableFrom` is when the app can read from:
+**Health Connect lets an app read only from 30 days before the person first allowed it.** A read that starts more than 10 minutes earlier rejects with `unavailable`, rather than give you a part of the range that looks like all of it. The error's `readableFrom` is when the app can read from:
 
 ```typescript
 async lastYear() {
@@ -146,7 +146,7 @@ async lastYear() {
 
 - **Handle it in an app that reads more than the last 30 days,** which a calendar month can be. Your own phone may have allowed the app long ago, and read it all. Someone who installs it today can't. Use [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) to test it.
 - **For older data, set `"history": true`.** `requestPermission()` then asks for that too, as does a read that needs it. The person can refuse it, and an older Health Connect doesn't have it, so handle the error all the same.
-- **A range can start up to 10 minutes too early,** so that "the last 30 days" also works in the read that asks for the permission. A night or a workout that was under way at `readableFrom` is left out.
+- **A range can start up to 10 minutes too early,** so that "the last 30 days" also works in the read that asks for the permission. Those minutes can then be missing from what it reads. A night or a workout that was under way at `readableFrom` is left out.
 - **The 30 days start over** when the person takes back all the app's permissions, or installs it again.
 
 iOS has no such limit, and never sets `readableFrom`.

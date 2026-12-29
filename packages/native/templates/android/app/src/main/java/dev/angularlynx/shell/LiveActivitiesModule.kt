@@ -45,7 +45,7 @@ import java.util.concurrent.TimeUnit
  * with: `LynxNotifications` does the asking. Only an app whose angular.json
  * lists `liveActivities` has the module.
  */
-class LiveActivitiesModule(context: Context, param: Any?) : LynxContextModule(context as LynxContext, param) {
+class LiveActivitiesModule(context: LynxContext, param: Any?) : LynxContextModule(context, param) {
     private val app: Context = context.applicationContext
     private val tell = { mLynxContext.sendGlobalEvent(EVENT, JavaOnlyArray()) }
 

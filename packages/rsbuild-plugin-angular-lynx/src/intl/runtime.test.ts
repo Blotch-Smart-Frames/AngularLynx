@@ -170,18 +170,21 @@ describe('the default locale', () => {
     expect(new intl['ListFormat']().format(['a', 'b'])).toBe('a et b');
   });
 
-  it('is the source locale otherwise, or without a host app', async () => {
-    for (const props of [
-      { appLocale: 'ja-JP' },
-      { appLocale: '' },
-      { appLocale: 'not a locale' },
-      undefined,
-    ]) {
+  // A test for each, since each loads all of FormatJS: together they come close
+  // to a test's time limit on CI's runners.
+  it.each([
+    { appLocale: 'ja-JP' },
+    { appLocale: '' },
+    { appLocale: 'not a locale' },
+    undefined,
+  ])(
+    'is the source locale otherwise, or without a host app: %j',
+    async (props) => {
       const { intl } = await loadFormatJs(props);
       expect(new intl['NumberFormat']().resolvedOptions().locale).toBe('en-US');
       expect(new intl['ListFormat']().format(['a', 'b'])).toBe('a and b');
-    }
-  });
+    },
+  );
 
   it("isn't changed by more locale data loading", () => {
     intl['NumberFormat'].__defaultLocale = 'de';

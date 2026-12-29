@@ -7,10 +7,15 @@ import {
   type LynxMapMarker,
   MainThreadElement,
   type MapCameraIdleDetail,
+  type MapTapDetail,
 } from '@blotch/angular-lynx';
 
 const LONDON = { latitude: 51.53, longitude: -0.12 };
 const PARIS = { latitude: 48.87, longitude: 2.33 };
+
+/** A place as the page shows it, such as `51.5 -0.1`. */
+const rounded = ({ latitude, longitude }: MapTapDetail): string =>
+  `${latitude.toFixed(1)} ${longitude.toFixed(1)}`;
 
 /**
  * `<map-view>`, which the app has because the harness turns on angular.json's
@@ -21,7 +26,8 @@ const PARIS = { latitude: 48.87, longitude: 2.33 };
  * "Camera" shows where the map came to rest, such as `Camera: 51.5 -0.1 at
  * 12`, or `unavailable` on an Android phone that can't draw it. It stays at
  * `none` where there's no map, as in Lynx Explorer. "Tapped" shows the marker
- * a tap was on, or `place` for one on the map itself. "Move map" goes to
+ * a tap was on, or the place, such as `48.9 2.2`, for one on the map itself,
+ * which tells where the map is even if it doesn't say so. "Move map" goes to
  * Paris and "Fit map" shows both cities, and "Answer" shows what the map's
  * method said: `moveCamera done`, or why it couldn't, with Lynx's code.
  *
@@ -47,7 +53,7 @@ const PARIS = { latitude: 48.87, longitude: 2.33 };
         show-location
         (bindcameraidle)="settled($event)"
         (bindmarkertap)="tapped.set($event.detail.id)"
-        (bindmaptap)="tapped.set('place')"
+        (bindmaptap)="tappedMap($event)"
         (binderror)="camera.set($event.detail.code)"
       />
       <text flatten="false" style="margin-top: 16px;"
@@ -82,10 +88,11 @@ export class MapRoute {
   readonly answer = signal('none');
 
   settled({ detail }: LynxEvent<MapCameraIdleDetail>): void {
-    const { latitude, longitude, zoom } = detail;
-    this.camera.set(
-      `${latitude.toFixed(1)} ${longitude.toFixed(1)} at ${Math.round(zoom)}`,
-    );
+    this.camera.set(`${rounded(detail)} at ${Math.round(detail.zoom)}`);
+  }
+
+  tappedMap({ detail }: LynxEvent<MapTapDetail>): void {
+    this.tapped.set(rounded(detail));
   }
 
   move(): void {

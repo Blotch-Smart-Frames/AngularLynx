@@ -4,20 +4,22 @@
 # library on Android. The map page (fixtures/map.ts) shows a map of London with
 # one marker, where the map came to rest, and what was tapped.
 #
-# THIS DOESN'T PROVE THAT ANDROID'S MAP DRAWS OR GOES ANYWHERE. The Google
-# Maps key is made up, since CI has none. Google refuses it, and then draws an
-# empty map: no streets, no markers, no lines, and not even its own dot for
-# the person, though it asks the phone where that is. A tap finds no marker,
-# and told to show both cities, the map never said it had moved. So only iOS
-# taps a marker and has to see the map get somewhere. MapOverlaysTest.kt and
-# MapMovesTest.kt (packages/native's test:android) check that Android's
-# markers, lines and moves reach Google's library. Only a real key could show
-# the rest.
+# THIS DOESN'T PROVE THAT ANDROID'S MAP DRAWS ANYTHING, OR SAYS WHERE IT WENT.
+# The Google Maps key is made up, since CI has none. Google refuses it, and
+# then draws an empty map: no streets, no markers, no lines, and not even its
+# own dot for the person, though it asks the phone where that is. A tap finds
+# no marker, and after either method Google doesn't say that the map came to
+# rest, so there's no `cameraidle`. So only iOS taps a marker and waits for
+# the map to say where it is. MapOverlaysTest.kt and MapMovesTest.kt
+# (packages/native's test:android) check that Android's markers, lines and
+# moves reach Google's library. Only a real key could show the rest.
 #
 # What it does prove on Android: the element is registered, Google's map
-# opens where `camera` says, the attributes reach it, and both methods get to
-# the element, which takes what they were called with and passes it on to
-# Google's map without an error.
+# opens where `camera` says, the attributes reach it, both methods get to the
+# element, which passes what they were called with on to Google's map without
+# an error, and a tap on the map reaches the page. Google works out the place
+# that was tapped from where the map is, so one near Paris shows that
+# moveCamera() took it there.
 #
 # The optional steps can't fail it. They're for whoever reads an Android run:
 # Maestro marks one that didn't happen WARNED in the flow's commands.json, and
@@ -49,12 +51,14 @@ appId: ${APP_ID}
           visible: 'Camera: 48.9 2.3 at 10'
           timeout: 20000
           label: 'moveCamera() went to Paris (on failure the "Answer:" line says whether it got to the map)'
-      # The marker is in London, so there's only the map under this.
+      # A little west of the map's middle. The marker is in London, so
+      # there's only the map under this.
       - tapOn:
           point: 30%,20%
       - extendedWaitUntil:
-          visible: 'Tapped: place'
+          visible: 'Tapped: 48.9 2.[123]'
           timeout: 10000
+          label: The tap reached the page, with a place near Paris
       - tapOn: Fit map
       - extendedWaitUntil:
           visible: 'Camera: 50.2 1.1 at \d+'
@@ -82,12 +86,13 @@ appId: ${APP_ID}
           visible: 'Camera: 48.9 2.3 at 10'
           timeout: 5000
           optional: true
+      # London's would be 51.5 -0.1.
       - tapOn:
           point: 30%,20%
       - extendedWaitUntil:
-          visible: 'Tapped: place'
-          timeout: 5000
-          optional: true
+          visible: 'Tapped: 48.9 2.[123]'
+          timeout: 10000
+          label: 'The tap reached the page, with a place near Paris, where moveCamera() went (on failure the "Tapped:" line says where the map was)'
       - tapOn: Fit map
       - extendedWaitUntil:
           visible: 'Answer: fitCoordinates done'
@@ -95,6 +100,13 @@ appId: ${APP_ID}
           label: 'fitCoordinates() got to the map (on failure the "Answer:" line says why not)'
       - extendedWaitUntil:
           visible: 'Camera: 50.2 1.1 at \d+'
+          timeout: 5000
+          optional: true
+      # The same spot is between the two cities if the map shows both.
+      - tapOn:
+          point: 30%,20%
+      - extendedWaitUntil:
+          visible: 'Tapped: 50\.\d -[01]\.\d'
           timeout: 5000
           optional: true
 - takeScreenshot: map-fit

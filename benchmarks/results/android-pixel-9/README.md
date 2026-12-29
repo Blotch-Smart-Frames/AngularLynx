@@ -193,6 +193,16 @@ over 10 bad.
   for a surface an app draws itself, so a frame of Flutter's only counts as
   late after two or more missed ones (`harness/android_scroll.py`).
 - **Ionic's memory** includes the process its web view draws in.
+- **A few swipes stopped early:** 2 of AngularLynx's 100, 2 of ReactLynx's, 2
+  of React Native 0.81's and 1 of 0.88's, 2 of Ionic's, and 10 of Angular
+  Native's 90, at least 150 ms short of the app's median. All but one are the
+  second or eighth swipe of a run, about where a page of 50 rows ends, so the
+  list most likely got there before the next page came from the Mac, which was
+  busy. A list that stops has no late frame, so these don't show in the hitch
+  ratio.
+- **One swipe has the scroll bar's fade in it** (React Native 0.81, run 4,
+  swipe 10: 2,061 ms and 3 hitches), which the harness's check for it missed
+  and has since been fixed. It moves none of the medians here.
 
 The session was stopped in its tenth round, when the Mac ran short of memory,
 with Angular Native and NativeScript still to go: those two have nine runs.

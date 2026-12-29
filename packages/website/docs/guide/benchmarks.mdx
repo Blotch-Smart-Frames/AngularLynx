@@ -391,7 +391,7 @@ Scrolling the list, ten swipes a run:
 
 <AndroidScrollTable />
 
-- **AngularLynx and ReactLynx never had a frame late,** in 100 swipes each, and they use the least memory.
+- **AngularLynx and ReactLynx never had a frame late,** in 100 swipes each, and they use the least memory. In two swipes each, the list stopped early, most likely waiting for its next page of rows.
 - **Every app but Angular Native keeps up with the 60 Hz screen, or nearly.** That says little about how they'd compare at 120 Hz.
 - **React Native's late frames come in the same three swipes of each run,** the second, fifth and eighth.
 - **Angular Native runs at about 52 frames a second,** with late frames in every swipe.

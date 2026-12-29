@@ -963,7 +963,9 @@ describe('injectReturnFocus', () => {
       const old = modal();
       activate(button());
       old.open();
-      old.destroy();
+      // Its host stays on the page: one that's gone would be passed over
+      // whether or not the modal was still counted as open.
+      old.close();
       destroyApp();
       await nextFrame();
 

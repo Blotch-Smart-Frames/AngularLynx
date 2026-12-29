@@ -132,6 +132,13 @@ const readable = ({ access, held }: FakePhotoAlbumsModule) =>
     : held;
 
 /**
+ * When a photo was taken, in milliseconds, or before any `Date` for one that
+ * doesn't say.
+ */
+const takenAt = ({ taken }: HeldPhoto): number =>
+  taken?.getTime() ?? Number.MIN_SAFE_INTEGER;
+
+/**
  * The photos in `albums`, each once, newest first and those without a date
  * last, as iOS sorts them.
  */
@@ -140,7 +147,7 @@ const newestFirst = (albums: readonly HeldAlbum[]): HeldPhoto[] =>
     ...new Map(
       albums.flatMap(({ photos }) => photos.map((photo) => [photo.id, photo])),
     ).values(),
-  ].sort((a, b) => (b.taken?.getTime() ?? 0) - (a.taken?.getTime() ?? 0));
+  ].sort((a, b) => takenAt(b) - takenAt(a));
 
 /**
  * The photos in the whole library: every album's but the shared ones', which

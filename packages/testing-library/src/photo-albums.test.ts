@@ -150,6 +150,18 @@ describe('LynxPhotoAlbums in specs', () => {
     await expect(blob.text()).resolves.toBe('sand');
   });
 
+  it('puts a photo without a date after one from before 1970', async () => {
+    setPhotoAlbums([
+      {
+        title: 'Scans',
+        photos: [{ id: 'undated' }, { id: 'old', taken: new Date(1960, 0, 1) }],
+      },
+    ]);
+    const albums = await renderAlbums();
+    const all = await albums.photos();
+    expect(all.map(({ id }) => id)).toEqual(['old', 'undated']);
+  });
+
   it("keeps a shared album's photos out of the library, and from an app with limited access", async () => {
     setPhotoAlbums([
       HOLIDAY,

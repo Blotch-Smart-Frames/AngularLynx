@@ -55,7 +55,7 @@ const stubModule = (methods: Record<string, unknown>) => {
 };
 
 /**
- * A host without the module: Android, or an app without the permission.
+ * A host without the module, such as an app without the permission.
  */
 const stubNoModule = () => {
   vi.stubGlobal('NativeModules', undefined);
@@ -162,6 +162,17 @@ describe('LynxReminders.requestPermission', () => {
     expect(reminders.permission()).toBe('denied');
   });
 
+  it("rejects when the person couldn't be asked, and leaves the permission as it was", async () => {
+    stubModule({
+      requestPermission: (done: Done) => done({ error: 'network' }),
+    });
+    const reminders = createReminders();
+    await expect(
+      rejection(reminders.requestPermission()),
+    ).resolves.toMatchObject({ code: 'network' });
+    expect(reminders.permission()).toBe('undetermined');
+  });
+
   it('resolves unsupported where the host has no module', async () => {
     stubNoModule();
     await expect(createReminders().requestPermission()).resolves.toBe(
@@ -208,6 +219,17 @@ describe('LynxReminders.lists', () => {
       message: 'Refused.',
     });
     expect(reminders.permission()).toBe('denied');
+  });
+
+  it('says when Google, which Android reads, is out of reach or has been asked too often', async () => {
+    for (const code of ['network', 'rate-limited']) {
+      stubModule({ lists: (done: Done) => done({ error: code }) });
+      const { code: rejected, message } = await rejection(
+        createReminders().lists(),
+      );
+      expect(rejected).toBe(code);
+      expect(message).not.toBe("The reminders couldn't be read.");
+    }
   });
 
   it("calls an error it doesn't know failed, with its own words for it", async () => {

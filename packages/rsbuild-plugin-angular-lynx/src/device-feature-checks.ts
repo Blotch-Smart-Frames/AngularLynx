@@ -95,14 +95,42 @@ const permission = (key: string, reason: string): Setting => ({
 
 /**
  * A switch: `true`, or an object for one that takes settings
- * (`inAppPurchases`, `shareTarget`, `googleSignIn`). `false` leaves the
- * feature out.
+ * (`inAppPurchases`, `shareTarget`, `googleSignIn`, `games`). `false` leaves
+ * the feature out.
  */
 const toggle = (key: string, add = `"${key}": true`): Setting => ({
   name: key,
   add,
   on: (options) => Boolean(options[key]),
 });
+
+/** `permissions.health` as iOS needs it: the reason alone. */
+const HEALTH_ON_IOS = permission('health', 'Shows your steps and your sleep');
+
+/** `permissions.health`, with the `data` that Android needs beside a reason. */
+const HEALTH: Setting = {
+  ...HEALTH_ON_IOS,
+  add: '"permissions": { "health": { "reason": "Shows your steps and your sleep", "data": ["steps", "sleep"] } }',
+};
+
+/**
+ * The `data` of an app that has {@link HEALTH}: one without that hears about
+ * it already. Any `data` will do, also when Android has none of it, such as
+ * the Activity rings: an app that reads only that has said so, and has no
+ * other data to add that would end the message.
+ */
+const HEALTH_DATA: Setting = {
+  name: 'permissions.health.data',
+  add: HEALTH.add,
+  on: (options) => {
+    if (!HEALTH.on(options)) return true;
+    const { health } = options['permissions'] as BuildOptions;
+    return isRecord(health) && health['data'] !== undefined;
+  },
+};
+
+const HEALTH_EFFECT =
+  'permission() is unsupported and its reads reject with unavailable';
 
 /** `permissions.photos` as iOS needs it: the reason alone. */
 const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
@@ -132,6 +160,36 @@ const PHOTOS_EFFECT =
   'its permission is unsupported and its reads reject with unavailable';
 
 const PHOTOS_ANDROID_EFFECT = `${PHOTOS_EFFECT}. Google Play reviews an app that reads the photos, so "android": false leaves them out of the Android app, without this message`;
+
+/** `permissions.reminders` as iOS needs it: the reason alone. */
+const REMINDERS_ON_IOS = permission('reminders', 'Shows what is due today');
+
+/**
+ * `permissions.reminders`, with the `googleTasks` that Android needs beside
+ * a reason.
+ */
+const REMINDERS: Setting = {
+  ...REMINDERS_ON_IOS,
+  add: '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }',
+};
+
+/**
+ * The `googleTasks` of an app that has {@link REMINDERS}: one without that
+ * hears about it already. `false` is an answer too, from an app that reads
+ * reminders on iOS alone.
+ */
+const GOOGLE_TASKS: Setting = {
+  name: 'permissions.reminders.googleTasks',
+  add: REMINDERS.add,
+  on: (options) => {
+    if (!REMINDERS.on(options)) return true;
+    const { reminders } = options['permissions'] as BuildOptions;
+    return isRecord(reminders) && reminders['googleTasks'] !== undefined;
+  },
+};
+
+const REMINDERS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
 
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
@@ -193,12 +251,19 @@ type Rule = {
    * Health Connect keeps apart.
    */
   readonly platforms?: readonly App[];
+  /**
+   * A setting that turns it on in one app only, where `needs` does in each:
+   * iOS reads the Music app with the same code for two services, and Android
+   * for one of them.
+   */
+  readonly orIn?: Readonly<Partial<Record<App, Setting>>>;
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
   /**
    * What to add, and the effect, when only the iOS app is affected and needs
    * less than Android does. An iOS build that said to add Android's part too
-   * would have the app ask for a permission there that Google Play reviews.
+   * would have the Android app ask for a permission that Google Play reviews,
+   * or carry a library of Google's.
    */
   readonly iosAlone?: { readonly add: string; readonly effect: string };
 };
@@ -218,6 +283,11 @@ const LOCATION_ALWAYS = permission(
 const CALENDAR = permission('calendar', 'Shows your free times');
 const MOTION = permission('motion', 'Counts your steps');
 const BIOMETRICS = permission('biometrics', 'Unlocks your account');
+const APPLE_MUSIC = permission('appleMusic', 'Shows the song you are playing');
+const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
+
+const NOW_PLAYING_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
 const WEATHER_TOKEN: Provider = {
   name: 'provideWeatherToken',
   add: 'provideWeatherToken(() => …)',
@@ -246,6 +316,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'provideBackgroundRefresh',
     needs: [toggle('backgroundRefresh')],
     effect: 'nothing runs its function',
+  },
+  {
+    service: 'LynxWatchApp',
+    needs: [toggle('watchApp')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
   },
   {
     service: 'LynxBarcodeScanner',
@@ -384,16 +459,32 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxHealth',
-    needs: [permission('health', 'Shows your steps and your sleep')],
-    platforms: ['ios'],
-    effect: 'permission() is unsupported and its reads reject with unavailable',
+    needs: [HEALTH],
+    effect: HEALTH_EFFECT,
+    iosAlone: { add: HEALTH_ON_IOS.add, effect: HEALTH_EFFECT },
+  },
+  {
+    service: 'LynxHealth',
+    needs: [HEALTH_DATA],
+    platforms: ['android'],
+    effect: HEALTH_EFFECT,
   },
   {
     service: 'LynxAppleMusic',
-    needs: [permission('appleMusic', 'Shows the song you are playing')],
+    needs: [APPLE_MUSIC],
     platforms: ['ios'],
+    orIn: { ios: NOW_PLAYING },
     effect:
       'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxNowPlaying',
+    needs: [NOW_PLAYING],
+    orIn: { ios: APPLE_MUSIC },
+    effect: NOW_PLAYING_EFFECT,
+    // nowPlaying would also have the Android app ask to see what other apps
+    // play, which takes notification access.
+    iosAlone: { add: APPLE_MUSIC.add, effect: NOW_PLAYING_EFFECT },
   },
   {
     service: 'LynxPhotoAlbums',
@@ -409,10 +500,15 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxReminders',
-    needs: [permission('reminders', 'Shows what is due today')],
-    platforms: ['ios'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    needs: [REMINDERS],
+    effect: REMINDERS_EFFECT,
+    iosAlone: { add: REMINDERS_ON_IOS.add, effect: REMINDERS_EFFECT },
+  },
+  {
+    service: 'LynxReminders',
+    needs: [GOOGLE_TASKS],
+    platforms: ['android'],
+    effect: `${REMINDERS_EFFECT}, which "googleTasks": false says is meant`,
   },
   {
     service: 'LynxSecureStorage',
@@ -446,6 +542,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     ],
     effect:
       'isAvailable() resolves false and signIn() rejects with unsupported',
+  },
+  {
+    service: 'LynxGames',
+    // `true` is an iOS app's whole setting, and an object with `android` one
+    // for both, so the fix is the one that builds for either.
+    needs: [toggle('games', '"games": { "android": { "projectId": "…" } }')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
   },
   {
     service: 'LynxStoreReview',
@@ -1056,8 +1159,8 @@ export const deviceFeatureCheckMessages = (
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
     const { provider } = rule;
     if (provider ? used.has(provider.name) : rule.needs.length === 0) return [];
-    const affected = (rule.platforms ?? BOTH_APPS).filter((app) =>
-      apps.includes(app),
+    const affected = (rule.platforms ?? BOTH_APPS).filter(
+      (app) => apps.includes(app) && !rule.orIn?.[app]?.on(options),
     );
     if (affected.length === 0) return [];
     if (rule.needs.some((setting) => setting.on(options))) return [];
@@ -1068,6 +1171,8 @@ export const deviceFeatureCheckMessages = (
       names.length > FILES_NAMED
         ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
         : names.join(', ');
+    // For one app alone, also the setting that would do in that app only.
+    const alone = affected.length === 1 ? rule.orIn?.[affected[0]!] : undefined;
     const off =
       'If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".';
     if (provider && rule.needs.length === 0) {
@@ -1075,7 +1180,9 @@ export const deviceFeatureCheckMessages = (
         `${use.label} is used in ${files}, but the app never calls ${provider.name}(), so in ${appsNamed(affected)} ${rule.effect}. To fix it, add ${provider.add} to the app's providers. ${off}`,
       ];
     }
-    const missing = either(rule.needs.map((setting) => setting.name));
+    const missing = either(
+      [...rule.needs, ...(alone ? [alone] : [])].map((setting) => setting.name),
+    );
     const iosAlone = affected.includes('android') ? undefined : rule.iosAlone;
     const fix =
       iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));

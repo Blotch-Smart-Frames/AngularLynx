@@ -1,7 +1,6 @@
 import { Injectable, type Signal } from '@angular/core';
 import type { Observable } from 'rxjs';
-import { base64ToBytes } from '../network/base64';
-import { installBlob } from '../network/index';
+import { jpegFromNative, jpegOptions } from '../personal-data/jpeg';
 import {
   checkWhole,
   type DataFields,
@@ -386,25 +385,10 @@ export class LynxPhotoAlbums {
    * out of range.
    */
   async load(id: string, options: LoadPhotoOptions = {}): Promise<LoadedPhoto> {
-    const { maxDimension = 2048, quality = 0.85 } = options;
-    checkWhole('maxDimension', maxDimension, 1);
-    if (!(quality >= 0 && quality <= 1)) {
-      throw new RangeError(`quality has to be from 0 to 1, not ${quality}.`);
-    }
-    const answer = await this.#data.read('load', { id, maxDimension, quality });
-    if (text(answer['base64']) === undefined) {
-      throw new PhotoAlbumsError('failed', MESSAGES.failed);
-    }
-    // Not every app's main thread has a Blob (network/enable.ts), and an app
-    // that loads photos needn't name it, so this brings it. It's only installed
-    // where it's missing.
-    installBlob(globalThis as unknown as Record<string, unknown>);
-    return {
-      blob: new Blob([base64ToBytes(answer['base64'] as string)], {
-        type: 'image/jpeg',
-      }),
-      width: number(answer['width']),
-      height: number(answer['height']),
-    };
+    const photo = jpegFromNative(
+      await this.#data.read('load', { id, ...jpegOptions(options, 2048) }),
+    );
+    if (!photo) throw new PhotoAlbumsError('failed', MESSAGES.failed);
+    return photo;
   }
 }

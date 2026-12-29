@@ -19,7 +19,9 @@ import {
 } from '../features.ts';
 import type { PlatformGenerator } from '../generate.ts';
 import {
+  androidGames,
   type Orientation,
+  type PlatformGames,
   type ResolvedApp,
   type ResolvedNotificationChannel,
   NativeConfigError,
@@ -85,8 +87,11 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
+ * with `inAppPurchases`, the games module and Google's games library only in
+ * one with `games`, the Google sign-in module and Credential Manager only
+ * in one with `googleSignIn`, the reminders module and Google's
+ * authorization library only in one with `permissions.reminders.googleTasks`,
+ * the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -97,10 +102,13 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * with `permissions.locationAlways`, and its foreground service only in one
  * with `backgroundLocation`), the audio recorder's foreground service only in
  * one with `backgroundRecording`, the contacts reading module only in one with
- * `permissions.contacts`, the photo albums module only in one with
- * `permissions.photos.android`, the motion module only in one with `motion` (its
+ * `permissions.contacts`, the module that says what's playing and its
+ * notification listener only in one with `permissions.nowPlaying`, the photo
+ * albums module only in one with `permissions.photos.android`, the motion
+ * module only in one with `motion` (its
  * step counter only in one with `permissions.motion`, and Health Connect's
- * step history only in one with `permissions.stepHistory`), the audio
+ * step history only in one with `permissions.stepHistory`), the health module
+ * only in one with `permissions.health` that names data Android has, the audio
  * player's background service only in one with `backgroundAudio`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
@@ -138,6 +146,7 @@ export const androidGenerator: PlatformGenerator = {
       'background-refresh',
       backgroundRefreshEntries(app),
     );
+    manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
       'location-regions',
@@ -148,12 +157,19 @@ export const androidGenerator: PlatformGenerator = {
       'notifications',
       notificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'now-playing', nowPlayingEntries(app));
     manifest = replaceMarker(
       manifest,
       'push-notifications',
       pushNotificationsEntries(app),
     );
-    manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
+    manifest = replaceMarker(manifest, 'push-tap', pushTapEntries(app));
+    manifest = replaceMarker(manifest, 'games', gamesEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'health-connect',
+      healthConnectEntries(app),
+    );
     manifest = replaceMarker(
       manifest,
       'web-credentials',
@@ -256,6 +272,16 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
 
+    // The game's project ID, which Google's library reads through the
+    // manifest, and the IDs Play Console gave its achievements and
+    // leaderboards, for GamesModule. leaveOut deletes both files without
+    // `games`.
+    const games = androidGames(app);
+    if (games) {
+      writeFileSync(path.join(dir, GAMES_VALUES), gamesXml(games.projectId));
+      writeFileSync(path.join(dir, GAMES_IDS), gamesJson(games));
+    }
+
     // The statements asset_statements names. Written only with
     // webCredentialDomains, as the manifest refers to it only then.
     if (app.webCredentialDomains.length > 0) {
@@ -283,13 +309,23 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
 
-    // Why the app reads the steps, which the screen Health Connect opens
-    // shows. leaveOut deletes the file without it.
-    const stepHistory = app.permissions.stepHistory;
-    if (stepHistory) {
+    // Why the app reads from Health Connect, which the screen Health Connect
+    // opens shows. leaveOut deletes the file without a reason.
+    const reasons = healthConnectReasons(app);
+    if (reasons.length > 0) {
       writeFileSync(
-        path.join(dir, STEP_HISTORY_STRINGS),
-        stepHistoryStringsXml(stepHistory),
+        path.join(dir, HEALTH_CONNECT_STRINGS),
+        healthConnectStringsXml(reasons),
+      );
+    }
+
+    // Why the app reads what's playing, which Settings shows beside the
+    // switch for it. leaveOut deletes the file without it.
+    const nowPlaying = app.permissions.nowPlaying;
+    if (nowPlaying) {
+      writeFileSync(
+        path.join(dir, NOW_PLAYING_STRINGS),
+        nowPlayingStringsXml(nowPlaying),
       );
     }
   },
@@ -380,6 +416,17 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
     }
+    // The reminders module reads the person's Google Tasks, so it's only for
+    // an app that says so (`permissions.reminders.googleTasks`): the reason
+    // `permissions.reminders` gives for iOS doesn't bring the module, the
+    // lines that register it and Google's library
+    // (`// angular-lynx:google-tasks`).
+    if (!app.googleTasks) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      }
+    }
     // As on iOS, an app that doesn't sell in-app purchases
     // (`inAppPurchases`) leaves out the module, the lines that register it
     // and Play's Billing Library (`// angular-lynx:in-app-purchases`). The
@@ -389,6 +436,15 @@ export const androidGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [ANDROID_PURCHASES_SOURCE]);
       for (const file of ANDROID_PURCHASES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'in-app-purchases');
+      }
+    }
+    // As on iOS, an app without `games` leaves out the module, the lines that
+    // register it, and Google's games library (`// angular-lynx:games`),
+    // which signs the person in as the app starts, with what it reads.
+    if (!app.games) {
+      removeTemplateFiles(dir, [ANDROID_GAMES_SOURCE, GAMES_VALUES, GAMES_IDS]);
+      for (const file of ANDROID_GAMES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'games');
       }
     }
     // An app that doesn't add events to the calendar (angular.json's
@@ -473,6 +529,19 @@ export const androidGenerator: PlatformGenerator = {
         'contacts',
       );
     }
+    // What the other apps play is only for an app that says why it reads it
+    // (`permissions.nowPlaying`, which also declares the notification
+    // listener): the module, its reason and MainActivity's lines that register
+    // it (`// angular-lynx:now-playing`). `permissions.appleMusic`, whose iOS
+    // module this is, doesn't keep it: notification access lets an app read
+    // every notification, so no app gets it without asking for it by name.
+    if (!app.permissions.nowPlaying) {
+      removeTemplateFiles(dir, ANDROID_NOW_PLAYING_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'now-playing',
+      );
+    }
     // Reading the photo library is only for an app that asks for it on
     // Android (`permissions.photos.android`, which also declares the photo
     // permissions): the module, what it reads MediaStore with and
@@ -515,9 +584,9 @@ export const androidGenerator: PlatformGenerator = {
     // As on iOS, push is only for an app that turns it on
     // (`pushNotifications`, whose manifest entries configure writes): the
     // module and its service, Firebase's library, and the lines in
-    // MainActivity and the notifications module that hand them the pushes
-    // and their taps (`// angular-lynx:push-notifications`). First, while
-    // the notifications module, which push needs, is still there.
+    // MainActivity, ShellApplication and the notifications module that hand
+    // them the pushes and their taps (`// angular-lynx:push-notifications`).
+    // First, while the notifications module, which push needs, is still there.
     if (!app.pushNotifications) {
       removeTemplateFiles(dir, [ANDROID_PUSH_SOURCE]);
       for (const file of ANDROID_PUSH_MARKED) {
@@ -552,6 +621,28 @@ export const androidGenerator: PlatformGenerator = {
       removeMarkedLines(
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'background-refresh',
+      );
+    }
+    // As on iOS, only an app with `watchApp` talks to a watch: the module and
+    // its service, which the manifest names, the capability the watch app
+    // finds this one by, Google's library, and MainActivity's lines
+    // (`// angular-lynx:watch-app`).
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, ANDROID_WATCH_APP_SOURCES);
+      for (const file of [
+        path.join(SHELL_SOURCES, 'MainActivity.kt'),
+        'app/build.gradle.kts',
+      ]) {
+        removeMarkedLines(path.join(dir, file), 'watch-app');
+      }
+    }
+    // What both run the page with while it's off the screen, and the lines
+    // that tell it which page (`// angular-lynx:background-page`).
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [ANDROID_BACKGROUND_PAGE_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'background-page',
       );
     }
     // The photo library module, and the lines that register it, are only
@@ -607,29 +698,44 @@ export const androidGenerator: PlatformGenerator = {
         'pedometer',
       );
     }
-    // Reading the step history from Health Connect is only for an app that
-    // says why (`permissions.stepHistory`, which also declares READ_STEPS,
-    // and in configure the screen that shows the reason): the reader, that
-    // screen, its reason, Health Connect's client library and the lines
-    // that use them (`// angular-lynx:step-history`). Google Play reviews
-    // an app that declares READ_STEPS, and the library would bring Health
-    // Connect's service into every app. The pedometer module then answers
-    // stepsBetween() with `unavailable` (`// angular-lynx:no-step-history`
-    // is what an app with it loses). It needs `permissions.motion`, so the
-    // module is there whenever it is.
+    // What reads Health Connect at all, for the step history and for
+    // LynxHealth: its client library, the launcher of its permission screen,
+    // and the screen that says why, with its reasons. Neither needs them
+    // twice, and an app with neither gets none of them: Google Play reviews
+    // an app that declares a permission of Health Connect's, and the library
+    // would bring Health Connect's service into every app.
+    if (healthConnectReasons(app).length === 0) {
+      removeTemplateFiles(dir, ANDROID_HEALTH_CONNECT_SOURCES);
+      for (const file of ANDROID_HEALTH_CONNECT_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'health-connect');
+      }
+    }
+    // LynxHealth's module, with the lines in MainActivity that register it
+    // (`// angular-lynx:health`), is only for an app that names some data
+    // Android has (`permissions.health.data`).
+    if (app.healthConnectPermissions.length === 0) {
+      removeTemplateFiles(dir, ANDROID_HEALTH_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'health',
+      );
+    }
+    // The step history's reader is only for an app that says why it reads
+    // the steps (`permissions.stepHistory`, which also declares READ_STEPS).
+    // Without it the pedometer module answers stepsBetween() with
+    // `unavailable` (`// angular-lynx:no-step-history` is what an app with it
+    // loses). It needs `permissions.motion`, so the module is there whenever
+    // it is.
     if (app.permissions.stepHistory) {
       removeMarkedLines(
         path.join(dir, ANDROID_PEDOMETER_SOURCE),
         'no-step-history',
       );
     } else {
-      removeTemplateFiles(dir, ANDROID_STEP_HISTORY_SOURCES);
-      for (const file of ANDROID_STEP_HISTORY_MARKED) {
-        // The pedometer module is gone already without `permissions.motion`.
-        if (existsSync(path.join(dir, file))) {
-          removeMarkedLines(path.join(dir, file), 'step-history');
-        }
-      }
+      removeTemplateFiles(dir, [ANDROID_STEP_HISTORY_SOURCE]);
+      // The pedometer module is gone already without `permissions.motion`.
+      const pedometer = path.join(dir, ANDROID_PEDOMETER_SOURCE);
+      if (existsSync(pedometer)) removeMarkedLines(pedometer, 'step-history');
     }
     // As on iOS, LynxImagePicker's camera is only for an app that says why
     // it uses the camera (`permissions.camera`, which also declares CAMERA):
@@ -717,6 +823,67 @@ export const ANDROID_AUDIO_RECORDER_SOURCE = `${SHELL_SOURCES}/AudioRecorderModu
 export const ANDROID_CONTACTS_SOURCE = `${SHELL_SOURCES}/ContactsModule.kt`;
 
 /**
+ * What's behind `LynxNowPlaying`, which only `permissions.nowPlaying` keeps:
+ * the module with its notification listener, what it picks and reads, and the
+ * reason Settings shows.
+ */
+export const ANDROID_NOW_PLAYING_SOURCES = [
+  `${SHELL_SOURCES}/NowPlayingModule.kt`,
+  `${SHELL_SOURCES}/NowPlayingArtwork.kt`,
+  `${SHELL_SOURCES}/PlayingSession.kt`,
+  'app/src/main/res/values/now_playing.xml',
+] as const;
+
+/** `permissions.nowPlaying`, which Settings shows. */
+const NOW_PLAYING_STRINGS = `${RESOURCES}/values/now_playing.xml`;
+
+/**
+ * res/values/now_playing.xml: why the app reads what's playing, angular.json's
+ * `permissions.nowPlaying`.
+ */
+export const nowPlayingStringsXml = (reason: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    "<!-- Written from angular.json's permissions.nowPlaying on every build. -->",
+    '<resources>',
+    `    <string name="angular_lynx_now_playing_reason" formatted="false">${stringResource(reason)}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
+
+/**
+ * `permissions.nowPlaying`: the notification listener the person turns on in
+ * Settings, which is what lets an app hear about the other apps' media
+ * sessions. Its label is the reason, which Settings shows under the app's
+ * name. Only Android itself may start the service (its permission).
+ *
+ * The two entries keep every notification from it. From Android 14 the system
+ * never starts it (`default_autobind_listenerservice`), and from Android 12
+ * Settings shows each kind of notification as off, with no way to turn it on
+ * (`disabled_filter_types`). Media sessions need neither.
+ */
+export const nowPlayingEntries = (app: ResolvedApp): string =>
+  app.permissions.nowPlaying
+    ? [
+        '<service',
+        '    android:name=".NowPlayingListenerService"',
+        '    android:exported="false"',
+        '    android:label="@string/angular_lynx_now_playing_reason"',
+        '    android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">',
+        '    <intent-filter>',
+        '        <action android:name="android.service.notification.NotificationListenerService" />',
+        '    </intent-filter>',
+        '    <meta-data',
+        '        android:name="android.service.notification.default_autobind_listenerservice"',
+        '        android:value="false" />',
+        '    <meta-data',
+        '        android:name="android.service.notification.disabled_filter_types"',
+        '        android:value="conversations|alerting|ongoing|silent" />',
+        '</service>',
+      ].join('\n')
+    : '';
+
+/**
  * The module behind `LynxPhotoAlbums` and what it reads the photos with,
  * which only `permissions.photos.android` keeps. `ScaledJpeg.kt`, which it
  * shares with the image picker, is in every app.
@@ -786,6 +953,7 @@ export const ANDROID_PUSH_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   `${SHELL_SOURCES}/NotificationsModule.kt`,
   `${SHELL_SOURCES}/Notifications.kt`,
+  `${SHELL_SOURCES}/ShellApplication.kt`,
 ] as const;
 
 /** Firebase's settings from google-services.json, which Firebase reads. */
@@ -816,6 +984,23 @@ export const ANDROID_LOCATION_SERVICE_SOURCES = [
  * with the job Android runs, which only `backgroundRefresh` keeps.
  */
 export const ANDROID_BACKGROUND_REFRESH_SOURCE = `${SHELL_SOURCES}/BackgroundRefreshModule.kt`;
+
+/**
+ * The code behind `LynxWatchApp`, and what the watch app finds this one by,
+ * which only `watchApp` keeps.
+ */
+export const ANDROID_WATCH_APP_SOURCES = [
+  `${SHELL_SOURCES}/WatchAppModule.kt`,
+  `${SHELL_SOURCES}/WatchLink.kt`,
+  'app/src/main/res/values/wear.xml',
+  'app/src/main/res/raw/angular_lynx_watch_keep.xml',
+] as const;
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const ANDROID_BACKGROUND_PAGE_SOURCE = `${SHELL_SOURCES}/BackgroundPage.kt`;
 
 /**
  * The permission that lets the job come back after the phone restarts,
@@ -893,6 +1078,26 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 
+/**
+ * The module behind `LynxReminders`, its Google Tasks reader and its access
+ * to them, which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_SOURCES = [
+  `${SHELL_SOURCES}/RemindersModule.kt`,
+  `${SHELL_SOURCES}/GoogleTasks.kt`,
+  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-tasks` markers
+ * register the reminders module and pull in Google's authorization library,
+ * which only `permissions.reminders.googleTasks` keeps.
+ */
+export const ANDROID_GOOGLE_TASKS_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
 
@@ -905,6 +1110,23 @@ export const ANDROID_PURCHASES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
+
+/** The module behind `LynxGames`, which only `games` keeps. */
+export const ANDROID_GAMES_SOURCE = `${SHELL_SOURCES}/GamesModule.kt`;
+
+/**
+ * The files whose lines between `// angular-lynx:games` markers register the
+ * games module and pull in Google's games library, which only `games` keeps.
+ */
+export const ANDROID_GAMES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/** res/values/games.xml, the game's project ID. */
+const GAMES_VALUES = 'app/src/main/res/values/games.xml';
+/** The achievements' and leaderboards' IDs, which GamesModule reads. */
+const GAMES_IDS = 'app/src/main/res/raw/angular_lynx_games.json';
 
 const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
@@ -939,41 +1161,71 @@ export const ANDROID_MOTION_SOURCE = `${SHELL_SOURCES}/MotionModule.kt`;
 export const ANDROID_PEDOMETER_SOURCE = `${SHELL_SOURCES}/PedometerModule.kt`;
 
 /**
- * What reads `LynxMotion.stepsBetween()`'s steps from Health Connect, the
- * screen Health Connect opens to show why, and the reason that screen shows,
- * which only `permissions.stepHistory` keeps.
+ * What reads `LynxMotion.stepsBetween()`'s steps from Health Connect, which
+ * only `permissions.stepHistory` keeps.
  */
-export const ANDROID_STEP_HISTORY_SOURCES = [
-  `${SHELL_SOURCES}/StepHistory.kt`,
-  `${SHELL_SOURCES}/StepHistoryRationaleActivity.kt`,
-  'app/src/main/res/values/step_history.xml',
+export const ANDROID_STEP_HISTORY_SOURCE = `${SHELL_SOURCES}/StepHistory.kt`;
+
+/**
+ * The module behind `LynxHealth`, and what it reads Health Connect with,
+ * which only `permissions.health` with some data Android has keeps.
+ */
+export const ANDROID_HEALTH_SOURCES = [
+  `${SHELL_SOURCES}/HealthModule.kt`,
+  `${SHELL_SOURCES}/HealthReader.kt`,
+  `${SHELL_SOURCES}/HealthStore.kt`,
+] as const;
+
+/** The reasons HealthConnectRationaleActivity shows. */
+const HEALTH_CONNECT_STRINGS = `${RESOURCES}/values/health_connect.xml`;
+
+/**
+ * What `permissions.stepHistory` and `permissions.health` share: whether the
+ * phone has Health Connect, the screen Health Connect opens to show why the
+ * app reads from it, and the reasons that screen shows.
+ */
+export const ANDROID_HEALTH_CONNECT_SOURCES = [
+  `${SHELL_SOURCES}/HealthConnect.kt`,
+  `${SHELL_SOURCES}/HealthConnectRationaleActivity.kt`,
+  HEALTH_CONNECT_STRINGS,
 ] as const;
 
 /**
- * The files with lines for the step history, between
- * `// angular-lynx:step-history` markers: the pedometer module reads it,
- * MainActivity asks for Health Connect's permission, and
- * app/build.gradle.kts adds Health Connect's client library.
+ * The files with lines for either, between `// angular-lynx:health-connect`
+ * markers: MainActivity asks for Health Connect's permissions, and
+ * app/build.gradle.kts adds its client library.
  */
-const ANDROID_STEP_HISTORY_MARKED = [
-  ANDROID_PEDOMETER_SOURCE,
+const ANDROID_HEALTH_CONNECT_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
 
-/** `permissions.stepHistory`, which StepHistoryRationaleActivity shows. */
-const STEP_HISTORY_STRINGS = `${RESOURCES}/values/step_history.xml`;
+/**
+ * Why the app reads from Health Connect: `permissions.health`'s reason, when
+ * it names some data Android has, and `permissions.stepHistory`'s. None for
+ * an app that doesn't. The same words for both are one reason.
+ */
+const healthConnectReasons = (app: ResolvedApp): readonly string[] => [
+  ...new Set(
+    [
+      app.healthConnectPermissions.length > 0
+        ? app.permissions.health
+        : undefined,
+      app.permissions.stepHistory,
+    ].filter((reason) => reason !== undefined),
+  ),
+];
 
 /**
- * res/values/step_history.xml: why the app reads the person's steps from
- * Health Connect, angular.json's `permissions.stepHistory`.
+ * res/values/health_connect.xml: why the app reads from Health Connect,
+ * which HealthConnectRationaleActivity shows, a paragraph for each reason.
  */
-export const stepHistoryStringsXml = (reason: string): string =>
+export const healthConnectStringsXml = (reasons: readonly string[]): string =>
   [
     '<?xml version="1.0" encoding="utf-8"?>',
-    "<!-- Written from angular.json's permissions.stepHistory on every build. -->",
+    "<!-- Written from angular.json's permissions.health and permissions.stepHistory on every build. -->",
     '<resources>',
-    `    <string name="angular_lynx_step_history_reason" formatted="false">${stringResource(reason)}</string>`,
+    `    <string name="angular_lynx_health_connect_reason" formatted="false">${reasons.map(stringResource).join('\\n\\n')}</string>`,
     '</resources>',
     '',
   ].join('\n');
@@ -982,40 +1234,41 @@ export const stepHistoryStringsXml = (reason: string): string =>
 const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';
 
 /**
- * `permissions.stepHistory`: Health Connect's client library asks for
- * Android 8 (API 26), above the app's minSdk. StepHistory checks the version
- * before it calls it, so the app still installs on Android 7.
+ * Health Connect's client library asks for Android 8 (API 26), above the
+ * app's minSdk. HealthConnect.kt checks the version before anything calls it,
+ * so the app still installs on Android 7.
  */
 export const usesSdkEntries = (app: ResolvedApp): string =>
-  app.permissions.stepHistory
+  healthConnectReasons(app).length > 0
     ? '<uses-sdk tools:overrideLibrary="androidx.health.connect.client" />'
     : '';
 
 /**
- * `permissions.stepHistory`: the screen Health Connect opens to say why the
- * app reads the steps (StepHistoryRationaleActivity.kt). Health Connect
- * doesn't ask for its permissions for an app without one. Android 13 and
+ * `permissions.health` and `permissions.stepHistory`: the screen Health
+ * Connect opens to say why the app reads from it
+ * (HealthConnectRationaleActivity.kt), one for both. Health Connect doesn't
+ * ask for its permissions for an app without one. Android 13 and
  * earlier, where Health Connect is an app of its own, open it with
  * `ACTION_SHOW_PERMISSIONS_RATIONALE`; Android 14 and later with
  * `VIEW_PERMISSION_USAGE`, through an alias only the system may start
  * (`START_VIEW_PERMISSION_USAGE`). Both are exported, since Health Connect
  * starts them.
  */
-export const stepHistoryEntries = (app: ResolvedApp): string =>
-  app.permissions.stepHistory
+export const healthConnectEntries = (app: ResolvedApp): string =>
+  healthConnectReasons(app).length > 0
     ? [
         '<activity',
-        '    android:name=".StepHistoryRationaleActivity"',
+        '    android:name=".HealthConnectRationaleActivity"',
         '    android:exported="true">',
         '    <intent-filter>',
         '        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
         '    </intent-filter>',
         '</activity>',
         '<activity-alias',
-        '    android:name=".StepHistoryPermissionUsage"',
+        '    android:name=".HealthConnectPermissionUsage"',
         '    android:exported="true"',
         '    android:permission="android.permission.START_VIEW_PERMISSION_USAGE"',
-        '    android:targetActivity=".StepHistoryRationaleActivity">',
+        '    android:targetActivity=".HealthConnectRationaleActivity">',
         '    <intent-filter>',
         '        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />',
         '        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
@@ -1206,6 +1459,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
   return [
     ...usesPermissions([
       ...entries.flatMap((entry) => entry.android),
+      ...app.healthConnectPermissions,
       ...(app.photosOnAndroid ? PHOTOS_ANDROID_PERMISSIONS : []),
       ...wifiPermissions(app),
       ...(app.backgroundAudio ? BACKGROUND_AUDIO_PERMISSIONS : []),
@@ -1433,6 +1687,30 @@ export const backgroundRefreshEntries = (app: ResolvedApp): string =>
     : '';
 
 /**
+ * angular.json's `watchApp`: the service Google Play services calls with what
+ * the watch app asks (WatchAppModule.kt). It's exported, since Play services
+ * is another app, and Google's library lets no other call it. It hears only
+ * what goes to that path, so an app's own native plugin can have another
+ * service for its own.
+ */
+export const watchAppEntries = (app: ResolvedApp): string =>
+  app.watchApp
+    ? [
+        '<service',
+        '    android:name=".WatchAppService"',
+        '    android:exported="true">',
+        '    <intent-filter>',
+        '        <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />',
+        '        <data',
+        '            android:host="*"',
+        '            android:path="/angular-lynx/watch/request"',
+        '            android:scheme="wear" />',
+        '    </intent-filter>',
+        '</service>',
+      ].join('\n')
+    : '';
+
+/**
  * angular.json's `backgroundRecording`: the foreground service of the
  * `microphone` type that keeps `LynxAudioRecorder` recording with the app in
  * the background (RecordingService.kt). Not exported: only
@@ -1507,6 +1785,23 @@ export const pushNotificationsEntries = (app: ResolvedApp): string =>
         '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />',
         `<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="${escapeXml(app.notifications.channels[0]!.id)}" />`,
         '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_angular_lynx_notification" />',
+      ].join('\n')
+    : '';
+
+/**
+ * The intent filter that has a tap on a push Firebase showed start MainActivity
+ * by the name only the app can use (PrivateStart.kt): Firebase names what a tap
+ * starts by an action (`PushTap` in PushModule.kt), not by a component.
+ * Android starts an activity by an action only if its filter has the default
+ * category.
+ */
+export const pushTapEntries = (app: ResolvedApp): string =>
+  app.pushNotifications
+    ? [
+        '<intent-filter>',
+        '    <action android:name="dev.angularlynx.shell.PUSH_TAP" />',
+        '    <category android:name="android.intent.category.DEFAULT" />',
+        '</intent-filter>',
       ].join('\n')
     : '';
 
@@ -1645,6 +1940,43 @@ export const googleSignInStringsXml = (webClientId: string): string =>
     '',
   ].join('\n');
 
+/**
+ * angular.json's `games`: the game's project ID, which Google's library reads
+ * as the app starts. Through a string resource, as Google's guide has it:
+ * Android can read digits written in the manifest itself as a number, and one
+ * this long would lose its last digits.
+ */
+export const gamesEntries = (app: ResolvedApp): string =>
+  app.games
+    ? [
+        '<meta-data',
+        '    android:name="com.google.android.gms.games.APP_ID"',
+        '    android:value="@string/game_services_project_id" />',
+      ].join('\n')
+    : '';
+
+/** res/values/games.xml: the project ID {@link gamesEntries} names. */
+export const gamesXml = (projectId: string): string =>
+  [
+    '<?xml version="1.0" encoding="utf-8"?>',
+    '<!-- Written by @blotch/angular-lynx-native from games in angular.json. -->',
+    '<resources>',
+    `    <string name="game_services_project_id" translatable="false">${projectId}</string>`,
+    '</resources>',
+    '',
+  ].join('\n');
+
+/**
+ * res/raw/angular_lynx_games.json: the app's names for its achievements and
+ * leaderboards, with the IDs they have in Play Console. JSON rather than a
+ * string resource, whose quotes, `@` and `?` Android gives a meaning.
+ */
+export const gamesJson = ({
+  achievements,
+  leaderboards,
+}: PlatformGames): string =>
+  `${JSON.stringify({ achievements, leaderboards }, undefined, 2)}\n`;
+
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>
   [
@@ -1666,11 +1998,25 @@ const VIEW_INTENT = [
 ];
 
 /**
+ * The services an app that plays media offers to others, such as a car or a
+ * watch: Android's own, and the two of AndroidX Media3.
+ */
+const MEDIA_SERVICES = [
+  'android.media.browse.MediaBrowserService',
+  'androidx.media3.session.MediaSessionService',
+  'androidx.media3.session.MediaLibraryService',
+] as const;
+
+/**
  * The apps LinkingModule's canOpenURL can see from Android 11: those that
  * open a URL with one of the schemes. resolveActivity() finds no other app,
- * though startActivity() still opens one. With `permissions.stepHistory`,
- * Health Connect's app too, which Health Connect's client library looks for
- * on Android 9 to 13.
+ * though startActivity() still opens one. An app that reads from Health
+ * Connect sees its app too, which its client library looks for on Android 9
+ * to 13. With `permissions.health`, it also sees the apps with a screen for
+ * Health Connect, which is every app that writes to it: HealthModule names
+ * the one that recorded a night or a workout, and Android gives the name of
+ * only an app this one can see. With `permissions.nowPlaying`, it sees the
+ * apps that play media, so LynxNowPlaying can name the one that's playing.
  */
 export const queriesEntries = (app: ResolvedApp): string =>
   [
@@ -1681,8 +2027,26 @@ export const queriesEntries = (app: ResolvedApp): string =>
       `        <data android:scheme="${escapeXml(scheme)}" />`,
       '    </intent>',
     ]),
-    ...(app.permissions.stepHistory
+    ...(healthConnectReasons(app).length > 0
       ? [`    <package android:name="${HEALTH_CONNECT_PACKAGE}" />`]
+      : []),
+    ...(app.healthConnectPermissions.length > 0
+      ? [
+          '    <intent>',
+          '        <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />',
+          '    </intent>',
+          '    <intent>',
+          '        <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />',
+          '        <category android:name="android.intent.category.HEALTH_PERMISSIONS" />',
+          '    </intent>',
+        ]
+      : []),
+    ...(app.permissions.nowPlaying
+      ? MEDIA_SERVICES.flatMap((action) => [
+          '    <intent>',
+          `        <action android:name="${action}" />`,
+          '    </intent>',
+        ])
       : []),
     '</queries>',
   ].join('\n');

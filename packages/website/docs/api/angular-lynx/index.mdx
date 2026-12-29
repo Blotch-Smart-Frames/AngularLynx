@@ -148,6 +148,7 @@ The phone's settings and state.
 | `LynxSystemInfo`, `PlatformType`                                                                                                                                                                                                             | Service, type                              | [System info](/api/angular-lynx/device/system-info)               |
 | `LynxAppState`, `LynxAppStateValue`                                                                                                                                                                                                          | Service, type                              | [App state](/api/angular-lynx/device/app-state)                   |
 | `LynxBackgroundRefresh`, `provideBackgroundRefresh`, `BackgroundRefreshStatus`, `BackgroundRefreshOptions`                                                                                                                                   | Service, function, types                   | [Background refresh](/api/angular-lynx/device/background-refresh) |
+| `LynxWatchApp`, `WatchAppError`, `WatchAppErrorCode`, `WatchAppStatus`, `WatchMessage`, `WatchMessageHandler`, `WatchValue`, `WatchJson`, `WatchAnswer`                                                                                      | Service, class, types                      | [Watch app](/api/angular-lynx/device/watch-app)                   |
 | `LynxNetwork`                                                                                                                                                                                                                                | Service                                    | [Network](/api/angular-lynx/device/network)                       |
 | `LynxClipboard`, `ClipboardError`, `ClipboardErrorCode`                                                                                                                                                                                      | Service, class, type                       | [Clipboard](/api/angular-lynx/device/clipboard)                   |
 | `LynxHaptics`, `HapticImpactStyle`, `HapticNotificationType`                                                                                                                                                                                 | Service, types                             | [Haptics](/api/angular-lynx/device/haptics)                       |
@@ -173,7 +174,7 @@ The phone's sensors, radios and camera. Each needs a setting in angular.json: se
 
 ## Media
 
-Photos, files, contacts, the calendar, reminders, music, Health data and the home.
+Photos, files, contacts, the calendar, reminders, music, health data and the home.
 
 | Export                                                                                                                                                                                                                      | Kind                            | Reference                                              |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
@@ -185,6 +186,7 @@ Photos, files, contacts, the calendar, reminders, music, Health data and the hom
 | `LynxCalendar`, `CalendarError`, `CalendarEvent`, `PersonCalendar`, `CalendarSheetResult`, `CalendarErrorCode`                                                                                                              | Service, class, types           | [Calendar](/api/angular-lynx/media/calendar)           |
 | `LynxReminders`, `RemindersError`, `Reminder`, `ReminderList`, `ReminderPriority`, `RemindersPermission`, `RemindersErrorCode`, `GetRemindersOptions`                                                                       | Service, class, types           | [Reminders](/api/angular-lynx/media/reminders)         |
 | `LynxAppleMusic`, `AppleMusicError`, `NowPlaying`, `MusicTrack`, `PlayedTrack`, `MusicArtwork`, `AppleMusicPermission`, `AppleMusicErrorCode`, `RecentlyPlayedOptions`, `MusicArtworkOptions`                               | Service, class, types           | [Apple Music](/api/angular-lynx/media/apple-music)     |
+| `LynxNowPlaying`, `NowPlayingError`, `NowPlayingItem`, `NowPlayingApp`, `NowPlayingPermission`, `NowPlayingErrorCode`                                                                                                       | Service, class, types           | [Now playing](/api/angular-lynx/media/now-playing)     |
 | `LynxHealth`, `HealthError`, `HealthData`, `HealthMetric`, `HealthPermission`, `HealthErrorCode`, `HealthRange`, `HealthQuery`, `HealthReading`, `SleepStage`, `SleepStageName`, `ActivityRing`, `ActivityRings`, `Workout` | Service, class, types           | [Health](/api/angular-lynx/media/health)               |
 | `LynxAppleHome`, `AppleHomeError`, `AppleHome`, `HomeAccessory`, `HomeState`, `HomeStates`, `HomeStateKind`, `AppleHomePermission`, `AppleHomeErrorCode`, `HomeAccessoriesOptions`                                          | Service, class, types           | [Apple Home](/api/angular-lynx/media/apple-home)       |
 
@@ -199,7 +201,7 @@ Photos, files, contacts, the calendar, reminders, music, Health data and the hom
 
 ## Accounts
 
-Signing in, in-app purchases, ratings and ad tracking.
+Signing in, in-app purchases, game services, ratings and ad tracking.
 
 | Export                                                                                                                                                                                             | Kind                  | Reference                                                        |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- | ---------------------------------------------------------------- |
@@ -207,6 +209,7 @@ Signing in, in-app purchases, ratings and ad tracking.
 | `LynxAppleSignIn`, `AppleSignInError`, `AppleSignInOptions`, `AppleSignInResult`, `AppleSignInFullName`, `AppleSignInScope`, `AppleCredentialState`, `AppleRealUserStatus`, `AppleSignInErrorCode` | Service, class, types | [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in)   |
 | `LynxGoogleSignIn`, `GoogleSignInError`, `GoogleSignInOptions`, `GoogleSignInResult`, `GoogleSignInErrorCode`                                                                                      | Service, class, types | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in) |
 | `LynxPurchases`, `PurchaseError`, `Product`, `ProductType`, `SubscriptionPeriod`, `Purchase`, `PurchaseResult`, `FinishPurchaseOptions`, `PurchaseErrorCode`                                       | Service, class, types | [Purchases](/api/angular-lynx/accounts/purchases)                |
+| `LynxGames`, `GamesError`, `GamePlayer`, `GameScore`, `GamesStatus`, `GamesErrorCode`                                                                                                              | Service, class, types | [Games](/api/angular-lynx/accounts/games)                        |
 | `LynxStoreReview`                                                                                                                                                                                  | Service               | [Store review](/api/angular-lynx/accounts/store-review)          |
 | `LynxTracking`, `TrackingStatus`                                                                                                                                                                   | Service, type         | [Tracking](/api/angular-lynx/accounts/tracking)                  |
 

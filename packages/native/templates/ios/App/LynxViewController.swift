@@ -162,6 +162,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let purchases = NSClassFromString("AngularLynxPurchasesModule") as? LynxModule.Type {
       config.register(purchases)
     }
+    // Game Center behind LynxGames (GamesModule), by name too: the generator
+    // leaves its source out of an app whose angular.json doesn't set games,
+    // with the entitlement it needs.
+    if let games = NSClassFromString("AngularLynxGamesModule") as? LynxModule.Type {
+      config.register(games)
+    }
     // The event editor behind LynxCalendar (CalendarModule), by name too:
     // the generator leaves its source out of an app whose angular.json
     // doesn't set calendar.
@@ -262,12 +268,22 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     {
       config.register(backgroundRefresh)
     }
-    // The Music app behind LynxAppleMusic (AppleMusicModule), by name too: the
+    // The watch app behind LynxWatchApp (WatchAppModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
-    // set permissions.appleMusic, since iOS ends an app that reads the music
+    // set watchApp.
+    if let watchApp = NSClassFromString("AngularLynxWatchAppModule") as? LynxModule.Type {
+      config.register(watchApp)
+    }
+    // The Music app behind LynxAppleMusic and LynxNowPlaying
+    // (AppleMusicModule), by name too: the generator leaves its source out of
+    // an app whose angular.json sets neither permissions.appleMusic nor
+    // permissions.nowPlaying, since iOS ends an app that reads the music
     // without NSAppleMusicUsageDescription.
     if let appleMusic = NSClassFromString("AngularLynxAppleMusicModule") as? LynxModule.Type {
       config.register(appleMusic)
+    }
+    if let nowPlaying = NSClassFromString("AngularLynxNowPlayingModule") as? LynxModule.Type {
+      config.register(nowPlaying)
     }
     // The albums behind LynxPhotoAlbums (PhotoAlbumsModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't

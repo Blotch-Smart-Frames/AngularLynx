@@ -41,6 +41,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // backgroundRefresh has these lines.
     BackgroundRefresh.shared.register()
     // /angular-lynx:background-refresh
+    // angular-lynx:watch-app
+    // Before launching ends: what the watch sent may be why the app launches
+    // (WatchAppModule). Only an app whose angular.json sets watchApp has these
+    // lines.
+    WatchApp.shared.start()
+    // /angular-lynx:watch-app
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)

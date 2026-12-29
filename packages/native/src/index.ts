@@ -43,12 +43,14 @@ export {
 export { LYNX_IOS, FRAMEWORKS_ENV } from './ios/frameworks.ts';
 export type {
   AndroidOptions,
+  HealthOptions,
   IosExportMethod,
   IosOptions,
   NativeAppOptions,
   Orientation,
   Permission,
   PermissionOptions,
+  RemindersOptions,
   ResolvedApp,
   SplashOptions,
 } from './options.ts';

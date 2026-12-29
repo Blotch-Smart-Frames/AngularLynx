@@ -108,6 +108,15 @@ export {
   setBackgroundRefreshStatus,
 } from './background-refresh.js';
 export type { FakeShare } from './share-target.js';
+export {
+  answerOnWatch,
+  requestFromWatch,
+  sendFromWatch,
+  sentToWatch,
+  setStateOnWatch,
+  setWatchAppStatus,
+  unreadFromWatch,
+} from './watch-app.js';
 export { reviewRequests } from './store-review.js';
 export {
   addProduct,
@@ -119,6 +128,23 @@ export type {
   FakePurchase,
   FakePurchaseOutcome,
 } from './purchases.js';
+export {
+  openedGameScreens,
+  reportedAchievements,
+  reportedScores,
+  setBestScore,
+  setGamePlayer,
+  setGames,
+  setGamesError,
+  setGameSignInAnswer,
+  setGamesStatus,
+} from './games.js';
+export type {
+  FakeGames,
+  OpenedGameScreen,
+  ReportedAchievement,
+  ReportedScore,
+} from './games.js';
 export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,
@@ -149,12 +175,15 @@ export {
   setActivityRings,
   setHealthLocked,
   setHealthPermission,
+  setHealthReadableFrom,
   setHealthReadings,
+  setHealthRefused,
   setSleepStages,
   setWorkouts,
 } from './health.js';
 export type {
   FakeActivityRings,
+  FakeHealthData,
   FakeHealthMetric,
   FakeHealthPermission,
   FakeHealthReading,
@@ -185,6 +214,11 @@ export type {
   FakePlayedTrack,
   NowPlayingOptions,
 } from './apple-music.js';
+export { setNowPlayingItem, setNowPlayingPermission } from './now-playing.js';
+export type {
+  FakeNowPlayingItem,
+  FakeNowPlayingPermission,
+} from './now-playing.js';
 export { setPhotoAlbums, setPhotoAlbumsPermission } from './photo-albums.js';
 export type {
   FakeAlbumPhoto,
@@ -194,11 +228,13 @@ export type {
 export {
   setReminderLists,
   setReminders,
+  setRemindersError,
   setRemindersPermission,
 } from './reminders.js';
 export type {
   FakeReminder,
   FakeReminderList,
+  FakeRemindersError,
   FakeRemindersPermission,
 } from './reminders.js';
 export {

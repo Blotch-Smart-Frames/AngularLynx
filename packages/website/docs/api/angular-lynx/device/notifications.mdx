@@ -274,12 +274,12 @@ class NotificationsError extends Error {
 }
 ```
 
-| Code                | Meaning                                                                                                                        |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `unavailable`       | The host can't post notifications: Lynx Explorer, the web preview, or an app without `permissions.notifications`               |
-| `unsupported`       | The platform has no such thing: Android has no badge count                                                                     |
-| `permission-denied` | The person didn't allow notifications                                                                                          |
-| `failed`            | Anything else, such as a channel angular.json doesn't list, or another permission prompt open on Android. The message says why |
+| Code                | Meaning                                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unavailable`       | The host can't post notifications: Lynx Explorer, the web preview, or an app without `permissions.notifications`                                                                                 |
+| `unsupported`       | The platform has no such thing: Android has no badge count                                                                                                                                       |
+| `permission-denied` | The person didn't allow notifications                                                                                                                                                            |
+| `failed`            | Anything else, such as a channel angular.json doesn't list, or on Android another permission prompt that's open, or one that closed before the person answered (ask again). The message says why |
 
 ## Unit tests
 

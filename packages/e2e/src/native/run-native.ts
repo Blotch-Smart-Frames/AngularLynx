@@ -449,6 +449,8 @@ if (import.meta.main) {
       // Run only <index>/<count> of each host's flows, such as 1/2: CI runs
       // each part on its own machine.
       shard: { type: 'string' },
+      // Leave the simulator booted for what runs on it next.
+      'keep-running': { type: 'boolean', default: false },
     },
   });
   try {
@@ -502,6 +504,7 @@ if (import.meta.main) {
         keptDir: values['kept-shell'],
         artifactsDir,
         port: Number(values.port),
+        keepRunning: values['keep-running'],
         shard: shard || undefined,
       });
       // A minute for anything still closing, then the run ends: something

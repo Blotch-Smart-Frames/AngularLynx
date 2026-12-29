@@ -1,6 +1,5 @@
 package dev.angularlynx.shell
 
-import android.content.ContentResolver
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.Handler
@@ -15,16 +14,24 @@ import com.lynx.tasm.behavior.LynxContext
  * options, and `unwatch`, which takes the id.
  *
  * Everything here belongs to [handler]'s thread, the module's own.
+ *
+ * [observe] starts to watch the data. It takes what to call after each change,
+ * on that thread, and answers with how to stop, or null when there's nothing
+ * to hear: the permission was taken back meanwhile, or the phone has no such
+ * data.
  */
 internal class DataWatches(
     private val module: String,
-    private val uri: Uri,
     private val context: LynxContext,
     private val handler: Handler,
+    private val observe: (changed: () -> Unit) -> (() -> Unit)?,
 ) {
-    private val resolver: ContentResolver = context.applicationContext.contentResolver
+    /** Watches the data a content provider keeps under [uri]. */
+    constructor(module: String, uri: Uri, context: LynxContext, handler: Handler) :
+        this(module, context, handler, { changed -> observeProvider(uri, context, handler, changed) })
+
     private val ids = mutableSetOf<Int>()
-    private var observing = false
+    private var stopObserving: (() -> Unit)? = null
 
     // Whether the runtime is about to be told. A provider reports several
     // changes for one edit, and dozens while the phone syncs.
@@ -32,40 +39,18 @@ internal class DataWatches(
 
     private val tell = Runnable {
         telling = false
-        for (id in ids) {
-            context.sendGlobalEvent(
-                EVENT,
-                JavaOnlyArray().apply {
-                    pushMap(
-                        JavaOnlyMap().apply {
-                            putString("module", module)
-                            putInt("id", id)
-                        },
-                    )
-                },
-            )
-        }
+        for (id in ids) tellDataChanged(context, module, id)
     }
 
-    private val observer = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean) {
-            if (telling) return
-            telling = true
-            handler.postDelayed(tell, SETTLING_MS)
-        }
+    private fun changed() {
+        if (telling) return
+        telling = true
+        handler.postDelayed(tell, SETTLING_MS)
     }
 
     fun add(id: Int) {
         ids += id
-        if (observing) return
-        observing = try {
-            resolver.registerContentObserver(uri, true, observer)
-            true
-        } catch (_: SecurityException) {
-            // The permission was taken back meanwhile, or the phone has no
-            // such provider: there's nothing to hear.
-            false
-        }
+        if (stopObserving == null) stopObserving = observe(::changed)
     }
 
     fun remove(id: Int) {
@@ -82,15 +67,47 @@ internal class DataWatches(
     private fun stop() {
         handler.removeCallbacks(tell)
         telling = false
-        if (observing) resolver.unregisterContentObserver(observer)
-        observing = false
+        stopObserving?.invoke()
+        stopObserving = null
     }
 
     private companion object {
-        /** The global event, which carries `{ module, id }`. */
-        const val EVENT = "angularLynxDataChange"
-
         /** How long to wait for more changes before telling the runtime. */
         const val SETTLING_MS = 300L
+
+        fun observeProvider(
+            uri: Uri,
+            context: LynxContext,
+            handler: Handler,
+            changed: () -> Unit,
+        ): (() -> Unit)? {
+            val resolver = context.applicationContext.contentResolver
+            val observer = object : ContentObserver(handler) {
+                override fun onChange(selfChange: Boolean) = changed()
+            }
+            return try {
+                resolver.registerContentObserver(uri, true, observer)
+                val stop = { resolver.unregisterContentObserver(observer) }
+                stop
+            } catch (_: SecurityException) {
+                null
+            }
+        }
     }
+}
+
+/** Tells the runtime that what the watch [id] of [module] watches has changed. */
+internal fun tellDataChanged(context: LynxContext, module: String, id: Int) {
+    context.sendGlobalEvent(
+        // The runtime's name for it, whichever module it's from.
+        "angularLynxDataChange",
+        JavaOnlyArray().apply {
+            pushMap(
+                JavaOnlyMap().apply {
+                    putString("module", module)
+                    putInt("id", id)
+                },
+            )
+        },
+    )
 }

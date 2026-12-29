@@ -403,6 +403,10 @@
           "type": "string",
           "description": "Why the app reads the person's reminders with LynxReminders: iOS shows it the first time the app asks (NSRemindersFullAccessUsageDescription, and NSRemindersUsageDescription before iOS 17). iOS only: Android has no reminders of the system's own, so it declares nothing there. Without it, the app has no module that reads reminders."
         },
+        "health": {
+          "type": "string",
+          "description": "Why the app reads the person's Health data with LynxHealth: iOS shows it in the sheet that asks (NSHealthShareUsageDescription, and NSHealthUpdateUsageDescription, which App Store Connect can ask an app that only reads for). It also adds the HealthKit entitlement, so the team that signs the app needs that capability. iOS only: Android declares nothing."
+        },
         "localNetwork": {
           "type": "string",
           "description": "Why the app connects to devices or servers on the local network: iOS asks the first time it does. Android needs no permission."

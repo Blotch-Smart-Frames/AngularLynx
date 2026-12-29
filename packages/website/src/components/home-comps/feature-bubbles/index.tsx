@@ -138,6 +138,11 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/media/reminders',
     size: 'small',
   },
+  {
+    label: 'Apple Health',
+    link: '/api/angular-lynx/media/health',
+    size: 'medium',
+  },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
 
   // Going further, and the tools from first save to the stores.

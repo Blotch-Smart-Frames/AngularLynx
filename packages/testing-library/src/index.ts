@@ -141,6 +141,22 @@ export type {
   FakeSavedCalendarEvent,
 } from './calendar.js';
 export {
+  setActivityRings,
+  setHealthLocked,
+  setHealthPermission,
+  setHealthReadings,
+  setSleepStages,
+  setWorkouts,
+} from './health.js';
+export type {
+  FakeActivityRings,
+  FakeHealthMetric,
+  FakeHealthPermission,
+  FakeHealthReading,
+  FakeSleepStage,
+  FakeWorkout,
+} from './health.js';
+export {
   setReminderLists,
   setReminders,
   setRemindersPermission,

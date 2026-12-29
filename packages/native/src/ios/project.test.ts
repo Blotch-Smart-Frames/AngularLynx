@@ -49,6 +49,7 @@ import {
   IOS_IMAGE_PICKER_SOURCE,
   IOS_AUDIO_RECORDER_SOURCE,
   IOS_CONTACTS_SOURCE,
+  IOS_HEALTH_SOURCE,
   IOS_REMINDERS_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
@@ -200,6 +201,13 @@ describe('entitlements', () => {
     );
   });
 
+  it("adds HealthKit's entitlement with permissions.health", () => {
+    expect(
+      iosEntitlements(app({ permissions: { health: 'Shows your steps' } })),
+    ).toEqual({ 'com.apple.developer.healthkit': true });
+    expect(iosEntitlements(app({}))).toEqual({});
+  });
+
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     expect(iosEntitlements(app({ wifi: { join: true } }))).toEqual({
@@ -260,6 +268,7 @@ describe('entitlements', () => {
       ['signInWithApple', 'Sign In with Apple'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
+      ['permissions.health', 'HealthKit'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -1609,6 +1618,55 @@ describe('iosGenerator', () => {
         path.join(TEMPLATES_DIR, 'ios', IOS_REMINDERS_SOURCE),
         'utf8',
       ),
+    ).toContain(`@objc(${name})`);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+        'utf8',
+      ),
+    ).toContain(`NSClassFromString("${name}")`);
+  });
+
+  it('keeps the health module and its usage descriptions only in an app with permissions.health', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const plist = readFileSync(path.join(dir, 'App/Info.plist'), 'utf8');
+      return {
+        module: existsSync(path.join(dir, IOS_HEALTH_SOURCE)),
+        // iOS's key for reading, and the one App Store Connect can ask for.
+        reasons: [
+          'NSHealthShareUsageDescription',
+          'NSHealthUpdateUsageDescription',
+        ].filter((key) =>
+          new RegExp(
+            `<key>${key}</key>\\s*<string>Shows your steps</string>`,
+          ).test(plist),
+        ),
+        // Either key, whatever its reason.
+        asks: /NSHealth\w*UsageDescription/.test(plist),
+      };
+    };
+    expect(generate({ permissions: { health: 'Shows your steps' } })).toEqual({
+      module: true,
+      reasons: [
+        'NSHealthShareUsageDescription',
+        'NSHealthUpdateUsageDescription',
+      ],
+      asks: true,
+    });
+    expect(generate({})).toEqual({ module: false, reasons: [], asks: false });
+    // LynxViewController finds the module by this name when it's there.
+    const name = 'AngularLynxHealthModule';
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_HEALTH_SOURCE), 'utf8'),
     ).toContain(`@objc(${name})`);
     expect(
       readFileSync(

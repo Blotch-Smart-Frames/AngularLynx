@@ -39,6 +39,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Camera photos](/api/angular-lynx/media/image-picker#turn-it-on) (`LynxImagePicker`'s `source: 'camera'`)                                     | `permissions.camera`                                                                           | No               | iOS, Android     |
 | [Contacts: read them all](/api/angular-lynx/media/contacts#turn-it-on) (`LynxContacts.getAll()`)                                              | `permissions.contacts`                                                                         | No               | iOS, Android     |
 | [Reminders](/api/angular-lynx/media/reminders#turn-it-on) (`LynxReminders`)                                                                   | `permissions.reminders`                                                                        | No               | iOS              |
+| [Health](/api/angular-lynx/media/health#turn-it-on) (`LynxHealth`)                                                                            | `permissions.health`                                                                           | No               | iOS              |
 | [File picker](/api/angular-lynx/media/file-picker#turn-it-on) (`LynxFilePicker`)                                                              | `"filePicker": true`                                                                           | No               | iOS, Android     |
 | [A folder in the Files app](/api/angular-lynx/media/file-picker#turn-it-on), for `LynxFilePicker` to save to                                  | `"fileSharing": true`                                                                          | No               | iOS              |
 | [Geolocation](/api/angular-lynx/hardware/geolocation#turn-it-on) (`LynxGeolocation`)                                                          | `permissions.location`                                                                         | No               | iOS, Android     |
@@ -141,6 +142,7 @@ Some features need an [**entitlement**](/guide/glossary#entitlement): a capabili
 
 A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run the app on an iPhone, set `ios.teamId` to a team in the paid [Apple Developer Program](https://developer.apple.com/programs/). Otherwise the build stops and names the option it can't sign.
 
+- **`permissions.health` adds the HealthKit capability.** If your team can't sign it, the build stops and names the option too.
 - **The iOS Simulator needs no team.** It has no NFC reader, though.
 - **Or leave the feature out** of the [configuration](/guide/native-apps/app-identity#per-environment-values) you build for that iPhone.
 - **`shareTarget` adds a [Share Extension](/guide/glossary#share-extension)** to the iOS app. It hands each share to the app through an [App Group](/guide/glossary#app-group), the capability that needs the paid team.

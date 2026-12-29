@@ -501,6 +501,7 @@ export type Permission =
   | 'calendar'
   | 'calendarWriteOnly'
   | 'reminders'
+  | 'health'
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
@@ -1013,6 +1014,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendar',
   'calendarWriteOnly',
   'reminders',
+  'health',
   'notifications',
   'localNetwork',
   'biometrics',

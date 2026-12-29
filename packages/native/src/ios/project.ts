@@ -78,7 +78,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the reminders module only in one with
- * `permissions.reminders`, the motion module only in one with `motion`
+ * `permissions.reminders`, the health module only in one with
+ * `permissions.health`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
@@ -364,6 +365,12 @@ export const iosGenerator: PlatformGenerator = {
     // reminders without it. LynxViewController registers the module by name.
     if (!app.permissions.reminders) {
       removeTemplateFiles(dir, [IOS_REMINDERS_SOURCE]);
+    }
+    // HealthKit goes with its usage descriptions and entitlement, which only
+    // `permissions.health` writes: App Review asks about HealthKit code an app
+    // gives no reason for. LynxViewController registers the module by name.
+    if (!app.permissions.health) {
+      removeTemplateFiles(dir, [IOS_HEALTH_SOURCE]);
     }
     // Core Location goes with its usage description, which only
     // `permissions.location` writes: App Store Connect flags an app whose
@@ -754,6 +761,9 @@ export const IOS_CONTACTS_SOURCE = 'App/ContactsModule.swift';
 
 /** The module behind `LynxReminders`, which only `permissions.reminders` keeps. */
 export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
+
+/** The module behind `LynxHealth`, which only `permissions.health` keeps. */
+export const IOS_HEALTH_SOURCE = 'App/HealthModule.swift';
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';
@@ -1350,6 +1360,14 @@ export const IOS_ENTITLEMENTS: readonly {
       app.permissions.nfc
         ? { 'com.apple.developer.nfc.readersession.formats': ['TAG'] }
         : {},
+  },
+  {
+    // HealthKit refuses to ask the person, or to read anything, without it,
+    // behind LynxHealth.
+    option: 'permissions.health',
+    capability: 'HealthKit',
+    entitlements: (app): Entitlements =>
+      app.permissions.health ? { 'com.apple.developer.healthkit': true } : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind

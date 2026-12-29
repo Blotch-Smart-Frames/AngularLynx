@@ -34,6 +34,7 @@ import { installBarcodeScannerModule } from './barcode-scanner.js';
 import { installBluetoothModule } from './bluetooth.js';
 import { installCalendarModule } from './calendar.js';
 import { installContactsModule } from './contacts.js';
+import { installHealthModule } from './health.js';
 import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
@@ -170,6 +171,10 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxReminders' lists and reminders, which setReminderLists(),
   // setReminders() and setRemindersPermission() fill (see reminders.ts).
   installRemindersModule(threadGlobals);
+  // LynxHealth's readings, sleep, Activity rings and workouts, which
+  // setHealthReadings(), setSleepStages(), setActivityRings() and
+  // setWorkouts() fill (see health.ts).
+  installHealthModule(threadGlobals);
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);

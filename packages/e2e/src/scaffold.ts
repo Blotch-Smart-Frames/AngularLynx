@@ -193,6 +193,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addReminders(appDir);
+  addHealth(appDir);
   addNotifications(appDir);
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
@@ -1984,6 +1985,35 @@ const addReminders = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     reminders: 'Shows what is due in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read the person's Health data (`permissions.health`), so the iOS
+ * build keeps the shell's module that reads it and has the HealthKit
+ * entitlement, which health.yaml's "Health" line (fixtures/contacts.ts)
+ * checks. Android has none. compile-features.ts builds the shells without it,
+ * as most apps get them.
+ */
+const addHealth = (appDir: string) => {
+  step('Layer 2: ask to read Health data, so the iOS build keeps the module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addHealth() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    health: 'Shows your steps in the end-to-end tests',
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

@@ -250,6 +250,7 @@
     "codesign",
     "Formatable",
     "geolocation",
+    "healthkit",
     "ITMS",
     "NFCNDEF",
     "NTAG",

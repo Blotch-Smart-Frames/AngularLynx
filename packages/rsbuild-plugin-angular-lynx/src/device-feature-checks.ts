@@ -309,6 +309,12 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'register() rejects with unavailable',
   },
   {
+    service: 'LynxHealth',
+    needs: [permission('health', 'Shows your steps and your sleep')],
+    platforms: ['ios'],
+    effect: 'permission() is unsupported and its reads reject with unavailable',
+  },
+  {
     service: 'LynxReminders',
     needs: [permission('reminders', 'Shows what is due today')],
     platforms: ['ios'],

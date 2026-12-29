@@ -7,7 +7,9 @@ import {
   LYNX_ELEMENTS,
   LynxCalendar,
   LynxContacts,
+  LynxHealth,
   LynxReminders,
+  HealthError,
   RemindersError,
 } from '@blotch/angular-lynx';
 
@@ -50,6 +52,11 @@ import {
  * the harness sets angular.json's `permissions.reminders`. It shows the
  * permission and how many of each it read, or the RemindersError's code where
  * a call failed.
+ *
+ * "Health", which native/health.yaml checks on iOS, shows what
+ * LynxHealth.permission() resolves with, or the HealthError, which the app can
+ * ask because the harness sets angular.json's `permissions.health`. It doesn't
+ * ask the person.
  */
 @Component({
   selector: 'app-contacts',
@@ -79,6 +86,9 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readReminders()"
       >Reminders: {{ reminders() }}</text
     >
+    <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
+      >Health: {{ health() }}</text
+    >
   `,
 })
 export class ContactsRoute {
@@ -87,7 +97,9 @@ export class ContactsRoute {
   readonly #calendar = inject(LynxCalendar);
   readonly calendarEvents = signal('tap');
   readonly #reminders = inject(LynxReminders);
+  readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
+  readonly health = signal('tap');
 
   pick(select: ContactSelection): void {
     this.contacts.set('…');
@@ -167,6 +179,26 @@ export class ContactsRoute {
     } catch (error) {
       this.calendarEvents.set(
         `${this.#calendar.permission()}, ${step}: ${error instanceof CalendarError ? error.code : String(error)}`,
+      );
+    }
+  }
+
+  async askHealth(): Promise<void> {
+    this.health.set('…');
+    try {
+      this.health.set(
+        await this.#health.permission([
+          'steps',
+          'sleep',
+          'activityRings',
+          'workouts',
+        ]),
+      );
+    } catch (error) {
+      this.health.set(
+        error instanceof HealthError
+          ? `${error.code}, ${error.message}`
+          : String(error),
       );
     }
   }

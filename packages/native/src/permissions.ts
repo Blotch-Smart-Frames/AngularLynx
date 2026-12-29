@@ -172,6 +172,16 @@ export const PERMISSION_MAP: Record<
     ],
     android: [],
   },
+  // Reading the person's Health data with LynxHealth, which iOS shows the
+  // first reason for. It never writes any, but App Store Connect has refused
+  // apps that only read without the second: HealthKit has one call to ask for
+  // both. iOS never shows that one here, so it gets the same reason. Android
+  // declares nothing. The iOS shell's health module, and the HealthKit
+  // entitlement (IOS_ENTITLEMENTS), are only in apps that ask for this.
+  health: {
+    ios: ['NSHealthShareUsageDescription', 'NSHealthUpdateUsageDescription'],
+    android: [],
+  },
   // Connecting to a device or server on the local network, such as a printer,
   // a TV or a server on the Mac during development: iOS (14 and later) asks
   // first, with this reason. Android needs no permission for it.

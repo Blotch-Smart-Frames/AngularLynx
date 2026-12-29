@@ -79,6 +79,8 @@ None. The phone draws what's in it.
 | Android apps with [`pay`](/api/angular-lynx/accounts/pay#turn-it-on) | Google Pay's own `PayButton`                                                                                                                  |
 | The web preview, Lynx Explorer, and apps without `pay`               | Nothing: an empty `<view>`. There's no payment to start, and [`availability()`](/api/angular-lynx/accounts/pay#availability) is `unsupported` |
 
+On Android, the phone's [Google Play services](/guide/glossary#google-play-services) draw the button. Where they're too old for it (before version 23.21), or can't load it, Google's logo is there alone, without the words of `type`. It starts the same payment.
+
 A CSS rule that names the tag (`pay-button { … }`) doesn't match the empty `<view>`, so size it with a class.
 
 ## Testing

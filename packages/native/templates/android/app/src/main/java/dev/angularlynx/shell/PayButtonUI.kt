@@ -2,10 +2,15 @@ package dev.angularlynx.shell
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.util.Log
+import android.view.ContextThemeWrapper
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
+import com.google.android.gms.wallet.R as WalletR
 import com.google.android.gms.wallet.button.ButtonConstants.ButtonTheme
 import com.google.android.gms.wallet.button.ButtonConstants.ButtonType
 import com.google.android.gms.wallet.button.ButtonOptions
@@ -18,6 +23,9 @@ import com.lynx.tasm.behavior.LynxProp
 import com.lynx.tasm.behavior.ui.LynxUI
 import com.lynx.tasm.event.LynxTouchEvent
 import kotlin.math.roundToInt
+
+// The names Google's library gives its logo.
+// cspell:words gpay paybutton
 
 /**
  * `<pay-button>`: Google Pay's own button (`PayButton`), which Google requires
@@ -100,17 +108,14 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
             .setButtonTheme(theme)
             .setAllowedPaymentMethods(PayModule.read(view.context).cardMethods())
         // Google's own corners, a pill, unless the app gives some.
-        cornerRadius?.let {
-            options.setCornerRadius((it * view.resources.displayMetrics.density).roundToInt())
-        }
+        val density = view.resources.displayMetrics.density
+        val corners = cornerRadius?.let { (it * density).roundToInt() }
+        corners?.let(options::setCornerRadius)
+        val button = googleButton(view.context, options.build())
+            ?: logoButton(view.context, theme, corners)
+        button.setOnClickListener { sendTap() }
         view.removeAllViews()
-        view.addView(
-            PayButton(view.context).apply {
-                initialize(options.build())
-                setOnClickListener { sendTap() }
-            },
-            FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
-        )
+        view.addView(button, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
     }
 
     /**
@@ -152,6 +157,40 @@ internal class PayButtonFrame(context: Context) : FrameLayout(context) {
         (getChildAt(0) as? ViewGroup)?.getChildAt(0)?.isPressed =
             isPressing(event.actionMasked, event.x, event.y, width, height)
         return true
+    }
+}
+
+/**
+ * Google's button, or null where Google draws none.
+ *
+ * Its library draws the logo alone where Google Play services is missing or
+ * too old for the button. A newer one draws the button itself, in a module
+ * some phones don't have, or can't load just then. The library throws there,
+ * or adds nothing, and the person would have no button to pay with.
+ */
+internal fun googleButton(context: Context, options: ButtonOptions): PayButton? = try {
+    PayButton(context).apply { initialize(options) }.takeIf { it.childCount > 0 }
+} catch (error: RuntimeException) {
+    Log.w(PayModule.NAME, "Google Play services can't draw its button, so this is the logo", error)
+    null
+}
+
+/**
+ * The logo alone, from the same layout and colors the library has for an old
+ * Google Play services. It's part of the app, so there's always one to draw.
+ */
+internal fun logoButton(context: Context, theme: Int, corners: Int?): View {
+    val colors = ContextThemeWrapper(
+        context,
+        if (theme == ButtonTheme.LIGHT) {
+            WalletR.style.PayButtonGenericLightTheme
+        } else {
+            WalletR.style.PayButtonGenericDarkTheme
+        },
+    )
+    return View.inflate(colors, WalletR.layout.paybutton_generic, null).apply {
+        contentDescription = context.getString(WalletR.string.gpay_logo_description)
+        corners?.let { (background.mutate() as? GradientDrawable)?.cornerRadius = it.toFloat() }
     }
 }
 

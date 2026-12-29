@@ -48,6 +48,12 @@ internal data class PlayingSession(
     private val isPaused: Boolean get() = state == PlaybackState.STATE_PAUSED
 
     /**
+     * Whether it's [id] that's on here, playing or paused. An app that has
+     * stopped can leave its session with the song still in it.
+     */
+    fun hasOn(id: String?): Boolean = this.id == id && (isPlaying || isPaused)
+
+    /**
      * The runtime's id for what plays, the same for as long as it does. It
      * leaves out the album and the duration, which some apps say only a moment
      * after the title. A media id alone won't do: some apps give everything the

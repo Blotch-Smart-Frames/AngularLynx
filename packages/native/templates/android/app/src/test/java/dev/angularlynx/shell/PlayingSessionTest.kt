@@ -65,6 +65,18 @@ class PlayingSessionTest {
     }
 
     @Test
+    fun hasASongOnOnlyWhileItPlaysOrIsPaused() {
+        val id = session(PlaybackState.STATE_PLAYING).id
+        assertTrue(session(PlaybackState.STATE_PLAYING).hasOn(id))
+        assertTrue(session(PlaybackState.STATE_PAUSED).hasOn(id))
+        for (state in listOf(PlaybackState.STATE_STOPPED, PlaybackState.STATE_NONE, PlaybackState.STATE_ERROR)) {
+            assertFalse(session(state).hasOn(id))
+        }
+        assertFalse(session(PlaybackState.STATE_PLAYING, title = "Next").hasOn(id))
+        assertFalse(session(PlaybackState.STATE_PLAYING).hasOn(null))
+    }
+
+    @Test
     fun countsOneThatLoadsOrSkipsAsPlaying() {
         for (state in listOf(
             PlaybackState.STATE_BUFFERING,

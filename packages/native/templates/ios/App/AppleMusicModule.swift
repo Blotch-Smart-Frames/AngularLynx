@@ -18,7 +18,8 @@ import UIKit
 ///   `lastPlayed`, in milliseconds since 1970, and `playCount`.
 /// - `artwork` takes `{ id, maxDimension, quality }`, and answers
 ///   `{ permission, base64?, width?, height? }`, a JPEG, without one for a
-///   song the phone has none for.
+///   song the phone has none for. `LynxNowPlaying` gets only that of the song
+///   that's on.
 /// - `watch` takes an id and options, and sends the runtime `DataWatches`'
 ///   event after each change until `unwatch` takes the id. The runtime calls
 ///   it only once the person has allowed access.
@@ -34,6 +35,10 @@ import UIKit
 @objc(AngularLynxAppleMusicModule)
 class AppleMusicModule: NSObject, LynxContextModule {
   class var name: String { "AngularLynxAppleMusic" }
+
+  /// Whether `artwork` finds a song that isn't on, as those `recentlyPlayed`
+  /// answers aren't.
+  class var findsSongsNotOn: Bool { true }
 
   static var methodLookup: [String: String] {
     [
@@ -166,12 +171,15 @@ class AppleMusicModule: NSObject, LynxContextModule {
     let side = CGFloat((options["maxDimension"] as? NSNumber)?.doubleValue ?? 600)
     let quality = CGFloat((options["quality"] as? NSNumber)?.doubleValue ?? 0.85)
     withAccess(on: .main, callback) {
+      let player = MPMusicPlayerController.systemMusicPlayer
+      let isOn = player.playbackState != .stopped
       // The song that's playing may not be in the library, where the query
       // looks.
-      let playing = MPMusicPlayerController.systemMusicPlayer.nowPlayingItem
+      let playing = isOn || Self.findsSongsNotOn ? player.nowPlayingItem : nil
       self.queue.async {
         let item =
-          playing.flatMap { Self.id(of: $0) == id ? $0 : nil } ?? Self.song(withID: id)
+          playing.flatMap { Self.id(of: $0) == id ? $0 : nil }
+          ?? (Self.findsSongsNotOn ? Self.song(withID: id) : nil)
         guard let artwork = item?.artwork,
           let image = artwork.image(at: CGSize(width: side, height: side)),
           let jpeg = ScaledJpeg.answer(for: image, side: side, quality: quality)
@@ -236,9 +244,13 @@ class AppleMusicModule: NSObject, LynxContextModule {
 
 /// The same module under the name the runtime's `LynxNowPlaying` calls, which
 /// Android has too (`NowPlayingModule.kt`). iOS tells an app about the Music
-/// app's player and no other app's, so what it reads is the same.
+/// app's player and no other app's, so what it reads is the same, but for the
+/// artwork of a song that isn't on.
 /// `DataWatches` sends its event under this name.
 @objc(AngularLynxNowPlayingModule)
 final class NowPlayingModule: AppleMusicModule {
   override class var name: String { "AngularLynxNowPlaying" }
+
+  // Android knows only what's on, and an app gets the same on both.
+  override class var findsSongsNotOn: Bool { false }
 }

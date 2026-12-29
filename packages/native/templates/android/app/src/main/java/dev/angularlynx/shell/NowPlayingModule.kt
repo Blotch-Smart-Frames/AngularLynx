@@ -178,7 +178,7 @@ class NowPlayingModule(context: LynxContext, param: Any?) : LynxContextModule(co
         val quality = options.getDouble("quality")
         handler.post {
             val playing = try {
-                controllers().firstOrNull { read(it)?.id == id }
+                controllers().firstOrNull { read(it)?.hasOn(id) == true }
             } catch (_: SecurityException) {
                 return@post callback.invoke(noAccess())
             }

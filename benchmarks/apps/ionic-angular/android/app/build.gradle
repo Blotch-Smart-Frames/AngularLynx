@@ -24,7 +24,7 @@ android {
             minifyEnabled true
             // The benchmark's builds are installed with adb, never published.
             signingConfig signingConfigs.debug
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
         }
     }
 }

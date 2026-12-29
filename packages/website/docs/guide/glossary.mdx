@@ -192,7 +192,7 @@ The tool an Android release build shrinks its Java and Kotlin with: it removes t
 
 ### App extension
 
-A small program inside an iOS app that iOS runs by itself, apart from the app. It has its own bundle ID, and can't run your Angular code. A [Share Extension](#share-extension) is one, and so is what draws the app's [Home Screen widgets](/api/angular-lynx/device/widgets).
+A small program inside an iOS app that iOS runs by itself, apart from the app. It has its own bundle ID, and can't run your Angular code. A [Share Extension](#share-extension) is one, and so is what draws the app's [Home Screen widgets](/api/angular-lynx/device/widgets) and [live activities](/api/angular-lynx/device/live-activities).
 
 ### Share Extension
 
@@ -207,6 +207,10 @@ A folder an iOS app shares with its [extensions](#app-extension), such as a Shar
 ### Permission reason
 
 The sentence iOS shows when your app first asks to use something private, such as the camera or the location. You give one for each permission in angular.json's `permissions`. Android shows its own message instead. See [Permissions](/guide/native-apps/permissions).
+
+### Dynamic Island
+
+The black pill at the top of the screen on iPhone 14 Pro and most later iPhones. It grows to show what's going on, such as a call, a timer or an app's [live activity](/api/angular-lynx/device/live-activities).
 
 ### Dynamic Type
 

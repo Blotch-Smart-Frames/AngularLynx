@@ -46,6 +46,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Now playing](/api/angular-lynx/media/now-playing#turn-it-on) (`LynxNowPlaying`)                                                              | `permissions.nowPlaying`                                                                       | No               | iOS, Android     |
 | [Health](/api/angular-lynx/media/health#turn-it-on) (`LynxHealth`)                                                                            | `permissions.health`, with its `data` for Android                                              | No               | iOS, Android     |
 | [Home Screen widgets](/api/angular-lynx/device/widgets#turn-it-on) (`LynxWidgets`)                                                            | `"widgets": [{ "id": "…", "name": "…", "sizes": [...] }]`                                      | Yes              | iOS, Android     |
+| [Live activities](/api/angular-lynx/device/live-activities#turn-it-on) (`LynxLiveActivities`)                                                 | `"liveActivities": [{ "kind": "…" }]`, and `permissions.notifications` on Android              | No               | iOS, Android     |
 | [Apple Home](/api/angular-lynx/media/apple-home#turn-it-on) (`LynxAppleHome`)                                                                 | `permissions.appleHome`                                                                        | No               | iOS              |
 | [File picker](/api/angular-lynx/media/file-picker#turn-it-on) (`LynxFilePicker`)                                                              | `"filePicker": true`                                                                           | No               | iOS, Android     |
 | [A folder in the Files app](/api/angular-lynx/media/file-picker#turn-it-on), for `LynxFilePicker` to save to                                  | `"fileSharing": true`                                                                          | No               | iOS              |
@@ -106,9 +107,9 @@ These options let other apps, websites and Siri reach your app, or add your own 
 
 The build leaves the feature's native code out of both apps. Your code still compiles and runs, but the API can't reach the phone:
 
-- **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()`, `LynxPurchases.purchase()` and `LynxWidgets.show()`.
+- **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()`, `LynxPurchases.purchase()`, `LynxWidgets.show()` and `LynxLiveActivities.start()`.
 - **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
-- **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking. `LynxWatchApp`'s `status()` reads `unavailable`.
+- **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking. `LynxWatchApp`'s `status()` reads `unavailable`, and so does the state `LynxLiveActivities.status()` resolves with.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, `LynxPay.availability()` is `unsupported`, `LynxWalletPasses.canAdd()` is false, and `LynxMotion.availability()` lists no sensors.
 - **`<map-view>`, `<pay-button>` and `<add-to-wallet-button>` are empty views,** and the map sends no events.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
@@ -167,6 +168,7 @@ A free [Personal Team](/guide/glossary#personal-team) can't sign them. To run th
 - **Or leave the feature out** of the [configuration](/guide/native-apps/app-identity#per-environment-values) you build for that iPhone.
 - **`shareTarget` adds a [Share Extension](/guide/glossary#share-extension)** to the iOS app. It hands each share to the app through an [App Group](/guide/glossary#app-group), the capability that needs the paid team.
 - **`widgets` adds one or two [app extensions](/guide/glossary#app-extension),** which read what the widgets show from the same App Group. See [the iOS app's bundle IDs](/api/angular-lynx/device/widgets#the-ios-apps-bundle-ids).
+- **`liveActivities` needs no paid team.** Its [app extension](/guide/glossary#app-extension) needs no App Group.
 - **Android has no entitlements.** These features need no paid account there, except `games`, which you set up in the Play Console, `pay`, whose real cards work only in [an app Google has approved](/api/angular-lynx/accounts/pay#set-up-google-pay) and Play distributes, and [`LynxWeather`](/api/angular-lynx/device/weather#on-android), whose weather is Apple's on both.
 
 ## Lynx Explorer and the web preview

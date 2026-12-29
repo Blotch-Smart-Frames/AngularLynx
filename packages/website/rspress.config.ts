@@ -459,6 +459,10 @@ export default defineConfig({
             },
             { text: 'LynxWidgets', link: '/api/angular-lynx/device/widgets' },
             {
+              text: 'LynxLiveActivities',
+              link: '/api/angular-lynx/device/live-activities',
+            },
+            {
               text: 'LynxWatchApp',
               link: '/api/angular-lynx/device/watch-app',
             },

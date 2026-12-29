@@ -51,12 +51,12 @@ Without it, that code is left out of the app, and every call rejects with `unava
 
 Each extension has a bundle ID of its own, which your Apple team registers beside the app's:
 
-| Bundle ID                             | When the app has it                                            |
-| ------------------------------------- | -------------------------------------------------------------- |
-| `<appId>`                             | Always                                                         |
-| `<appId>.ProtectedWidgetKitExtension` | It has a widget without `showWhenLocked`                       |
-| `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`                          |
-| `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target) |
+| Bundle ID                             | When the app has it                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `<appId>`                             | Always                                                                                                 |
+| `<appId>.ProtectedWidgetKitExtension` | It has a widget without `showWhenLocked`                                                               |
+| `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`, or [`liveActivities`](/api/angular-lynx/device/live-activities) |
+| `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target)                                         |
 
 So an app with widgets needs two or three, and one more with `shareTarget`. Xcode registers them and makes a [provisioning profile](/guide/glossary#provisioning-profile) for each as it signs the app.
 
@@ -302,6 +302,7 @@ In a spec, the testing library's [`shownWidget()`](/api/testing-library/fakes/de
 
 ## Related
 
+- [Live activities](/api/angular-lynx/device/live-activities): something that's going on, until it's over
 - [Background refresh](/api/angular-lynx/device/background-refresh): update a widget while the app is closed
 - [Shortcuts](/api/angular-lynx/sharing/shortcuts): the app's actions in Siri and the app icon's menu
 - [Turn on device features](/guide/native-apps/device-features): every opt-in build option

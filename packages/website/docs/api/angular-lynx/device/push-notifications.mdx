@@ -140,6 +140,8 @@ Your server sends each push to the token `register()` gave. Put a `route` in its
 
 - **FCM's data holds strings only.** APNs' payload can hold any JSON.
 - **`channel_id` is one of your [`notifications.channels`](/api/angular-lynx/device/notifications#androids-channels-and-icon).** Without it, the push goes to the first. It shows with the notifications' icon.
+- **Leave out `click_action`** from `android.notification`. With it, a tap opens the activity it names, and the `route` isn't used.
+- **The app shows its own pushes on Android,** rather than Google Play services, so that a tap reaches it as a tap on something of its own. FCM's `proxy` setting has no effect.
 - **A push with no notification part shows nothing:** no `alert` in `aps` on iOS (`"content-available": 1` instead), and no `notification` object on Android, only `data`. While the app runs, `messages` still emits it. A push with a `notification` or an `alert` shows, with or without a title.
 
 ## Coming from `SwPush`

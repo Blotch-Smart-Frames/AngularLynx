@@ -493,25 +493,27 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         FilePickerModule.deleteUnusedSaves(this, lostDocumentRequest?.saving)
         // /angular-lynx:file-picker
 
-        // A shortcut that started the app waits for the runtime to take it.
+        // A tap that started the app waits for the runtime to take it.
         // Android hands a recreated activity the intent it started with
         // again, and so does reopening the app from Recents, neither of
-        // which is the person running the shortcut again.
+        // which is the person tapping again.
         if (savedInstanceState == null &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         ) {
-            ShortcutsModule.run(intent)
-            // angular-lynx:notifications
-            // A notification the person tapped, which started the app, waits
-            // for the runtime's LynxNotifications to take it.
-            NotificationsModule.tapped(intent)
-            // /angular-lynx:notifications
-            // angular-lynx:push-notifications
-            // A push the person tapped, which Firebase showed while the app
-            // wasn't running, and which started it: it waits with the
-            // notifications' taps (PushModule).
-            PushModule.tapped(intent)
-            // /angular-lynx:push-notifications
+            // On something of the app's own, which starts it by a name of
+            // its own (PrivateStart).
+            if (PrivateStart.sent(intent)) {
+                ShortcutsModule.run(intent)
+                // angular-lynx:notifications
+                // For the runtime's LynxNotifications.
+                NotificationsModule.tapped(intent)
+                // /angular-lynx:notifications
+                // angular-lynx:push-notifications
+                // A push that Firebase showed while the app wasn't running:
+                // it waits with the notifications' taps (PushModule).
+                PushModule.tapped(intent)
+                // /angular-lynx:push-notifications
+            }
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
             // waits for the runtime's LynxShareTarget to take it.
@@ -1009,27 +1011,26 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // here rather than starting another.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // A shortcut run while the app is open (ShortcutActivity): the
+        // A tap on something of the app's own while the app is open or in the
+        // background, which comes by a name of its own (PrivateStart): the
         // runtime takes it when it hears the event.
-        if (ShortcutsModule.run(intent)) {
-            lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
+        if (PrivateStart.sent(intent)) {
+            if (ShortcutsModule.run(intent)) {
+                lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
+            }
+            // angular-lynx:notifications
+            if (NotificationsModule.tapped(intent)) {
+                lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            }
+            // /angular-lynx:notifications
+            // angular-lynx:push-notifications
+            // A push that Firebase showed.
+            if (PushModule.tapped(intent)) {
+                lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
+            }
+            // /angular-lynx:push-notifications
             return
         }
-        // angular-lynx:notifications
-        // A notification tapped while the app is open or in the background:
-        // the runtime takes it when it hears the event.
-        if (NotificationsModule.tapped(intent)) {
-            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
-            return
-        }
-        // /angular-lynx:notifications
-        // angular-lynx:push-notifications
-        // A push Firebase showed, tapped while the app is in the background.
-        if (PushModule.tapped(intent)) {
-            lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
-            return
-        }
-        // /angular-lynx:push-notifications
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
         if (ShareTargetModule.receive(this, intent)) return

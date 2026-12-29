@@ -115,7 +115,7 @@ Your app:
 Copy it from the generated apps:
 
 - **iOS:** `ShortcutsModule.swift`. The generated App Intents hand their shortcut to its `ShortcutCenter`.
-- **Android:** `ShortcutsModule.kt`, which `MainActivity` hands a shortcut's intent to.
+- **Android:** `ShortcutsModule.kt`, which `MainActivity` hands a shortcut's intent to, `ShortcutActivity.kt`, which the shortcuts point at, and `PrivateStart.kt`, with their entries in `AndroidManifest.xml`. A shortcut starts the app by a name that only your app can use, and `MainActivity` takes shortcuts only from there.
 
 Without the module, no shortcut ever reaches the page.
 

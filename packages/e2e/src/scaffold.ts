@@ -1147,6 +1147,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'opened.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1257,6 +1258,10 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'opened',
+    loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
   },
 ];
 `,

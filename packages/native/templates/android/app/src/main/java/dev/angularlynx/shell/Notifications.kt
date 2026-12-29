@@ -223,13 +223,14 @@ internal object Notifications {
     }
 
     /**
-     * What tapping notification [id] opens: MainActivity, with what the
-     * runtime's `taps` emits. The id is in the data, as for
-     * [alarmIntent], so each notification keeps its own route.
+     * What tapping [notification] opens: MainActivity, by the name only the
+     * app can use ([PrivateStart]), with what the runtime's `taps` emits. The
+     * id is in the data, as for [alarmIntent], so each notification keeps its
+     * own route.
      */
     private fun tapIntent(context: Context, notification: JSONObject): PendingIntent {
         val id = notification.getString("id")
-        val intent = Intent(context, MainActivity::class.java)
+        val intent = PrivateStart.intent(context)
             .setAction(TAP_ACTION)
             .setData(Uri.parse("angularlynx-notification://tap/${Uri.encode(id)}"))
             // Started from outside any of the app's activities.

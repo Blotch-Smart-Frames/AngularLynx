@@ -79,10 +79,11 @@ internal class Notes(private val file: File) {
  *
  * So this notes when the app first saw a permission. For one it asked for,
  * that's as the person allowed it. One they allowed in Health Connect's
- * settings it sees later, and then takes less to be there than there is,
- * which is the safe way to be wrong. It's wrong the other way only for someone
- * who takes back every permission there and allows one again before the app
- * looks, which Android doesn't tell it.
+ * settings, or while the app was still built without this, it sees later, and
+ * then takes less to be there than there is, which is the safe way to be
+ * wrong. It's wrong the other way only for someone who takes back every
+ * permission there and allows one again before the app looks, which Android
+ * doesn't tell it.
  *
  * [HealthModule] and [StepHistory] both note it, since the first permission
  * counts, whichever of them asked. Auto Backup leaves the file out, as a new

@@ -147,6 +147,7 @@ async lastYear() {
 - **Handle it in an app that reads more than the last 30 days,** which a calendar month can be. Your own phone may have allowed the app long ago, and read it all. Someone who installs it today can't. Use [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) to test it.
 - **For older data, set `"history": true`.** `requestPermission()` then asks for that too, as does a read that needs it. The person can refuse it, and an older Health Connect doesn't have it, so handle the error all the same.
 - **A range can start up to 10 minutes too early,** so that "the last 30 days" also works in the read that asks for the permission. Those minutes can then be missing from what it reads. A night or a workout that was under way at `readableFrom` is left out.
+- **`readableFrom` can be later than it has to be.** Android doesn't say when the person first allowed the app, so the app notes when it first sees that they did. That's later for someone who allowed it in Health Connect's settings, or who allowed `stepsBetween()` in a version of your app from before AngularLynx kept that note.
 - **The 30 days start over** when the person takes back all the app's permissions, or installs it again.
 
 iOS has no such limit, and never sets `readableFrom`.

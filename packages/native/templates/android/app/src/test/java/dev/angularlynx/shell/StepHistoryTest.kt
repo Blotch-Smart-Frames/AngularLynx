@@ -1,6 +1,7 @@
 package dev.angularlynx.shell
 
 import com.lynx.react.bridge.JavaOnlyMap
+import java.io.File
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -10,7 +11,10 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 /**
  * How [StepHistory] shares Health Connect's permission screen between
@@ -27,6 +31,18 @@ class StepHistoryTest {
     private val host = FakeHost(health)
     private val results = mutableListOf<JavaOnlyMap>()
     private lateinit var history: StepHistory
+
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    /** Since when the app has had a permission, which LynxHealth's reads go by. */
+    private lateinit var since: AllowedSince
+    private var now = 0L
+
+    @Before
+    fun makeSince() {
+        since = AllowedSince(File(folder.root, "allowed")) { now }
+    }
 
     @After
     fun close() = history.close()
@@ -210,6 +226,34 @@ class StepHistoryTest {
         assertEquals(42.0, results.last().getDouble("steps"), 0.0)
     }
 
+    @Test
+    fun theFirstPermissionIsNotedAsThePersonAllowsIt() = test {
+        now = 1_000
+        read()
+        advanceUntilIdle()
+        now = 2_000
+        host.answer(granted = true)
+        advanceUntilIdle()
+
+        // LynxHealth first looks days later.
+        now = 900_000_000
+        assertEquals(2_000L, since.note(health.granted))
+    }
+
+    @Test
+    fun refusingTheStepsKeepsSinceWhenTheAppHasHadAnother() = test {
+        health.granted += "android.permission.health.READ_SLEEP"
+        now = 1_000
+        read()
+        advanceUntilIdle()
+        now = 2_000
+        host.answer(granted = false)
+        advanceUntilIdle()
+
+        assertEquals(listOf(DENIED), errors())
+        assertEquals(1_000L, since.note(health.granted))
+    }
+
     private var readHost: PermissionHost? = host
 
     /**
@@ -219,7 +263,7 @@ class StepHistoryTest {
      */
     private fun test(host: PermissionHost? = this.host, body: suspend TestScope.() -> Unit) = runTest {
         readHost = host
-        history = StepHistory(health, Executor { it.run() }, StandardTestDispatcher(testScheduler))
+        history = StepHistory(health, since, Executor { it.run() }, StandardTestDispatcher(testScheduler))
         body()
     }
 
@@ -279,12 +323,15 @@ class StepHistoryTest {
             return true
         }
 
-        /** The person answers the open request, as Health Connect reports it. */
+        /**
+         * The person answers the open request. Android 14 and later report only
+         * what was asked for, and not what else the app has.
+         */
         fun answer(granted: Boolean) {
             val done = checkNotNull(open) { "No request is open" }
             open = null
             if (granted) health.granted += StepHistory.READ_STEPS
-            done(health.granted.toSet())
+            done(if (granted) setOf(StepHistory.READ_STEPS) else emptySet())
         }
     }
 

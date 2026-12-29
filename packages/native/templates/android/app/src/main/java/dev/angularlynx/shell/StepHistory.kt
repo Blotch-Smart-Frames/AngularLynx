@@ -55,6 +55,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
  */
 class StepHistory internal constructor(
     private val health: Health,
+    private val since: AllowedSince,
     // MainActivity's launcher runs on the UI thread.
     private val main: Executor,
     // Health Connect's calls are suspending binder calls, kept off Lynx's
@@ -63,6 +64,7 @@ class StepHistory internal constructor(
 ) {
     constructor(context: Context) : this(
         HealthConnect(context.applicationContext),
+        AllowedSince(context.applicationContext),
         ContextCompat.getMainExecutor(context),
         Dispatchers.Default,
     )
@@ -147,7 +149,7 @@ class StepHistory internal constructor(
             // the background, where reading needs a permission of its own
             // (READ_HEALTH_DATA_IN_BACKGROUND) that the shell doesn't ask
             // for. Only the first is a refusal (issue #1712).
-            return if (READ_STEPS in health.granted()) {
+            return if (READ_STEPS in granted()) {
                 failure(FAILED, NOT_IN_FRONT)
             } else {
                 failure(PERMISSION_DENIED, REFUSED)
@@ -156,22 +158,36 @@ class StepHistory internal constructor(
         return JavaOnlyMap().apply { putDouble("steps", steps.toDouble()) }
     }
 
+    /** The permissions the app has, noting since when it has had one. */
+    private suspend fun granted(): Set<String> = health.granted().also(since::note)
+
     /**
      * The permissions the app has, after asking for [READ_STEPS] if it
      * doesn't have it yet.
      */
     private suspend fun allowed(host: PermissionHost?, made: Made): Asked {
-        val granted = health.granted()
+        val granted = granted()
         if (READ_STEPS in granted) return Asked.Answered(granted)
         val open = synchronized(asking) {
             made.open
                 ?: prompt?.takeIf { it.isActive || opened > made.opened }
-                ?: scope.async { ask(host) }.also {
+                ?: scope.async { ask(host).also(::noteAllowed) }.also {
                     prompt = it
                     opened++
                 }
         }
         return open.await()
+    }
+
+    /**
+     * Notes that the person allowed the steps, as they do: the app may next
+     * look for its permissions days later, and `LynxHealth` goes by when it
+     * had the first. Nothing to note when they refused, and that says nothing
+     * of the permissions the app had already, since Android 14 and later
+     * answer only about the one that was asked for.
+     */
+    private fun noteAllowed(asked: Asked) {
+        if (asked is Asked.Answered && READ_STEPS in asked.granted) since.note(asked.granted)
     }
 
     /**
@@ -219,12 +235,10 @@ class StepHistory internal constructor(
 
     private class HealthConnect(private val context: Context) : Health {
         private val client by lazy { HealthConnectClient.getOrCreate(context) }
-        private val since = AllowedSince(context)
 
         override fun unavailable(): String? = healthConnectUnavailable(context)
 
-        override suspend fun granted(): Set<String> =
-            client.permissionController.getGrantedPermissions().also(since::note)
+        override suspend fun granted(): Set<String> = client.permissionController.getGrantedPermissions()
 
         override suspend fun steps(start: Long, end: Long): Long =
             client.aggregate(

@@ -51,6 +51,7 @@ import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
 import { installPurchasesModule } from './purchases.js';
+import { installGamesModule } from './games.js';
 import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
@@ -174,6 +175,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxGames' player, achievements and leaderboards, which setGamePlayer()
+  // and setGames() set, and reportedScores() and its like read (see games.ts).
+  installGamesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);

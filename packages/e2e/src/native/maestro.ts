@@ -1490,10 +1490,11 @@ export const DEFAULT_FLOW_SECONDS = 30;
 /**
  * The time iOS shard 1 spends on its own after the flows: e2e.yml's "the iOS
  * shell with code left out" step, which builds two more shells (a median of
- * 80s on the PR runs of 2026-11-29). The split counts it as shard 1's head
- * start, so that shard takes fewer flows.
+ * 80s on the PR runs of 2026-11-29), and its "the iOS app with games" step,
+ * which opens one of them once (40s, an estimate). The split counts it as
+ * shard 1's head start, so that shard takes fewer flows.
  */
-export const IOS_FIRST_SHARD_SECONDS = 80;
+export const IOS_FIRST_SHARD_SECONDS = 120;
 
 /**
  * Splits `flows` between `count` shards so they take about as long: each

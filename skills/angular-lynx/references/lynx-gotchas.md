@@ -376,6 +376,41 @@ async subscribe() {
 - **The phone can't be trusted by your server:** send `purchase.token` (iOS: the transaction's signed JWS; Android: Play's purchase token) and verify it there, with Apple's App Store Server Library or the Google Play Developer API.
 - **On the iOS Simulator**, StoreKit sells nothing unless Xcode runs the app with a StoreKit configuration file: set `"inAppPurchases": { "storeKitConfig": "src/Products.storekit" }`, run `ng build --platform ios`, and run the generated `App.xcodeproj` from Xcode. Launched any other way, `products()` finds none.
 
+### Report achievements and scores with `LynxGames`
+
+Game Center on iOS, Play Games Services on Android. Make the achievements and leaderboards in App Store Connect and Play Console, and give each a name in the `build` target's `games` option, with its ID in both; the code uses only the names. Without `games` the status is `unavailable` and every call rejects with a `GamesError` of code `unavailable`, as in Lynx Explorer, the web preview and an Android phone without Google Play services.
+
+```typescript
+readonly #games = inject(LynxGames);
+readonly #saved = inject(SavedGames); // the app's own totals, kept by player ID
+
+constructor() {
+  // Runs as someone signs in, and again as their totals change.
+  effect(() => {
+    const id = this.#games.player()?.id;
+    if (id) void this.#report(this.#saved.totals(id));
+  });
+}
+
+async #report({ coins, best }: { coins: number; best: number }) {
+  try {
+    await this.#games.setAchievementSteps('collector', coins); // in all, not since the last report
+    await this.#games.submitScore('high-score', best);
+  } catch (error) {
+    if (!(error instanceof GamesError)) throw error; // reported again next time
+  }
+}
+```
+
+- **The platform signs the person in as the app starts,** and may show its own screen to someone without an account; no option stops it. `status()` is `starting` for seconds, then `signed-in`, `signed-out` or `unavailable`. Never make the game wait for it. `signIn()` is for a button in the app's settings; on iOS it may show nothing and resolve `undefined`, so point the person to Game Center in Settings. No platform lets an app sign a person out.
+- **Keep the totals in the app and report them again.** A report made while signed out goes nowhere, and one made offline can be lost (iOS rejects with `network`). Repeating is safe: steps only go up and only the best score counts.
+- **Keep them by `player().id`.** People share phones and change accounts; one saved total reported for whoever is signed in gives one person's progress to another. `id` is missing for a player Game Center gives only a temporary one.
+- **Scores and steps are whole numbers from 0,** or the call throws a `RangeError`; add an offset to scores that can be negative. A `"score": "time"` leaderboard takes milliseconds, rounded down to a hundredth of a second. In App Store Connect choose "Best Score", and "To the Hundredth of a Second" for times.
+- **`unlockAchievement(name)`** earns one at once, with all its steps if it has any. **`bestScore(name)`** reads the player's own `{ value, rank? }`. **`showAchievements()`** and **`showLeaderboard(name?)`** open the phone's own screens, and resolve as they open, not as they close.
+- **Other codes:** `signed-out`, `unknown-id` (a name `games` doesn't have, or an ID the store doesn't know), `network`, `failed`.
+- **`player().id` isn't a login,** and a server can't trust it. Use `LynxAppleSignIn` and `LynxGoogleSignIn` for accounts.
+- **Google doesn't allow Play Games Services in an app directed primarily at children,** and in one for children and adults everything must work without signing in.
+
 ### Ask before tracking with `LynxTracking`
 
 An app with an ad or install-attribution SDK must ask before it tracks: since iOS 14.5 the advertising ID reads as zeros until the person allows it in App Tracking Transparency's prompt (and App Review rejects tracking without it, guideline 5.1.2), and Google Play gives an app targeting Android 13+ the advertising ID only when it declares `AD_ID`. Add `"permissions": { "tracking": "Shows you ads that match your interests" }` to the `build` target's options, which writes `NSUserTrackingUsageDescription` and declares `AD_ID`; without it the native module is left out of both apps and the status is `unsupported`, as in Lynx Explorer and the web preview. Inject it in a field (`readonly #tracking = inject(LynxTracking);`) and call `await this.#tracking.requestPermission()` where the person sees why, not at launch: iOS shows the prompt once per install and only to an active app (a request made before then waits for it), then answers at once. It resolves with a `TrackingStatus` (`authorized`, `denied`, `restricted`, `notDetermined` or `unsupported`) and never rejects; `status()` holds the same as a signal, `notDetermined` until the first read, and re-reads it each time the app returns to the foreground, since the person can change it in Settings. Android has no prompt: the status is `denied` once the person opted out of personalized ads or deleted the ID, `authorized` otherwise, and `unsupported` without Google Play services. A native SDK reads the ID itself; start it with personalized ads only on `authorized`. An attribution or ad client in the app's own JavaScript gets the ID from `await this.#tracking.advertisingId()`: the IDFA on iOS (uppercase) or Play's advertising ID on Android (lowercase), and `null` unless the status is `authorized` (the phone gives zeros until then), without Play services, in Lynx Explorer and the web preview, and on the iOS Simulator, which gives zeros even once tracking is allowed. It doesn't ask, and never rejects. If the app connects to domains that track (an ad network's), also list them in `"trackingDomains": ["ads.example.com"]` (host names alone; needs `permissions.tracking`): the iOS privacy manifest then declares `NSPrivacyTracking` with them, and from iOS 17 every request to a listed domain fails until the person allows tracking, so list only domains that track.

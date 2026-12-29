@@ -81,6 +81,11 @@ import {
  * (`// angular-lynx:location-always`), Android's area receiver, its location
  * service and iOS's location background mode.
  *
+ * The E2E app leaves `games` out, unlike every other option: Game Center and
+ * Play Games Services sign the person in as an app with it starts, and their
+ * screen may cover the page a flow is on. `canvas-2d` has it instead, and
+ * games.ts opens the app it builds, by itself.
+ *
  * The E2E app also sets `permissions.stepHistory`, which reads
  * `LynxMotion.stepsBetween()`'s history from Health Connect on Android
  * (#1363). `no-canvas` leaves `motion` out, and so the step counter with it;
@@ -114,6 +119,8 @@ export const VARIANTS: readonly {
    * `permissions.stepHistory`.
    */
   readonly stepCounter: boolean;
+  /** Whether it sets `games` (see {@link GAMES}). */
+  readonly games: boolean;
   /** Whether it keeps `permissions.health`. */
   readonly health: boolean;
   readonly plugin?: boolean;
@@ -133,6 +140,7 @@ export const VARIANTS: readonly {
     wifiJoin: false,
     location: false,
     stepCounter: false,
+    games: false,
     health: true,
     plugin: true,
   },
@@ -151,9 +159,64 @@ export const VARIANTS: readonly {
     wifiJoin: true,
     location: true,
     stepCounter: true,
+    games: true,
     health: false,
   },
 ];
+
+/**
+ * angular.json's `games` for the variant that sets it. The IDs are made up,
+ * which neither store has to know for the app to start and say who's playing.
+ * fixtures/games.ts names `first-win`.
+ */
+const GAMES = {
+  android: { projectId: '123456789012' },
+  achievements: {
+    'first-win': { ios: 'first_win', android: 'CgkI-first-win' },
+    collector: { ios: 'collector', android: 'CgkI-collector', steps: 50 },
+  },
+  leaderboards: {
+    'best-lap': {
+      ios: 'best_lap',
+      android: 'CgkI-best-lap',
+      score: 'time',
+    },
+  },
+};
+
+/**
+ * What `games` adds: the module and, in files every app has, the lines and
+ * entries that go with it: on iOS what signs the person in and the
+ * entitlement, and on Android what registers the module, Google's library
+ * and the project ID it reads.
+ */
+const GAMES_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [
+    { path: 'App/GamesModule.swift' },
+    { path: 'App/SplashScreen.swift', text: 'GameSession' },
+    { path: 'App/Info.plist', text: 'AngularLynxGames' },
+    {
+      path: 'Config/App.entitlements',
+      text: 'com.apple.developer.game-center',
+    },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/GamesModule.kt' },
+    { path: 'app/src/main/res/raw/angular_lynx_games.json' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'GamesModule',
+    },
+    { path: 'app/build.gradle.kts', text: 'play-services-games' },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'com.google.android.gms.games.APP_ID',
+    },
+  ],
+};
 
 /** The example whose plugin the first variant builds with. */
 const PLUGIN_EXAMPLE_DIR = path.join(REPO_ROOT, 'examples/native-plugin');
@@ -614,19 +677,31 @@ const BACKGROUND_AUDIO_PROBES: Record<
  * (#853). Each variant builds from a copy of the app's dist/ whose features
  * file says what the variant uses, so the builder generates the project as it
  * would for an app that uses only that. The bundle still draws on a canvas,
- * which is why nothing runs it.
+ * which is why no flow runs it: games.ts opens the one with `games`, at a page
+ * without one.
  */
 export const compileFeatureVariants = async ({
   platform,
   appDir,
   nativeDir,
   artifactsDir,
+  only,
+  keepDir,
 }: {
   platform: Platform;
   appDir: string;
   nativeDir: string;
   artifactsDir: string;
+  /** Compile this variant alone. */
+  only?: string;
+  /** A folder to put the app with `games` in, for games.ts to open. */
+  keepDir?: string;
 }) => {
+  const variants = VARIANTS.filter(({ name }) => !only || name === only);
+  check(
+    variants.length > 0,
+    `There's no variant ${only}, only ${VARIANTS.map(({ name }) => name).join(' and ')}.`,
+  );
   mkdirSync(artifactsDir, { recursive: true });
   const logFile = path.join(artifactsDir, `${platform}-features.log`);
   writeFileSync(logFile, '');
@@ -658,9 +733,10 @@ export const compileFeatureVariants = async ({
       wifiJoin,
       location,
       stepCounter,
+      games,
       health,
       plugin,
-    } of VARIANTS) {
+    } of variants) {
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
       const bundleDir = path.join(variantDir, 'dist');
@@ -727,6 +803,7 @@ export const compileFeatureVariants = async ({
             pushNotifications: false,
             inAppPurchases: false,
             googleSignIn: false,
+            games: games && GAMES,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
                 ([permission]) =>
@@ -840,6 +917,17 @@ export const compileFeatureVariants = async ({
           ) {
             failures.push(
               `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without backgroundRefresh.`,
+            );
+          }
+        }
+        for (const { path: file, text } of GAMES_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          const has =
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text));
+          if (has !== games) {
+            failures.push(
+              `${name}: the generated project ${games ? 'has no' : 'still has'} ${text ? `${text} in ` : ''}${file}, though the variant builds ${games ? 'with' : 'without'} games.`,
             );
           }
         }
@@ -1108,6 +1196,14 @@ export const compileFeatureVariants = async ({
         );
         for (const artifact of artifacts) {
           log(`  ✓ ${name}: ${path.basename(artifact)}`);
+          if (games && keepDir && /(-simulator\.app|\.apk)$/.test(artifact)) {
+            mkdirSync(keepDir, { recursive: true });
+            // As it is, links and all, or the app's signature no longer fits.
+            cpSync(artifact, path.join(keepDir, path.basename(artifact)), {
+              recursive: true,
+              verbatimSymlinks: true,
+            });
+          }
         }
       } catch (error) {
         // The builder's error names its log, which is under `root`: keep
@@ -1130,7 +1226,7 @@ export const compileFeatureVariants = async ({
     `The ${platform} projects with code left out failed to build:\n  - ${failures.join('\n  - ')}\nThe build logs are in ${artifactsDir}.`,
   );
   console.log(
-    `✓ The ${platform} projects build with ${VARIANTS.map(({ name }) => name).join(' and ')}`,
+    `✓ The ${platform} projects build with ${variants.map(({ name }) => name).join(' and ')}`,
   );
 };
 
@@ -1139,7 +1235,8 @@ export const compileFeatureVariants = async ({
  *     --app <app> --native <unpacked @blotch/angular-lynx-native>
  *
  * `--app` is a built app's folder, with its bundle in dist/ (node_modules
- * isn't needed), as CI's build-app job exports it.
+ * isn't needed), as CI's build-app job exports it. `--only <variant>` compiles
+ * one of them, and `--keep <folder>` keeps the app with `games` for games.ts.
  */
 if (import.meta.main) {
   const { values } = parseArgs({
@@ -1148,6 +1245,8 @@ if (import.meta.main) {
       app: { type: 'string' },
       native: { type: 'string' },
       'artifacts-dir': { type: 'string' },
+      only: { type: 'string' },
+      keep: { type: 'string' },
     },
   });
   try {
@@ -1168,6 +1267,8 @@ if (import.meta.main) {
         values['artifacts-dir'] ??
           path.join(import.meta.dirname, '../../artifacts'),
       ),
+      only: values.only,
+      keepDir: values.keep && path.resolve(values.keep),
     });
   } catch (error) {
     console.error(

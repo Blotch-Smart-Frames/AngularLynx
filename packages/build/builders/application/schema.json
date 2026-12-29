@@ -706,6 +706,78 @@
         }
       ]
     },
+    "games": {
+      "description": "Turns on the phone's game service with LynxGames, for signing in, achievements and leaderboards: Game Center on iOS, and Play Games Services on Android. An object of the app's achievements and leaderboards, with android.projectId for Android builds. true signs in with Game Center on iOS alone. Leave it out, or set false, to leave the games module, iOS's entitlement and Google's games library out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What Google knows the game by. Required to build for Android; iOS builds don't read it.",
+              "properties": {
+                "projectId": {
+                  "type": "string",
+                  "description": "The number Play Console shows as the project ID on the game's Play Games Services configuration page, in quotes, since a number this long could lose its last digits."
+                }
+              }
+            },
+            "achievements": {
+              "type": "object",
+              "description": "The game's achievements, by the names its code uses in unlockAchievement() and setAchievementSteps().",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ios": {
+                    "type": "string",
+                    "description": "The achievement ID chosen in App Store Connect. Required to build for iOS."
+                  },
+                  "android": {
+                    "type": "string",
+                    "description": "The ID Play Console gave the achievement. Required to build for Android."
+                  },
+                  "steps": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 10000,
+                    "description": "How many steps earn it, for one earned bit by bit, which has to be the number Play Console has for it. Leave it out for an achievement that's earned at once."
+                  }
+                }
+              }
+            },
+            "leaderboards": {
+              "type": "object",
+              "description": "The game's leaderboards, by the names its code uses in submitScore(), bestScore() and showLeaderboard().",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "ios": {
+                    "type": "string",
+                    "description": "The leaderboard ID chosen in App Store Connect. Required to build for iOS."
+                  },
+                  "android": {
+                    "type": "string",
+                    "description": "The ID Play Console gave the leaderboard. Required to build for Android."
+                  },
+                  "score": {
+                    "type": "string",
+                    "enum": ["number", "time"],
+                    "description": "What the scores are: a whole number, the default, or a time in milliseconds."
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "shareTarget": {
       "description": "Puts the app in other apps' share sheets for the MIME types listed, so LynxShareTarget receives what the person shares to it: an ACTION_SEND intent filter on Android, and a Share Extension on iOS that hands the share to the app through an App Group (group.<appId>), which a free Personal Team can't sign. Leave it out, or set false, to leave the native module, the extension and the entitlement out of both apps.",
       "oneOf": [

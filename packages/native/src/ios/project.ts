@@ -20,8 +20,10 @@ import { ANGLE_IOS_FRAMEWORKS } from './frameworks.ts';
 import { readPngSize } from '../png.ts';
 import {
   APP_NAME_PLACEHOLDER,
+  iosGames,
   NativeConfigError,
   type Orientation,
+  type PlatformGames,
   type ResolvedApp,
   reversedGoogleClientId,
   shortcutIdentifier,
@@ -70,7 +72,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
- * configuration file the scheme's Run applies), the
+ * configuration file the scheme's Run applies), the games module only in one
+ * with `games`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -291,6 +294,14 @@ export const iosGenerator: PlatformGenerator = {
     // code, and LynxViewController registers the module by name.
     if (!app.inAppPurchases) {
       removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
+    }
+    // Game Center goes with its entitlement (see IOS_ENTITLEMENTS), which
+    // only `games` adds: the module, and SplashScreen's lines that sign the
+    // person in once the app is on screen (`// angular-lynx:games`).
+    // LynxViewController registers the module by name.
+    if (!app.games) {
+      removeTemplateFiles(dir, [IOS_GAMES_SOURCE]);
+      removeMarkedLines(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'games');
     }
     // Refreshes in the background are only for an app that turns them on
     // (`backgroundRefresh`), with the background mode and the identifier they
@@ -698,6 +709,12 @@ export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const IOS_PURCHASES_SOURCE = 'App/PurchasesModule.swift';
 
+/** The module behind `LynxGames`, which only `games` keeps. */
+export const IOS_GAMES_SOURCE = 'App/GamesModule.swift';
+
+/** Whose lines between `// angular-lynx:games` markers start Game Center. */
+export const IOS_SPLASH_SCREEN_SOURCE = 'App/SplashScreen.swift';
+
 /** The shared scheme `xcodebuild` builds and Xcode runs. */
 export const IOS_SCHEME = 'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
 
@@ -723,6 +740,54 @@ export const withStoreKitConfig = (scheme: string, file: string): string => {
       end,
     ].join('\n'),
   );
+};
+
+/**
+ * Info.plist's `AngularLynxGames` dictionary.
+ */
+const gamesPlist = ({
+  achievements,
+  leaderboards,
+}: PlatformGames): readonly string[] => {
+  const dict = (key: string, entries: readonly string[]) => [
+    `\t<key>${key}</key>`,
+    '\t<dict>',
+    ...entries.map((line) => `\t\t${line}`),
+    '\t</dict>',
+  ];
+  const entry = (name: string, values: readonly string[]) => [
+    `<key>${escapeXml(name)}</key>`,
+    '<dict>',
+    ...values.map((line) => `\t${line}`),
+    '</dict>',
+  ];
+  return [
+    '<dict>',
+    ...dict(
+      'achievements',
+      Object.entries(achievements).flatMap(([name, { id, steps }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          ...(steps === undefined
+            ? []
+            : ['<key>steps</key>', `<integer>${steps}</integer>`]),
+        ]),
+      ),
+    ),
+    ...dict(
+      'leaderboards',
+      Object.entries(leaderboards).flatMap(([name, { id, score }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          '<key>score</key>',
+          `<string>${score}</string>`,
+        ]),
+      ),
+    ),
+    '</dict>',
+  ];
 };
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
@@ -1433,6 +1498,13 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // GameKit signs nobody in without it, behind LynxGames.
+    option: 'games',
+    capability: 'Game Center',
+    entitlements: (app): Entitlements =>
+      app.games ? { 'com.apple.developer.game-center': true } : {},
+  },
+  {
     // The container the Share Extension leaves each share in for the app
     // (ShareTargetModule). The extension has the same group in its own
     // entitlements (shareExtensionEntitlementsPlist).
@@ -1824,6 +1896,13 @@ export const infoPlistEntries = (
       '<key>GIDServerClientID</key>',
       `<string>${escapeXml(googleSignIn.webClientId)}</string>`,
     );
+  }
+
+  // The app's names for its achievements and leaderboards, with the IDs they
+  // have in App Store Connect, which GamesModule reads.
+  const games = iosGames(app);
+  if (games) {
+    lines.push('<key>AngularLynxGames</key>', ...gamesPlist(games));
   }
 
   // The Share Extension opens the app with a scheme of its own, which

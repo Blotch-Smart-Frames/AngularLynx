@@ -1,0 +1,133 @@
+# Game service fakes
+
+Sign a player in, read what the app reported, or make a report fail in a unit test. `import { setGames, setGamePlayer, reportedScores, setGamesError } from '@blotch/angular-lynx-testing-library';`
+
+Fakes the native module of [`LynxGames`](/api/angular-lynx/accounts/games).
+
+- **Each test starts** with nobody signed in, nothing reported, and no achievements or leaderboards. Until [`setGames()`](#setgames) adds one, a report rejects with `unknown-id`.
+- **The player and the answers reach the app through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for them with `findByText()` or `waitForUpdate()`.
+
+```typescript
+setGames({ leaderboards: { 'high-score': {} } });
+await render(Game);
+setGamePlayer({ id: 'ada', name: 'Ada' });
+expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+
+fireEvent.tap(screen.getByText('Finish'));
+await waitForUpdate();
+
+expect(reportedScores()).toEqual([
+  { name: 'high-score', score: 1200, playerId: 'ada' },
+]);
+```
+
+## `setGames()`
+
+```typescript
+function setGames(games: {
+  achievements?: Record<string, { steps?: number }>;
+  leaderboards?: Record<string, { score?: 'number' | 'time' }>;
+}): void;
+```
+
+Gives the fake the app's achievements and leaderboards. It takes angular.json's `games` too, and reads only the names, `steps` and `score` from it.
+
+## `setGamePlayer()`
+
+```typescript
+function setGamePlayer(player: GamePlayer | undefined): void;
+```
+
+Signs a player in, or out with `undefined`, as they do in the phone's settings, and tells the app. A second player takes the first one's place, so a spec can check that a shared phone keeps their totals apart:
+
+```typescript
+setGamePlayer({ id: 'ada', name: 'Ada' });
+expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+
+setGamePlayer({ id: 'grace', name: 'Grace' });
+expect(await screen.findByText('Hi, Grace')).toBeInTheDocument();
+```
+
+Leave `id` out for a player Game Center gives only a temporary one.
+
+## `setGamesStatus()`
+
+```typescript
+function setGamesStatus(
+  status: 'starting' | 'signed-out' | 'unavailable',
+): void;
+```
+
+Sets a [`status`](/api/angular-lynx/accounts/games#status) nobody is signed in with, and tells the app. `unavailable` is an Android phone without Google Play services.
+
+## `setGameSignInAnswer()`
+
+```typescript
+function setGameSignInAnswer(player: GamePlayer | undefined): void;
+```
+
+Sets who signs in when the app calls `signIn()`. Until a spec sets one, the person says no, and `signIn()` resolves with `undefined`.
+
+## `setGamesError()`
+
+```typescript
+function setGamesError(
+  code:
+    | 'unavailable'
+    | 'signed-out'
+    | 'unknown-id'
+    | 'network'
+    | 'failed'
+    | undefined,
+  message?: string,
+): void;
+```
+
+Makes every report, `bestScore()` and `show…()` call reject with `code` from now on, or go through again with `undefined`. `signIn()` rejects for `failed` alone, as on a phone.
+
+## `setBestScore()`
+
+```typescript
+function setBestScore(leaderboard: string, score: GameScore | undefined): void;
+```
+
+Sets the best score the player signed in has on a leaderboard, for `bestScore()` to read. A better one the app submits replaces it: a higher one or, for a leaderboard of times, a shorter one. It throws while nobody is signed in.
+
+## `reportedAchievements()`
+
+```typescript
+function reportedAchievements(): {
+  name: string;
+  steps?: number;
+  playerId?: string;
+}[];
+```
+
+Lists what the app reported and the fake took, oldest first. `steps` is there for an achievement with `steps`: all of them when the app unlocked it. A report of 0 steps isn't listed, since the phone sends nothing.
+
+## `reportedScores()`
+
+```typescript
+function reportedScores(): {
+  name: string;
+  score: number;
+  playerId?: string;
+}[];
+```
+
+Lists the scores the app sent and the fake took, oldest first. A time is rounded down to a hundredth of a second, as on a phone.
+
+## `openedGameScreens()`
+
+```typescript
+function openedGameScreens(): (
+  { screen: 'achievements' } | { screen: 'leaderboards'; name?: string }
+)[];
+```
+
+Lists the phone's own screens the app opened, oldest first.
+
+## Related
+
+- [`LynxGames`](/api/angular-lynx/accounts/games): the service these fake
+- [Device fakes](/api/testing-library/fakes/): how the fakes work, and the others

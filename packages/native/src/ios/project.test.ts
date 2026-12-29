@@ -39,6 +39,8 @@ import {
   IOS_WATCH_APP_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
   IOS_PURCHASES_SOURCE,
+  IOS_GAMES_SOURCE,
+  IOS_SPLASH_SCREEN_SOURCE,
   IOS_SCHEME,
   withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
@@ -214,6 +216,13 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds Game Center's entitlement with games", () => {
+    expect(iosEntitlements(app({ games: true }))).toEqual({
+      'com.apple.developer.game-center': true,
+    });
+    expect(iosEntitlements(app({ games: false }))).toEqual({});
+  });
+
   it("adds HomeKit's entitlement with permissions.appleHome", () => {
     expect(
       iosEntitlements(app({ permissions: { appleHome: 'Shows your rooms' } })),
@@ -279,6 +288,7 @@ describe('entitlements', () => {
       ['webCredentialDomains', 'Associated Domains'],
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
+      ['games', 'Game Center'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
@@ -424,6 +434,54 @@ describe('infoPlistEntries', () => {
         '</array>',
       ].join('\n'),
     );
+  });
+
+  it("lists games' App Store Connect IDs by the app's names for them", () => {
+    expect(
+      infoPlistEntries(
+        app({
+          games: {
+            achievements: {
+              'rock & roll': { ios: 'rock_roll', android: 'CgkI-1' },
+              collector: { ios: 'collector', steps: 50 },
+            },
+            leaderboards: { 'best-lap': { ios: 'best_lap', score: 'time' } },
+          },
+        }),
+      ),
+    ).toContain(
+      [
+        '<key>AngularLynxGames</key>',
+        '<dict>',
+        '\t<key>achievements</key>',
+        '\t<dict>',
+        '\t\t<key>rock &amp; roll</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>rock_roll</string>',
+        '\t\t</dict>',
+        '\t\t<key>collector</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>collector</string>',
+        '\t\t\t<key>steps</key>',
+        '\t\t\t<integer>50</integer>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '\t<key>leaderboards</key>',
+        '\t<dict>',
+        '\t\t<key>best-lap</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>best_lap</string>',
+        '\t\t\t<key>score</key>',
+        '\t\t\t<string>time</string>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '</dict>',
+      ].join('\n'),
+    );
+    expect(infoPlistEntries(app({}))).not.toContain('AngularLynxGames');
   });
 
   it("names the splash image in the launch screen when there's one", () => {
@@ -1096,6 +1154,39 @@ describe('iosGenerator', () => {
     expect(readFileSync(path.join(dir, IOS_SCHEME), 'utf8')).not.toContain(
       'StoreKitConfigurationFileReference',
     );
+  });
+
+  it('keeps the games module, and signs in as the app shows, only in an app with games', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_GAMES_SOURCE)),
+        splash: readFileSync(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'utf8'),
+      };
+    };
+    const on = generate({ games: true });
+    expect(on.module).toBe(true);
+    expect(on.splash).toContain('GameSession.shared.start()');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.splash).not.toContain('GameSession');
+    // The splash screen itself still goes.
+    expect(off.splash).toContain('overlay.removeFromSuperview()');
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_GAMES_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxGamesModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGamesModule")');
   });
 
   it("copies inAppPurchases' StoreKit configuration into Config/, and runs the scheme with it", () => {

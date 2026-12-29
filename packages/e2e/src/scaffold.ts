@@ -1150,6 +1150,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'games.ts',
     'watch.ts',
     'opened.ts',
   ]) {
@@ -1266,6 +1267,10 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'games',
+    loadComponent: () => import('./games').then((m) => m.GamesRoute),
   },
   {
     path: 'watch',
@@ -1705,7 +1710,8 @@ const addBackgroundAudio = (appDir: string) => {
  * shells' background refresh, gives provideBackgroundRefresh() what
  * fixtures/refresh.ts does in one, and has the app's own link open the refresh
  * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
- * and src/native/background-refresh.ts has Android run them.
+ * and src/native/background-refresh.ts has Android run them. The same link's
+ * scheme opens the games page in the app src/native/games.ts checks.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addBackgroundRefresh = (appDir: string) => {

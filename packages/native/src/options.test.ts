@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  androidGames,
   type HealthOptions,
+  iosGames,
   type NativeAppOptions,
   NativeConfigError,
   type NativePluginOptions,
@@ -36,6 +38,7 @@ describe('resolveAppOptions', () => {
       calendar: false,
       notifications: undefined,
       signInWithApple: false,
+      games: undefined,
       shareTarget: undefined,
       wifi: { join: false, readCurrentNetwork: false },
       motion: false,
@@ -700,6 +703,220 @@ describe('resolveAppOptions', () => {
         { storeKitConfig: 3 },
         /inAppPurchases\.storeKitConfig 3 is not a StoreKit configuration file/,
       );
+    });
+  });
+
+  describe('games', () => {
+    const resolve = (games: unknown) =>
+      resolveAppOptions({ games } as NativeAppOptions, defaults);
+    const rejects = (games: unknown, message: string | RegExp) =>
+      expect(() => resolve(games)).toThrow(message);
+    const both = {
+      android: { projectId: '123456789012' },
+      achievements: {
+        'first-win': { ios: 'first_win', android: 'CgkI-1' },
+        collector: { ios: 'collector', android: 'CgkI-2', steps: 50 },
+      },
+      leaderboards: {
+        'high-score': { ios: 'high_score', android: 'CgkI-3' },
+        'best-lap': { ios: 'best_lap', android: 'CgkI-4', score: 'time' },
+      },
+    };
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).games).toBeUndefined();
+      expect(resolve(undefined).games).toBeUndefined();
+      expect(resolve(false).games).toBeUndefined();
+      expect(iosGames(resolve(false))).toBeUndefined();
+      expect(androidGames(resolve(false))).toBeUndefined();
+    });
+
+    it('signs in on iOS alone for true, and says what Android needs', () => {
+      const app = resolve(true);
+      expect(iosGames(app)).toEqual({ achievements: {}, leaderboards: {} });
+      expect(() => androidGames(app)).toThrow(
+        /games needs android\.projectId to build for Android: the number Play Console shows .*"games": \{ "android": \{ "projectId": "123456789012" \}/,
+      );
+    });
+
+    it("gives each platform its own store's IDs", () => {
+      const app = resolve(both);
+      expect(iosGames(app)).toEqual({
+        achievements: {
+          'first-win': { id: 'first_win' },
+          collector: { id: 'collector', steps: 50 },
+        },
+        leaderboards: {
+          'high-score': { id: 'high_score', score: 'number' },
+          'best-lap': { id: 'best_lap', score: 'time' },
+        },
+      });
+      expect(androidGames(app)).toEqual({
+        projectId: '123456789012',
+        achievements: {
+          'first-win': { id: 'CgkI-1' },
+          collector: { id: 'CgkI-2', steps: 50 },
+        },
+        leaderboards: {
+          'high-score': { id: 'CgkI-3', score: 'number' },
+          'best-lap': { id: 'CgkI-4', score: 'time' },
+        },
+      });
+    });
+
+    it("needs nothing of the store it isn't built for", () => {
+      const ios = resolve({
+        achievements: { win: { ios: 'win' } },
+        leaderboards: { score: { ios: 'score' } },
+      });
+      expect(iosGames(ios)?.achievements).toEqual({ win: { id: 'win' } });
+      const android = resolve({
+        android: { projectId: '1' },
+        achievements: { win: { android: 'CgkI' } },
+      });
+      expect(androidGames(android)?.achievements).toEqual({
+        win: { id: 'CgkI' },
+      });
+      expect(() => iosGames(android)).toThrow(
+        'games.achievements.win needs ios to build for iOS: the ID it has in App Store Connect.',
+      );
+      expect(() =>
+        androidGames(
+          resolve({
+            android: { projectId: '1' },
+            leaderboards: { score: { ios: 'score' } },
+          }),
+        ),
+      ).toThrow(
+        'games.leaderboards.score needs android to build for Android: the ID Play Console gave it.',
+      );
+    });
+
+    it('reads what Angular CLI fills in as undefined as left out', () => {
+      expect(
+        resolve({
+          android: undefined,
+          achievements: { win: { ios: 'win', android: undefined } },
+          leaderboards: undefined,
+        }).games,
+      ).toEqual({ achievements: { win: { ios: 'win' } }, leaderboards: {} });
+    });
+
+    it.each([
+      ['{}', {}],
+      // As Angular CLI hands `{}` over.
+      ['{}', { android: undefined, achievements: undefined }],
+      ['[]', []],
+      ['null', null],
+      ['"yes"', 'yes'],
+      ['1', 1],
+    ])('rejects %s, naming what to use', (shown, games) => {
+      rejects(games, `games ${shown} is not valid. Use an object, e.g. {`);
+    });
+
+    it.each(['android', 'achievements', 'leaderboards'])(
+      'rejects an empty %s',
+      (key) => {
+        for (const empty of [{}, null, [], 'x']) {
+          rejects(
+            { ...both, [key]: empty },
+            `games.${key} ${JSON.stringify(empty)} is not valid. `,
+          );
+        }
+      },
+    );
+
+    it.each(['achievements', 'leaderboards'])(
+      'rejects an entry of %s without a store ID or a name',
+      (key) => {
+        rejects({ [key]: { win: {} } }, `games.${key}.win {} is not valid.`);
+        rejects(
+          { [key]: { win: 'win' } },
+          `games.${key}.win "win" is not valid. Use an object of its ID in each store`,
+        );
+        rejects(
+          { [key]: { ' ': { ios: 'win' } } },
+          `games.${key} has an entry without a name.`,
+        );
+      },
+    );
+
+    it('rejects options it does not know', () => {
+      rejects(
+        { projectId: '1' },
+        'Unknown games option "projectId". Supported: android, achievements, leaderboards.',
+      );
+      rejects(
+        { android: { appId: '1' } },
+        'Unknown games.android option "appId". Supported: projectId.',
+      );
+      rejects(
+        { achievements: { win: { ios: 'win', score: 'time' } } },
+        'Unknown games.achievements.win option "score". Supported: ios, android, steps.',
+      );
+      rejects(
+        { leaderboards: { score: { ios: 'score', steps: 5 } } },
+        'Unknown games.leaderboards.score option "steps". Supported: ios, android, score.',
+      );
+    });
+
+    it.each([123456789012, '', '12 34', 'my-game'])(
+      'rejects the project ID %s',
+      (projectId) => {
+        rejects(
+          { android: { projectId } },
+          `games.android.projectId ${JSON.stringify(projectId)} is not valid. Use the number Play Console shows`,
+        );
+      },
+    );
+
+    it.each([1, 0, -5, 2.5, 10_001, '50', null])(
+      'rejects %s steps',
+      (steps) => {
+        rejects(
+          { achievements: { win: { ios: 'win', steps } } },
+          `games.achievements.win.steps ${JSON.stringify(steps)} is not valid. Use a whole number from 2 to 10000`,
+        );
+      },
+    );
+
+    it('rejects a score that is neither a number nor a time', () => {
+      rejects(
+        { leaderboards: { lap: { ios: 'lap', score: 'money' } } },
+        'games.leaderboards.lap.score "money" is not valid. Use "number", or "time"',
+      );
+    });
+
+    it('rejects what is no ID in the stores', () => {
+      rejects(
+        { achievements: { win: { ios: 3 } } },
+        'games.achievements.win.ios 3 is not an ID. Copy it from App Store Connect.',
+      );
+      rejects(
+        { leaderboards: { lap: { android: 'Cgk I' } } },
+        'games.leaderboards.lap.android "Cgk I" is not an ID. Copy it from Play Console.',
+      );
+      rejects(
+        { achievements: { win: { ios: 'a'.repeat(101) } } },
+        "games.achievements.win.ios has 101 characters. App Store Connect's IDs have at most 100.",
+      );
+      expect(
+        resolve({ achievements: { win: { android: 'a'.repeat(101) } } }).games,
+      ).toBeDefined();
+    });
+
+    it('rejects two of a kind with one ID', () => {
+      rejects(
+        { achievements: { win: { ios: 'win' }, again: { ios: 'win' } } },
+        'games.achievements.win and games.achievements.again have the same ios ID, "win". Each needs its own.',
+      );
+      // The stores keep the two kinds, and each other's IDs, apart.
+      expect(
+        resolve({
+          achievements: { win: { ios: 'win', android: 'win' } },
+          leaderboards: { win: { ios: 'win' } },
+        }).games,
+      ).toBeDefined();
     });
   });
 

@@ -147,6 +147,18 @@ export type NativeAppOptions = {
    */
   readonly inAppPurchases?: boolean | InAppPurchasesOptions;
   /**
+   * Turns on the phone's game service with the runtime's `LynxGames`: Game
+   * Center on iOS, and Play Games Services on Android. An object of the app's
+   * achievements and leaderboards, and what Android needs to know the game by
+   * (see {@link GamesOptions}). `true` is enough to sign in on iOS alone.
+   *
+   * Off by default, which leaves the games module out of both apps, the
+   * `com.apple.developer.game-center` entitlement out of the iOS one (a free
+   * Personal Team can't sign it), and Google's games library out of the
+   * Android one, which would sign the person in as the app starts.
+   */
+  readonly games?: boolean | GamesOptions;
+  /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
    * runtime's `LynxShareTarget` receives what the person shares to it: an
@@ -861,6 +873,70 @@ export type ResolvedInAppPurchases = {
   readonly storeKitConfig?: string;
 };
 
+/**
+ * angular.json's `games` as an object. The keys of `achievements` and
+ * `leaderboards` are the app's own names for them, which `LynxGames` takes,
+ * so the app's code has neither store's IDs in it.
+ */
+export type GamesOptions = {
+  readonly android?: {
+    /**
+     * The number Play Console shows as the project ID on the game's Play
+     * Games Services configuration page. Only Android builds need it. A
+     * string, since a number this long could lose its last digits.
+     */
+    readonly projectId?: string;
+  };
+  readonly achievements?: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards?: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** An achievement's IDs, of which a build needs its own platform's. */
+export type GameAchievementOptions = {
+  /** The achievement ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the achievement. */
+  readonly android?: string;
+  /**
+   * How many steps earn it, for one earned bit by bit: from 2 to 10,000, and
+   * the same number as Play Console has for it. Leave it out for one that's
+   * earned at once.
+   */
+  readonly steps?: number;
+};
+
+/** A leaderboard's IDs, of which a build needs its own platform's. */
+export type GameLeaderboardOptions = {
+  /** The leaderboard ID chosen in App Store Connect. */
+  readonly ios?: string;
+  /** The ID Play Console gave the leaderboard. */
+  readonly android?: string;
+  /**
+   * What the scores are: a `number`, by default, or a `time` in
+   * milliseconds, which the shells send as each store wants it.
+   */
+  readonly score?: GameScoreKind;
+};
+
+export type GameScoreKind = 'number' | 'time';
+
+/** {@link GamesOptions}, checked, with every part there. */
+export type ResolvedGames = {
+  readonly projectId?: string;
+  readonly achievements: Readonly<Record<string, GameAchievementOptions>>;
+  readonly leaderboards: Readonly<Record<string, GameLeaderboardOptions>>;
+};
+
+/** The `games` one platform's app has in it: that store's IDs alone. */
+export type PlatformGames = {
+  readonly achievements: Readonly<
+    Record<string, { readonly id: string; readonly steps?: number }>
+  >;
+  readonly leaderboards: Readonly<
+    Record<string, { readonly id: string; readonly score: GameScoreKind }>
+  >;
+};
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -1006,6 +1082,12 @@ export type ResolvedApp = {
    * which leaves the purchases module out of both apps.
    */
   readonly inAppPurchases: ResolvedInAppPurchases | undefined;
+  /**
+   * {@link NativeAppOptions.games}, or undefined when it's off, which leaves
+   * the games module out of both apps. {@link iosGames} and
+   * {@link androidGames} check it has what each needs.
+   */
+  readonly games: ResolvedGames | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -1326,6 +1408,10 @@ export const resolveAppOptions = (
   // an empty object, which turns purchases on.
   const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
 
+  // Read from the options as given, for the same reason: `{}`, or an empty
+  // `achievements`, would read as left out.
+  const games = resolveGames(rawOptions.games);
+
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
   const motion = resolveSwitch(
@@ -1614,6 +1700,7 @@ export const resolveAppOptions = (
     signInWithApple,
     googleSignIn,
     inAppPurchases,
+    games,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -2177,6 +2264,239 @@ const resolveInAppPurchases = (
     );
   }
   return { storeKitConfig };
+};
+
+const GAMES_EXAMPLE =
+  '{ "android": { "projectId": "123456789012" }, "achievements": { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } } }';
+
+/** The most characters App Store Connect takes for an ID. */
+const MAX_APPLE_GAME_ID = 100;
+/** The fewest and most steps Play Console takes for an achievement. */
+const LEAST_GAME_STEPS = 2;
+const MOST_GAME_STEPS = 10_000;
+
+/**
+ * Checks an object of `games` and its keys. One with nothing in it is a
+ * mistake rather than a way to turn something off, and Angular CLI hands an
+ * empty one over with its keys set to undefined, so those are no entries.
+ */
+const gameEntries = (
+  name: string,
+  value: unknown,
+  { keys, use }: { readonly keys?: readonly string[]; readonly use: string },
+): (readonly [string, unknown])[] => {
+  const entries =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? Object.entries(value).filter(([, entry]) => entry !== undefined)
+      : [];
+  if (entries.length === 0) {
+    throw new NativeConfigError(
+      `${name} ${JSON.stringify(value)} is not valid. ${use}`,
+    );
+  }
+  for (const [key] of entries) {
+    if (keys && !keys.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${name} option "${key}". Supported: ${keys.join(', ')}.`,
+      );
+    }
+    if (!key.trim()) {
+      throw new NativeConfigError(
+        `${name} has an entry without a name. Give it the name the app's code uses, such as "first-win".`,
+      );
+    }
+  }
+  return entries;
+};
+
+/**
+ * Checks the store IDs the achievements, or the leaderboards, have.
+ */
+const checkGameIds = (
+  name: string,
+  entries: readonly (readonly [string, Readonly<Record<string, unknown>>])[],
+): void => {
+  for (const store of ['ios', 'android'] as const) {
+    const names = new Map<unknown, string>();
+    for (const [key, entry] of entries) {
+      const id = entry[store];
+      if (id === undefined) continue;
+      const option = `${name}.${key}.${store}`;
+      if (typeof id !== 'string' || !/^\S+$/.test(id)) {
+        throw new NativeConfigError(
+          `${option} ${JSON.stringify(id)} is not an ID. Copy it from ${store === 'ios' ? 'App Store Connect' : 'Play Console'}.`,
+        );
+      }
+      if (store === 'ios' && id.length > MAX_APPLE_GAME_ID) {
+        throw new NativeConfigError(
+          `${option} has ${id.length} characters. App Store Connect's IDs have at most ${MAX_APPLE_GAME_ID}.`,
+        );
+      }
+      const other = names.get(id);
+      if (other !== undefined) {
+        throw new NativeConfigError(
+          `${name}.${other} and ${name}.${key} have the same ${store} ID, ${JSON.stringify(id)}. Each needs its own.`,
+        );
+      }
+      names.set(id, key);
+    }
+  }
+};
+
+const resolveAchievements = (value: unknown): ResolvedGames['achievements'] => {
+  if (value === undefined) return {};
+  const name = 'games.achievements';
+  const achievements = gameEntries(name, value, {
+    use: 'Give each achievement a name of your own and its ID in each store, e.g. { "first-win": { "ios": "first_win", "android": "CgkI…AQ" } }, or leave achievements out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'steps'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "first_win", "android": "CgkI…AQ" }.',
+      }),
+    );
+    const { steps } = entry;
+    if (
+      steps !== undefined &&
+      (!Number.isInteger(steps) ||
+        (steps as number) < LEAST_GAME_STEPS ||
+        (steps as number) > MOST_GAME_STEPS)
+    ) {
+      throw new NativeConfigError(
+        `${name}.${key}.steps ${JSON.stringify(steps)} is not valid. Use a whole number from ${LEAST_GAME_STEPS} to ${MOST_GAME_STEPS}, the same as Play Console has for it, or leave it out for an achievement that's earned at once.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, achievements);
+  return Object.fromEntries(achievements);
+};
+
+const resolveLeaderboards = (value: unknown): ResolvedGames['leaderboards'] => {
+  if (value === undefined) return {};
+  const name = 'games.leaderboards';
+  const leaderboards = gameEntries(name, value, {
+    use: 'Give each leaderboard a name of your own and its ID in each store, e.g. { "high-score": { "ios": "high_score", "android": "CgkI…Aw" } }, or leave leaderboards out.',
+  }).map(([key, given]) => {
+    const entry = Object.fromEntries(
+      gameEntries(`${name}.${key}`, given, {
+        keys: ['ios', 'android', 'score'],
+        use: 'Use an object of its ID in each store, e.g. { "ios": "high_score", "android": "CgkI…Aw" }.',
+      }),
+    );
+    const { score } = entry;
+    if (score !== undefined && score !== 'number' && score !== 'time') {
+      throw new NativeConfigError(
+        `${name}.${key}.score ${JSON.stringify(score)} is not valid. Use "number", or "time" for scores in milliseconds.`,
+      );
+    }
+    return [key, entry] as const;
+  });
+  checkGameIds(name, leaderboards);
+  return Object.fromEntries(leaderboards);
+};
+
+/**
+ * Checks `games`: off for `false` or nothing, on for `true` or an object. An
+ * ID that's there is checked whatever is being built, and one that's missing
+ * only by the platform that needs it ({@link iosGames},
+ * {@link androidGames}), so an app built for one store needs nothing from the
+ * other.
+ */
+const resolveGames = (value: unknown): ResolvedGames | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return { achievements: {}, leaderboards: {} };
+  const { android, achievements, leaderboards } = Object.fromEntries(
+    gameEntries('games', value, {
+      keys: ['android', 'achievements', 'leaderboards'],
+      use: `Use an object, e.g. ${GAMES_EXAMPLE}, true to sign in with Game Center on iOS alone, or false.`,
+    }),
+  );
+  let projectId: unknown;
+  if (android !== undefined) {
+    ({ projectId } = Object.fromEntries(
+      gameEntries('games.android', android, {
+        keys: ['projectId'],
+        use: 'Use { "projectId": "123456789012" }, or leave android out of an app that is built for iOS alone.',
+      }),
+    ));
+    if (typeof projectId !== 'string' || !/^\d+$/.test(projectId)) {
+      throw new NativeConfigError(
+        `games.android.projectId ${JSON.stringify(projectId)} is not valid. Use the number Play Console shows as the project ID on the game's Play Games Services configuration page, in quotes, e.g. "123456789012".`,
+      );
+    }
+  }
+  return {
+    ...(projectId !== undefined && { projectId: projectId as string }),
+    achievements: resolveAchievements(achievements),
+    leaderboards: resolveLeaderboards(leaderboards),
+  };
+};
+
+/**
+ * The achievements and leaderboards with one store's IDs, all of them there.
+ */
+const storeGames = (
+  games: ResolvedGames,
+  store: 'ios' | 'android',
+): PlatformGames => {
+  const id = (option: string, entry: { ios?: string; android?: string }) => {
+    const given = entry[store];
+    if (given === undefined) {
+      throw new NativeConfigError(
+        `${option} needs ${store} to build for ${store === 'ios' ? 'iOS: the ID it has in App Store Connect' : 'Android: the ID Play Console gave it'}.`,
+      );
+    }
+    return given;
+  };
+  return {
+    achievements: Object.fromEntries(
+      Object.entries(games.achievements).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.achievements.${name}`, entry),
+          ...(entry.steps !== undefined && { steps: entry.steps }),
+        },
+      ]),
+    ),
+    leaderboards: Object.fromEntries(
+      Object.entries(games.leaderboards).map(([name, entry]) => [
+        name,
+        {
+          id: id(`games.leaderboards.${name}`, entry),
+          score: entry.score ?? 'number',
+        },
+      ]),
+    ),
+  };
+};
+
+/**
+ * What the iOS app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError naming the achievement or leaderboard that has no
+ * ID in App Store Connect.
+ */
+export const iosGames = (app: ResolvedApp): PlatformGames | undefined =>
+  app.games && storeGames(app.games, 'ios');
+
+/**
+ * What the Android app has of `games`, or undefined when it's off.
+ *
+ * @throws NativeConfigError for a missing project ID, without which Google
+ * can't tell which game is asking, or a missing Play Console ID.
+ */
+export const androidGames = (
+  app: ResolvedApp,
+): (PlatformGames & { readonly projectId: string }) | undefined => {
+  if (!app.games) return undefined;
+  const { projectId } = app.games;
+  if (projectId === undefined) {
+    throw new NativeConfigError(
+      `games needs android.projectId to build for Android: the number Play Console shows as the project ID on the game's Play Games Services configuration page, e.g. "games": ${GAMES_EXAMPLE}.`,
+    );
+  }
+  return { projectId, ...storeGames(app.games, 'android') };
 };
 
 /**

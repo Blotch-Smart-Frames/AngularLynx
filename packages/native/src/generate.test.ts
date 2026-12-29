@@ -462,6 +462,37 @@ describe('prepareProject', () => {
     ]);
   });
 
+  it('brings the games module back once the app sets games, and drops it once it stops', () => {
+    const games = {
+      android: { projectId: '123456789012' },
+      achievements: { win: { ios: 'win', android: 'CgkI' } },
+    };
+    for (const [platform, module] of [
+      ['ios', 'App/GamesModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/GamesModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { games }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it("generates nothing for games without the IDs of the store it's built for", () => {
+    expect(() => prepare('android', { games: true })).toThrow(
+      /games needs android\.projectId to build for Android/,
+    );
+    expect(() =>
+      prepare('ios', { games: { achievements: { win: { android: 'CgkI' } } } }),
+    ).toThrow(/games\.achievements\.win needs ios to build for iOS/);
+    expect(existsSync(path.join(workDir, 'android'))).toBe(false);
+    expect(existsSync(path.join(workDir, 'ios'))).toBe(false);
+    expect(prepare('ios', { games: true }).regenerated).toBe(true);
+  });
+
   it('brings the motion module back once the app sets motion, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/MotionModule.swift'],

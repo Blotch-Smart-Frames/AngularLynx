@@ -437,6 +437,26 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  it('has the games module, with the IDs it reads, only when the app sets games', () => {
+    const games = {
+      android: { projectId: '123456789012' },
+      leaderboards: { score: { ios: 'high_score', android: 'CgkI' } },
+    };
+    expect(render('ios').has('App/GamesModule.swift')).toBe(false);
+    const ios = render('ios', undefined, { games });
+    expect(ios.has('App/GamesModule.swift')).toBe(true);
+    expect(ios.get('Config/App.entitlements')?.toString()).toContain(
+      '<key>com.apple.developer.game-center</key>',
+    );
+    const module = `${ANDROID_SHELL_SOURCES}/GamesModule.kt`;
+    const ids = 'app/src/main/res/raw/angular_lynx_games.json';
+    expect(render('android').has(module)).toBe(false);
+    expect(render('android').has(ids)).toBe(false);
+    const android = render('android', undefined, { games });
+    expect(android.has(module)).toBe(true);
+    expect(android.get(ids)?.toString()).toContain('"id": "CgkI"');
+  });
+
   // As with storeReview: an ejected project without motion has no module to
   // turn on later.
   it('has the motion module only when the app sets motion', () => {

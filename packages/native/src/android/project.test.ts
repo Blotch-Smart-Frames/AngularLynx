@@ -23,6 +23,8 @@ import {
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
   ANDROID_PURCHASES_SOURCE,
+  ANDROID_GAMES_MARKED,
+  ANDROID_GAMES_SOURCE,
   ANDROID_PURCHASES_MARKED,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
@@ -1606,6 +1608,68 @@ describe('androidGenerator', () => {
     expect(readFileSync(activity, 'utf8')).not.toContain('PurchasesModule');
     // The library declares BILLING, which Play reads as selling through it.
     expect(readFileSync(gradle, 'utf8')).not.toContain('billingclient');
+  });
+
+  it("keeps the games module, its registration, its IDs and Google's games library only in an app with games", () => {
+    const shown = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const values = 'app/src/main/res/values/games.xml';
+    const ids = 'app/src/main/res/raw/angular_lynx_games.json';
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    generate({
+      games: {
+        android: { projectId: '123456789012' },
+        achievements: {
+          'first-win': { ios: 'first_win', android: 'CgkI-1' },
+          collector: { android: 'CgkI-2', steps: 50 },
+        },
+        leaderboards: { 'best-lap': { android: 'CgkI-3', score: 'time' } },
+      },
+    });
+    expect(shown(ANDROID_GAMES_SOURCE)).toContain('class GamesModule');
+    expect(shown(activity)).toContain('registerModule(GamesModule.NAME');
+    expect(shown('app/build.gradle.kts')).toContain(
+      'com.google.android.gms:play-services-games-v2:',
+    );
+    // A string resource: Android can read digits in the manifest as a number,
+    // which loses the last ones of an ID this long.
+    expect(shown(manifest)).toMatch(
+      /android:name="com\.google\.android\.gms\.games\.APP_ID"\s+android:value="@string\/game_services_project_id"/,
+    );
+    expect(shown(values)).toContain(
+      '<string name="game_services_project_id" translatable="false">123456789012</string>',
+    );
+    expect(JSON.parse(shown(ids))).toEqual({
+      achievements: {
+        'first-win': { id: 'CgkI-1' },
+        collector: { id: 'CgkI-2', steps: 50 },
+      },
+      leaderboards: { 'best-lap': { id: 'CgkI-3', score: 'time' } },
+    });
+
+    generate({});
+    for (const file of [ANDROID_GAMES_SOURCE, values, ids]) {
+      expect(existsSync(path.join(dir, file)), file).toBe(false);
+    }
+    for (const file of ANDROID_GAMES_MARKED) {
+      expect(shown(file)).not.toContain('angular-lynx:games');
+    }
+    expect(shown(activity)).not.toContain('GamesModule');
+    // The library signs the person in by itself, whatever the app calls.
+    expect(shown('app/build.gradle.kts')).not.toContain('play-services-games');
+    expect(shown(manifest)).not.toContain('gms.games');
   });
 
   it("keeps the store review module, its registration and Play's review library only in an app with storeReview", () => {
@@ -3290,6 +3354,7 @@ describe('androidGenerator.leaveOut', () => {
     watchApp: true,
     storeReview: true,
     inAppPurchases: true,
+    games: { android: { projectId: '123456789012' } },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },

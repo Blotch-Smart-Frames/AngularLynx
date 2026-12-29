@@ -221,6 +221,12 @@
         <!-- angular-lynx:health-connect -->
 
         <!--
+          angular.json's games: the project ID Google's games library knows the
+          game by, which it reads as the app starts (res/values/games.xml).
+        -->
+        <!-- angular-lynx:games -->
+
+        <!--
           angular.json's webCredentialDomains: the sites whose saved
           sign-ins the app shares, as statements granting each one
           get_login_creds (res/values/web_credentials.xml). Android's

@@ -95,8 +95,8 @@ const permission = (key: string, reason: string): Setting => ({
 
 /**
  * A switch: `true`, or an object for one that takes settings
- * (`inAppPurchases`, `shareTarget`, `googleSignIn`). `false` leaves the
- * feature out.
+ * (`inAppPurchases`, `shareTarget`, `googleSignIn`, `games`). `false` leaves
+ * the feature out.
  */
 const toggle = (key: string, add = `"${key}": true`): Setting => ({
   name: key,
@@ -521,6 +521,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     ],
     effect:
       'isAvailable() resolves false and signIn() rejects with unsupported',
+  },
+  {
+    service: 'LynxGames',
+    // `true` is an iOS app's whole setting, and an object with `android` one
+    // for both, so the fix is the one that builds for either.
+    needs: [toggle('games', '"games": { "android": { "projectId": "…" } }')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
   },
   {
     service: 'LynxStoreReview',

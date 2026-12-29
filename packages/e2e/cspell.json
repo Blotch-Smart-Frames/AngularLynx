@@ -6,6 +6,7 @@
     "bootstatus",
     "DCIM",
     "devicetypes",
+    "getprop",
     "htpasswd",
     "launchservices",
     "logcat",

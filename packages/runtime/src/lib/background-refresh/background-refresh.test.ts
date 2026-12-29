@@ -7,6 +7,8 @@ import {
   provideAppInitializer,
   provideZonelessChangeDetection,
   runInInjectionContext,
+  type Signal,
+  signal,
   ɵENABLE_ROOT_COMPONENT_BOOTSTRAP,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -15,6 +17,7 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { LynxAppState } from '../app-state/app-state';
 import { LynxNativeModule } from '../native-module/native-module';
 import {
   LynxBackgroundRefresh,
@@ -52,6 +55,7 @@ const start = (
     readonly emitter?: null;
     readonly refuses?: true;
     readonly initializer?: () => Promise<void>;
+    readonly active?: Signal<boolean>;
   } = {},
 ) => {
   const listeners = new Set<() => void>();
@@ -79,6 +83,9 @@ const start = (
           getJSModule: () => (options.emitter === null ? undefined : emitter),
         },
       },
+      ...(options.active
+        ? [{ provide: LynxAppState, useValue: { active: options.active } }]
+        : []),
       ...(options.initializer
         ? [provideAppInitializer(options.initializer)]
         : []),
@@ -267,8 +274,8 @@ describe('provideBackgroundRefresh', () => {
 });
 
 describe('LynxBackgroundRefresh', () => {
-  const create = () => {
-    const { injector } = start([]);
+  const create = (active?: Signal<boolean>) => {
+    const { injector } = start([], { active });
     return runInInjectionContext(injector, () => inject(LynxBackgroundRefresh));
   };
 
@@ -280,12 +287,19 @@ describe('LynxBackgroundRefresh', () => {
     expect(refresh.status()).toBe('denied');
   });
 
-  it("doesn't read it while the app is in the background", async () => {
+  it('reads it in the background too, where a refresh started the app, and again as the app comes to the front', async () => {
     const module = stubModule();
-    vi.stubGlobal('lynx', { __globalProps: { appState: 'background' } });
-    create();
+    const active = signal(false);
+    const refresh = create(active);
     await settle();
-    expect(module.status).not.toHaveBeenCalled();
+    expect(refresh.status()).toBe('available');
+    expect(module.status).toHaveBeenCalledTimes(1);
+    active.set(true);
+    await settle();
+    expect(module.status).toHaveBeenCalledTimes(2);
+    active.set(false);
+    await settle();
+    expect(module.status).toHaveBeenCalledTimes(2);
   });
 
   it('turns the refreshes on, every hour unless told, and off', async () => {

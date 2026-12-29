@@ -150,8 +150,13 @@ export class LynxBackgroundRefresh {
 
   constructor() {
     const appState = inject(LynxAppState);
+    // Once wherever the app is: a refresh starts it in the background.
+    let isRead = false;
     effect(() => {
-      if (appState.active()) untracked(() => void this.#read('status'));
+      if (appState.active() || !isRead) {
+        isRead = true;
+        untracked(() => void this.#read('status'));
+      }
     });
   }
 

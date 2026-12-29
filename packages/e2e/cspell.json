@@ -1,6 +1,7 @@
 {
   "import": ["../../cspell.json"],
   "words": [
+    "accessibilityservice",
     "addmedia",
     "avdmanager",
     "bootstatus",

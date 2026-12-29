@@ -1147,6 +1147,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'screen-reader.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1257,6 +1258,11 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'screen-reader',
+    loadComponent: () =>
+      import('./screen-reader').then((m) => m.ScreenReaderRoute),
   },
 ];
 `,
@@ -1686,8 +1692,8 @@ const addBackgroundAudio = (appDir: string) => {
 /**
  * Turns on angular.json's `backgroundRefresh`, so the native builds keep the
  * shells' background refresh, gives provideBackgroundRefresh() what
- * fixtures/refresh.ts does in one, and has the app's own link open the refresh
- * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
+ * fixtures/refresh.ts does in one, and gives the app a link of its own, which
+ * opens the refresh page and the screen reader's. native/background-refresh.yaml turns the refreshes on in the iOS app,
  * and src/native/background-refresh.ts has Android run them.
  * compile-features.ts builds the shells without it, as most apps get them.
  */

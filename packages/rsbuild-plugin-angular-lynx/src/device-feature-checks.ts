@@ -104,6 +104,30 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.photos`, with the `android` that Android needs beside a reason. */
+const PHOTOS: Setting = {
+  ...permission('photos', ''),
+  add: '"permissions": { "photos": { "reason": "Shows the album you choose", "android": true } }',
+};
+
+/**
+ * Whether an app that has {@link PHOTOS} says if Android reads them too: one
+ * without it hears about it already. `false` is an answer. Google Play
+ * reviews an app that reads the photos, so one may well leave them out there.
+ */
+const PHOTOS_ANDROID: Setting = {
+  name: 'permissions.photos.android',
+  add: PHOTOS.add,
+  on: (options) => {
+    if (!PHOTOS.on(options)) return true;
+    const { photos } = options['permissions'] as BuildOptions;
+    return isRecord(photos) && photos['android'] !== undefined;
+  },
+};
+
+const PHOTOS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable. Google Play reviews an app that reads the photos, so "android": false leaves them out of the Android app, without this message';
+
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
  */
@@ -341,10 +365,14 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxPhotoAlbums',
-    needs: [permission('photos', 'Shows the album you choose')],
-    platforms: ['ios'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    needs: [PHOTOS],
+    effect: PHOTOS_EFFECT,
+  },
+  {
+    service: 'LynxPhotoAlbums',
+    needs: [PHOTOS_ANDROID],
+    platforms: ['android'],
+    effect: PHOTOS_EFFECT,
   },
   {
     service: 'LynxReminders',

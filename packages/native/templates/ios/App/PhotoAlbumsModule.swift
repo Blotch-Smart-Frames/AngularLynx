@@ -1,5 +1,6 @@
 import Lynx
 import Photos
+import PhotosUI
 import UIKit
 
 // PhotoKit's name for what a computer synced.
@@ -13,6 +14,10 @@ import UIKit
 ///   `undetermined`, without asking.
 /// - `requestPermission` asks if the person hasn't answered, and answers
 ///   `{ permission }`.
+/// - `changeSelection` opens iOS's own screen for choosing which photos the
+///   app may read, for a person who chose some of them (`limited`), and
+///   answers `{ permission }` once they're done. Any other permission it
+///   answers at once.
 /// - `albums` asks if it needs to, and answers `{ permission, albums }`, each
 ///   `{ id, title, kind, count }`.
 /// - `photos` takes `{ limit, skip, album? }`, asks if it needs to, and
@@ -21,7 +26,8 @@ import UIKit
 ///   since 1970.
 /// - `load` takes `{ id, maxDimension, quality }`, and answers
 ///   `{ permission, base64, width, height }`, a JPEG.
-/// The last three answer `{ error, message }` instead when they can't read.
+/// Those three answer `{ error, message }` instead when they can't read, and
+/// `changeSelection` when it can't open the screen.
 /// - `watch` takes an id and options, and sends the runtime `DataWatches`'
 ///   event after each change until `unwatch` takes the id. The runtime calls
 ///   it only once the person has allowed access.
@@ -40,6 +46,7 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
     [
       "permission": NSStringFromSelector(#selector(permission(_:))),
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
+      "changeSelection": NSStringFromSelector(#selector(changeSelection(_:))),
       "albums": NSStringFromSelector(#selector(albums(_:))),
       "photos": NSStringFromSelector(#selector(photos(_:callback:))),
       "load": NSStringFromSelector(#selector(load(_:callback:))),
@@ -54,6 +61,10 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
 
   /// Who hears about changes to the data this module reads.
   private let watches: DataWatches
+
+  /// The `changeSelection` calls waiting for iOS's screen, which a second one
+  /// joins rather than opening another over it. Main thread only.
+  private var choosing: [LynxCallbackBlock] = []
 
   // Swift can't import an optional initializer as optional, so all of Lynx's
   // are required here. Registered without a param, the module ignores it.
@@ -105,6 +116,45 @@ final class PhotoAlbumsModule: NSObject, LynxContextModule {
     PHPhotoLibrary.requestAuthorization(for: .readWrite) {
       callback(["permission": Self.name(of: $0)])
     }
+  }
+
+  @objc func changeSelection(_ callback: @escaping LynxCallbackBlock) {
+    let permission = Self.status()
+    guard permission == "limited" else {
+      callback(["permission": permission])
+      return
+    }
+    DispatchQueue.main.async {
+      self.choosing.append(callback)
+      guard self.choosing.count == 1 else { return }
+      guard let presenter = Self.topViewController() else {
+        self.choosing.removeAll()
+        callback(["error": "failed", "message": "There's no screen to choose the photos over."])
+        return
+      }
+      PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: presenter) { _ in
+        DispatchQueue.main.async {
+          let answering = self.choosing
+          self.choosing.removeAll()
+          // Read again: the person may have changed it in Settings while the
+          // screen was open.
+          answering.forEach { $0(["permission": Self.status()]) }
+        }
+      }
+    }
+  }
+
+  /// The view controller on top, which the screen opens over.
+  private static func topViewController() -> UIViewController? {
+    let window = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap(\.windows)
+      .first(where: \.isKeyWindow)
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
   }
 
   @objc func watch(_ id: Double, options: [String: Any]) {

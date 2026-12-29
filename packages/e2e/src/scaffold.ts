@@ -2042,13 +2042,14 @@ const addAppleMusic = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's photos (`permissions.photos`), so the iOS build
- * keeps the shell's module that reads albums, which photo-albums.yaml's
- * "Albums" line (fixtures/contacts.ts) runs. Android has none.
- * compile-features.ts builds the shells without it, as most apps get them.
+ * Asks to read the person's photos (`permissions.photos`, with the `android`
+ * that Android needs beside the reason), so both builds keep the shells'
+ * module that reads albums, which photo-albums.yaml's "Albums" line
+ * (fixtures/contacts.ts) runs. compile-features.ts builds the shells without
+ * it, as most apps get them.
  */
 const addPhotoAlbums = (appDir: string) => {
-  step('Layer 2: ask to read the photos, so the iOS build keeps the module');
+  step('Layer 2: ask to read the photos, so the native builds keep the module');
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2063,8 +2064,11 @@ const addPhotoAlbums = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addPhotoAlbums() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    photos: 'Lists your albums in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    photos: {
+      reason: 'Lists your albums in the end-to-end tests',
+      android: true,
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

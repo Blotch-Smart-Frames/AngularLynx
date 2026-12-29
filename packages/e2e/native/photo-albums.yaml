@@ -1,24 +1,44 @@
-# Layer 6, iOS's own build only: LynxPhotoAlbums. The harness asks for
-# angular.json's `permissions.photos` (addPhotoAlbums in src/scaffold.ts),
-# which keeps the module that reads albums in the shell, and grants full
-# access before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no
-# prompt. The contacts page's "Albums" line (fixtures/contacts.ts) reads the
-# albums, lists the library's photos and loads the newest. There's always one:
-# the harness adds a photo to the library before it runs the flows
-# (ensureLibraryPhoto in src/native/library-photo.ts), so "no photos" is
-# photos() missing it. "granted" proves the shell registered the module by name
-# (LynxViewController.swift), since without it the line shows "unsupported,
-# albums: unavailable".
+# Layer 6, the app's own builds only: LynxPhotoAlbums. The harness asks for
+# angular.json's `permissions.photos` with its `android` (addPhotoAlbums in
+# src/scaffold.ts), which keeps the module that reads albums in both shells.
+# On iOS it grants full access before the app runs (IOS_GRANTS in
+# src/native/ios.ts), so iOS shows no prompt. Android shows its own, and the
+# flow allows every photo.
+#
+# The contacts page's "Albums" line (fixtures/contacts.ts) reads the albums,
+# lists the library's photos and loads the newest. There's always one: the
+# harness adds a photo to the library before it runs the flows
+# (ensureLibraryPhoto in src/native/library-photo.ts on iOS, and runOnAndroidEmulator
+# in src/native/android.ts), so "no photos" is photos() missing it. "granted"
+# proves the shell registered the module by name (LynxViewController.swift,
+# MainActivity.kt), since without it the line shows "unsupported, albums:
+# unavailable". "other id not-found" is load() with the address of a contact
+# in place of a photo's id, which the module must not open.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
 - tapOn: 'Albums: tap'
+# Android 14 and later offer "Allow all" beside the photos the person picks,
+# and earlier ones "Allow" alone. A text matches only in full.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Allow|Allow all|Albums: (granted|limited|denied|undetermined|unsupported), .+'
+          timeout: 60000
+      - takeScreenshot: photo-albums-prompt
+      - runFlow:
+          when:
+            visible: 'Allow|Allow all'
+          commands:
+            - tapOn: 'Allow|Allow all'
 - extendedWaitUntil:
     visible: 'Albums: (granted|limited|denied|undetermined|unsupported), .+'
     timeout: 20000
     label: Wait for the reads to answer
 - assertVisible:
-    text: 'Albums: granted, library first, loaded [1-9]\d*x[1-9]\d*'
-    label: 'albums(), photos() and load() read the phone (on failure the "Albums:" line in the screenshot says which call failed, and why)'
+    text: 'Albums: granted, library first, loaded [1-9]\d*x[1-9]\d*, other id not-found'
+    label: 'albums(), photos() and load() read the phone, and load() opens nothing but a photo (on failure the "Albums:" line in the screenshot says which call failed, and why)'
 - takeScreenshot: photo-albums

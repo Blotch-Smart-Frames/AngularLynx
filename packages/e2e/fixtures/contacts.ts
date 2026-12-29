@@ -65,11 +65,13 @@ import {
  * `permissions.appleMusic`. It shows the permission and what each found, or
  * the AppleMusicError's code where a call failed.
  *
- * "Albums", which native/photo-albums.yaml checks on iOS, reads the person's
+ * "Albums", which native/photo-albums.yaml checks, reads the person's
  * albums, then the library's photos, and loads the newest at 64 pixels with
  * LynxPhotoAlbums, which the app can because the harness sets angular.json's
- * `permissions.photos`. It shows the permission and the size it loaded, or
- * the PhotoAlbumsError's code where a call failed.
+ * `permissions.photos`. It then loads an id that is another app's address on
+ * Android, which has to be no photo. It shows the permission, the size it
+ * loaded and what the other id gave, or the PhotoAlbumsError's code where a
+ * call failed.
  *
  * "Home", which native/apple-home.yaml checks on iOS, shows
  * LynxAppleHome.permission(), which the app has because the harness sets
@@ -271,8 +273,15 @@ export class ContactsRoute {
       step = 'load';
       const loaded =
         newest && (await this.#albums.load(newest.id, { maxDimension: 64 }));
+      const other = await this.#albums
+        .load('content://com.android.contacts/contacts/1')
+        .then(
+          () => 'loaded',
+          (error: unknown) =>
+            error instanceof PhotoAlbumsError ? error.code : String(error),
+        );
       this.albums.set(
-        `${this.#albums.permission()}, ${library?.kind === 'recents' ? 'library first' : 'no library'}, ${loaded ? `loaded ${loaded.width}x${loaded.height}` : 'no photos'}`,
+        `${this.#albums.permission()}, ${library?.kind === 'recents' ? 'library first' : 'no library'}, ${loaded ? `loaded ${loaded.width}x${loaded.height}` : 'no photos'}, other id ${other}`,
       );
     } catch (error) {
       this.albums.set(

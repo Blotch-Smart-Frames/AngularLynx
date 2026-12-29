@@ -152,9 +152,13 @@ export class PersonalData<
   /**
    * Asks the person, if they haven't been asked, and resolves with the
    * {@link permission} after, `unsupported` where the host has no module.
+   * `method` is another of the module's that asks them something and answers
+   * with the permission.
    */
-  async request(): Promise<Permission | DataPermission> {
-    await this.#ask('requestPermission');
+  async request(
+    method = 'requestPermission',
+  ): Promise<Permission | DataPermission> {
+    await this.#ask(method);
     return this.#permission();
   }
 

@@ -123,6 +123,16 @@ export const runOnAndroidEmulator = async ({
     ]) {
       await adb(['shell', 'pm', 'revoke', appId, permission]);
     }
+    // And the photos', so photo-albums.yaml sees LynxPhotoAlbums ask. Each
+    // Android version has some of them, and `pm revoke` fails for one it
+    // hasn't, so whatever it answers is fine.
+    for (const permission of [
+      'android.permission.READ_MEDIA_IMAGES',
+      'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+      'android.permission.READ_EXTERNAL_STORAGE',
+    ]) {
+      await tryAdb(['shell', 'pm', 'revoke', appId, permission]);
+    }
   }
   await addSampleContact(adb);
   await addSampleCalendar(adb);

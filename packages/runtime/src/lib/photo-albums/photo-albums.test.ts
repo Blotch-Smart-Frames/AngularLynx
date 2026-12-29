@@ -56,7 +56,7 @@ const stubModule = (methods: Record<string, unknown>) => {
 };
 
 /**
- * A host without the module: Android, or an app without the permission.
+ * A host without the module, such as an app without the permission.
  */
 const stubNoModule = () => {
   vi.stubGlobal('NativeModules', undefined);
@@ -171,6 +171,52 @@ describe('LynxPhotoAlbums.requestPermission', () => {
   });
 });
 
+describe('LynxPhotoAlbums.changeSelection', () => {
+  it('has the shell open its screen, and resolves with what the person allowed', async () => {
+    const changeSelection = vi.fn((done: Done) =>
+      done({ permission: 'granted' }),
+    );
+    stubModule({
+      permission: (done: Done) => done({ permission: 'limited' }),
+      changeSelection,
+    });
+    const albums = createAlbums();
+    await settle();
+    expect(albums.permission()).toBe('limited');
+
+    await expect(albums.changeSelection()).resolves.toBe('granted');
+    expect(changeSelection).toHaveBeenCalledOnce();
+    expect(albums.permission()).toBe('granted');
+  });
+
+  it("rejects with the module's error when it can't open one", async () => {
+    stubModule({
+      permission: (done: Done) => done({ permission: 'limited' }),
+      changeSelection: (done: Done) =>
+        done({ error: 'failed', message: 'Another prompt is open.' }),
+    });
+    const albums = createAlbums();
+    await expect(rejection(albums.changeSelection())).resolves.toEqual({
+      code: 'failed',
+      message: 'Another prompt is open.',
+    });
+    expect(albums.permission()).toBe('limited');
+  });
+
+  it('keeps the permission in a shell ejected before it had the call', async () => {
+    const limited = (done: Done) => done({ permission: 'limited' });
+    stubModule({ permission: limited, requestPermission: limited });
+    const albums = createAlbums();
+    await expect(albums.changeSelection()).resolves.toBe('limited');
+    expect(albums.permission()).toBe('limited');
+  });
+
+  it('resolves unsupported where the host has no module', async () => {
+    stubNoModule();
+    await expect(createAlbums().changeSelection()).resolves.toBe('unsupported');
+  });
+});
+
 describe('LynxPhotoAlbums.albums', () => {
   it("resolves with the albums, leaving out any without an id and reading a kind it doesn't know as an album", async () => {
     stubModule({
@@ -214,11 +260,12 @@ describe('LynxPhotoAlbums.albums', () => {
     });
   });
 
-  it('rejects with unavailable where the host has no module', async () => {
+  it('rejects with unavailable where the host has no module, and says how an Android app gets it', async () => {
     stubNoModule();
     const albums = createAlbums();
-    await expect(rejection(albums.albums())).resolves.toMatchObject({
+    await expect(rejection(albums.albums())).resolves.toEqual({
       code: 'unavailable',
+      message: expect.stringContaining('"android": true') as string,
     });
     expect(albums.permission()).toBe('unsupported');
   });

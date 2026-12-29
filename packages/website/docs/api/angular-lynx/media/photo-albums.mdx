@@ -1,16 +1,19 @@
 # LynxPhotoAlbums
 
-Reads the **albums and photos in Apple's Photos app**, with the person's permission. `import { LynxPhotoAlbums } from '@blotch/angular-lynx';`
+Reads the **albums and photos on the person's phone**, with their permission. `import { LynxPhotoAlbums } from '@blotch/angular-lynx';`
 
 Use it to play an album as a slideshow, or to keep a photo frame up to date with the newest photos.
 
-- **To have the person pick one photo, use [`LynxImagePicker`](/api/angular-lynx/media/image-picker)** instead. It needs no permission, and works on Android too.
-- **iOS only.** Google Play allows an app to read the whole library only when photos are its main use, so Android has no module: `permission()` is `unsupported` there, and every read rejects with `unavailable`.
+- **To have the person pick one photo, use [`LynxImagePicker`](/api/angular-lynx/media/image-picker)** instead. It needs no permission.
+- **Android is a second setting.** Google Play reviews an app that asks to read the photos, and allows it only when the system's photo picker isn't enough. [Check that first](#before-you-turn-on-android).
+- **On Android, an album is a folder on the phone.** Google Photos' own albums [aren't there](#what-differs-on-android).
 - **It only reads, and only photos.** Videos are left out, and so is where a photo was taken. [`LynxPhotoLibrary`](/api/angular-lynx/media/photo-library) saves one.
 
 ## Turn it on
 
-Add `permissions.photos` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+Add `permissions.photos` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks.
+
+For iOS alone, give the reason:
 
 ```json title="angular.json"
 "options": {
@@ -18,14 +21,56 @@ Add `permissions.photos` to the `build` target's options in angular.json, with t
 }
 ```
 
-What it adds:
+For Android too, add `"android": true`:
 
-- **iOS:** the module that reads albums, with `NSPhotoLibraryUsageDescription`.
-- **Android:** nothing.
+```json title="angular.json"
+"options": {
+  "permissions": {
+    "photos": { "reason": "Shows the album you choose", "android": true }
+  }
+}
+```
 
-Without it, the code that reads albums is left out of the app, since iOS ends an app that asks for the library without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+| App     | Setting           | What it adds                                                                                                                                       |
+| ------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS     | The reason        | The module that reads albums, with `NSPhotoLibraryUsageDescription`                                                                                |
+| Android | The reason        | Nothing                                                                                                                                            |
+| Android | `"android": true` | The module that reads albums, with `READ_MEDIA_IMAGES`, `READ_MEDIA_VISUAL_USER_SELECTED` and, for Android 12 and earlier, `READ_EXTERNAL_STORAGE` |
+
+Without its setting, an app has none of the code that reads albums. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+Android has a setting of its own so that no app starts to ask for a permission Google Play reviews without its developer choosing to. Android shows its own message as it asks, not your reason.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Before you turn on Android
+
+This is for an app on Google Play. Its [Photo and Video Permissions policy](https://support.google.com/googleplay/android-developer/answer/14115180) decides which apps may declare `READ_MEDIA_IMAGES`, and Google can remove an app that doesn't comply. Read the policy itself before you decide: it can change, and only Google can say whether your app qualifies.
+
+Check these:
+
+1. **Is broad access to photos what your app is for?** The policy allows it when the app's core functionality needs it, and gives a gallery app that manages all of a person's photos as an example.
+2. **Is the system's photo picker not enough?** When it's enough, the policy says to use it. An app that needs photos once, or now and then, has to. A picker of your own design isn't a reason by itself.
+3. **Can you explain that to Google?** You fill in a declaration in Play Console, under **App content**, that says why the photo picker isn't enough. Google can take several weeks to review it, and the release waits. It covers test tracks too.
+4. **Does the app still work without every photo?** The policy asks you to look after the people who don't allow it, such as with the photo picker.
+
+If any answer is no, leave `android` out and use [`LynxImagePicker`](/api/angular-lynx/media/image-picker), which opens the system's photo picker. It declares nothing, so there's nothing to review.
+
+## What differs on Android
+
+The calls and the types are the same. The photos aren't:
+
+|                                     | iOS                                                        | Android                                                                                                         |
+| ----------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Which photos                        | The Photos app's library, with the ones that are in iCloud | The photos stored on the phone and its memory card                                                              |
+| `album`                             | An album in Photos                                         | A folder with photos in it, such as Camera, Screenshots or Download                                             |
+| `favorites`                         | Always there                                               | From Android 11, the ones marked in Android's own index. A gallery app can keep its favorites to itself instead |
+| `shared`                            | iCloud shared albums                                       | None                                                                                                            |
+| Titles of `recents` and `favorites` | In the phone's language                                    | Always "Recents" and "Favorites". Show your own words for these two `kind`s in another language                 |
+| `limited`                           | The library and the favorites, without the person's albums | From Android 14. The folders of the chosen photos are there too, and photos the app saved itself                |
+| A photo without a date              | Has no `taken`                                             | The same, and it's sorted by when its file last changed                                                         |
+
+**Google Photos' albums aren't in the list.** People will look for them. An album made in Google Photos lives in the person's Google account, not on the phone, and Android gives apps only the folders. The same goes for a photo that Google Photos has backed up and removed from the phone. Say so beside your list of albums. [`LynxImagePicker`](/api/angular-lynx/media/image-picker) can reach those photos where the phone's picker offers them.
 
 ## Usage
 
@@ -105,8 +150,9 @@ export class Albums {
 
 - **Load only what you show.** `photos()` lists many photos quickly, without their images. `load()` gets one image, which travels to Angular through the background thread, so ask for the size you draw it at.
 - **Leave screenshots out** of a slideshow with `photos.filter((photo) => !photo.screenshot)`.
-- **The person can share only some photos.** `permission()` is then `limited`: the library has only the ones they chose, and iOS leaves out their own albums and the shared ones.
-- **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a new photo. [`changes`](#changes) says when they change while it's open.
+- **The person can share only some photos.** `permission()` is then `limited`, and the library has only the ones they chose. Show a button that calls [`changeSelection()`](#changeselection), so they can choose again.
+- **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. A phone doesn't tell an app that isn't running about a new photo. [`changes`](#changes) says when they change while it's open.
+- **Don't store a photo's `id` for good.** Android can number its photos anew. List them again instead.
 
 ## API
 
@@ -118,6 +164,7 @@ class LynxPhotoAlbums {
   readonly permission: Signal<PhotoAlbumsPermission>;
   readonly changes: Observable<void>;
   requestPermission(): Promise<PhotoAlbumsPermission>;
+  changeSelection(): Promise<PhotoAlbumsPermission>;
   albums(): Promise<readonly PhotoAlbum[]>;
   photos(options?: GetPhotosOptions): Promise<readonly AlbumPhoto[]>;
   load(id: string, options?: LoadPhotoOptions): Promise<LoadedPhoto>;
@@ -128,17 +175,39 @@ class LynxPhotoAlbums {
 
 Whether the app may read the person's photos. It's read as `LynxPhotoAlbums` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
 
-| Value          | Meaning                                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `granted`      | The app may read them all                                                                                                                   |
-| `limited`      | The app may read the ones the person chose                                                                                                  |
-| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                       |
-| `undetermined` | They haven't been asked                                                                                                                     |
-| `unsupported`  | The host can't read albums: Android, an app without `permissions.photos`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+| Value          | Meaning                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `granted`      | The app may read them all                                                                                                                                                |
+| `limited`      | The app may read the ones the person chose, on iOS or Android 14 and later                                                                                               |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                                                    |
+| `undetermined` | They haven't been asked. Android doesn't remember a refusal for an app that starts again, so it can be this until the app asks                                           |
+| `unsupported`  | The host can't read albums: an app without `permissions.photos`, an Android app without its `android`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
 
 ### `requestPermission()`
 
-Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read albums, it resolves `unsupported`.
+Asks the person, if they haven't been asked, and resolves with `permission` after. Once they've answered, it resolves with their answer and doesn't ask again, except that Android asks once more after the app restarts. Where the host can't read albums, it resolves `unsupported`.
+
+### `changeSelection()`
+
+Lets a person who chose some of their photos (`limited`) choose again, and resolves with `permission` after. It's `granted` if they allowed every photo instead.
+
+```html
+@if (photoAlbums.permission() === 'limited') {
+<view (click)="chooseAgain()"><text>Choose other photos</text></view>
+}
+```
+
+```typescript
+async chooseAgain() {
+  await this.photoAlbums.changeSelection();
+  await this.loadAlbums();
+}
+```
+
+- iOS opens its own list of the photos. Android shows its permission prompt, which leads to one.
+- With any other permission there's nothing to change, so it opens nothing and resolves with the permission as it is.
+- Call it from a button. Both phones expect the person to ask for it.
+- Read again after it. `changes` is about the photos, not about which ones the app may read.
 
 ### `changes`
 
@@ -152,11 +221,11 @@ constructor() {
 }
 ```
 
-It emits once for several changes close together, and doesn't say what changed: read again. iOS saves a photo in steps, so one new photo can emit a few times. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
+It emits once for several changes close together, and doesn't say what changed: read again. A phone saves a photo in steps, so one new photo can emit a few times. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. The phone doesn't run the app in the background for it, so read again as the app comes back too.
 
 ### `albums()`
 
-Reads the albums: the whole library first, then the favorites, the person's own albums and the iCloud albums shared with them. A shared album's photos aren't in the whole library, so read that album for them. Asks for permission first.
+Reads the albums: the whole library first, then the favorites, the person's own albums and the iCloud albums shared with them. On Android their own are the folders, the one with the newest photo first. A shared album's photos aren't in the whole library, so read that album for them. Asks for permission first.
 
 ### `photos(options)`
 
@@ -174,6 +243,8 @@ Rejects with a `RangeError` when `limit` or `skip` isn't a whole number, or `lim
 
 Gets a photo's image, upright and with the person's edits. A photo that's only in iCloud is downloaded first, which can take a while. Asks for permission first.
 
+On Android a small `maxDimension` saves memory too: a large photo is decoded at a reduced size, not in full.
+
 | Option         | Type     | Default | Description                                                              |
 | -------------- | -------- | ------- | ------------------------------------------------------------------------ |
 | `maxDimension` | `number` | `2048`  | The longest side of the image, in pixels. A smaller photo keeps its size |
@@ -185,33 +256,33 @@ Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or mor
 
 ### `PhotoAlbum`
 
-| Field   | Type                                              | Description                                                                               |
-| ------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `id`    | `string`                                          | The phone's id, for `photos()`                                                            |
-| `title` | `string`                                          | Its name, in the phone's language for the ones Photos makes                               |
-| `kind`  | `'recents' \| 'favorites' \| 'album' \| 'shared'` | The whole library, the favorites, an album of the person's own, or an iCloud shared album |
-| `count` | `number`                                          | How many photos it has, without its videos                                                |
+| Field   | Type                                              | Description                                                                                                     |
+| ------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `id`    | `string`                                          | The phone's id, for `photos()`                                                                                  |
+| `title` | `string`                                          | Its name. For `recents` and `favorites` it's in the phone's language on iOS, and in English on Android          |
+| `kind`  | `'recents' \| 'favorites' \| 'album' \| 'shared'` | The whole library, the favorites, an album of the person's own (a folder on Android), or an iCloud shared album |
+| `count` | `number`                                          | How many photos it has, without its videos                                                                      |
 
 ### `AlbumPhoto`
 
-| Field             | Type      | Description                                             |
-| ----------------- | --------- | ------------------------------------------------------- |
-| `id`              | `string`  | The phone's id, for `load()`                            |
-| `taken`           | `Date`    | When it was taken. Left out of a photo that doesn't say |
-| `width`, `height` | `number`  | Its full size in pixels                                 |
-| `favorite`        | `boolean` | Whether the person marked it as a favorite              |
-| `screenshot`      | `boolean` | Whether it's a screenshot                               |
+| Field             | Type      | Description                                                               |
+| ----------------- | --------- | ------------------------------------------------------------------------- |
+| `id`              | `string`  | The phone's id, for `load()`                                              |
+| `taken`           | `Date`    | When it was taken. Left out of a photo that doesn't say                   |
+| `width`, `height` | `number`  | Its full size in pixels                                                   |
+| `favorite`        | `boolean` | Whether the person marked it as a favorite. Never before Android 11       |
+| `screenshot`      | `boolean` | Whether it's a screenshot. On Android, one in a folder called Screenshots |
 
 ### `PhotoAlbumsError`
 
-`albums()`, `photos()` and `load()` reject with it. Its `code` is:
+`albums()`, `photos()` and `load()` reject with it, as do `requestPermission()` and `changeSelection()` when the phone couldn't ask (`failed`). Its `code` is:
 
-| Code                | When                                                                                                  |
-| ------------------- | ----------------------------------------------------------------------------------------------------- |
-| `unavailable`       | The host can't read albums, as for the `unsupported` permission                                       |
-| `permission-denied` | The person refused                                                                                    |
-| `not-found`         | `load()`'s photo is gone, or the person stopped sharing it with the app                               |
-| `failed`            | Anything else, such as a photo that's only in iCloud while the phone is offline. The message says why |
+| Code                | When                                                                                                                                                       |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The host can't read albums, as for the `unsupported` permission                                                                                            |
+| `permission-denied` | The person refused                                                                                                                                         |
+| `not-found`         | `load()`'s photo is gone, or the person stopped sharing it with the app                                                                                    |
+| `failed`            | Anything else, such as a photo that's only in iCloud while the phone is offline, or another permission prompt that's open on Android. The message says why |
 
 ## Testing
 

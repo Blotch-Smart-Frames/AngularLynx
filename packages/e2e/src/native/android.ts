@@ -33,6 +33,13 @@ import { countColors } from './png.ts';
 const RECOVER_TIMEOUT_MS = 120_000;
 
 /**
+ * How long a command of the background refreshes' check has. Its own limit
+ * can't end one that hangs, since it waits for each to answer. Starting the
+ * app takes the longest.
+ */
+const REFRESH_COMMAND_TIMEOUT_MS = 60_000;
+
+/**
  * Layer 6 on Android: installs the app's own APK, or Lynx Explorer, on the
  * running emulator (CI starts it with android-emulator-runner) and runs the
  * same Maestro flows as iOS. `adb reverse` makes the host's static server,
@@ -64,24 +71,30 @@ export const runOnAndroidEmulator = async ({
   const appId =
     host.kind === 'shell' ? host.appId : EXPLORER.android.packageName;
   /**
+   * Runs `adb` with `args`, whatever it answers, failing the host only if
+   * it's still running after `timeoutMs`.
+   */
+  const tryAdb = async (args: string[], timeoutMs?: number) => {
+    const result = await runAllowFailure('adb', args, {
+      cwd: process.cwd(),
+      logFile,
+      echo: false,
+      ...(timeoutMs === undefined ? {} : { timeout: { ms: timeoutMs } }),
+    });
+    check(
+      !result.timedOut,
+      `\`adb ${args.join(' ')}\` was still running after ${(timeoutMs ?? 0) / 1000}s.`,
+    );
+    return result;
+  };
+  /**
    * Runs `adb` with `args`, failing the host if it fails, or if it's still
    * running after `timeoutMs`. Every setup command goes through adb's daemon
    * on the emulator, which can fail to start one when the emulator is short
    * of memory (see retryAdbForkFailure).
    */
   const adb = async (args: string[], timeoutMs?: number) => {
-    const result = await retryAdbForkFailure(() =>
-      runAllowFailure('adb', args, {
-        cwd: process.cwd(),
-        logFile,
-        echo: false,
-        ...(timeoutMs === undefined ? {} : { timeout: { ms: timeoutMs } }),
-      }),
-    );
-    check(
-      !result.timedOut,
-      `\`adb ${args.join(' ')}\` was still running after ${(timeoutMs ?? 0) / 1000}s.`,
-    );
+    const result = await retryAdbForkFailure(() => tryAdb(args, timeoutMs));
     check(
       result.code === 0,
       `\`adb ${args.join(' ')}\` exited with code ${result.code}. Its output is above.`,
@@ -206,13 +219,8 @@ export const runOnAndroidEmulator = async ({
       await reversePorts();
       failures.push(
         ...(await checkBackgroundRefresh({
-          adb,
-          tryAdb: (args) =>
-            runAllowFailure('adb', args, {
-              cwd: process.cwd(),
-              logFile,
-              echo: false,
-            }),
+          adb: (args) => adb(args, REFRESH_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, REFRESH_COMMAND_TIMEOUT_MS),
           appId,
           requestLog,
           logcat: logcat.output,

@@ -1,6 +1,14 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  cpSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
@@ -42,36 +50,41 @@ const resolution = (): Record<string, string> => {
 type CompilerOptionsJson = Record<string, unknown>;
 
 /**
- * Type-checks the fixture library with `tsc -p`, with `files` added beside
- * its `src` folder, and returns the configuration's errors and each file's
- * diagnostics as text, an added file's under `src/`.
+ * Type-checks a copy of the fixture library with `tsc -p`, with `files` added
+ * to its `src` folder, and returns the configuration's errors and each file's
+ * diagnostics as text.
  */
 const typeCheck = (
-  name: string,
   files: Record<string, string>,
   compilerOptions: CompilerOptionsJson = {},
 ) => {
-  const added = `.check-${name}`;
-  const config = `tsconfig.check-${name}.json`;
-  rmSync(join(fixture, added), { recursive: true, force: true });
-  mkdirSync(join(fixture, added));
-  for (const [file, text] of Object.entries(files)) {
-    writeFileSync(join(fixture, added, file), text);
-  }
-  writeFileSync(
-    join(fixture, config),
-    JSON.stringify({
-      extends: './tsconfig.json',
-      compilerOptions: { ...resolution(), ...compilerOptions },
-      include: ['src/**/*.ts', `${added}/**/*.ts`],
-    }),
-  );
+  // Not in the fixture's own folder: one turbo command can run the package's
+  // cspell beside its tests, and cspell fails on a file that goes between its
+  // listing the folder and reading it.
+  const library = mkdtempSync(join(tmpdir(), 'shared-library-'));
   let output: string;
   try {
+    cpSync(fixture, library, { recursive: true });
+    symlinkSync(
+      join(runtime, '../../node_modules'),
+      join(library, 'node_modules'),
+      'junction',
+    );
+    for (const [file, text] of Object.entries(files)) {
+      // `wx`: never over one of the library's own files.
+      writeFileSync(join(library, 'src', file), text, { flag: 'wx' });
+    }
+    writeFileSync(
+      join(library, 'tsconfig.check.json'),
+      JSON.stringify({
+        extends: './tsconfig.json',
+        compilerOptions: { ...resolution(), ...compilerOptions },
+      }),
+    );
     output = execFileSync(
       process.execPath,
-      [tsc, '-p', config, '--pretty', 'false'],
-      { cwd: fixture, encoding: 'utf8' },
+      [tsc, '-p', 'tsconfig.check.json', '--pretty', 'false'],
+      { cwd: library, encoding: 'utf8' },
     );
   } catch (error) {
     // tsc exits with 1 or 2 when it reports errors; they're on stdout. Any
@@ -83,8 +96,7 @@ const typeCheck = (
       throw error;
     }
   } finally {
-    rmSync(join(fixture, added), { recursive: true, force: true });
-    rmSync(join(fixture, config), { force: true });
+    rmSync(library, { recursive: true, force: true });
   }
   const configErrors: string[] = [];
   const byFile = new Map<string, string[]>();
@@ -101,11 +113,8 @@ const typeCheck = (
     if (file.endsWith('.json')) {
       last = configErrors;
     } else {
-      const key = file.startsWith(`${added}/`)
-        ? `src/${file.slice(added.length + 1)}`
-        : file;
-      last = byFile.get(key) ?? [];
-      byFile.set(key, last);
+      last = byFile.get(file) ?? [];
+      byFile.set(file, last);
     }
     last.push(message);
   }
@@ -290,7 +299,7 @@ const presetLib = (): string[] =>
     .compilerOptions.lib;
 
 /**
- * The snippets' file names, one file each in the fixture's `src` folder.
+ * The snippets' file names, one file each in the library's `src` folder.
  */
 const snippetFile = (name: string): string =>
   `${name.replaceAll(/\W/g, '-')}.ts`;
@@ -337,7 +346,7 @@ describe('tsconfig.shared.json', () => {
   let web: ReturnType<typeof typeCheck>;
 
   beforeAll(() => {
-    preset = typeCheck('preset', { ...snippets(), ...WEB_ONLY_OPTION });
+    preset = typeCheck({ ...snippets(), ...WEB_ONLY_OPTION });
     // A web app's compile: the DOM's own declarations, as `ng new`'s target
     // brings them in, with the same ECMAScript libraries and the
     // SharedArrayBuffer every target since ES2017 has, which widens a bare
@@ -345,7 +354,6 @@ describe('tsconfig.shared.json', () => {
     // It's also the way back to typing a library against the DOM: `types`
     // and `lib` in its own tsconfig.json replace the preset's.
     web = typeCheck(
-      'web',
       {
         'dom.ts': `export const view = document.querySelector('view');\n`,
         ...snippets(),

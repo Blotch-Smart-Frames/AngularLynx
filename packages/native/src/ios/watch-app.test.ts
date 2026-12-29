@@ -16,12 +16,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderEjectedProject } from '../eject.ts';
 import { TEMPLATES_DIR } from '../generate.ts';
 import { type NativeAppOptions, resolveAppOptions } from '../options.ts';
+import { readWatchApp } from '../watch-app.ts';
 import { iosGenerator } from './project.ts';
 import {
   checkWatchSdk,
   explainMissingWatchOs,
   iosWatchApp,
-  readWatchApp,
   watchAppWarnings,
 } from './watch-app.ts';
 

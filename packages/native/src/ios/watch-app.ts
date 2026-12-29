@@ -4,19 +4,18 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
 
-import { type ListedFile, listVisibleFiles } from '../files.ts';
+import type { ListedFile } from '../files.ts';
 import {
   NativeConfigError,
   type ResolvedApp,
-  resolveWatchApp,
   type WatchAppOptions,
 } from '../options.ts';
 import { capture, NativeBuildError } from '../process.ts';
+import { type WatchAppFolder, watchAppFolder } from '../watch-app-folder.ts';
 import type { AddedTarget } from './xcode-targets.ts';
 
 /** The target, what it builds, and its folder in the Xcode project. */
@@ -44,10 +43,7 @@ const WITHOUT_WATCH_APP =
   'To build without the watch app, set watchApp to true in angular.json.';
 
 /** The Apple Watch app in the folder `watchApp` names. */
-type IosWatchApp = {
-  /** Its folder as angular.json has it: `native/watch/ios`. */
-  readonly source: string;
-  readonly files: readonly ListedFile[];
+type IosWatchApp = WatchAppFolder & {
   /** The text of its Info.plist, when it has one. */
   readonly infoPlist?: string;
   readonly hasEntitlements: boolean;
@@ -73,29 +69,9 @@ export const iosWatchApp = (
   { watchApp }: { readonly watchApp: boolean | WatchAppOptions },
   projectRoot: string,
 ): IosWatchApp | undefined => {
-  if (typeof watchApp === 'boolean') return undefined;
-  const isFolder = (folder: string) =>
-    existsSync(folder) && statSync(folder).isDirectory();
-  const root = path.resolve(projectRoot, watchApp.path);
-  if (!isFolder(root)) {
-    throw new NativeConfigError(
-      `watchApp has the path ${watchApp.path}, which is not a folder. Give the watch app's, relative to the project root.`,
-    );
-  }
-  const folder = path.join(root, 'ios');
-  if (!isFolder(folder)) {
-    if (isFolder(path.join(root, 'android'))) return undefined;
-    throw new NativeConfigError(
-      `${watchApp.path}, which watchApp names, has no ios folder with an Apple Watch app in Swift, and no android folder with a Wear OS app in Kotlin.`,
-    );
-  }
-  const source = path.posix.join(watchApp.path, 'ios');
-  const files = listVisibleFiles(folder);
-  if (!files.some(({ relative }) => relative.endsWith('.swift'))) {
-    throw new NativeConfigError(
-      `${source} has no Swift in it, which the Apple Watch app is made of. To only talk to a watch app you build elsewhere, set watchApp to true.`,
-    );
-  }
+  const folder = watchAppFolder(watchApp, projectRoot, 'ios');
+  if (!folder) return undefined;
+  const { source, files } = folder;
   const entitlements = files.filter(({ relative }) =>
     relative.endsWith('.entitlements'),
   );
@@ -115,14 +91,6 @@ export const iosWatchApp = (
     hasEntitlements: entitlements.length > 0,
     hasIcon: checkIcon(source, files),
   };
-};
-
-/**
- * Checks angular.json's `watchApp` and the folder it names, with no native
- * project to build.
- */
-export const readWatchApp = (value: unknown, projectRoot: string): void => {
-  iosWatchApp({ watchApp: resolveWatchApp(value) }, projectRoot);
 };
 
 /**

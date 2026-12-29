@@ -723,9 +723,9 @@ export const iosPackages = (
 
 /**
  * The Maven coordinates the plugin's Android sources compile against, which
- * the app depends on (see androidDependencies).
+ * the app depends on (see androidDependencies), or those of the Wear OS app.
  */
-const readDependencies = (
+export const readDependencies = (
   value: unknown,
   label: string,
 ): readonly string[] | undefined => {
@@ -1219,24 +1219,43 @@ export const checkJvmPackages = (plugins: readonly NativePlugin[]): void => {
     const { sourceDir } = plugin.android;
     if (!sourceDir) continue;
     for (const { relative, absolute } of listFiles(sourceDir)) {
-      if (!/\.(kt|java)$/.test(relative)) continue;
-      // Kotlin's block comments nest, as Swift's do; Java's end at the
-      // first */. Space may surround the dots, as a comment the scanner
-      // reads as a space leaves there.
-      const declared = /^\s*package\s+(\w+(?:\s*\.\s*\w+)*)/m
-        .exec(
-          withoutCommentsAndStrings(readFileSync(absolute, 'utf8'), {
-            nested: relative.endsWith('.kt'),
-          }),
-        )?.[1]
-        ?.replaceAll(/\s/g, '');
-      if (declared !== undefined && isShellPackage(declared)) {
+      if (!JVM_SOURCE.test(relative)) continue;
+      const { packageName } = jvmDeclarations(absolute);
+      if (packageName !== undefined && isShellPackage(packageName)) {
         throw new NativeConfigError(
           `The native plugin file ${path.posix.join(plugin.name, relative)} is in the shell's package, ${SHELL_PACKAGE}. Put the plugin's classes in a package of its own.`,
         );
       }
     }
   }
+};
+
+/** A file of Kotlin or Java. */
+export const JVM_SOURCE = /\.(kt|java)$/;
+
+/**
+ * What a file of Kotlin or Java declares: its package, when it has one, and
+ * the types in it, nested ones too.
+ */
+export const jvmDeclarations = (
+  file: string,
+): { readonly packageName?: string; readonly types: readonly string[] } => {
+  // Kotlin's block comments nest, as Swift's do; Java's end at the first */.
+  const code = withoutCommentsAndStrings(readFileSync(file, 'utf8'), {
+    nested: file.endsWith('.kt'),
+  });
+  // Space may surround the dots, as a comment the scanner reads as a space
+  // leaves there.
+  const packageName = /^\s*package\s+(\w+(?:\s*\.\s*\w+)*)/m
+    .exec(code)?.[1]
+    ?.replaceAll(/\s/g, '');
+  return {
+    ...(packageName !== undefined && { packageName }),
+    types: Array.from(
+      code.matchAll(/\b(?:class|interface|object)\s+(\w+)/g),
+      ([, name]) => name!,
+    ),
+  };
 };
 
 /** A resource a plugin or the shell defines, as `R` names it. */

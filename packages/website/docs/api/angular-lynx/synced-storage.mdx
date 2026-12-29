@@ -165,7 +165,11 @@ The last row is a person who signed out, or somebody new whose iCloud has nothin
 
 **If your app's data in iCloud is deleted,** the phones keep their values but stop syncing, and once a new phone saves something, the others show that phone's values and set their own aside.
 
-It relies on iOS taking the old account's data off the phone, as [Apple says](https://developer.apple.com/documentation/foundation/nsubiquitouskeyvaluestoreaccountchange) it does.
+:::warning Open question: does signing out clear iCloud's values off an iPhone?
+All of this counts on it. [Apple says](https://developer.apple.com/documentation/foundation/nsubiquitouskeyvaluestoreaccountchange) that iOS removes the old account's data when somebody changes account, but nobody has checked it with AngularLynx on a real iPhone.
+
+If iOS left it there, **the next person to sign in could get the first person's values**, on all of their phones, and your app couldn't tell. So keep nothing private here.
+:::
 
 ## Set up Google Cloud
 

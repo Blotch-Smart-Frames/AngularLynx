@@ -242,6 +242,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let contacts = NSClassFromString("AngularLynxContactsModule") as? LynxModule.Type {
       config.register(contacts)
     }
+    // The reminders behind LynxReminders (RemindersModule), by name too: the
+    // generator leaves its source out of an app whose angular.json doesn't
+    // set permissions.reminders, since iOS ends an app that asks for them
+    // without NSRemindersFullAccessUsageDescription.
+    if let reminders = NSClassFromString("AngularLynxRemindersModule") as? LynxModule.Type {
+      config.register(reminders)
+    }
     // Bundled files for the main thread's fetch and Image (AssetsModule).
     config.register(AssetsModule.self)
     // The secure random bytes behind the main thread's

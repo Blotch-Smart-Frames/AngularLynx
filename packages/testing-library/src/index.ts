@@ -128,16 +128,28 @@ export {
   failCalendarSheet,
   savedCalendarEvents,
   setCalendarEvents,
+  setCalendars,
   setCalendarPermission,
 } from './calendar.js';
 export type {
   CalendarSheetAnswer,
   CalendarSheetEvent,
   CalendarSheetFailure,
+  FakeCalendar,
   FakeCalendarEvent,
   FakeCalendarPermission,
   FakeSavedCalendarEvent,
 } from './calendar.js';
+export {
+  setReminderLists,
+  setReminders,
+  setRemindersPermission,
+} from './reminders.js';
+export type {
+  FakeReminder,
+  FakeReminderList,
+  FakeRemindersPermission,
+} from './reminders.js';
 export {
   badgeCount,
   deliverNotification,

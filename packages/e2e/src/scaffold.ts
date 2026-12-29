@@ -192,6 +192,7 @@ export const scaffoldApp = async (
   addNfc(appDir);
   addMicrophone(appDir);
   addContacts(appDir);
+  addReminders(appDir);
   addNotifications(appDir);
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
@@ -1955,6 +1956,34 @@ const addContacts = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     contacts: 'Finds your friends in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read the person's reminders (`permissions.reminders`), so the iOS
+ * build keeps the shell's module that reads them, which reminders.yaml's
+ * "Reminders" line (fixtures/contacts.ts) runs. Android has none.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addReminders = (appDir: string) => {
+  step('Layer 2: ask to read the reminders, so the iOS build keeps the module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addReminders() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    reminders: 'Shows what is due in the end-to-end tests',
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

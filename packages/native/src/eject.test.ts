@@ -309,6 +309,17 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  // Android has no reminders of the system's own, so its shell has no module.
+  it('has the reminders module only when the app sets permissions.reminders', () => {
+    const module = 'App/RemindersModule.swift';
+    expect(render('ios').has(module)).toBe(false);
+    expect(
+      render('ios', undefined, {
+        permissions: { reminders: 'Shows what is due' },
+      }).has(module),
+    ).toBe(true);
+  });
+
   // Sign in with Apple is iOS's alone: the Android shell has no module.
   it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
     const ejected = render('ios');

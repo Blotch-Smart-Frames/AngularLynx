@@ -333,6 +333,19 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the reminders module back once the app sets permissions.reminders, and drops it once it stops', () => {
+    const file = path.join(workDir, 'ios', 'App/RemindersModule.swift');
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('ios', { permissions: { reminders: 'Shows what is due' } })
+        .regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('brings the Sign in with Apple module and its entitlement back once the app sets signInWithApple, and drops them once it stops', () => {
     const module = path.join(workDir, 'ios', 'App/AppleSignInModule.swift');
     const entitlements = path.join(workDir, 'ios', 'Config/App.entitlements');

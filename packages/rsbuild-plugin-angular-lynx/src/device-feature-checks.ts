@@ -203,7 +203,7 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxCalendar',
-    methods: ['events'],
+    methods: ['calendars', 'events'],
     needs: [CALENDAR],
     effect: 'it rejects with unavailable',
   },
@@ -307,6 +307,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxPushNotifications',
     needs: [toggle('pushNotifications')],
     effect: 'register() rejects with unavailable',
+  },
+  {
+    service: 'LynxReminders',
+    needs: [permission('reminders', 'Shows what is due today')],
+    platforms: ['ios'],
+    effect:
+      'its permission is unsupported and its reads reject with unavailable',
   },
   {
     service: 'LynxSecureStorage',

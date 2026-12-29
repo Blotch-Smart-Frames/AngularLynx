@@ -528,6 +528,30 @@ describe('deviceFeatureCheckMessages', () => {
     ).toEqual([]);
   });
 
+  it('asks for the full calendar permission to read the calendars and their events', () => {
+    const reads = [
+      usage('LynxCalendar.calendars()'),
+      usage('LynxCalendar.events()'),
+    ];
+    expect(
+      deviceFeatureCheckMessages(
+        reads,
+        { calendar: true, permissions: { calendarWriteOnly: 'Saves it' } },
+        '/app',
+      ),
+    ).toEqual([
+      expect.stringContaining('LynxCalendar.calendars() is used'),
+      expect.stringContaining('LynxCalendar.events() is used'),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(
+        reads,
+        { calendar: true, permissions: { calendar: 'Shows your free times' } },
+        '/app',
+      ),
+    ).toEqual([]);
+  });
+
   it('offers each setting that would do', () => {
     const [message] = deviceFeatureCheckMessages(
       [usage('LynxCalendar.saveEvent()')],
@@ -546,6 +570,15 @@ describe('deviceFeatureCheckMessages', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
     ).toContain('so the iOS app leaves out its native code');
+    const [reminders] = deviceFeatureCheckMessages(
+      [usage('LynxReminders')],
+      {},
+      '/app',
+    );
+    expect(reminders).toContain('so the iOS app leaves out its native code');
+    expect(reminders).toContain(
+      '"permissions": { "reminders": "Shows what is due today" }',
+    );
     // The step history is Android's alone: iOS reads it with
     // permissions.motion.
     const history = {

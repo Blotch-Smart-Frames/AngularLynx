@@ -19,6 +19,7 @@ import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
 import com.lynx.react.bridge.ReadableType
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 
 // The calendar provider's column names.
@@ -51,9 +52,13 @@ import java.util.TimeZone
  *   asked for, so until this module has asked, it's `undetermined`.
  * - `requestPermission` takes `{ access }`, asks if the app doesn't have the
  *   calendar, and answers `{ permission }`.
- * - `events` takes `{ start, end }` in milliseconds, asks if it needs to, and
- *   answers `{ permission, events }`, each occurrence of every visible
- *   calendar's events as `{ id, title, start, end, allDay, location?, notes? }`.
+ * - `calendars` asks if it needs to, and answers `{ permission, calendars }`,
+ *   each visible one as `{ id, title, account?, color? }`.
+ * - `events` takes `{ start, end, calendars? }`, with the times in
+ *   milliseconds and the ids of the calendars to read (every visible one
+ *   without it), asks if it needs to, and answers `{ permission, events }`,
+ *   each occurrence of their events as `{ id, title, start, end, allDay,
+ *   location?, notes?, calendarId }`.
  * - `saveEvent` takes an event as `addEvent` does, asks if it needs to,
  *   saves it in the first visible calendar the person can write to, a
  *   primary one first, and answers
@@ -65,7 +70,8 @@ import java.util.TimeZone
  * an app that reads it find a calendar to save into, so both permissions
  * declare `READ_CALENDAR` and `WRITE_CALENDAR`, and ask for both. Write-only
  * access is what the app does with them: an app with only
- * `calendarWriteOnly` has no `events` method, and reports `writeOnly`.
+ * `calendarWriteOnly` has no `calendars` or `events` method, and reports
+ * `writeOnly`.
  *
  * That code is between `// angular-lynx:calendar-access` markers, and the
  * part that reads events between `calendar-full` ones, which the generator
@@ -282,8 +288,62 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
 
     // angular-lynx:calendar-full
     /**
-     * Reads the events between `{ start, end }`: each occurrence of every
-     * event the calendar app shows that overlaps it.
+     * Reads the calendars the calendar app shows, which are those [events]
+     * reads: `{ id, title, account?, color? }`.
+     */
+    @LynxMethod
+    fun calendars(callback: Callback) {
+        handler.post {
+            whenAnswered { problem ->
+                if (problem != null) return@whenAnswered callback.invoke(problem)
+                if (!granted()) return@whenAnswered callback.invoke(refusal())
+                callback.invoke(
+                    try {
+                        permissionAnswer().apply { putArray("calendars", readCalendars()) }
+                    } catch (failure: RuntimeException) {
+                        error(FAILED, failure.message ?: "The calendars couldn't be read.")
+                    },
+                )
+            }
+        }
+    }
+
+    private fun readCalendars(): JavaOnlyArray {
+        val calendars = JavaOnlyArray()
+        appContext.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(
+                CalendarContract.Calendars._ID,
+                CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                CalendarContract.Calendars.ACCOUNT_NAME,
+                CalendarContract.Calendars.CALENDAR_COLOR,
+            ),
+            "${CalendarContract.Calendars.VISIBLE} = 1",
+            null,
+            "${CalendarContract.Calendars._ID} ASC",
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                calendars.pushMap(
+                    JavaOnlyMap().apply {
+                        putString("id", cursor.getLong(0).toString())
+                        putString("title", cursor.getString(1).orEmpty())
+                        cursor.getString(2)?.takeIf { it.isNotEmpty() }?.let { putString("account", it) }
+                        // Android keeps the color as ARGB, and a calendar's
+                        // is opaque.
+                        if (!cursor.isNull(3)) {
+                            putString("color", String.format(Locale.ROOT, "#%06x", cursor.getInt(3) and 0xFFFFFF))
+                        }
+                    },
+                )
+            }
+        }
+        return calendars
+    }
+
+    /**
+     * Reads the events between `{ start, end, calendars? }`: each occurrence
+     * of every event the calendar app shows that overlaps it, in the
+     * calendars whose ids `calendars` holds, or in all of them without it.
      */
     @LynxMethod
     fun events(range: ReadableMap, callback: Callback) {
@@ -293,13 +353,15 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
             callback.invoke(error(FAILED, "The range needs a start and an end."))
             return
         }
+        // Read here, on Lynx's thread: the map is only the call's.
+        val wanted = range.texts("calendars")
         handler.post {
             whenAnswered { problem ->
                 if (problem != null) return@whenAnswered callback.invoke(problem)
                 if (!granted()) return@whenAnswered callback.invoke(refusal())
                 callback.invoke(
                     try {
-                        permissionAnswer().apply { putArray("events", read(start, end)) }
+                        permissionAnswer().apply { putArray("events", read(start, end, wanted)) }
                     } catch (failure: RuntimeException) {
                         error(FAILED, failure.message ?: "The calendar couldn't be read.")
                     },
@@ -312,9 +374,10 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
      * The instances between [start] and [end]. An all-day instance's times are
      * UTC midnights, so they're read as the phone's days, and the range is
      * widened by a day each way to find them; each is then kept only if it
-     * overlaps the range.
+     * overlaps the range, and is in one of the [wanted] calendars, if any are
+     * named.
      */
-    private fun read(start: Long, end: Long): JavaOnlyArray {
+    private fun read(start: Long, end: Long, wanted: Set<String>?): JavaOnlyArray {
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().also {
             ContentUris.appendId(it, start - DAY)
             ContentUris.appendId(it, end + DAY)
@@ -330,12 +393,15 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
                 CalendarContract.Instances.ALL_DAY,
                 CalendarContract.Instances.EVENT_LOCATION,
                 CalendarContract.Instances.DESCRIPTION,
+                CalendarContract.Instances.CALENDAR_ID,
             ),
             "${CalendarContract.Instances.VISIBLE} = 1",
             null,
             "${CalendarContract.Instances.BEGIN} ASC",
         )?.use { cursor ->
             while (cursor.moveToNext()) {
+                val calendar = cursor.getLong(7).toString()
+                if (wanted != null && calendar !in wanted) continue
                 val allDay = cursor.getInt(4) == 1
                 val begin = cursor.getLong(2)
                 val finish = cursor.getLong(3)
@@ -357,11 +423,19 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
                         putBoolean("allDay", allDay)
                         cursor.getString(5)?.takeIf { it.isNotEmpty() }?.let { putString("location", it) }
                         cursor.getString(6)?.takeIf { it.isNotEmpty() }?.let { putString("notes", it) }
+                        putString("calendarId", calendar)
                     },
                 )
             }
         }
         return events
+    }
+
+    /** The texts in the list [name], or null for a map without one. */
+    private fun ReadableMap.texts(name: String): Set<String>? {
+        if (!hasKey(name) || getType(name) != ReadableType.Array) return null
+        val list = getArray(name) ?: return null
+        return (0 until list.size()).mapNotNull { list.getString(it) }.toSet()
     }
 
     /** The phone's midnight on the UTC day of [time]. */

@@ -141,6 +141,7 @@ export class FreeSlots {
 }
 ```
 
+- **Let the person choose which calendars to read,** such as home without work: list them with [`calendars()`](#calendars), then pass the ids they chose to [`events()`](#eventsrange).
 - **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: the phone won't ask again.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the calendar.
 - **`saveEvent()` always adds a new event,** in a calendar the app doesn't choose: [`saveEvent(event)`](#saveeventevent) says which on each platform. Keep the id it resolves with to find the event in `events()` later.
@@ -155,6 +156,7 @@ class LynxCalendar {
   readonly permission: Signal<CalendarPermission>;
   addEvent(event: CalendarEvent): Promise<CalendarSheetResult>;
   requestPermission(access: CalendarAccess): Promise<CalendarPermission>;
+  calendars(): Promise<readonly PersonCalendar[]>;
   events(range: CalendarRange): Promise<readonly SavedCalendarEvent[]>;
   saveEvent(event: CalendarEvent): Promise<string>;
 }
@@ -203,9 +205,26 @@ Asks for `access`, `full` or `writeOnly`, if the person hasn't answered, and res
 - `writeOnly` needs either permission. With only `permissions.calendar`, it asks for full access.
 - Where the host can't reach the calendar, it resolves `unsupported`.
 
+### `calendars()`
+
+Reads the person's calendars, for them to choose from: all of them on iOS, and on Android those the calendar app shows. Asks for full access first, and rejects as [`events()`](#eventsrange) does.
+
+Each `PersonCalendar` has:
+
+| Field     | Type     | Description                                                                  |
+| --------- | -------- | ---------------------------------------------------------------------------- |
+| `id`      | `string` | The phone's id for the calendar                                              |
+| `title`   | `string` | What the person, or the account, called it                                   |
+| `account` | `string` | The account it's in, such as "iCloud". Tells apart two calendars of one name |
+| `color`   | `string` | The color its events have, as `#rrggbb`                                      |
+
+`account` and `color` are left out of a calendar without one.
+
 ### `events(range)`
 
-Reads the events between `range.start` and `range.end` (`Date`s): each that ends after the start and starts before the end, every occurrence of a repeating one, sorted by start: from all the person's calendars on iOS, and on Android from those the calendar app shows (a calendar the person hid there is left out). Asks for full access first.
+Reads the events between `range.start` and `range.end` (`Date`s): each that ends after the start and starts before the end, every occurrence of a repeating one, sorted by start. Asks for full access first.
+
+`range.calendars` names the calendars to read, by the `id`s [`calendars()`](#calendars) gives. One the person has removed is skipped, and an empty array reads nothing. Without it, `events()` reads all their calendars on iOS, and on Android those the calendar app shows. A calendar the person hid in Android's calendar app is never read.
 
 It throws a `TypeError` for an invalid `Date`, or an end before the start. It rejects with `permission-denied` when the person refuses, or allows only `writeOnly`, and with `unavailable` in an app without `permissions.calendar`.
 
@@ -226,9 +245,9 @@ It throws a `TypeError` for an event `addEvent()` would refuse. It rejects with 
 | `notes`    | `string`  | Anything else to keep with it, such as a booking reference                                                                     |
 | `allDay`   | `boolean` | Whole days rather than set times, such as a hotel stay: the days of `start` and `end`, both included, in the phone's time zone |
 
-`SavedCalendarEvent`, what `events()` resolves with, is a `CalendarEvent` with its `id` too: the calendar's id for the event, as `saveEvent()` resolves with. Each occurrence of a repeating event has its event's id. A read event leaves out a `location` or `notes` it doesn't have.
+`SavedCalendarEvent`, what `events()` resolves with, is a `CalendarEvent` with its `id` and `calendarId` too. `id` is the calendar's id for the event, as `saveEvent()` resolves with, and `calendarId` the `id` of the `PersonCalendar` it's in. Each occurrence of a repeating event has its event's id. A read event leaves out a `location` or `notes` it doesn't have.
 
-`CalendarRange` is `{ start: Date; end: Date }`, and `CalendarAccess` is `'full' | 'writeOnly'`.
+`CalendarRange` is `{ start: Date; end: Date; calendars?: readonly string[] }`, and `CalendarAccess` is `'full' | 'writeOnly'`.
 
 ### `CalendarError`
 

@@ -374,6 +374,8 @@ export const IOS_GRANTS = [
   'calendar',
   // contacts.yaml's getAll(), with full access, which "Share All" gives.
   'contacts',
+  // reminders.yaml's lists and reminders.
+  'reminders',
   // Always: region.yaml watches an area, which iOS allows only at all times.
   // It covers the location geolocation.yaml, background-location.yaml and
   // wifi.yaml (iOS gives a Wi-Fi network's name only to an app that may

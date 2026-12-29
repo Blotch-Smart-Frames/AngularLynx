@@ -5,8 +5,9 @@ import {
   ANDROID_SCROLLS,
   type AndroidLaunch,
   type AndroidMount,
+  androidTaps,
 } from './android-data';
-import { APPS, percentile, runKey } from './data';
+import { APPS, percentile, runKey, type Tap, type TapBench } from './data';
 import { MetricChart } from './metric-chart';
 import styles from './index.module.scss';
 
@@ -161,8 +162,10 @@ const mb = (value: number) => `${Math.round(value)} MB`;
  * A row per app and a column per measure, so that eight apps fit the page.
  */
 const MedianTable = ({
+  apps = ANDROID_APPS,
   columns,
 }: {
+  readonly apps?: readonly string[];
   readonly columns: readonly {
     readonly name: string;
     /** The app's runs of this measure. */
@@ -180,7 +183,7 @@ const MedianTable = ({
       </tr>
     </thead>
     <tbody>
-      {ANDROID_APPS.map((app) => (
+      {apps.map((app) => (
         <tr key={app}>
           <td>{APPS[app].label}</td>
           {columns.map((column) => {
@@ -243,3 +246,69 @@ export const AndroidMountTable = () => (
     }))}
   />
 );
+
+const TAPS: Readonly<Record<TapBench, readonly Tap[]>> = {
+  tap: androidTaps('tap'),
+  update: androidTaps('update'),
+  busy: androidTaps('busy'),
+  'first-tap': androidTaps('first-tap'),
+};
+
+/** The apps the taps were measured in, in the order apps.json lists them. */
+const TAP_APPS: readonly string[] = Object.keys(APPS).filter((app) =>
+  Object.values(TAPS).some((taps) => taps.some((tap) => tap.app === app)),
+);
+
+const oneDecimal = (value: number) => `${value.toFixed(1)} ms`;
+
+/** From the finger lifting to the frame that shows the change. */
+export const AndroidTapTable = () => {
+  const frames = (bench: TapBench, button?: number) => (app: string) =>
+    TAPS[bench]
+      .filter(
+        (tap) =>
+          tap.app === app && (button === undefined || tap.button === button),
+      )
+      .map((tap) => tap.frameMs);
+  return (
+    <MedianTable
+      apps={TAP_APPS}
+      columns={[
+        { name: 'Tap', values: frames('tap'), format: oneDecimal },
+        { name: '1 row', values: frames('update', 0), format: ms },
+        { name: 'Every 10th row', values: frames('update', 1), format: ms },
+        { name: 'Every row', values: frames('update', 2), format: ms },
+      ]}
+    />
+  );
+};
+
+/** What a busy handler costs, and the first tap after launch. */
+export const AndroidBusyTapTable = () => {
+  const values =
+    (bench: TapBench, value: (tap: Tap) => number | undefined) =>
+    (app: string) =>
+      TAPS[bench].filter((tap) => tap.app === app).map(value);
+  return (
+    <MedianTable
+      apps={TAP_APPS}
+      columns={[
+        {
+          name: 'Busy, tap to change',
+          values: values('busy', (tap) => tap.frameMs),
+          format: ms,
+        },
+        {
+          name: 'Busy, frames held up',
+          values: values('busy', (tap) => tap.stalledFrames),
+          format: (value) => `${Math.round(value)}`,
+        },
+        {
+          name: 'First tap answered',
+          values: values('first-tap', (tap) => tap.firstChangeMs),
+          format: ms,
+        },
+      ]}
+    />
+  );
+};

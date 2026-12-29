@@ -521,8 +521,8 @@ last. So `changes` counts the boxes on screen, where iOS counts every box the
 app set, seen or not: 27 of the 1,000 for the update screen's third button.
 On the busy screen it does that only from a touch to its change. Drawing the
 window again after every frame lost the Lynx apps about 6 frames in 60 with
-nothing tapped, and React Native's none, so its box seemed to stand still in
-them alone.
+nothing tapped, and React Native none, so only the Lynx apps' boxes seemed to
+stand still.
 
 For the first tap, `debug.bench.tap=<x>,<y>` names the heart's point, and the
 probe taps it every 50 ms, 60 times, from the app's first window, by handing

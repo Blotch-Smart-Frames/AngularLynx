@@ -299,7 +299,7 @@ public final class TapProbe extends ContentProvider implements Application.Activ
             return ((color >> 16) & 0xFF) - ((color >> 8) & 0xFF);
         }
 
-        // The vsyncs the window drew nothing for. HWUI reports each frame it
+        // The vsyncs the window drew nothing for. Android reports each frame it
         // drew, on a thread of its own, so watching costs the app no time on
         // its UI thread; a frame with nothing new in it isn't drawn, and isn't
         // reported.

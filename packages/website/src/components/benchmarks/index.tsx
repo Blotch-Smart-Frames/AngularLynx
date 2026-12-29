@@ -27,9 +27,11 @@ import { launchPoints, type Metric, MetricChart } from './metric-chart';
 import styles from './index.module.scss';
 
 export {
+  AndroidBusyTapTable,
   AndroidCharts,
   AndroidMountTable,
   AndroidScrollTable,
+  AndroidTapTable,
 } from './android';
 export { Accordion, Comparison, SessionTable } from './comparison';
 

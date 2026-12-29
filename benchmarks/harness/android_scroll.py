@@ -189,13 +189,15 @@ FAST_WINDOW_NS = 400_000_000
 # them at 60 Hz, 360-410 ms after the list's last in React Native, Angular
 # Native and NativeScript on a Pixel 9. The list is still by then, so they
 # aren't its motion: counted, each swipe had a 383 ms stall and 49 frames per
-# second for the 60 it moved at. A swipe's last motion has the shape of a fade
-# when it starts between the delay and 200 ms past it after the frame before,
-# and lasts no longer than the fade and three frames at 60 Hz. A list that
-# stood still and went on for a moment can have that shape too, so it's only
-# taken for the fade when most of the run's swipes end that way: the bar fades
-# after every one, in an app that has one. In an app without (the Lynx apps,
-# Ionic, Flutter), such a stall counts.
+# second for the 60 it moved at. A swipe's end has the shape of a fade when its
+# last run of frames as long as a motion starts between the delay and 200 ms
+# past it after the frame before, and lasts no longer than the fade and three
+# frames at 60 Hz. It's told by its length, not its frames: one with frames
+# missed can have too few to count as a motion. A list that stood still and
+# went on for a moment can have that shape too, so it's only taken for the fade
+# when most of the run's swipes end that way: the bar fades after every one, in
+# an app that has one. In an app without (the Lynx apps, Ionic, Flutter), such
+# a stall counts.
 SCROLL_BAR_DELAY_NS = 300_000_000
 SCROLL_BAR_LATEST_NS = 500_000_000
 SCROLL_BAR_FADE_NS = 300_000_000
@@ -258,22 +260,17 @@ def is_motion(run):
     return run[-1][1] - run[0][1] >= MIN_MOTION_NS and len(run) >= MIN_MOTION_FRAMES
 
 
-def like_scroll_bar_fade(slot, last):
-    """Whether a swipe's run `last`, of its runs of frames, has the shape of
-    the scroll bar's fade after the list came to rest."""
-
-    def after_the_delay(i):
-        return (
-            0 < i < len(slot)
-            and SCROLL_BAR_DELAY_NS <= slot[i][0][1] - slot[i - 1][-1][1] < SCROLL_BAR_LATEST_NS
-        )
-
-    if not after_the_delay(last) or slot[last][-1][1] - slot[last][0][1] > SCROLL_BAR_FADE_NS:
-        return False
-    # The fade comes last. With another run where one would start, this one
-    # moved the list and that one is the fade, drawn in too few frames to be
-    # taken for a motion. A single frame is a stray, not a fade.
-    return not (after_the_delay(last + 1) and len(slot[last + 1]) > 1)
+def scroll_bar_fade(slot):
+    """Which of a swipe's runs of frames has the shape of the scroll bar's
+    fade after the list came to rest, or None. The fade comes last, but for a
+    stray frame or two, which last too short a time to be one."""
+    lasted = [run[-1][1] - run[0][1] for run in slot]
+    last = max((i for i, ns in enumerate(lasted) if ns >= MIN_MOTION_NS), default=0)
+    if last == 0:
+        return None
+    waited = slot[last][0][1] - slot[last - 1][-1][1]
+    shaped = SCROLL_BAR_DELAY_NS <= waited < SCROLL_BAR_LATEST_NS and lasted[last] <= SCROLL_BAR_FADE_NS
+    return last if shaped else None
 
 
 def motions(frames, swipes):
@@ -290,14 +287,12 @@ def motions(frames, swipes):
     slots = []
     for i, down in enumerate(downs):
         end = downs[i + 1] if i + 1 < len(downs) else float("inf")
-        slot = runs([f for f in ordered if down <= f[1] < end])
-        slots.append((slot, [j for j, run in enumerate(slot) if is_motion(run)]))
-    fades = [bool(moved) and like_scroll_bar_fade(slot, moved[-1]) for slot, moved in slots]
-    shows_bar = sum(fades) * 2 > len(slots)
+        slots.append(runs([f for f in ordered if down <= f[1] < end]))
+    fades = [scroll_bar_fade(slot) for slot in slots]
+    shows_bar = sum(fade is not None for fade in fades) * 2 > len(slots)
     found = []
-    for i, ((slot, moved), fade) in enumerate(zip(slots, fades)):
-        if fade and shows_bar:
-            moved = moved[:-1]
+    for i, (slot, fade) in enumerate(zip(slots, fades)):
+        moved = [j for j, run in enumerate(slot) if is_motion(run) and not (shows_bar and j == fade)]
         if not moved:
             raise SwipeMismatch(f"swipe {i + 1} of {len(downs)} drew no motion")
         found.append([frame for run in slot[: moved[-1] + 1] for frame in run])

@@ -15,8 +15,9 @@
 # Environment: FIXTURE_ORIGIN (default http://localhost:8787). The Lynx shells
 # let plain HTTP reach only localhost, and the harness points the device's
 # localhost:8787 at the Mac's with `adb reverse`, so the same .apk works on an
-# emulator and on a phone over USB. ANDROID_HOME (default Android Studio's
-# SDK) and JAVA_HOME (default a JDK 17 or later).
+# emulator and on a phone over USB. ANDROID_HOME (default
+# ANDROID_SDK_ROOT, or else Android Studio's SDK) and JAVA_HOME (default a JDK
+# 17 or later).
 #
 # Each .apk is the release build, R8-minified where the framework's own
 # template or the original app minifies it, and signed with the debug key, as
@@ -41,7 +42,7 @@ screen="${3:-}"
 here="$(cd "$(dirname "$0")" && pwd)"
 dir="$here/../apps/$app"
 origin="${FIXTURE_ORIGIN:-http://localhost:8787}"
-ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
+ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 if [ -z "${JAVA_HOME:-}" ] && [ -x /usr/libexec/java_home ]; then
   JAVA_HOME="$(/usr/libexec/java_home -v 17+)"
 fi

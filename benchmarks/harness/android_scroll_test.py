@@ -252,6 +252,18 @@ class ScrollBarFadeTest(unittest.TestCase):
         drawn, found = self.three_swipes(faded, [(31, 40), (1100, 17), (1750, 14)], faded)
         self.assertEqual(found, [drawn[0][:84], drawn[1][:57], drawn[2][:84]])
 
+    def test_fades_of_few_frames_count_towards_the_app_having_a_bar(self):
+        # Two of the three are too short to be motions, and the third isn't.
+        short = [(31, 84), (1820, 14)]
+        drawn, found = self.three_swipes(short, [(31, 84), (1820, 17)], short)
+        self.assertEqual(found, [swipe[:84] for swipe in drawn])
+
+    def test_a_stray_frame_or_two_is_not_a_bar(self):
+        # Lynx's list drawing a late image, say: the stall still counts.
+        late = [(31, 84), (1820, 2)]
+        drawn, found = self.three_swipes(late, [(31, 40), (1100, 17)], late)
+        self.assertEqual(found, [drawn[0][:84], drawn[1], drawn[2][:84]])
+
     def test_a_stray_frame_after_the_fade_does_not_hide_it(self):
         drawn = self.swipe((31, 84), (1820, 17), (2600, 1))
         (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])

@@ -354,9 +354,10 @@ const fits = (
  *
  * It needs angular.json's `syncedStorage`, on iOS a paid Apple team, and on
  * Android a Google Cloud project with the Google Drive API. Without the
- * option, and in Lynx Explorer, every call rejects with `unavailable`. The
- * web preview keeps the values in the page's `localStorage`, and an Android
- * phone without Google Play services on the phone. The testing library's
+ * option, and in Lynx Explorer, {@link requestPermission} resolves with
+ * `unsupported` and every other call rejects with `unavailable`. The web
+ * preview keeps the values in the page's `localStorage`, and an Android phone
+ * without Google Play services on the phone. The testing library's
  * `setSyncedValues()`, `setSyncedStoragePermission()`,
  * `setSyncedStorageError()` and `setSyncedStorageFull()` steer it in specs.
  *
@@ -414,8 +415,10 @@ export class LynxSyncedStorage {
   /**
    * Why the last sync failed, or `null` when it didn't: `network`, or `full`
    * for a person whose Google Drive has no room, so that an app can tell them
-   * before they lose the phone. Always `null` on iOS, which doesn't say, and
-   * while {@link permission} isn't `granted`.
+   * before they lose the phone. Always `null` on iOS, which doesn't say.
+   *
+   * Look at {@link permission} first: a sync for a person who hasn't allowed
+   * the app gives `null`, but `network` when Google can't be reached.
    */
   readonly syncError: Signal<SyncedStorageErrorCode | null> =
     this.#syncError.asReadonly();

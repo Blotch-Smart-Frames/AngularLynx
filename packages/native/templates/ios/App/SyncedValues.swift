@@ -10,8 +10,6 @@ protocol SyncedStore: AnyObject {
   @discardableResult func synchronize() -> Bool
 }
 
-extension NSUbiquitousKeyValueStore: SyncedStore {}
-
 /// The person's values, in a file on this phone and in iCloud's key-value
 /// store, which takes them to their other iPhones. The newest change to a key
 /// wins. iCloud can drop a write when another phone changed the key shortly
@@ -33,7 +31,8 @@ extension NSUbiquitousKeyValueStore: SyncedStore {}
 /// would take its own account for another.
 ///
 /// It isn't safe on two threads at once: `SyncedStorage` has one for the whole
-/// app, and a queue. There's no UIKit or Lynx in here, so a Mac runs its tests.
+/// app, and a queue. Nothing in here is only on Apple's systems, so its tests
+/// run on Linux too, as in CI.
 final class SyncedValues {
   /// Why iCloud's store changed, as far as it matters here.
   enum News {

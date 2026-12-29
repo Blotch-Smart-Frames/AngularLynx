@@ -107,6 +107,9 @@ final class SyncedStorageModule: NSObject, LynxContextModule {
   }
 }
 
+/// Here and not beside the protocol, whose file has to compile on Linux.
+extension NSUbiquitousKeyValueStore: SyncedStore {}
+
 /// The app's one `SyncedValues`, whose work runs in order on a queue of its
 /// own: a background refresh has a page of its own, which goes on when the
 /// person opens the app meanwhile, and each page writes the whole file.

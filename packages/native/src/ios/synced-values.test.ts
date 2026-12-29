@@ -9,14 +9,20 @@ import { TEMPLATES_DIR } from '../generate.ts';
 const source = (file: string) =>
   path.join(TEMPLATES_DIR, 'ios/App', `${file}.swift`);
 
+const [command, ...compiler] =
+  process.platform === 'darwin'
+    ? (['xcrun', 'swiftc'] as const)
+    : (['swiftc'] as const);
+
 /**
- * CI's unit tests run on Linux, which has no swiftc. Its iOS build compiles
- * the file, and a Mac runs it here.
+ * Whether to compile the file and run it. CI always does, on GitHub's Linux
+ * machines, which come with Swift: without it the tests fail there, rather
+ * than skip unseen. Somebody's own machine can do without.
  */
 const hasSwift = (() => {
-  if (process.platform !== 'darwin') return false;
+  if (process.env['CI']) return true;
   try {
-    execFileSync('xcrun', ['--find', 'swiftc'], { stdio: 'ignore' });
+    execFileSync(command, [...compiler, '--version'], { stdio: 'ignore' });
     return true;
   } catch {
     return false;
@@ -108,6 +114,8 @@ func run(_ step: [Any]) throws -> Any? {
     for (key, value) in argument as! [String: Any] {
       phone.cloud.account.values[key] = value is NSNull ? nil : value
     }
+  case "loses iCloud's data":
+    phone.cloud.account.values = [:]
   case "hears":
     let news: [String: SyncedValues.News] = [
       "new account": .newAccount, "first download": .firstDownload, "change": .other,
@@ -165,11 +173,16 @@ func run(_ step: [Any]) throws -> Any? {
         contentsOf: phone.file.deletingLastPathComponent().appendingPathComponent($0),
         encoding: .utf8)
     }
-  case "file mode":
-    try files.setAttributes([.posixPermissions: argument], ofItemAtPath: phone.file.path)
-  case "folder mode":
+  case "locks the file":
+    try files.setAttributes([.posixPermissions: 0], ofItemAtPath: phone.file.path)
+  case "unlocks the file":
+    try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: phone.file.path)
+  case "locks the folder":
     try files.setAttributes(
-      [.posixPermissions: argument], ofItemAtPath: phone.file.deletingLastPathComponent().path)
+      [.posixPermissions: 0o500], ofItemAtPath: phone.file.deletingLastPathComponent().path)
+  case "unlocks the folder":
+    try files.setAttributes(
+      [.posixPermissions: 0o700], ofItemAtPath: phone.file.deletingLastPathComponent().path)
   case "newest":
     return SyncedValues.newest(argument as! String, step[2] as! String)
   default:
@@ -222,7 +235,7 @@ describe("the iOS shell's synced values", () => {
   });
 });
 
-describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
+describe.runIf(hasSwift)('the synced values, compiled', () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'angular-lynx-synced-'));
   const binary = path.join(dir, 'values');
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -231,9 +244,9 @@ describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
     const main = path.join(dir, 'main.swift');
     writeFileSync(main, MAIN);
     execFileSync(
-      'xcrun',
+      command,
       [
-        'swiftc',
+        ...compiler,
         '-swift-version',
         '5',
         source('SyncedValues'),
@@ -243,7 +256,7 @@ describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
       ],
       { stdio: 'pipe' },
     );
-    // Compiling takes seconds, and longer on a busy Mac.
+    // Compiling takes seconds, and longer on a busy machine.
   }, 180_000);
 
   /**
@@ -565,6 +578,47 @@ describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
         },
         { units: entry(9, 'theirs'), theme: entry(8, 'first') },
       ]);
+    });
+
+    it("keeps the values on each phone when iCloud's are deleted, and shows a new phone's in their place once there is one", () => {
+      const results = run(
+        ['signs in', 'A'],
+        ['saves', 'units', entry(5, 'mine')],
+        ['phone', 'other'],
+        ['signs in', 'A'],
+        ['reads'],
+        ["loses iCloud's data"],
+        ['reads'],
+        ['saves', 'theme', entry(6, 'other')],
+        ['store'],
+        ['phone', 'new'],
+        ['signs in', 'A'],
+        ['saves', 'units', entry(7, 'new')],
+        ['phone', 'mine'],
+        ['reads'],
+        ['phone', 'other'],
+        ['reads'],
+        ['store'],
+        ['files'],
+      );
+      const files = results.pop() as readonly string[];
+      expect(results).toEqual([
+        { units: entry(5, 'mine') },
+        { units: entry(5, 'mine') },
+        {},
+        { units: entry(7, 'new') },
+        { units: entry(7, 'new') },
+        { ...marks('new1', 'mine2', 'other2'), units: entry(7, 'new') },
+      ]);
+      // Its own are still in its file, with a mark that won't come back.
+      expect(JSON.parse(files[0]!)).toMatchObject({
+        others: [
+          {
+            marks: [PREFIX + 'other1'],
+            entries: { units: entry(5, 'mine'), theme: entry(6, 'other') },
+          },
+        ],
+      });
     });
 
     it("waits rather than take other code's values for an account", () => {
@@ -938,11 +992,11 @@ describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
           ['signs in', 'A'],
           ['saves', 'units', entry(5, 'mine')],
           ['launch'],
-          ['file mode', 0],
+          ['locks the file'],
           ['signs in', 'B'],
           ['hears', 'new account'],
           ['reads'],
-          ['file mode', 0o600],
+          ['unlocks the file'],
           ['reads'],
           ['store'],
         ),
@@ -954,10 +1008,10 @@ describe.runIf(hasSwift)('the synced values, compiled on this Mac', () => {
         run(
           ['signs in', 'A'],
           ['saves', 'units', entry(5, 'mine')],
-          ['folder mode', 0o500],
+          ['locks the folder'],
           ['saves', 'units', entry(6, 'mine')],
           ['reads'],
-          ['folder mode', 0o700],
+          ['unlocks the folder'],
           ['store'],
         ),
       ).toEqual([

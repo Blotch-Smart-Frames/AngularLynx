@@ -13,8 +13,8 @@
 #
 # On Android the shell's unit tests (DriveSyncTest, SyncedValuesTest) sync two
 # phones through a stand-in for Google Drive. The iOS shell's tests
-# (synced-values.test.ts) do it through a stand-in for iCloud, but only on a
-# Mac. Nothing in CI checks Google's screen, its real answers, or iCloud's.
+# (synced-values.test.ts) do it through a stand-in for iCloud. Nothing in CI
+# checks Google's screen, its real answers, or iCloud's.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml

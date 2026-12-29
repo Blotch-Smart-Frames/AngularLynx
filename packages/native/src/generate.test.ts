@@ -394,6 +394,25 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it("brings Android's reminders module back once the app sets googleTasks, and drops it once it stops", () => {
+    const file = path.join(
+      workDir,
+      'android',
+      'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt',
+    );
+    const reason = 'Shows what is due';
+    expect(prepare('android').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('android', {
+        permissions: { reminders: { reason, googleTasks: true } },
+      }).regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    prepare('android', { permissions: { reminders: reason } });
+    expect(existsSync(file)).toBe(false);
+  });
+
   it('brings the health module and its entitlement back once the app sets permissions.health, and drops them once it stops', () => {
     const files = ['App/HealthModule.swift', 'Config/App.entitlements'].map(
       (file) => path.join(workDir, 'ios', file),

@@ -1128,7 +1128,9 @@ export const resolveAppOptions = (
     reminders: rawReminders,
     ...otherPermissions
   } = options.permissions ?? {};
-  const googleTasks = resolveGoogleTasks(rawReminders);
+  // Read from the options as given: compact() drops an empty object, so a
+  // `googleTasks` of `{}` would read as left out rather than be rejected.
+  const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
   // Its reason is checked with the others'.
   const rawPermissions: Record<string, PermissionOption | undefined> = {
     ...otherPermissions,
@@ -1851,8 +1853,9 @@ const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
 const resolveGoogleTasks = (value: unknown): boolean => {
   // A reason, or nothing, which the other permissions' checks cover.
   if (!isObject(value)) return false;
-  for (const key of Object.keys(value)) {
-    if (!REMINDERS_OPTIONS.includes(key)) {
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !REMINDERS_OPTIONS.includes(key)) {
       throw new NativeConfigError(
         `Unknown permissions.reminders option "${key}". Supported: ${REMINDERS_OPTIONS.join(', ')}.`,
       );

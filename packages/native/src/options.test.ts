@@ -246,6 +246,13 @@ describe('resolveAppOptions', () => {
       expect(without.googleTasks).toBe(false);
     });
 
+    it('takes what Angular CLI fills in as left out', () => {
+      const app = resolve({ reason: undefined, googleTasks: undefined });
+      expect(app.permissions).toEqual({});
+      expect(app.googleTasks).toBe(false);
+      expect(resolve({ reason, required: undefined }).googleTasks).toBe(false);
+    });
+
     it('needs the reason, which iOS shows, with googleTasks too', () => {
       for (const reminders of [
         '',
@@ -265,11 +272,16 @@ describe('resolveAppOptions', () => {
       expect(() => resolve({ reason, googleTasks: 'false' })).toThrow(
         /permissions\.reminders\.googleTasks "false" is not valid/,
       );
-      expect(() => resolve({ reason, required: true })).toThrow(
-        new NativeConfigError(
-          'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
-        ),
+      expect(() => resolve({ reason, googleTasks: {} })).toThrow(
+        /permissions\.reminders\.googleTasks \{\} is not valid/,
       );
+      for (const required of [true, {}]) {
+        expect(() => resolve({ reason, required })).toThrow(
+          new NativeConfigError(
+            'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
+          ),
+        );
+      }
     });
   });
 

@@ -454,6 +454,23 @@ const usage = (label: string, files = ['/app/src/app/scan.ts']) => ({
 });
 
 describe('deviceFeatureCheckMessages', () => {
+  it.each(['LynxBackgroundRefresh', 'provideBackgroundRefresh'])(
+    'asks for backgroundRefresh in a module that only has %s',
+    (name) => {
+      const uses = findDeviceFeatureUses(
+        `import { ${name} } from '@blotch/angular-lynx';
+export const uses = ${name};`,
+        '/app/src/app.config.ts',
+      ).map((use) => ({ ...use, files: ['/app/src/app.config.ts'] }));
+      expect(deviceFeatureCheckMessages(uses, {}, '/app')).toEqual([
+        expect.stringContaining('add "backgroundRefresh": true to'),
+      ]);
+      expect(
+        deviceFeatureCheckMessages(uses, { backgroundRefresh: true }, '/app'),
+      ).toEqual([]);
+    },
+  );
+
   it('names the use, the files, what the apps do without the setting, and the fix', () => {
     expect(deviceFeatureCheckMessages([usage('LynxNfc')], {}, '/app')).toEqual([
       `LynxNfc is used in src/app/scan.ts, but angular.json's build options have no permissions.nfc, so the iOS and Android apps leave out its native code: its state is unsupported and every call rejects with unsupported. To fix it, add "permissions": { "nfc": "Reads the tag on your frame" } to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
@@ -899,17 +916,26 @@ describe('DEVICE_FEATURE_RULES', () => {
       ts.ScriptTarget.Latest,
     );
     for (const statement of source.statements) {
+      const exported =
+        ts.canHaveModifiers(statement) &&
+        (ts
+          .getModifiers(statement)
+          ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ??
+          false);
+      if (ts.isVariableStatement(statement)) {
+        // A provider function, which has no methods a rule can name.
+        for (const { name } of statement.declarationList.declarations) {
+          if (ts.isIdentifier(name)) {
+            classes.set(name.text, { exported, methods: [] });
+          }
+        }
+      }
       if (!ts.isClassDeclaration(statement) || !statement.name) continue;
       const base = statement.heritageClauses
         ?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
         ?.types[0]?.expression.getText(source);
       classes.set(statement.name.text, {
-        exported:
-          ts
-            .getModifiers(statement)
-            ?.some(
-              (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-            ) ?? false,
+        exported,
         methods: statement.members.flatMap((member) =>
           ts.isMethodDeclaration(member) && ts.isIdentifier(member.name)
             ? [member.name.text]
@@ -932,7 +958,7 @@ describe('DEVICE_FEATURE_RULES', () => {
     properties: Record<string, { properties?: Record<string, unknown> }>;
   };
 
-  it("names the runtime's services and their methods", () => {
+  it("names the runtime's services and functions, and their methods", () => {
     for (const rule of DEVICE_FEATURE_RULES) {
       expect(classes.get(rule.service)?.exported, rule.service).toBe(true);
       // On the service itself, so a method of the same name on another

@@ -440,6 +440,30 @@ jobs:
             ${{ runner.temp }}/e2e-work/my-app/dist/android
             !${{ runner.temp }}/e2e-work/my-app/dist/android/*.aab
           if-no-files-found: error
+      # The app games.ts opens on the android job's emulator: the variant
+      # compile-features.ts builds with angular.json's `games`, which the
+      # flows' app leaves out (see the ios job). Built here, where Gradle is
+      # warm, since the android job has no Gradle, and after the iOS job has
+      # what it waits for. About a minute. A failure doesn't stop the flows:
+      # android-features builds the same variant and fails the run, and the
+      # android job says the app is missing.
+      - name: Build the Android app with games
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: >-
+          node packages/e2e/src/native/compile-features.ts --platform android
+          --app "$RUNNER_TEMP/app"
+          --native "$RUNNER_TEMP/e2e-work/my-app/node_modules/@blotch/angular-lynx-native"
+          --only canvas-2d --keep "$RUNNER_TEMP/games"
+          --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/games"
+      - name: Upload the app with games
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-games-apk-${{ needs.setup.outputs.registry }}
+          path: ${{ runner.temp }}/games
+          if-no-files-found: warn
       # The Gradle cache this job saves is the one ci.yml's
       # android-unit-tests restores. An app's project leaves the shell's unit
       # tests out, and with them the libraries only the tests use (JUnit and
@@ -749,6 +773,8 @@ jobs:
       # A pull request tests the app's own binary only: it's what users ship,
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
+      #
+      # Shard 1 leaves the simulator booted for the app with games below.
       - name: 'Layer 6: iOS Simulator'
         # Per shard, the shell's build takes 4 to 13 minutes when there's none
         # to restore (above), and seconds when there is, starting
@@ -771,11 +797,12 @@ jobs:
         env:
           EXPLORER: ${{ github.event_name != 'pull_request' && '--explorer' || '' }}
           SHARD: ${{ matrix.shard }}/2
+          KEEP_RUNNING: ${{ matrix.shard == 1 && '--keep-running' || '' }}
         run: >-
           node packages/e2e/src/native/run-native.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
           --kept-shell "$RUNNER_TEMP/ios-shell"
-          $EXPLORER --shard "$SHARD" --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+          $EXPLORER $KEEP_RUNNING --shard "$SHARD" --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
       # For this pull request's next run, or from master's nightly run for
       # every pull request: GitHub lets one read its own caches and master's.
       # Whether or not the flows passed, since the harness keeps only a shell
@@ -797,13 +824,38 @@ jobs:
       # from them, so a broken variant doesn't stop the flows from running,
       # and both fail the job. About a minute once the simulator has booted.
       - name: 'Layer 6: the iOS shell with code left out'
+        id: features
         # On one shard: it doesn't depend on the flows.
         if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard == 1 }}
         timeout-minutes: 15
         run: >-
           node packages/e2e/src/native/compile-features.ts --platform ios
           --app "$RUNNER_TEMP/app" --native "$RUNNER_TEMP/native/package"
+          --keep "$RUNNER_TEMP/games"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/features"
+      # The step above builds one of its variants with angular.json's `games`,
+      # which the flows' app leaves out: Game Center signs the person in as an
+      # app with it starts, and its screen would cover the flows' pages. This
+      # opens that app once and reads what its page reports (games.ts). The
+      # screenshot in the artifacts shows whether Game Center's screen came up.
+      - name: 'Layer 6: the iOS app with games'
+        if: ${{ !cancelled() && steps.features.outcome == 'success' }}
+        timeout-minutes: 10
+        run: >-
+          node packages/e2e/src/native/games.ts --platform ios
+          --app "$RUNNER_TEMP/app" --binary "$RUNNER_TEMP/games"
+          --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/games"
+      # The website shows these files as the watch app to start from (its
+      # "Make the watch app" page), so they have to compile. Only a type
+      # check, with the watchOS SDK that comes with the image's Xcode: a watch
+      # app needs its own target to be built. Seconds.
+      - name: 'Layer 6: the Apple Watch example'
+        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard == 1 }}
+        timeout-minutes: 5
+        run: >-
+          xcrun --sdk watchos swiftc -typecheck -warnings-as-errors
+          -swift-version 6 -target arm64-apple-watchos10.0
+          packages/website/watch-app/apple-watch/*.swift
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -840,6 +892,12 @@ jobs:
         with:
           name: e2e-apk-${{ needs.setup.outputs.registry }}
           path: ${{ runner.temp }}/app/dist/android
+      # Missing when build-app couldn't build it, which games.ts reports.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: e2e-games-apk-${{ needs.setup.outputs.registry }}
+          path: ${{ runner.temp }}/games
       - name: Lynx Explorer version
         id: explorer
         run: |
@@ -895,6 +953,11 @@ jobs:
           done
           echo "::error::sdkmanager couldn't install the emulator and system image in 3 attempts."
           exit 1
+      # The flows, then the app with angular.json's `games` (games.ts), which
+      # is opened once, by itself: Google's sign-in screen may cover it. It
+      # runs whether or not the flows passed, and either's failure fails the
+      # step. On one line, since the action runs each line in a shell of its
+      # own and stops at the first that fails.
       - name: 'Layer 6: Android emulator'
         timeout-minutes: 20
         uses: reactivecircus/android-emulator-runner@v2
@@ -902,7 +965,7 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: node packages/e2e/src/native/run-native.ts --platform android --app "$RUNNER_TEMP/app" --prebuilt --explorer --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+          script: node packages/e2e/src/native/run-native.ts --platform android --app "$RUNNER_TEMP/app" --prebuilt --explorer --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"; flows=$?; node packages/e2e/src/native/games.ts --platform android --app "$RUNNER_TEMP/app" --binary "$RUNNER_TEMP/games" --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/games" && exit $flows
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -970,6 +1033,16 @@ jobs:
           --app "$RUNNER_TEMP/app"
           --native "$RUNNER_TEMP/native/node_modules/@blotch/angular-lynx-native"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
+      # As the ios job's Apple Watch example. With the shell's Gradle, since
+      # the example has no wrapper of its own.
+      - name: 'Layer 6: the Wear OS example'
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        env:
+          GRADLE_OPTS: -Dorg.gradle.daemon=false
+        run: >-
+          packages/native/templates/android/gradlew
+          -p packages/website/watch-app/wear-os assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

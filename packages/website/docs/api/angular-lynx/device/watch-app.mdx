@@ -1,0 +1,242 @@
+# LynxWatchApp
+
+Talks to **your app's own watch app**: an iPhone app to its Apple Watch app, and an Android app to its Wear OS app. `import { LynxWatchApp } from '@blotch/angular-lynx';`
+
+Use it to show the open recipe on the watch, or to hear that the person ticked it off there.
+
+- **You write the watch app yourself,** in Swift or in Kotlin, since Lynx doesn't run on watches. [Make the watch app](/guide/native-apps/watch-app) has a complete one for each.
+- **On iOS, adding one means ejecting the iOS project for now.** `ng build` can't make a watch app. Android needs nothing of the kind.
+- **Each phone talks to its own kind of watch.** An iPhone app can't reach a Wear OS watch, nor an Android app an Apple Watch.
+
+## Turn it on
+
+Add `watchApp` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "watchApp": true
+}
+```
+
+What it adds:
+
+- **iOS:** code that uses Apple's WatchConnectivity.
+- **Android:** code that uses the Wear OS Data Layer, with Google's `play-services-wearable` library and a service that hears what the watch asks.
+
+Neither needs a permission, and the person sees no prompt. Without `watchApp`, that code is left out of the app. `status()` is then `unavailable`, and every call rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript title="src/app/kitchen.ts"
+import { inject, Service } from '@angular/core';
+import {
+  LynxLocalStorage,
+  LynxWatchApp,
+  type WatchValue,
+} from '@blotch/angular-lynx';
+
+interface Recipe {
+  name: string;
+}
+
+const RECIPES: Recipe[] = [{ name: 'Tomato soup' }, { name: 'Apple pie' }];
+
+/** A text field of what the watch sent, or undefined when it has none. */
+const textOf = (value: WatchValue, field: string): string | undefined => {
+  const text = (value as Record<string, WatchValue> | null)?.[field];
+  return typeof text === 'string' ? text : undefined;
+};
+
+@Service()
+export class Kitchen {
+  readonly #watch = inject(LynxWatchApp);
+  readonly #storage = inject(LynxLocalStorage);
+
+  constructor() {
+    // A dish the person ticked off on the watch, also while the app was closed.
+    this.#watch.onMessage(async ({ id, value }) => {
+      const name = textOf(value, 'name');
+      if (name) await this.#storage.setItem(`done-${id}`, name);
+    });
+    // What the person looks up on the watch.
+    this.#watch.onRequest((value) => {
+      const search = textOf(value, 'search')?.toLowerCase() ?? '';
+      return RECIPES.filter(({ name }) => name.toLowerCase().includes(search));
+    });
+  }
+
+  /** Shows a recipe on the watch. */
+  open(recipe: Recipe): Promise<void> {
+    return this.#watch.setState(recipe);
+  }
+
+  /** Starts a timer on the watch. */
+  startTimer(dish: string, minutes: number): Promise<void> {
+    return this.#watch.send({ dish, minutes });
+  }
+}
+```
+
+Make the service as the app starts, so messages that came meanwhile are read:
+
+```typescript title="src/app/app.config.ts"
+import {
+  type ApplicationConfig,
+  inject,
+  provideAppInitializer,
+} from '@angular/core';
+import { provideRenderer } from '@blotch/angular-lynx';
+import { Kitchen } from './kitchen';
+
+export const appConfig: ApplicationConfig = {
+  providers: [
+    provideRenderer(),
+    provideAppInitializer(() => void inject(Kitchen)),
+  ],
+};
+```
+
+**Check what comes from the watch before you use it,** as `textOf()` does, and ignore what you don't understand. An older or newer version of your watch app may have sent it.
+
+### Which call to use
+
+| Call         | For                             | The watch gets                                                                      |
+| ------------ | ------------------------------- | ----------------------------------------------------------------------------------- |
+| `setState()` | What the watch should show      | The latest value, once it's in reach. It may miss the ones in between               |
+| `send()`     | Something that happened         | Each one, once it's in reach. One can come twice, or in another order than you sent |
+| `request()`  | A question that needs an answer | It now, or your call rejects                                                        |
+
+The watch app has the same three: its state is `state()`, and `onMessage()` and `onRequest()` take the others.
+
+### When a message has been read
+
+The phone keeps each message from the watch until your app has read it. That's **when every `onMessage()` handler has returned, and the promises they returned have resolved**.
+
+- **Return the promise when you save something,** or use `async` and `await`. Without it, the message counts as read while it's still being saved, and is lost if the app ends then.
+- **With several handlers,** each gets every message. When one of them fails, all of them get it again.
+- **A message can come twice,** with the same `id`. Save it under its `id`, as the example does.
+
+Messages wait while there's no handler too, up to 200 of them. After that the oldest is dropped. A development build says in the log when messages wait and nothing reads them.
+
+### When a handler fails
+
+A handler that throws or rejects hasn't read the message, nor has one the app closed or reloaded during. **The message comes again the next time the app starts.** The error goes to your `ErrorHandler`, and the next message comes as usual.
+
+- **Ignore what you don't understand, rather than throw.** It won't read any better the next time.
+- **After failing at ten starts of the app, a message is dropped.** A development build says so in the log.
+- **A handler has 30 seconds** before the next message goes, and a development build says so then too. The slow message is read if the handler finishes later. If the app closes first, it comes again.
+
+### When the app isn't open
+
+|                                 | In the background, still in memory                           | Closed                             |
+| ------------------------------- | ------------------------------------------------------------ | ---------------------------------- |
+| **The watch asks something**    | `onRequest()` answers                                        | The watch hears `not-open` at once |
+| **The watch sends a message**   | It waits, at the latest until the app is on the screen again | It waits until the app opens       |
+| **Your app has sent something** | The phone sends it on                                        | The phone sends it on              |
+
+A [background refresh](/api/angular-lynx/device/background-refresh) can call `setState()` and `send()`. It takes no messages: they wait for the app to open.
+
+## API
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxWatchApp {
+  readonly status: Signal<WatchAppStatus>;
+  readonly state: Signal<WatchValue | undefined>;
+  setState<T>(value: T & WatchJson<T>): Promise<void>;
+  send<T>(value: T & WatchJson<T>): Promise<void>;
+  request<T>(value: T & WatchJson<T>): Promise<WatchValue>;
+  onMessage(handler: WatchMessageHandler): () => void;
+  onRequest<T>(answer: (value: WatchValue) => T & WatchAnswer<T>): () => void;
+}
+```
+
+A value can be anything JSON holds, up to 32 KiB of it, and an `interface` of yours too. One with a `Date` or a function in it doesn't compile.
+
+### `status`
+
+| Value          | Meaning                                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `starting`     | The phone hasn't said yet. It ends within ten seconds                                                                                                                                                                             |
+| `unavailable`  | The host can't talk to a watch: an app without `watchApp`, [Lynx Explorer](/guide/glossary#lynx-explorer), the web preview, an iPad, or an Android phone whose [Google Play services](/guide/glossary#google-play-services) can't |
+| `no-watch`     | No watch is paired. On Android, a watch that's off and never had your app reads as this too                                                                                                                                       |
+| `no-app`       | A watch is there, without your watch app                                                                                                                                                                                          |
+| `out-of-reach` | The watch app is installed, and can't answer now                                                                                                                                                                                  |
+| `reachable`    | `request()` can get an answer                                                                                                                                                                                                     |
+
+**On iOS it's usually `out-of-reach`,** since Apple counts the watch as reachable only while your watch app is open there. `setState()` and `send()` work either way.
+
+### `state`
+
+What the watch app set last as its state, also before the app started. It's `undefined` when it has set none. With several watches on Android, it's the latest from any of them.
+
+### `setState(value)`
+
+Sets what the watch app should show, in place of the last value. It resolves once the phone has it, also while there's no watch: a watch gets it once it has your app.
+
+### `send(value)`
+
+Queues a message. It resolves once the phone has it, not once the watch does.
+
+- **At most 200 wait for a watch.** The oldest is dropped after that.
+- **They're lost if the person removes the watch from the phone,** or the app from the watch, before they arrive. On Android, the ones for a watch that stays away are deleted after 30 days.
+- **With several watches on Android,** each one that has your app gets it.
+
+### `request(value)`
+
+Asks the watch app, and resolves with its answer. It rejects with `no-answer` after 30 seconds. On iOS the watch app has to be open; on Android it can be started. With several watches on Android, a nearby one is asked.
+
+### `onMessage(handler)`
+
+Calls `handler` with each message, `{ id, value }`, one at a time and oldest first. See [When a message has been read](#when-a-message-has-been-read) and [When a handler fails](#when-a-handler-fails).
+
+It returns a function that removes the handler. Called from an [injection context](https://angular.dev/guide/di/dependency-injection-context), such as a constructor, the handler also goes with its component or service.
+
+### `onRequest(answer)`
+
+Answers what the watch asks, with what `answer` returns or its promise resolves with. The watch waits up to ten seconds, then hears `no-answer`. When `answer` throws, the watch hears `failed`, and the error goes to your `ErrorHandler`.
+
+The function given last answers. It's removed as `onMessage()`'s is, and the one before it answers again.
+
+### Errors
+
+A value JSON can't hold throws a `TypeError`. Everything else rejects with a `WatchAppError`, whose `code` says why:
+
+| `code`               | Why                                                       | From                  |
+| -------------------- | --------------------------------------------------------- | --------------------- |
+| `unavailable`        | As the [status](#status) of that name                     | Every call            |
+| `no-watch`, `no-app` | As the status of that name                                | `send()`, `request()` |
+| `out-of-reach`       | As the status of that name                                | `request()`           |
+| `too-large`          | More than 32 KiB of JSON                                  | Every call            |
+| `no-answer`          | The watch app didn't answer in time                       | `request()`           |
+| `failed`             | Anything else. The message says why, where the phone does | Every call            |
+
+### Types
+
+```typescript
+type WatchValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly WatchValue[]
+  | { readonly [key: string]: WatchValue };
+type WatchMessage = { readonly id: string; readonly value: WatchValue };
+type WatchMessageHandler = (message: WatchMessage) => void | Promise<unknown>;
+```
+
+`WatchJson<T>` is `T` when JSON can hold it, and `WatchAnswer<T>` is that or a promise of it.
+
+## Things to know
+
+- **What you send is private to your two apps.** On Android it can go through Google's servers, [encrypted end to end](https://developer.android.com/training/wearables/data/overview). The phone's log says how big something was when it's dropped, and never what it held.
+- **Native code of yours mustn't set `WCSession`'s delegate** on iOS, since a session has only one. Every call then rejects with `failed`. To use the session yourself, leave `watchApp` out and write a [native plugin](/guide/native-plugins/).
+- **Try it with a real phone and watch.** In a spec, the testing library's [watch fakes](/api/testing-library/fakes/device#watch-app) stand in for the watch.
+
+## Related
+
+- [Make the watch app](/guide/native-apps/watch-app): set it up, with a complete app for each watch
+- [Background refresh](/api/angular-lynx/device/background-refresh): send the watch something while the app isn't open
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

@@ -73,5 +73,13 @@ final class SplashScreen {
       withDuration: Self.fadeDuration, delay: 0, options: [.curveEaseOut],
       animations: { overlay.alpha = 0 },
       completion: { _ in overlay.removeFromSuperview() })
+    // angular-lynx:games
+    // Apple asks a game to sign the player in as it starts. From here, as the
+    // app's first screen shows: Apple may put its own over it, and this never
+    // runs for a refresh in the background, which has no splash screen
+    // (GamesModule). Only an app whose angular.json sets games has these
+    // lines.
+    GameSession.shared.start()
+    // /angular-lynx:games
   }
 }

@@ -168,13 +168,13 @@ It resolves for a network the app didn't join too, which stays as it is.
 
 Each method rejects with a `WifiError`, whose `code` says why:
 
-| Code          | Means                                                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `denied`      | The app may not read the network's name: no location permission, Precise Location or Location turned off                           |
-| `notFound`    | The phone didn't join the network: it isn't in range, or the password is wrong. On Android, also when the person closed its dialog |
-| `canceled`    | The person refused, in iOS's prompt or, for a suggestion, in Android's Settings                                                    |
-| `unavailable` | The host can't: the part isn't in the app's `wifi`, `join()` before Android 10, the web preview or Lynx Explorer                   |
-| `failed`      | The platform refused for another reason, given in the message                                                                      |
+| Code          | Means                                                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `denied`      | The app may not read the network's name: no location permission, Precise Location or Location turned off                                            |
+| `notFound`    | The phone didn't join the network: it isn't in range, or the password is wrong. On Android, also when the person closed its dialog                  |
+| `canceled`    | The person refused, in iOS's prompt or, for a suggestion, in Android's Settings                                                                     |
+| `unavailable` | The host can't: the part isn't in the app's `wifi`, `join()` before Android 10, the web preview or Lynx Explorer                                    |
+| `failed`      | The platform refused for another reason, given in the message. On Android, also a location prompt that closed before the person answered: ask again |
 
 Android doesn't tell a closed dialog apart from a network the phone couldn't join.
 

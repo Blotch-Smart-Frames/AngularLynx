@@ -439,6 +439,16 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWatchApp, WatchAppError } from './lib/watch-app';
+export type {
+  WatchAnswer,
+  WatchAppErrorCode,
+  WatchAppStatus,
+  WatchJson,
+  WatchMessage,
+  WatchMessageHandler,
+  WatchValue,
+} from './lib/watch-app';
 export { LynxPurchases, PurchaseError } from './lib/purchases';
 export type {
   FinishPurchaseOptions,
@@ -465,6 +475,13 @@ export type {
   WalletPassResult,
   WalletPassSources,
 } from './lib/wallet-passes';
+export { GamesError, LynxGames } from './lib/games';
+export type {
+  GamePlayer,
+  GameScore,
+  GamesErrorCode,
+  GamesStatus,
+} from './lib/games';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';
@@ -515,6 +532,13 @@ export type {
   PlayedTrack,
   RecentlyPlayedOptions,
 } from './lib/apple-music';
+export { LynxNowPlaying, NowPlayingError } from './lib/now-playing';
+export type {
+  NowPlayingApp,
+  NowPlayingErrorCode,
+  NowPlayingItem,
+  NowPlayingPermission,
+} from './lib/now-playing';
 export { LynxPhotoAlbums, PhotoAlbumsError } from './lib/photo-albums';
 export type {
   AlbumPhoto,
@@ -633,6 +657,23 @@ export type {
 export { LynxTransition, LynxTransitionGroup } from './lib/transition';
 export { LynxViewport } from './lib/viewport';
 export type { ViewportOrientation } from './lib/viewport';
+export {
+  LynxWeather,
+  LynxWeatherAttribution,
+  provideWeatherToken,
+  WeatherError,
+} from './lib/weather';
+export type {
+  WeatherAttribution,
+  WeatherCondition,
+  WeatherDay,
+  WeatherErrorCode,
+  WeatherForecast,
+  WeatherHour,
+  WeatherNow,
+  WeatherOptions,
+  WeatherPlace,
+} from './lib/weather';
 export {
   LynxWebAuthSession,
   WebAuthSessionError,

@@ -368,6 +368,27 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the now-playing module back once the app sets permissions.nowPlaying, and drops it once it stops', () => {
+    for (const [platform, source] of [
+      ['ios', 'App/AppleMusicModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/NowPlayingModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, source);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, { permissions: { nowPlaying: 'Shows your song' } })
+          .regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the photo albums module back once the app sets permissions.photos, and drops it once it stops', () => {
     const file = path.join(workDir, 'ios', 'App/PhotoAlbumsModule.swift');
     expect(prepare('ios').regenerated).toBe(true);
@@ -443,6 +464,18 @@ describe('prepareProject', () => {
     expect(files.some((file) => existsSync(file))).toBe(false);
   });
 
+  it('brings the weather module and its entitlement back once the app sets weather, and drops them once it stops', () => {
+    const files = ['App/WeatherModule.swift', 'Config/App.entitlements'].map(
+      (file) => path.join(workDir, 'ios', file),
+    );
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+    expect(prepare('ios', { weather: true }).regenerated).toBe(true);
+    expect(files.every((file) => existsSync(file))).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+  });
+
   it('brings the Sign in with Apple module and its entitlement back once the app sets signInWithApple, and drops them once it stops', () => {
     const module = path.join(workDir, 'ios', 'App/AppleSignInModule.swift');
     const entitlements = path.join(workDir, 'ios', 'Config/App.entitlements');
@@ -488,6 +521,37 @@ describe('prepareProject', () => {
       expect(prepare(platform).regenerated).toBe(true);
       expect(there()).toEqual([false, false]);
     }
+  });
+
+  it('brings the games module back once the app sets games, and drops it once it stops', () => {
+    const games = {
+      android: { projectId: '123456789012' },
+      achievements: { win: { ios: 'win', android: 'CgkI' } },
+    };
+    for (const [platform, module] of [
+      ['ios', 'App/GamesModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/GamesModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { games }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it("generates nothing for games without the IDs of the store it's built for", () => {
+    expect(() => prepare('android', { games: true })).toThrow(
+      /games needs android\.projectId to build for Android/,
+    );
+    expect(() =>
+      prepare('ios', { games: { achievements: { win: { android: 'CgkI' } } } }),
+    ).toThrow(/games\.achievements\.win needs ios to build for iOS/);
+    expect(existsSync(path.join(workDir, 'android'))).toBe(false);
+    expect(existsSync(path.join(workDir, 'ios'))).toBe(false);
+    expect(prepare('ios', { games: true }).regenerated).toBe(true);
   });
 
   it('brings the motion module back once the app sets motion, and drops it once it stops', () => {

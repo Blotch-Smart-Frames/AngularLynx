@@ -36,10 +36,14 @@ import {
   IOS_CRYPTO_SOURCE,
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
+  IOS_BACKGROUND_PAGE_SOURCE,
   IOS_BACKGROUND_REFRESH_SOURCE,
+  IOS_WATCH_APP_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
   IOS_PURCHASES_SOURCE,
   IOS_WALLET_PASSES_SOURCES,
+  IOS_GAMES_SOURCE,
+  IOS_SPLASH_SCREEN_SOURCE,
   IOS_SCHEME,
   withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
@@ -58,6 +62,7 @@ import {
   IOS_APPLE_MUSIC_SOURCE,
   IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
+  IOS_WEATHER_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
   IOS_WEBGL_SOURCES,
@@ -215,11 +220,25 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds Game Center's entitlement with games", () => {
+    expect(iosEntitlements(app({ games: true }))).toEqual({
+      'com.apple.developer.game-center': true,
+    });
+    expect(iosEntitlements(app({ games: false }))).toEqual({});
+  });
+
   it("adds HomeKit's entitlement with permissions.appleHome", () => {
     expect(
       iosEntitlements(app({ permissions: { appleHome: 'Shows your rooms' } })),
     ).toEqual({ 'com.apple.developer.homekit': true });
     expect(iosEntitlements(app({}))).toEqual({});
+  });
+
+  it("adds WeatherKit's entitlement with weather", () => {
+    expect(iosEntitlements(app({ weather: true }))).toEqual({
+      'com.apple.developer.weatherkit': true,
+    });
+    expect(iosEntitlements(app({ weather: false }))).toEqual({});
   });
 
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
@@ -281,10 +300,12 @@ describe('entitlements', () => {
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
       ['pay', 'Apple Pay Payment Processing'],
+      ['games', 'Game Center'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
       ['permissions.appleHome', 'HomeKit'],
+      ['weather', 'WeatherKit'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -426,6 +447,54 @@ describe('infoPlistEntries', () => {
         '</array>',
       ].join('\n'),
     );
+  });
+
+  it("lists games' App Store Connect IDs by the app's names for them", () => {
+    expect(
+      infoPlistEntries(
+        app({
+          games: {
+            achievements: {
+              'rock & roll': { ios: 'rock_roll', android: 'CgkI-1' },
+              collector: { ios: 'collector', steps: 50 },
+            },
+            leaderboards: { 'best-lap': { ios: 'best_lap', score: 'time' } },
+          },
+        }),
+      ),
+    ).toContain(
+      [
+        '<key>AngularLynxGames</key>',
+        '<dict>',
+        '\t<key>achievements</key>',
+        '\t<dict>',
+        '\t\t<key>rock &amp; roll</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>rock_roll</string>',
+        '\t\t</dict>',
+        '\t\t<key>collector</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>collector</string>',
+        '\t\t\t<key>steps</key>',
+        '\t\t\t<integer>50</integer>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '\t<key>leaderboards</key>',
+        '\t<dict>',
+        '\t\t<key>best-lap</key>',
+        '\t\t<dict>',
+        '\t\t\t<key>id</key>',
+        '\t\t\t<string>best_lap</string>',
+        '\t\t\t<key>score</key>',
+        '\t\t\t<string>time</string>',
+        '\t\t</dict>',
+        '\t</dict>',
+        '</dict>',
+      ].join('\n'),
+    );
+    expect(infoPlistEntries(app({}))).not.toContain('AngularLynxGames');
   });
 
   it("names the splash image in the launch screen when there's one", () => {
@@ -984,6 +1053,30 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxStoreReviewModule")');
   });
 
+  it('keeps the weather module only in an app with weather', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return existsSync(path.join(dir, IOS_WEATHER_SOURCE));
+    };
+    expect(generate({ weather: true })).toBe(true);
+    expect(generate({})).toBe(false);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_WEATHER_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxWeatherModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWeatherModule")');
+  });
+
   it('keeps the background refresh, and the line that registers it, only in an app with backgroundRefresh', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -1025,6 +1118,50 @@ describe('iosGenerator', () => {
     ).toContain('NSClassFromString("AngularLynxBackgroundRefreshModule")');
   });
 
+  it('keeps what talks to the watch, and the line that starts it, only in an app with watchApp', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_WATCH_APP_SOURCE)),
+        page: existsSync(path.join(dir, IOS_BACKGROUND_PAGE_SOURCE)),
+        delegate: readFileSync(path.join(dir, 'App/AppDelegate.swift'), 'utf8'),
+      };
+    };
+    const on = generate({ watchApp: true });
+    expect(on.module).toBe(true);
+    expect(on.page).toBe(true);
+    // Before the app has launched, since what the watch sent may be why it
+    // does, and iOS hands it only to a delegate that's there.
+    const [before, ...after] = on.delegate.split('WatchApp.shared.start()');
+    expect(after).toHaveLength(1);
+    expect(before).not.toContain('return true');
+    expect(after[0]).toContain('return true');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.page).toBe(false);
+    expect(off.delegate).not.toContain('WatchApp');
+    // The refreshes run the page off the screen too.
+    expect(generate({ backgroundRefresh: true }).page).toBe(true);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_WATCH_APP_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxWatchAppModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWatchAppModule")');
+  });
+
   it('keeps the purchases module only in an app with inAppPurchases', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
@@ -1054,6 +1191,39 @@ describe('iosGenerator', () => {
     expect(readFileSync(path.join(dir, IOS_SCHEME), 'utf8')).not.toContain(
       'StoreKitConfigurationFileReference',
     );
+  });
+
+  it('keeps the games module, and signs in as the app shows, only in an app with games', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_GAMES_SOURCE)),
+        splash: readFileSync(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'utf8'),
+      };
+    };
+    const on = generate({ games: true });
+    expect(on.module).toBe(true);
+    expect(on.splash).toContain('GameSession.shared.start()');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.splash).not.toContain('GameSession');
+    // The splash screen itself still goes.
+    expect(off.splash).toContain('overlay.removeFromSuperview()');
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', IOS_GAMES_SOURCE), 'utf8'),
+    ).toContain('@objc(AngularLynxGamesModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxGamesModule")');
   });
 
   it("copies inAppPurchases' StoreKit configuration into Config/, and runs the scheme with it", () => {
@@ -1830,7 +2000,7 @@ describe('iosGenerator', () => {
     expect(source).toContain('AVAudioSession.interruptionNotification');
   });
 
-  it('keeps the Apple Music module only in an app with permissions.appleMusic', () => {
+  it('keeps the Apple Music module only in an app with permissions.appleMusic or permissions.nowPlaying', () => {
     const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
@@ -1856,21 +2026,40 @@ describe('iosGenerator', () => {
       module: true,
       reason: 'Shows your song',
     });
+    expect(
+      generate({ permissions: { nowPlaying: 'Shows what is on' } }),
+    ).toEqual({ module: true, reason: 'Shows what is on' });
+    // appleMusic reads more, so its reason is the one iOS shows, whichever
+    // comes first.
+    for (const permissions of [
+      { nowPlaying: 'Shows what is on', appleMusic: 'Shows your songs' },
+      { appleMusic: 'Shows your songs', nowPlaying: 'Shows what is on' },
+    ]) {
+      expect(generate({ permissions })).toEqual({
+        module: true,
+        reason: 'Shows your songs',
+      });
+    }
     expect(generate({})).toEqual({ module: false, reason: undefined });
-    // LynxViewController finds the module by this name when it's there.
-    const name = 'AngularLynxAppleMusicModule';
-    expect(
-      readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
-        'utf8',
-      ),
-    ).toContain(`@objc(${name})`);
-    expect(
-      readFileSync(
-        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
-        'utf8',
-      ),
-    ).toContain(`NSClassFromString("${name}")`);
+    // LynxViewController finds the module by these names when it's there, one
+    // for LynxAppleMusic and one for LynxNowPlaying.
+    for (const name of [
+      'AngularLynxAppleMusicModule',
+      'AngularLynxNowPlayingModule',
+    ]) {
+      expect(
+        readFileSync(
+          path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
+          'utf8',
+        ),
+      ).toContain(`@objc(${name})`);
+      expect(
+        readFileSync(
+          path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+          'utf8',
+        ),
+      ).toContain(`NSClassFromString("${name}")`);
+    }
   });
 
   it('keeps the home module only in an app with permissions.appleHome', () => {

@@ -25,19 +25,21 @@ import {
   type Shard,
 } from './maestro.ts';
 import { countColors } from './png.ts';
+import { checkPrivateTaps } from './private-taps.ts';
 
 /**
  * How long the Android layer waits for adb to see the emulator again after
- * Maestro lost it (see the `recover` it gives runFlows).
+ * Maestro lost it, and for it to answer between two sessions (see the
+ * `recover` and `beforeSession` it gives runFlows).
  */
 const RECOVER_TIMEOUT_MS = 120_000;
 
 /**
- * How long a command of the background refreshes' check has. Its own limit
- * can't end one that hangs, since it waits for each to answer. Starting the
- * app takes the longest.
+ * How long a command of the background refreshes' and the taps' checks has.
+ * Their own limits can't end one that hangs, since they wait for each to
+ * answer. Starting the app takes the longest.
  */
-const REFRESH_COMMAND_TIMEOUT_MS = 60_000;
+const CHECK_COMMAND_TIMEOUT_MS = 60_000;
 
 /**
  * Layer 6 on Android: installs the app's own APK, or Lynx Explorer, on the
@@ -215,6 +217,25 @@ export const runOnAndroidEmulator = async ({
         await adb(['wait-for-device'], RECOVER_TIMEOUT_MS);
         await reversePorts();
       },
+      // now-playing.yaml turns the app's notification access on in Settings,
+      // and waits for that screen, which the app doesn't open once it has the
+      // access. So it's taken away before each session: an attempt that
+      // failed or hung after turning it on would fail the next one too. It
+      // isn't a permission `pm` knows, and no other flow needs it.
+      ...(host.kind === 'shell' && {
+        beforeSession: async () => {
+          await adb(
+            [
+              'shell',
+              'cmd',
+              'notification',
+              'disallow_listener',
+              `${appId}/dev.angularlynx.shell.NowPlayingListenerService`,
+            ],
+            RECOVER_TIMEOUT_MS,
+          );
+        },
+      }),
     });
     for (const [flow, outcome] of outcomes) {
       const failure = judgeFlow(flow, 'android', outcome);
@@ -222,17 +243,23 @@ export const runOnAndroidEmulator = async ({
         failures.push(failure);
       }
     }
-    // Once, on the first shard: it takes as long as two flows.
+    // Once, on the first shard: together they take as long as seven flows.
     if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
       // Maestro lost the emulator's in a run (see `recover`).
       await reversePorts();
       failures.push(
         ...(await checkBackgroundRefresh({
-          adb: (args) => adb(args, REFRESH_COMMAND_TIMEOUT_MS),
-          tryAdb: (args) => tryAdb(args, REFRESH_COMMAND_TIMEOUT_MS),
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
           appId,
           requestLog,
           logcat: logcat.output,
+        })),
+        ...(await checkPrivateTaps({
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
+          appId,
+          requestLog,
         })),
       );
     }

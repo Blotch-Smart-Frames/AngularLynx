@@ -37,6 +37,7 @@ import { installContactsModule } from './contacts.js';
 import { installHealthModule } from './health.js';
 import { installAppleHomeModule } from './apple-home.js';
 import { installAppleMusicModule } from './apple-music.js';
+import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
 import { installNfcModule } from './nfc.js';
@@ -47,9 +48,11 @@ import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
+import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
 import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
+import { installGamesModule } from './games.js';
 import {
   answerAddToWalletButtonOnMainThread,
   installWalletPassesModule,
@@ -60,6 +63,7 @@ import {
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
 import { installTrackingModule } from './tracking.js';
+import { installWeatherModule } from './weather.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
@@ -170,6 +174,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBackgroundRefresh's refreshes, which runBackgroundRefresh() runs (see
   // background-refresh.ts).
   installBackgroundRefreshModule(threadGlobals);
+  // LynxWatchApp talks to the watch the functions of watch-app.ts stand in
+  // for.
+  installWatchAppModule(threadGlobals);
   // LynxBarcodeScanner reads the codes queueBarcodeScan() queues (see
   // barcode-scanner.ts).
   installBarcodeScannerModule(threadGlobals);
@@ -185,6 +192,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
   // steer and offeredWalletPasses() lists (see wallet-passes.ts).
   installWalletPassesModule(threadGlobals);
+  // LynxGames' player, achievements and leaderboards, which setGamePlayer()
+  // and setGames() set, and reportedScores() and its like read (see games.ts).
+  installGamesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);
@@ -198,6 +208,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxAppleMusic's songs, which setNowPlaying(), setPlayedTracks() and
   // setAppleMusicPermission() fill (see apple-music.ts).
   installAppleMusicModule(threadGlobals);
+  // What LynxNowPlaying finds playing, which setNowPlayingItem() and
+  // setNowPlayingPermission() set (see now-playing.ts).
+  installNowPlayingModule(threadGlobals);
   // LynxPhotoAlbums' albums and photos, which setPhotoAlbums() and
   // setPhotoAlbumsPermission() fill (see photo-albums.ts).
   installPhotoAlbumsModule(threadGlobals);
@@ -208,6 +221,8 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // setHealthReadings(), setSleepStages(), setActivityRings() and
   // setWorkouts() fill (see health.ts).
   installHealthModule(threadGlobals);
+  // LynxWeather's weather, which setWeather() sets (see weather.ts).
+  installWeatherModule(threadGlobals);
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);

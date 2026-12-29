@@ -239,8 +239,8 @@ A phone records AAC in mono at 44.1 kHz, asking the encoder for 64,000 bits a se
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `unavailable` | The host can't record: Lynx Explorer, or an app built without `permissions.microphone`                                                                                             |
 | `denied`      | The person refused the microphone. Only Settings can change it now: [`openAppSettings()`](/api/angular-lynx/sharing/linking#lynxlinkingopenappsettings) opens the app's page there |
-| `busy`        | Another recording is open, or another app or a call has the microphone                                                                                                             |
-| `failed`      | Anything else; the message has the platform's reason                                                                                                                               |
+| `busy`        | Another recording is open, another app or a call has the microphone, or on Android another permission prompt is open                                                               |
+| `failed`      | Anything else, such as Android closing the microphone prompt before the person answered (ask again); the message has the platform's reason                                         |
 
 ## Platform support
 

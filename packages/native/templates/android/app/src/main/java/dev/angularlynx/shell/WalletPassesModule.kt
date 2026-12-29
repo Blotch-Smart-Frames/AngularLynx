@@ -79,9 +79,12 @@ internal class SheetAnswers {
     companion object {
         /**
          * Below 65536, where the codes AndroidX makes up for its own launchers
-         * start. Nothing else in the shell picks one.
+         * start. The lower half is for the modules that always use the same
+         * one, as GamesModule does for Google's screens: every answer comes to
+         * the same onActivityResult(), and a closed leaderboard mustn't pass
+         * for this sheet's.
          */
-        val CODES = 1024..65535
+        val CODES = 32768..65535
 
         /**
          * Counts from a random one, so that an activity Android made again in

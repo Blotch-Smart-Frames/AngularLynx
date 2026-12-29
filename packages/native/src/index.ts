@@ -43,6 +43,7 @@ export {
 export { LYNX_IOS, FRAMEWORKS_ENV } from './ios/frameworks.ts';
 export type {
   AndroidOptions,
+  HealthOptions,
   IosExportMethod,
   IosOptions,
   NativeAppOptions,

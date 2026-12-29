@@ -838,6 +838,54 @@ describe('runFlows when nothing explains a failure', () => {
     expect(recover).toHaveBeenCalledOnce();
   });
 
+  it('puts the device back before every session, also after one that failed or hung', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const steps: string[] = [];
+    const answer = (result: RunResult) => async () => {
+      steps.push('session');
+      return result;
+    };
+    maestro
+      .mockImplementationOnce(
+        answer({
+          code: 1,
+          output: [
+            failed(first),
+            passedLine(second),
+            passedLine(third),
+            passedLine(fourth),
+          ].join('\n'),
+        }),
+      )
+      // Hung on the flow that ran again, with nothing printed.
+      .mockImplementationOnce(
+        answer({ code: 1, output: '', timedOut: { output: '' } }),
+      )
+      .mockImplementationOnce(answer({ code: 0, output: passedLine(first) }));
+
+    const outcomes = await runFlows([first, second, third, fourth], {
+      ...options,
+      recover: async () => {
+        steps.push('recover');
+      },
+      beforeSession: async () => {
+        steps.push('beforeSession');
+      },
+    });
+
+    expect(outcomes.get(first)?.status).toBe('passed');
+    expect(steps).toEqual([
+      'beforeSession',
+      'session',
+      'recover',
+      'beforeSession',
+      'session',
+      // recover doesn't run after a session that hung.
+      'beforeSession',
+      'session',
+    ]);
+  });
+
   it("doesn't run the failures again when more than half of the flows failed", async () => {
     maestro.mockResolvedValueOnce({
       code: 1,

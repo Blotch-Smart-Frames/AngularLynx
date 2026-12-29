@@ -79,6 +79,12 @@ final class HealthModule: NSObject, LynxModule {
 
   @objc func requestPermission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
     guard let types = types(for: options, or: callback) else { return }
+    // Without Health data there's nothing to ask about, which is an answer
+    // here and an error only to a read.
+    guard HKHealthStore.isHealthDataAvailable() else {
+      callback(["permission": "unsupported"])
+      return
+    }
     ask(for: types, or: callback) {
       self.status(of: types, or: callback) { callback(["permission": $0]) }
     }

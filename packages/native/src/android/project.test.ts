@@ -4368,3 +4368,43 @@ describe('EngineThreadHint', () => {
     expect(activity).toContain('engineThreadHint?.close()');
   });
 });
+
+// Issue #1740. ScreenReaderCatchUpTest.kt checks what it does when it's
+// told these things, and the E2E's Layer 6 the elements it readies.
+describe('the Android shell, when TalkBack starts with a page open', () => {
+  const shell = (file: string) =>
+    readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/java/dev/angularlynx/shell',
+        file,
+      ),
+      'utf8',
+    );
+
+  it('listens before the page loads, and stops with it and the activity', () => {
+    const activity = shell('MainActivity.kt');
+    const created = activity.indexOf(
+      'screenReaderCatchUp = ScreenReaderCatchUp.of(this, lynxView)',
+    );
+    expect(created).toBeGreaterThan(-1);
+    // The first load is the last in the file: the other is a reload's.
+    expect(activity.lastIndexOf('renderTemplateUrl(')).toBeGreaterThan(created);
+    // Each load, so the last page's elements aren't looked for in the next's.
+    expect(activity).toMatch(
+      /override fun onPageStart\(url: String\?\) = runOnUiThread \{\s+screenReaderCatchUp\?\.pageStarted\(\)\s+\}/,
+    );
+    const closed = activity.indexOf('screenReaderCatchUp?.close()');
+    expect(closed).toBeGreaterThan(activity.indexOf('fun onDestroy()'));
+    expect(activity.indexOf('lynxView.destroy()')).toBeGreaterThan(closed);
+  });
+
+  it('hears of touch exploration until it stops listening', () => {
+    const source = shell('ScreenReaderCatchUp.kt');
+    expect(source).toMatch(
+      /manager\.addTouchExplorationStateChangeListener\(listener\)\s+return \{ manager\.removeTouchExplorationStateChangeListener\(listener\) \}/,
+    );
+    // On the UI thread, where Lynx changes its elements.
+    expect(source).toContain('Handler(Looper.getMainLooper())');
+  });
+});

@@ -51,6 +51,8 @@ import {
  * with Android's Play Billing Library (#933), and without `googleSignIn`,
  * which leaves the Google sign-in module out of both shells, with Google's
  * Swift package and Android's Credential Manager (#934), and without
+ * `walletPasses`, which leaves the wallet module and `<add-to-wallet-button>`
+ * out of both shells, with Google's two libraries on Android, and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
  * background mode out (#928), and without `backgroundRecording`, which goes
  * with the microphone and leaves Android's recording service out (#1038).
@@ -300,6 +302,19 @@ const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
 const CALENDAR_PROBES: Record<Platform, string> = {
   ios: 'App/CalendarModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/CalendarModule.kt',
+};
+
+/**
+ * The wallet passes module and `<add-to-wallet-button>`, which the variants
+ * build without, as most apps are: the E2E app sets angular.json's
+ * `walletPasses`. Google's libraries for them go too.
+ */
+const WALLET_PASSES_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/WalletPassesModule.swift', 'App/AddToWalletButton.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/WalletPassesModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+  ],
 };
 
 /**
@@ -597,7 +612,7 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, signInWithApple, tracking, nfc,
+          // Without storeReview, calendar, walletPasses, signInWithApple, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
@@ -623,6 +638,7 @@ export const compileFeatureVariants = async ({
             // As do pushes.
             pushNotifications: false,
             inAppPurchases: false,
+            walletPasses: false,
             googleSignIn: false,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
@@ -908,6 +924,22 @@ export const compileFeatureVariants = async ({
         ) {
           failures.push(
             `${name}: ${WIFI_PROBES[platform]} still has the lines that read the network, though the variant builds without wifi.readCurrentNetwork.`,
+          );
+        }
+        if (
+          WALLET_PASSES_PROBES[platform].some((file) =>
+            existsSync(path.join(projectDir, file)),
+          ) ||
+          (platform === 'android' &&
+            /play-services-pay|compose-wallet-button/.test(
+              readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ),
+            ))
+        ) {
+          failures.push(
+            `${name}: the generated project still has one of ${WALLET_PASSES_PROBES[platform].join(', ')}, or Google's wallet libraries, though the variant builds without walletPasses.`,
           );
         }
         if (existsSync(path.join(projectDir, CALENDAR_PROBES[platform]))) {

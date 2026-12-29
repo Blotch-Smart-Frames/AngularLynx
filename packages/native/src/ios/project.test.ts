@@ -37,6 +37,7 @@ import {
   IOS_BACKGROUND_REFRESH_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
   IOS_PURCHASES_SOURCE,
+  IOS_WALLET_PASSES_SOURCES,
   IOS_SCHEME,
   withStoreKitConfig,
   IOS_CALENDAR_SOURCE,
@@ -1229,6 +1230,55 @@ describe('iosGenerator', () => {
     expect(reversed).toContain(
       '<key>NSCalendarsWriteOnlyAccessUsageDescription</key>\n<string>Saves your tickets</string>',
     );
+  });
+
+  // App Store Connect lists PassKit in an app that links it, and nothing
+  // about a pass needs an entitlement.
+  it('keeps the wallet passes module and its button only in an app with walletPasses, with no entitlement', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return IOS_WALLET_PASSES_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const swiftWithPassKit = () =>
+      readdirSync(path.join(dir, 'App'), { recursive: true, encoding: 'utf8' })
+        .filter((file) => file.endsWith('.swift'))
+        .filter((file) =>
+          readFileSync(path.join(dir, 'App', file), 'utf8').includes(
+            'import PassKit',
+          ),
+        );
+
+    expect(generate({ walletPasses: true })).toEqual([true, true]);
+    expect(existsSync(path.join(dir, 'Config/App.entitlements'))).toBe(false);
+    expect(swiftWithPassKit()).toHaveLength(2);
+    expect(generate({})).toEqual([false, false]);
+    // Swift links a framework by its import, so none may stay.
+    expect(swiftWithPassKit()).toEqual([]);
+  });
+
+  // The names the shell finds the two by, at run time: a class renamed alone
+  // would compile, and the app would have no wallet.
+  it('registers the wallet passes module and its button under the names they have', () => {
+    const read = (file: string) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios', 'App', file), 'utf8');
+    for (const [source, registry] of [
+      ['WalletPassesModule.swift', 'LynxViewController.swift'],
+      ['AddToWalletButton.swift', 'XElementRegistry.swift'],
+    ] as const) {
+      const name = /@objc\((\w+)\)\nfinal class/.exec(read(source))?.[1];
+      expect(name).toBeDefined();
+      expect(read(registry)).toContain(`NSClassFromString("${name}")`);
+    }
   });
 
   it('keeps the calendar module only in an app with calendar', () => {

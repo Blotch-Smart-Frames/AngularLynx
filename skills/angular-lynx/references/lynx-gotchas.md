@@ -376,6 +376,32 @@ async subscribe() {
 - **The phone can't be trusted by your server:** send `purchase.token` (iOS: the transaction's signed JWS; Android: Play's purchase token) and verify it there, with Apple's App Store Server Library or the Google Play Developer API.
 - **On the iOS Simulator**, StoreKit sells nothing unless Xcode runs the app with a StoreKit configuration file: set `"inAppPurchases": { "storeKitConfig": "src/Products.storekit" }`, run `ng build --platform ios`, and run the generated `App.xcodeproj` from Xcode. Launched any other way, `products()` finds none.
 
+### Add a pass to the phone's wallet with `LynxWalletPasses`
+
+A ticket, a boarding pass, or a loyalty or gift card, in Apple Wallet or Google Wallet. Set `"walletPasses": true` in the `build` target's options; it needs no entitlement. Without it, and in Lynx Explorer and the web preview, `canAdd()` is false and `add()` rejects with a `WalletPassError` of code `unavailable`.
+
+```typescript
+readonly #wallet = inject(LynxWalletPasses);
+readonly canAdd = resource({ defaultValue: false, loader: () => this.#wallet.canAdd() });
+
+// @if (canAdd.value()) { <add-to-wallet-button class="h-12 w-72" (bindtap)="add()" /> }
+async add() {
+  const result = await this.#wallet.add({
+    // A signed .pkpass as a Blob, or a list of them
+    ios: () => firstValueFrom(this.#http.get(`${this.url}/apple.pkpass`, { responseType: 'blob' })),
+    // A signed JWT, or the pay.google.com/gp/v/save/ link that ends with it, as plain text
+    android: () => firstValueFrom(this.#http.get(`${this.url}/google.jwt`, { responseType: 'text' })),
+  });
+  if (result === 'added') this.saved.set(true); // else 'canceled': show nothing
+}
+```
+
+- **The server signs both passes.** Never put Apple's certificate or Google's service account key in the app: anyone can unpack it and make passes in the app's name.
+- **Give both functions, and don't check the platform.** `add()` calls only the one for this phone, and shows nothing while it runs, so say that you're working.
+- **`add()` rejects with what the function threw,** or a `WalletPassError`: `unavailable`, `busy`, `invalid` (not a pass, or too big; no sheet opened) or `failed` (the wallet refused it: the message has Google's reason).
+- **There's no asking whether the wallet has the pass:** remember `added` yourself. On iOS `added` also covers a person who had it already.
+- **Google Wallet needs setting up before anyone can add a pass:** the app's package name and signing SHA-1 in the Google Pay & Wallet Console, and publishing access. Until Google grants it, only the console's admins, developers and test accounts can add passes, which say "[TEST ONLY]".
+
 ### Ask before tracking with `LynxTracking`
 
 An app with an ad or install-attribution SDK must ask before it tracks: since iOS 14.5 the advertising ID reads as zeros until the person allows it in App Tracking Transparency's prompt (and App Review rejects tracking without it, guideline 5.1.2), and Google Play gives an app targeting Android 13+ the advertising ID only when it declares `AD_ID`. Add `"permissions": { "tracking": "Shows you ads that match your interests" }` to the `build` target's options, which writes `NSUserTrackingUsageDescription` and declares `AD_ID`; without it the native module is left out of both apps and the status is `unsupported`, as in Lynx Explorer and the web preview. Inject it in a field (`readonly #tracking = inject(LynxTracking);`) and call `await this.#tracking.requestPermission()` where the person sees why, not at launch: iOS shows the prompt once per install and only to an active app (a request made before then waits for it), then answers at once. It resolves with a `TrackingStatus` (`authorized`, `denied`, `restricted`, `notDetermined` or `unsupported`) and never rejects; `status()` holds the same as a signal, `notDetermined` until the first read, and re-reads it each time the app returns to the foreground, since the person can change it in Settings. Android has no prompt: the status is `denied` once the person opted out of personalized ads or deleted the ID, `authorized` otherwise, and `unsupported` without Google Play services. A native SDK reads the ID itself; start it with personalized ads only on `authorized`. An attribution or ad client in the app's own JavaScript gets the ID from `await this.#tracking.advertisingId()`: the IDFA on iOS (uppercase) or Play's advertising ID on Android (lowercase), and `null` unless the status is `authorized` (the phone gives zeros until then), without Play services, in Lynx Explorer and the web preview, and on the iOS Simulator, which gives zeros even once tracking is allowed. It doesn't ask, and never rejects. If the app connects to domains that track (an ad network's), also list them in `"trackingDomains": ["ads.example.com"]` (host names alone; needs `permissions.tracking`): the iOS privacy manifest then declares `NSPrivacyTracking` with them, and from iOS 17 every request to a listed domain fails until the person allows tracking, so list only domains that track.

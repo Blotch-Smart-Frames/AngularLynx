@@ -83,6 +83,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * `storeReview`, the purchases module and Play's Billing Library only in one
  * with `inAppPurchases`, the Google sign-in module and Credential Manager only
  * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
+ * wallet passes module, its button and Google's libraries for them only in one
+ * with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -404,6 +406,16 @@ export const androidGenerator: PlatformGenerator = {
         { writeOnlyMarkers: false },
       );
     }
+    // An app that offers no passes for the wallet (angular.json's
+    // `walletPasses`) leaves out the module and the button, the lines that
+    // register them and hand the module Google's answers, and Google's
+    // libraries (`// angular-lynx:wallet-passes`).
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, ANDROID_WALLET_PASSES_SOURCES);
+      for (const file of ANDROID_WALLET_PASSES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'wallet-passes');
+      }
+    }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
     // module, its types and MainActivity's lines that hand it the intents
@@ -685,6 +697,25 @@ export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
+
+/**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_SOURCES = [
+  `${SHELL_SOURCES}/WalletPassesModule.kt`,
+  `${SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:wallet-passes` markers
+ * register the module and the button, hand the module what Google's sheet
+ * answers, and pull in Google's libraries, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
 
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`

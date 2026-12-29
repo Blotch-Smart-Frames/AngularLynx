@@ -88,6 +88,15 @@ export type NativeAppOptions = {
    */
   readonly calendar?: boolean;
   /**
+   * Whether the app offers passes for the phone's wallet with the runtime's
+   * `LynxWalletPasses` and `<add-to-wallet-button>`: Apple Wallet's through
+   * PassKit on iOS, and Google Wallet's through Google Play services on
+   * Android. Off by default, which leaves the native module and button out
+   * of both apps, and Google's libraries out of the Android one. Neither
+   * platform needs a permission or an entitlement for it.
+   */
+  readonly walletPasses?: boolean;
+  /**
    * How the app's notifications look and are sorted (see
    * {@link NotificationsOptions}), for an app that posts them with the
    * runtime's `LynxNotifications`, which `permissions.notifications` turns
@@ -885,6 +894,7 @@ export type ResolvedApp = {
   readonly webSocketCookies: boolean;
   readonly storeReview: boolean;
   readonly calendar: boolean;
+  readonly walletPasses: boolean;
   /**
    * {@link NativeAppOptions.notifications}, or undefined in an app without
    * `permissions.notifications`, which has no notifications module.
@@ -1181,6 +1191,12 @@ export const resolveAppOptions = (
     rawOptions.calendar,
     'to add events to the calendar with LynxCalendar',
   );
+  // As for calendar.
+  const walletPasses = resolveSwitch(
+    'walletPasses',
+    rawOptions.walletPasses,
+    "to offer passes for the phone's wallet with LynxWalletPasses",
+  );
 
   // An entitlement too, so a string such as "false" would also make a
   // Personal Team's signing fail.
@@ -1473,6 +1489,7 @@ export const resolveAppOptions = (
     webSocketCookies,
     storeReview,
     calendar,
+    walletPasses,
     notifications,
     pushNotifications,
     signInWithApple,

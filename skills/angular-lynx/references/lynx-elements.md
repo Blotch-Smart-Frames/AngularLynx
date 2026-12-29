@@ -37,6 +37,7 @@ They also draw a `<text>` that holds only text with interpolations in it, `<text
 | `<svg>`                  | Inline SVG rendering                         | `content` (SVG string)                                                                                  |
 | `<canvas>`               | 2D and WebGL2 drawing surface                | `width`, `height` (drawing buffer, in pixels)                                                           |
 | `<apple-sign-in-button>` | The Sign in with Apple button                | `type` (`signIn`/`continue`/`signUp`), `button-style` (`black`/`white`/`whiteOutline`), `corner-radius` |
+| `<add-to-wallet-button>` | Apple Wallet's or Google Wallet's own button | `button-style` (`black`/`black-outline`)                                                                |
 | `<block>`                | Grouping container                           | —                                                                                                       |
 | `<raw-text>`             | Unprocessed text                             | —                                                                                                       |
 
@@ -209,6 +210,21 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **Pick `button-style` for the background:** `white` or `whiteOutline` on a dark one, `black` on a light one; switch it with `LynxTheme.appearance()` when the app follows dark mode.
 - **Write the tag out in a template:** the build includes the button's code only where a module names `'apple-sign-in-button'` in quotes. One made from a tag built at runtime is a plain `<view>` (with a console warning) unless a module naming it has already run (not one in a lazy route that hasn't loaded); otherwise call `ɵenableAppleSignInButton()` from `@blotch/angular-lynx` first.
 - **In specs** the testing library's fake module makes it iOS's element (`document.querySelector('apple-sign-in-button')`, no text inside); after `setAppleSignInAvailable(false)` it's the drawn one, which `getByText('Sign in with Apple')` finds (`'Se connecter avec Apple'` with a `fr` `LOCALE_ID`).
+
+### The Add to Wallet button
+
+`<add-to-wallet-button>` starts `LynxWalletPasses.add()`. Both companies require their own button, so don't draw one by hand:
+
+```html
+@if (canAdd.value()) {
+<add-to-wallet-button class="m-2 h-12 w-72" (bindtap)="add()" />
+}
+```
+
+- **It's there only in apps built with `walletPasses` in angular.json.** Elsewhere it's an empty `<view>`, so show it only where `LynxWalletPasses.canAdd()` is true.
+- **Give it a size with classes or an inline style:** it has none of its own. 48 tall, and about 280 wide: in a narrower one Google's words go on two lines. It takes no children.
+- **On Android, give `accessibility-label` in the person's language:** Google's words are a picture, which a screen reader can't read, so it says "Add to Google Wallet" in English without one. iOS reads Apple's own words.
+- **In specs** find it with `document.querySelector('add-to-wallet-button')`.
 
 ### Blur and Liquid Glass
 

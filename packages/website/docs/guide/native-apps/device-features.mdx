@@ -62,6 +62,7 @@ In this table, `permissions.camera` means a `camera` key in `permissions`, with 
 | [Sign in with Google](/api/angular-lynx/accounts/google-sign-in#turn-it-on) (`LynxGoogleSignIn`)                                              | `"googleSignIn": { "webClientId": "…", "iosClientId": "…" }`                                   | No               | iOS, Android     |
 | [Store review](/api/angular-lynx/accounts/store-review#turn-it-on) (`LynxStoreReview`)                                                        | `"storeReview": true`                                                                          | No               | iOS, Android     |
 | [Tracking](/api/angular-lynx/accounts/tracking#turn-it-on) (`LynxTracking`)                                                                   | `permissions.tracking`                                                                         | No               | iOS, Android     |
+| [Wallet passes](/api/angular-lynx/accounts/wallet-passes#turn-it-on) (`LynxWalletPasses`, `<add-to-wallet-button>`)                           | `"walletPasses": true`                                                                         | No               | iOS, Android     |
 | [Wi-Fi: join a network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `join()`, `leave()`)                                        | `"wifi": { "join": true }`                                                                     | Yes              | iOS, Android 10+ |
 | [Wi-Fi: read the network](/api/angular-lynx/hardware/wifi#turn-it-on) (`LynxWifi`'s `currentNetwork()`)                                       | `"wifi": { "readCurrentNetwork": true }`, `permissions.location`                               | Yes              | iOS, Android     |
 
@@ -100,13 +101,13 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()` and `LynxPurchases.purchase()`.
 - **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
 - **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking.
-- **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, and `LynxMotion.availability()` lists no sensors.
+- **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, `LynxWalletPasses.canAdd()` is false, and `LynxMotion.availability()` lists no sensors.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
 - **`backgroundAudio` leaves nothing out.** `LynxAudioPlayer` is in every app and plays while the app is on the screen; without the setting, it pauses when the app leaves.
 - **`backgroundRecording` leaves out only what it adds.** With `permissions.microphone` alone, `LynxAudioRecorder` records while the app is on the screen, and pauses when it leaves.
 - **`backgroundLocation` and `permissions.locationAlways` leave out only what they add.** With `permissions.location` alone, `LynxGeolocation` finds the phone while the app is in use; a background watch, `requestPermission({ always: true })` and `watchRegion()` reject with `unavailable`.
 
-Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
+Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, `walletPasses` Google Wallet's library and button, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
 
 Leaving code out is on purpose. App Store Connect flags an app whose code uses the camera, the location or Bluetooth without saying why. See [Permissions](/guide/native-apps/permissions#where-ios-shows-it).
 

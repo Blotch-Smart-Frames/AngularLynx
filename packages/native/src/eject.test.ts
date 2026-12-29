@@ -214,6 +214,24 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the wallet passes module and its button only when the app sets walletPasses', () => {
+    for (const [platform, files] of [
+      ['ios', ['App/WalletPassesModule.swift', 'App/AddToWalletButton.swift']],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/WalletPassesModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const offering = render(platform, undefined, { walletPasses: true });
+      expect(files.map((file) => without.has(file))).toEqual([false, false]);
+      expect(files.map((file) => offering.has(file))).toEqual([true, true]);
+    }
+  });
+
   it('has the share target module, and on iOS the Share Extension, only when the app sets shareTarget', () => {
     const shareTarget = { mimeTypes: ['image/*'] };
     for (const [platform, module] of [

@@ -576,6 +576,10 @@ export default defineConfig({
               link: '/api/angular-lynx/accounts/purchases',
             },
             {
+              text: 'LynxWalletPasses',
+              link: '/api/angular-lynx/accounts/wallet-passes',
+            },
+            {
               text: 'LynxStoreReview',
               link: '/api/angular-lynx/accounts/store-review',
             },
@@ -751,6 +755,10 @@ export default defineConfig({
         {
           text: '<apple-sign-in-button>',
           link: '/api/elements/apple-sign-in-button',
+        },
+        {
+          text: '<add-to-wallet-button>',
+          link: '/api/elements/add-to-wallet-button',
         },
         { text: '<title-bar-view>', link: '/api/elements/title-bar-view' },
         { text: '<cover-view>', link: '/api/elements/cover-view' },

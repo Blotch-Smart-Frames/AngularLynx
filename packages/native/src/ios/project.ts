@@ -65,6 +65,7 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `camera` permission, the Bluetooth module only in an app with the
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
+ * wallet passes module and its button only in one with `walletPasses`, the
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
@@ -271,6 +272,12 @@ export const iosGenerator: PlatformGenerator = {
         app.permissions,
         { writeOnlyMarkers: true },
       );
+    }
+    // Nor does an app that offers no passes for the wallet (`walletPasses`)
+    // link PassKit. LynxViewController registers the module, and
+    // XElementRegistry the button, by name.
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, IOS_WALLET_PASSES_SOURCES);
     }
     // Push only for an app that turns it on (`pushNotifications`), with the
     // entitlement it needs (see IOS_ENTITLEMENTS): the module, AppDelegate's
@@ -715,6 +722,15 @@ export const withStoreKitConfig = (scheme: string, file: string): string => {
 
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
+
+/**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const IOS_WALLET_PASSES_SOURCES = [
+  'App/WalletPassesModule.swift',
+  'App/AddToWalletButton.swift',
+] as const;
 
 /**
  * The module behind `LynxNotifications`, which only

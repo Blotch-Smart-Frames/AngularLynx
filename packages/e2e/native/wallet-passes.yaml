@@ -1,0 +1,35 @@
+# Layer 6, the app's own builds only: the platform's "Add to Wallet" button,
+# <add-to-wallet-button>, and LynxWalletPasses behind it. The harness sets
+# angular.json's walletPasses, so the shells have both. The flow finds the
+# button by the name the company gave it, so the shell registered the real one
+# (the runtime draws none of its own), and one press must send the app one tap.
+#
+# Nothing here is a pass a company signed, so what a press offers isn't one,
+# and add() must say so without ending the app: on iOS that's PassKit's own
+# answer. An emulator without Google Wallet answers unavailable instead. No
+# sheet opens, as adding a real pass needs an Apple or a Google developer
+# account.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open passes
+- extendedWaitUntil:
+    visible: 'Passes: (yes|no)'
+    timeout: 30000
+- takeScreenshot: wallet-passes
+- tapOn:
+    text: 'Add to (Apple|Google) Wallet'
+    index: 0
+- extendedWaitUntil:
+    visible: 'Pass: (invalid|unavailable)'
+    timeout: 30000
+- assertVisible: 'Taps: 1'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible: 'Passes: yes'
+      - assertVisible: 'Pass: invalid'

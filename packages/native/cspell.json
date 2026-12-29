@@ -55,6 +55,7 @@
     "getattrlistbulk",
     "getprop",
     "glext",
+    "googlewallet",
     "gradlew",
     "gson",
     "hdpi",

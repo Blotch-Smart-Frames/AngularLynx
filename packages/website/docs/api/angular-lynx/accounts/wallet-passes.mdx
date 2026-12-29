@@ -1,0 +1,258 @@
+# LynxWalletPasses
+
+Puts a ticket, a boarding pass, or a loyalty or gift card in the phone's wallet: Apple Wallet on iOS, and Google Wallet on Android. `import { LynxWalletPasses, WalletPassError } from '@blotch/angular-lynx';`
+
+Your **server** makes and signs the pass. The app fetches it and hands it over, and the platform's sheet asks the person whether to add it.
+
+:::warning Keep the signing keys on your server
+Anyone can unpack an app and read what's in it. A key found there lets a stranger make passes in your name. So the app only ever holds a finished pass.
+:::
+
+## Turn it on
+
+Add `walletPasses` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "walletPasses": true
+}
+```
+
+What it adds:
+
+- **iOS:** the native code behind Apple Wallet's sheet and button. It needs no [entitlement](/guide/glossary#entitlement), so a free Personal Team can sign the app.
+- **Android:** the native code, Google Wallet's library, and Google's button.
+
+Without it, all of that is left out of both apps: `canAdd()` is false, and `add()` rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript title="src/app/ticket.ts"
+import { HttpClient } from '@angular/common/http';
+import { Component, inject, input, resource, signal } from '@angular/core';
+import { LYNX_ELEMENTS, LynxWalletPasses } from '@blotch/angular-lynx';
+import { firstValueFrom } from 'rxjs';
+
+@Component({
+  selector: 'app-ticket',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (canAdd.value()) {
+      <add-to-wallet-button class="h-12 w-72" (bindtap)="add()" />
+    }
+    <text>{{ message() }}</text>
+  `,
+})
+export class Ticket {
+  readonly #wallet = inject(LynxWalletPasses);
+  readonly #http = inject(HttpClient);
+  readonly id = input.required<string>();
+  readonly message = signal('');
+
+  readonly canAdd = resource({
+    defaultValue: false,
+    loader: () => this.#wallet.canAdd(),
+  });
+
+  async add() {
+    const url = `https://api.example.com/tickets/${this.id()}`;
+    this.message.set('Getting your ticket…');
+    try {
+      const result = await this.#wallet.add({
+        ios: () =>
+          firstValueFrom(
+            this.#http.get(`${url}/apple.pkpass`, { responseType: 'blob' }),
+          ),
+        android: () =>
+          firstValueFrom(
+            this.#http.get(`${url}/google.jwt`, { responseType: 'text' }),
+          ),
+      });
+      this.message.set(result === 'added' ? "It's in your wallet." : '');
+    } catch {
+      this.message.set("The ticket couldn't be added. Try again.");
+    }
+  }
+}
+```
+
+- **Give both functions, always.** Only the one for this phone runs, so the app never asks which phone it's on, and your server makes only that pass.
+- **Say that you're working.** Nothing shows while the pass is being fetched.
+- **`canceled` is not an error.** The person closed the sheet: leave the screen as it was.
+- **Use [`<add-to-wallet-button>`](/api/elements/add-to-wallet-button),** which is each company's own button. Both require it.
+
+### Several passes at once
+
+A family's boarding passes can go in together, on one sheet:
+
+- **iOS:** return a list of `Blob`s, one for each `.pkpass`.
+- **Android:** put them all in one token. Google's JWT holds a list.
+
+`added` then means that the wallet has all of them.
+
+## Set up your server
+
+Each company has its own kind of pass, so your server makes two. The keys, IDs and passwords below all stay there.
+
+### Apple Wallet
+
+A pass is a **`.pkpass` file**: a zip of a `pass.json`, a few images and a signature.
+
+1. **Join** the paid [Apple Developer Program](https://developer.apple.com/programs/).
+2. **Make a Pass Type ID** in Apple's developer account, under Identifiers. It starts with `pass.`.
+3. **Make its certificate** there. Your server signs each pass with it.
+4. **Build and sign the pass** as Apple's [Building a pass](https://developer.apple.com/documentation/walletpasses/building-a-pass) says. Libraries do this in most languages.
+5. **Send the file as it is,** with the type `application/vnd.apple.pkpass`.
+
+Test the file alone first: drop it on an iPhone in the Simulator, and Wallet shows it when it's valid.
+
+### Google Wallet
+
+A pass is a **signed JWT**: a token, made of three parts with points between them. It names the pass, or holds what's on it.
+
+1. **Make an issuer account** in the [Google Pay & Wallet Console](https://pay.google.com/business/console), and turn on the Google Wallet API there.
+2. **Make a service account** in Google Cloud, and [let it use your issuer account](https://developers.google.com/wallet/generic/getting-started/auth/rest). Your server signs each token with its key.
+3. **Make a passes class** for each kind of pass: what all your tickets share, such as the logo.
+4. **[Tell Google about your app](https://developers.google.com/wallet/generic/getting-started/auth/android):** in the console, under Google Wallet API → Additional features → App Permissions, add its package name (your `appId`) and the **SHA-1** of the certificate that signs it. Add one for [every certificate](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud) you build with.
+5. **[Sign the token](https://developers.google.com/wallet/generic/use-cases/jwt) and send it as plain text.** The whole "Add to Google Wallet" link works too: `add()` takes the token from its end.
+
+:::warning Only testers can add passes at first
+A new issuer account is in **demo mode**. Only people with the Admin or Developer role on it, and the test accounts you list in the console, can add its passes, and each pass says "[TEST ONLY]".
+
+Ask for [publishing access](https://developers.google.com/wallet/generic/test-and-go-live/request-publishing-access) before you ship. Google reviews the request, and wants a complete business profile and at least one passes class first.
+:::
+
+## API
+
+### `LynxWalletPasses`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxWalletPasses {
+  canAdd(): Promise<boolean>;
+  add(sources: WalletPassSources): Promise<WalletPassResult>;
+}
+```
+
+### `canAdd()`
+
+Says whether this phone can add passes. It never rejects.
+
+It's false on a phone where Google Wallet can't be used, on an Apple device that takes no passes, in an app without `walletPasses`, in Lynx Explorer and in the web preview. Leave the button out there.
+
+### `add(sources)`
+
+Fetches this phone's pass, and shows the platform's sheet for it.
+
+```typescript
+type WalletPassSources = {
+  readonly ios: () =>
+    Blob | readonly Blob[] | PromiseLike<Blob | readonly Blob[]>;
+  readonly android: () => string | PromiseLike<string>;
+};
+```
+
+| Source    | What it gives                                                                       | At most                    |
+| --------- | ----------------------------------------------------------------------------------- | -------------------------- |
+| `ios`     | A signed `.pkpass`, or several                                                      | 10 MB together             |
+| `android` | A signed JWT, or a `https://pay.google.com/gp/v/save/…` link, as a string by itself | A token of 200,000 letters |
+
+It resolves once the sheet has closed:
+
+| `WalletPassResult` | When                                                                                  |
+| ------------------ | ------------------------------------------------------------------------------------- |
+| `added`            | The wallet has the pass                                                               |
+| `canceled`         | The person closed the sheet, and the wallet doesn't have the pass, or not all of them |
+
+**A pass that was there already.** On iOS, `added` also covers a person who had the pass and closed the sheet. On Android the result is Google's own answer, and Google doesn't say what that is for a pass the person has.
+
+It rejects with whatever your source threw, such as a server that couldn't be reached, or with a [`WalletPassError`](#walletpasserror).
+
+### `WalletPassError`
+
+| `code`        | When                                                                                                                                                         |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unavailable` | This phone can't add passes, as when `canAdd()` is false                                                                                                     |
+| `busy`        | Another `add()` hasn't ended                                                                                                                                 |
+| `invalid`     | What your server gave isn't a pass: a file iOS can't read or whose signature is wrong, text that isn't a signed token, or something too big. No sheet opened |
+| `failed`      | The sheet couldn't open, or the wallet refused the pass                                                                                                      |
+
+The message says why, for you rather than the person. AngularLynx never puts the token in it, or logs it.
+
+- **A broken token is `invalid` only if it isn't a JWT at all.** Google checks the rest. A wrong signature, a class that doesn't exist or an app it doesn't know is `failed`, with Google's reason when it gives one.
+- **iOS says little about a bad `.pkpass`.** Connect the iPhone and open the Console app on your Mac: PassKit writes there what's wrong with it.
+
+### Platforms
+
+| Platform                                       | What it uses                                                                                                                                                                                                                                               |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS                                            | Apple Wallet, through PassKit's `PKAddPassesViewController`                                                                                                                                                                                                |
+| Android                                        | Google Wallet, on phones with [Google Play services](/guide/glossary#google-play-services). `canAdd()` is false without them                                                                                                                               |
+| [Web preview](/guide/glossary#web-preview)     | None: `canAdd()` is false                                                                                                                                                                                                                                  |
+| Unit tests with the testing library            | A fake wallet: [`setWallet()`](/api/testing-library/fakes/accounts#setwallet), [`setWalletPassOutcome()`](/api/testing-library/fakes/accounts#setwalletpassoutcome) and [`offeredWalletPasses()`](/api/testing-library/fakes/accounts#offeredwalletpasses) |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `canAdd()` is false                                                                                                                                                                                                                                  |
+
+### What it leaves out
+
+- **Asking whether the wallet has a pass.** Google gives apps no way to ask. To hide the button once a pass is `added`, remember it yourself, and keep a way back to it: the person can remove the pass at any time. Google can [tell your server](https://developers.google.com/wallet/generic/use-cases/use-callbacks-for-saves-and-deletions) when they do.
+- **Reading, replacing or removing passes.** Google Wallet has no such thing, and on iOS it needs the Wallet entitlement.
+- **Changing a pass that's been added.** Your server does that, without the app: see Apple's [Adding a web service to update passes](https://developer.apple.com/documentation/walletpasses/adding-a-web-service-to-update-passes) and Google's [guide to updates](https://developers.google.com/wallet/generic/use-cases/updates).
+- **Bank cards.** Those go in the same wallets, but both companies let only card issuers add them.
+
+## Testing
+
+In a unit test the phone is an iPhone whose owner closes the sheet, until [`setWallet()`](/api/testing-library/fakes/accounts#setwallet) and [`setWalletPassOutcome()`](/api/testing-library/fakes/accounts#setwalletpassoutcome) say otherwise:
+
+```typescript title="src/app/ticket.test.ts"
+import { provideHttpClient } from '@angular/common/http';
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from '@angular/common/http/testing';
+import {
+  fireEvent,
+  offeredWalletPasses,
+  render,
+  screen,
+  setWallet,
+  setWalletPassOutcome,
+} from '@blotch/angular-lynx-testing-library';
+import { expect, it, vi } from 'vitest';
+import { Ticket } from './ticket';
+
+it("puts the ticket in the person's wallet", async () => {
+  setWallet('android');
+  setWalletPassOutcome('added');
+  const { componentRef } = await render(Ticket, {
+    inputs: { id: '42' },
+    providers: [provideHttpClient(), provideHttpClientTesting()],
+  });
+
+  // The button shows once canAdd() has answered.
+  const button = await vi.waitFor(() => {
+    const found = document.querySelector('add-to-wallet-button');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  fireEvent.tap(button);
+
+  const request = await vi.waitFor(() =>
+    componentRef.injector
+      .get(HttpTestingController)
+      .expectOne('https://api.example.com/tickets/42/google.jwt'),
+  );
+  request.flush('header.payload.signature');
+
+  expect(await screen.findByText("It's in your wallet.")).toBeInTheDocument();
+  expect(offeredWalletPasses()).toEqual([
+    { wallet: 'android', token: 'header.payload.signature' },
+  ]);
+});
+```
+
+## Related
+
+- [`<add-to-wallet-button>`](/api/elements/add-to-wallet-button): the button that starts it
+- [Turn on device features](/guide/native-apps/device-features): `walletPasses` and the other opt-in settings

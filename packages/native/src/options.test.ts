@@ -421,6 +421,144 @@ describe('resolveAppOptions', () => {
     });
   });
 
+  describe('pay', () => {
+    const IOS = { merchantId: 'merchant.com.example.shop' };
+    const ANDROID = {
+      environment: 'test',
+      tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+    };
+    const resolve = (pay: unknown) =>
+      resolveAppOptions({ pay } as NativeAppOptions, defaults).pay;
+    const rejects = (pay: unknown, message: string | RegExp) =>
+      expect(() => resolve(pay)).toThrow(message);
+    const withAndroid = (android: unknown) => ({ country: 'GB', android });
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).pay).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it("pays the app by its name, with every provider's networks, unless told", () => {
+      expect(resolve({ country: 'GB', ios: IOS, android: ANDROID })).toEqual({
+        merchantName: 'my-app',
+        country: 'GB',
+        networks: ['amex', 'mastercard', 'visa'],
+        ios: IOS,
+        android: ANDROID,
+      });
+      expect(
+        resolve({
+          merchantName: 'Example Shop',
+          country: 'JP',
+          networks: ['jcb', 'visa', 'jcb'],
+        }),
+      ).toEqual({
+        merchantName: 'Example Shop',
+        country: 'JP',
+        networks: ['jcb', 'visa'],
+      });
+    });
+
+    // Angular CLI fills the properties the schema declares as undefined.
+    it('reads what Angular CLI fills in as left out', () => {
+      expect(
+        resolve({
+          merchantName: undefined,
+          country: 'GB',
+          networks: undefined,
+          ios: { merchantId: undefined },
+          android: { environment: undefined, tokenization: undefined },
+        }),
+      ).toEqual({
+        merchantName: 'my-app',
+        country: 'GB',
+        networks: ['amex', 'mastercard', 'visa'],
+      });
+    });
+
+    it('takes a gateway that names its parameters its own way, or a public key', () => {
+      for (const tokenization of [
+        { gateway: 'other', 'other:version': '1', 'other:key': 'k' },
+        { publicKey: 'BO39Rh43UGXMQy5PAWWe7UGWd2a9YRjNLPEEVe+zWIbdIgALcDcnY=' },
+      ]) {
+        const android = { environment: 'production', tokenization };
+        expect(resolve(withAndroid(android))?.android).toEqual(android);
+      }
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects(true, /^pay true is not valid\. Use an object, e\.g\. "pay": \{/);
+      rejects(null, /^pay null is not valid/);
+      rejects([], /^pay \[\] is not valid/);
+      // As with googleSignIn, an empty object is a mistake to report.
+      rejects({}, /^pay\.country undefined is not valid/);
+      rejects({ country: 'gb' }, /^pay\.country "gb" is not valid/);
+      rejects({ country: 'GBR' }, /^pay\.country "GBR" is not valid/);
+      rejects(
+        { country: 'GB', currency: 'GBP' },
+        'Unknown pay option "currency". Supported: merchantName, country, networks, ios, android.',
+      );
+      for (const merchantName of ['', ' ', 3]) {
+        rejects({ country: 'GB', merchantName }, /^pay\.merchantName /);
+      }
+      for (const networks of [[], 'visa', ['visa', 'maestro']]) {
+        rejects(
+          { country: 'GB', networks },
+          /^pay\.networks .* is not valid\. List the card networks .*: amex, discover, interac, jcb, mastercard, visa\./,
+        );
+      }
+    });
+
+    it('rejects a merchant ID that is not one', () => {
+      const withIos = (ios: unknown) => ({ country: 'GB', ios });
+      rejects(withIos('merchant.com.example'), /^pay\.ios "merchant/);
+      rejects(
+        withIos({ merchantID: 'merchant.com.example' }),
+        'Unknown pay.ios option "merchantID". Supported: merchantId.',
+      );
+      for (const merchantId of ['com.example.shop', 'merchant.', 3]) {
+        rejects(
+          withIos({ merchantId }),
+          /^pay\.ios\.merchantId .* is not an Apple merchant ID/,
+        );
+      }
+    });
+
+    it('rejects Google Pay settings that would open no sheet, or the wrong one', () => {
+      rejects(withAndroid(null), /^pay\.android null is not valid/);
+      rejects(
+        withAndroid({ ...ANDROID, merchantId: '1' }),
+        'Unknown pay.android option "merchantId". Supported: environment, tokenization.',
+      );
+      // No default: neither is safe to guess.
+      rejects(
+        withAndroid({ tokenization: ANDROID.tokenization }),
+        /^pay\.android\.environment undefined is not valid\. Use "test"/,
+      );
+      rejects(
+        withAndroid({ ...ANDROID, environment: 'TEST' }),
+        /^pay\.android\.environment "TEST" is not valid/,
+      );
+      for (const tokenization of [
+        undefined,
+        null,
+        'example',
+        ['gateway'],
+        {},
+        { gatewayMerchantId: 'shop-1' },
+        { gateway: '' },
+        { gateway: 'example', gatewayMerchantId: 7 },
+        { gateway: 'example', publicKey: 'key' },
+      ]) {
+        rejects(
+          withAndroid({ environment: 'test', tokenization }),
+          /^pay\.android\.tokenization .* is not valid\. Copy the tokenization parameters/,
+        );
+      }
+    });
+  });
+
   describe('googleSignIn', () => {
     const WEB = '1234-web.apps.googleusercontent.com';
     const IOS = '1234-ios.apps.googleusercontent.com';

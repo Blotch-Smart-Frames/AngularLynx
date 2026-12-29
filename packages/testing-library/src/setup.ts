@@ -48,6 +48,7 @@ import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installStoreReviewModule } from './store-review.js';
+import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
 import {
   answerAppleSignInButtonOnMainThread,
@@ -146,6 +147,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <pay-button> the platform's, while the fake payment sheet is there
+  // (see pay.ts).
+  answerPayButtonOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -169,6 +173,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
+  // steer and payRequests() lists (see pay.ts).
+  installPayModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);

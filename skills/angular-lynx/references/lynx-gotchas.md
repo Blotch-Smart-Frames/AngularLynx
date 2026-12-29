@@ -376,6 +376,45 @@ async subscribe() {
 - **The phone can't be trusted by your server:** send `purchase.token` (iOS: the transaction's signed JWS; Android: Play's purchase token) and verify it there, with Apple's App Store Server Library or the Google Play Developer API.
 - **On the iOS Simulator**, StoreKit sells nothing unless Xcode runs the app with a StoreKit configuration file: set `"inAppPurchases": { "storeKitConfig": "src/Products.storekit" }`, run `ng build --platform ios`, and run the generated `App.xcodeproj` from Xcode. Launched any other way, `products()` finds none.
 
+### Take payments for physical goods and services with `LynxPay`
+
+Apple Pay on iOS and Google Pay on Android, for things used outside the app (a parcel, a meal, a ticket). Digital goods must go through `LynxPurchases`: both stores reject the rest. Set `pay` in the `build` target's options, with values from Apple's developer account and the payment provider:
+
+```json
+"pay": {
+  "country": "GB",
+  "ios": { "merchantId": "merchant.com.example.shop" },
+  "android": {
+    "environment": "test",
+    "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" }
+  }
+}
+```
+
+`merchantName` (the app's name) and `networks` (`amex`, `mastercard`, `visa`) are optional. iOS needs a paid team and a Payment Processing certificate on the merchant ID; Android's `production` needs Google's approval in the Pay & Wallet Console. Without `pay`, `availability()` is `unsupported` and `pay()` rejects with a `PayError` of code `unavailable`, as in Lynx Explorer and the web preview.
+
+```typescript
+readonly #pay = inject(LynxPay);
+readonly availability = resource({ defaultValue: 'unsupported', loader: () => this.#pay.availability() });
+
+// <pay-button type="buy" class="h-12 w-full" (bindtap)="buy()" /> unless availability() is 'unsupported'
+async buy() {
+  const result = await this.#pay.pay(
+    { amount: '24.99', currency: 'GBP' },
+    // Send payment.token and payment.wallet to the server, which charges it. Throw when it didn't.
+    (payment) => this.#orders.charge(this.orderId(), payment),
+  );
+  if (result.status === 'paid') this.receipt.set(result.value); // else 'canceled': show nothing
+}
+```
+
+- **Charge the card inside the callback,** not after `pay()` resolves: iOS's sheet stays open until it settles, and shows whether it worked. Android's sheet has closed by then, so show progress too.
+- **The callback can run more than once for one order:** iOS lets the person try again on the same sheet after a failure. Give the server an order ID and charge each order once (the provider's idempotency key).
+- **`pay()` rejects with what the callback threw last,** or a `PayError`: `unavailable`, `busy`, `failed` (nothing was charged), or `timeout` after 25 seconds, when the card may still be charged: ask the server before offering to pay again.
+- **Amounts are decimal strings, never numbers:** `'24.99'`, `'500'` for JPY (no decimals), `'1.250'` for KWD (the last of three must be 0). `items: [{ label, amount }]` must add up to `amount`; a discount is negative.
+- **`email`, `shippingAddress: true | { phone: true }` and `billingAddress`** ask for contact details, which come on the `payment`, once the total is approved.
+- **Never log or store `payment.token`.** The iOS Simulator gives none, so `pay()` rejects with `failed` there: test on an iPhone with a sandbox account.
+
 ### Ask before tracking with `LynxTracking`
 
 An app with an ad or install-attribution SDK must ask before it tracks: since iOS 14.5 the advertising ID reads as zeros until the person allows it in App Tracking Transparency's prompt (and App Review rejects tracking without it, guideline 5.1.2), and Google Play gives an app targeting Android 13+ the advertising ID only when it declares `AD_ID`. Add `"permissions": { "tracking": "Shows you ads that match your interests" }` to the `build` target's options, which writes `NSUserTrackingUsageDescription` and declares `AD_ID`; without it the native module is left out of both apps and the status is `unsupported`, as in Lynx Explorer and the web preview. Inject it in a field (`readonly #tracking = inject(LynxTracking);`) and call `await this.#tracking.requestPermission()` where the person sees why, not at launch: iOS shows the prompt once per install and only to an active app (a request made before then waits for it), then answers at once. It resolves with a `TrackingStatus` (`authorized`, `denied`, `restricted`, `notDetermined` or `unsupported`) and never rejects; `status()` holds the same as a signal, `notDetermined` until the first read, and re-reads it each time the app returns to the foreground, since the person can change it in Settings. Android has no prompt: the status is `denied` once the person opted out of personalized ads or deleted the ID, `authorized` otherwise, and `unsupported` without Google Play services. A native SDK reads the ID itself; start it with personalized ads only on `authorized`. An attribution or ad client in the app's own JavaScript gets the ID from `await this.#tracking.advertisingId()`: the IDFA on iOS (uppercase) or Play's advertising ID on Android (lowercase), and `null` unless the status is `authorized` (the phone gives zeros until then), without Play services, in Lynx Explorer and the web preview, and on the iOS Simulator, which gives zeros even once tracking is allowed. It doesn't ask, and never rejects. If the app connects to domains that track (an ad network's), also list them in `"trackingDomains": ["ads.example.com"]` (host names alone; needs `permissions.tracking`): the iOS privacy manifest then declares `NSPrivacyTracking` with them, and from iOS 17 every request to a listed domain fails until the person allows tracking, so list only domains that track.

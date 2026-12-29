@@ -958,6 +958,16 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'pay.yaml',
+    seconds: 20,
+    description: 'asks Apple Pay whether the person can pay',
+    // Only the app's own builds have the payment module, and only with
+    // angular.json's pay, which the harness sets. Lynx Explorer has none,
+    // and on Android the row is below the emulator's screen, and the answer
+    // depends on the emulator's Google Play services rather than the app.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'tracking.yaml',
     seconds: 27,
     description:

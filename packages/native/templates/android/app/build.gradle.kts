@@ -235,6 +235,13 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
+    // Google Pay's library, which PayModule shows the payment sheet with and
+    // PayButtonUI draws Google's button with. Only an app whose angular.json
+    // sets pay keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:pay
+    implementation("com.google.android.gms:play-services-wallet:20.0.0")
+    // /angular-lynx:pay
     // Google Play's advertising ID library, which TrackingModule asks whether
     // the person has opted out of personalized ads or deleted their ID. It
     // also declares AD_ID, which the manifest does too. Only an app whose
@@ -265,6 +272,9 @@ dependencies {
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
+    // The JSON classes PayRequests uses, which the android.jar unit tests
+    // compile against only has as stubs that throw.
+    testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // /angular-lynx:unit-tests
 

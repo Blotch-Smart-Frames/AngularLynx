@@ -1,0 +1,345 @@
+# LynxPay
+
+Takes a payment in two taps, with a card the person already has in their phone: Apple Pay on iOS, and Google Pay on Android. `import { LynxPay, PayError } from '@blotch/angular-lynx';`
+
+It shows the platform's payment sheet for an amount, and gives you an encrypted **payment token**. Your server sends the token to your payment provider (the company that charges cards for you, such as Stripe). Your app never sees a card number.
+
+:::warning Physical goods and services only
+Use it for things used outside the app: a parcel, a meal, a taxi, a ticket. Both stores make apps sell **digital** goods, such as a Pro tier or coins, through their own billing: use [`LynxPurchases`](/api/angular-lynx/accounts/purchases). See Apple's guidelines [3.1.1 and 3.1.3(e)](https://developer.apple.com/app-store/review/guidelines/#in-app-purchase) and Google Play's [payments policy](https://support.google.com/googleplay/android-developer/answer/9858738).
+:::
+
+## Turn it on
+
+Add `pay` to the `build` target's options in angular.json. Your payment provider and Apple's developer account have the values ([set them up](#set-up-apple-pay) first):
+
+```json title="angular.json"
+"options": {
+  "pay": {
+    "merchantName": "Example Shop",
+    "country": "GB",
+    "networks": ["amex", "mastercard", "visa"],
+    "ios": { "merchantId": "merchant.com.example.shop" },
+    "android": {
+      "environment": "test",
+      "tokenization": {
+        "gateway": "example",
+        "gatewayMerchantId": "exampleGatewayMerchantId"
+      }
+    }
+  }
+}
+```
+
+| Setting                | What it is                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `merchantName`         | Who the person pays, as the sheet shows it. The app's name by default                                                                                                                           |
+| `country`              | Required. The two-letter code of the country your provider processes the payments in, not the person's                                                                                          |
+| `networks`             | The cards your provider takes: `amex`, `discover`, `interac`, `jcb`, `mastercard`, `visa`. `amex`, `mastercard` and `visa` by default                                                           |
+| `ios.merchantId`       | Your Apple merchant ID. Needed to build for iOS                                                                                                                                                 |
+| `android.environment`  | Needed to build for Android. `test` shows Google's sheet and gives a token nobody can charge. `production` takes real cards, once [Google has approved the app](#set-up-google-pay)             |
+| `android.tokenization` | Needed to build for Android. Google Pay's tokenization parameters, copied from your provider's Google Pay page: `gateway` and what goes with it, or `publicKey` to decrypt cards on your server |
+
+What it adds:
+
+- **iOS:** the native code, and the Apple Pay [**entitlement**](/guide/glossary#entitlement) for your merchant ID. A free Personal Team can't sign it, so an app on an iPhone needs `ios.teamId` with a paid team.
+- **Android:** the native code, and Google Pay's library.
+
+Without it, all of that is left out of both apps: `availability()` is `unsupported`, and `pay()` rejects with `unavailable`.
+
+**Why it's here rather than in the call.** iOS signs the merchant ID into the app, and the sheet, the button and the check for a card must all agree. So your code names no platform, and the build checks the settings. To switch between test and live, set `pay` in a build [configuration](https://angular.dev/tools/cli/environments), whole: a configuration replaces the object rather than merging with it.
+
+None of these are secrets. Keep your provider's secret key on your server.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+### Set up Apple Pay
+
+You need a team in the paid [Apple Developer Program](https://developer.apple.com/programs/).
+
+1. **Make a merchant ID** in Apple's developer account, under Identifiers → Merchant IDs. It starts with `merchant.`, and goes in `ios.merchantId`.
+2. **Add a Payment Processing certificate** to it. Your payment provider gives you the signing request to upload, and holds the key, so only it can read the cards.
+3. **Turn on Apple Pay** for the app's ID (your `appId`), under Identifiers → App IDs, and pick the merchant ID.
+
+Test on an iPhone with a [sandbox account](https://developer.apple.com/apple-pay/sandbox-testing/) and Apple's test cards, which charge nobody. The Simulator shows the sheet, but gives an empty token, so `pay()` rejects with `failed` there.
+
+App Review checks that the sheet has everything the person should know before they pay ([guideline 4.9](https://developer.apple.com/app-store/review/guidelines/#apple-pay)).
+
+### Set up Google Pay
+
+1. **Start with `"environment": "test"`.** It needs no merchant account with Google. The sheet names the seller as unverified, and shows test cards to an account in Google's [test card suite](https://developers.google.com/pay/api/android/guides/resources/test-card-suite).
+2. **Copy your provider's tokenization parameters** to `android.tokenization`.
+3. **Make a merchant profile** in the [Pay & Wallet Console](https://pay.google.com/business/console), and add your app to it.
+4. **Ask for production access** there, with screenshots of the checkout from a `test` build. Google checks them against its [brand guidelines](https://developers.google.com/pay/api/android/guides/brand-guidelines).
+5. **Once it's approved,** build with `"environment": "production"` and publish on Google Play. Google Pay works only in apps Play distributes.
+
+Test on a phone, or an emulator with a Google Play system image, signed in to a Google account.
+
+## Usage
+
+```typescript
+import { Component, inject, input, resource, signal } from '@angular/core';
+import { LYNX_ELEMENTS, LynxPay } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-checkout',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (availability.value() !== 'unsupported') {
+      <pay-button type="buy" class="h-12 w-full" (bindtap)="buy()" />
+    }
+    <text>{{ message() }}</text>
+  `,
+})
+export class Checkout {
+  readonly #pay = inject(LynxPay);
+  readonly #orders = inject(Orders);
+  readonly order = input.required<Order>();
+  readonly message = signal('');
+
+  readonly availability = resource({
+    defaultValue: 'unsupported',
+    loader: () => this.#pay.availability(),
+  });
+
+  async buy() {
+    const { id, total } = this.order();
+    try {
+      const result = await this.#pay.pay(
+        { amount: total, currency: 'GBP' },
+        // Your server charges the token, and answers with a receipt.
+        (payment) => this.#orders.charge(id, payment),
+      );
+      if (result.status === 'paid') {
+        this.message.set(`Paid. Your receipt is ${result.value.number}`);
+      }
+    } catch {
+      this.message.set("The payment didn't go through. Try again.");
+    }
+  }
+}
+```
+
+`Orders` stands for the app's own service, whose `charge()` posts the token to your server.
+
+- **Charge the card in `charge`,** the second argument. The sheet needs to know how it went.
+- **Make `charge` throw when the card wasn't charged.** `HttpClient` throws for an error status by itself; `fetch()` doesn't.
+- **A canceled payment is not an error.** `pay()` resolves with `canceled`: leave the screen as it was.
+- **Use [`<pay-button>`](/api/elements/pay-button),** which draws each company's own button. Both require it.
+
+### One flow, two sheets
+
+The same code is right on both platforms, though the sheets behave differently:
+
+|                                | iOS                                                                                             | Android                                                              |
+| ------------------------------ | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| While `charge` runs            | The sheet stays open, and shows that it's working                                               | The sheet has closed: show that you're working                       |
+| `charge` returns               | The sheet shows that it worked, and closes. Then `pay()` resolves with `paid`                   | `pay()` resolves with `paid`                                         |
+| `charge` throws                | The sheet shows that it failed. The person can try again on it, which calls `charge` again      | `pay()` rejects with your error. A tap on the button starts again    |
+| They give up after a failure   | `pay()` rejects with your last error                                                            | The same                                                             |
+| `charge` takes over 25 seconds | The sheet closes, and `pay()` rejects with `timeout`                                            | `pay()` rejects with `timeout`                                       |
+| They close the sheet           | `canceled`                                                                                      | `canceled`                                                           |
+| They have no card yet          | Wallet opens to add one, and `pay()` resolves with `canceled`. They tap the button again to pay | Google's sheet offers to add one, and the payment goes on from there |
+
+### Charge each order once
+
+`charge` can run more than once for one order: after a declined card, or when the person taps again after a timeout. A timeout doesn't say whether the card was charged.
+
+So make the order on your server first, and send its ID with the token. Have the server charge each order once: most providers take an **idempotency key**, a name for the charge that makes a second one with the same name do nothing. After a `timeout`, ask your server what became of the order before you offer to pay again.
+
+```typescript
+catch (error) {
+  if (error instanceof PayError && error.code === 'timeout') {
+    // It may have gone through. The server knows.
+    await this.#orders.refresh(id);
+  }
+}
+```
+
+### Handle the token safely
+
+- **Send it straight to your server,** over HTTPS.
+- **Never log it, store it or put it in an error message.** AngularLynx never does.
+- **Don't trust the amount the app sends.** The server reads the order's total itself.
+
+## Amounts
+
+Amounts are **decimal strings** in the currency, such as `'24.99'`. A `number` throws a `TypeError`: `0.1 + 0.2` isn't `0.3`, and money has to add up.
+
+- **Currencies without decimals** take whole units: `{ amount: '500', currency: 'JPY' }` is 500 yen, and `'500.00'` throws.
+- **Currencies with three decimals,** such as KWD and BHD, take up to three, and the last must be 0: `'1.250'`. Cards can't be charged the rest, and Google Pay takes two.
+- **If your server counts in minor units,** divide on the server, or place the point in the text: 2499 pence is `'24.99'`.
+
+List what the total is made of with `items`, which must add up to `amount`:
+
+```typescript
+this.#pay.pay(
+  {
+    amount: '27.98',
+    currency: 'GBP',
+    items: [
+      { label: 'Tea', amount: '24.99' },
+      { label: 'Delivery', amount: '4.99' },
+      { label: 'Discount', amount: '-2.00' },
+    ],
+  },
+  charge,
+);
+```
+
+## Ask for an address
+
+The sheet can ask for what you need to deliver the order, so the person types nothing:
+
+```typescript
+const result = await this.#pay.pay(
+  {
+    amount: '24.99',
+    currency: 'GBP',
+    email: true,
+    shippingAddress: { phone: true },
+    billingAddress: true,
+  },
+  (payment) => this.#orders.charge(id, payment),
+);
+// payment.email, payment.shippingAddress, payment.billingAddress
+```
+
+You get the address only once the person has approved the total. So price the delivery first, or charge the same for everywhere. Ask only for what you need: both companies' guidelines say so.
+
+## API
+
+### `LynxPay`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxPay {
+  availability(): Promise<PayAvailability>;
+  pay<T>(
+    request: PayRequest,
+    charge: (payment: Payment) => T | PromiseLike<T>,
+  ): Promise<PayResult<T>>;
+}
+```
+
+### `availability()`
+
+Says whether the person can pay this way. It never rejects.
+
+| Value         | When                                                                                                     | What to do                                         |
+| ------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `ready`       | They have a card your `networks` take                                                                    | Show the button                                    |
+| `setupNeeded` | The phone can pay this way, but has no such card yet                                                     | Show the button: `pay()` takes them to add one     |
+| `unsupported` | The phone has no Apple Pay or Google Pay, or it's an app without `pay`, Lynx Explorer or the web preview | Leave the button out, and offer another way to pay |
+
+### `pay(request, charge)`
+
+Shows the payment sheet, and calls `charge` with the [`Payment`](#payment) once the person approves it.
+
+It resolves once the sheet has closed:
+
+| `status`   | When                                                                    |
+| ---------- | ----------------------------------------------------------------------- |
+| `paid`     | `charge` returned. `value` is what it returned                          |
+| `canceled` | The person closed the sheet, or went to add a card. Nothing was charged |
+
+It rejects with what `charge` threw last, with a [`PayError`](#payerror), or with a `TypeError` for a request that can't be paid, such as items that don't add up.
+
+### `PayRequest`
+
+```typescript
+type PayRequest = {
+  readonly amount: string; // '24.99'
+  readonly currency: string; // 'GBP'
+  readonly items?: readonly PayItem[]; // { label: 'Delivery', amount: '4.99' }
+  readonly email?: boolean;
+  readonly shippingAddress?: boolean | { readonly phone?: boolean };
+  readonly billingAddress?: boolean;
+};
+```
+
+### `Payment`
+
+```typescript
+type Payment = {
+  readonly token: string;
+  readonly wallet: 'applePay' | 'googlePay';
+  readonly card?: string; // 'Visa 1234'
+  readonly network?: string; // 'visa'
+  readonly email?: string;
+  readonly shippingAddress?: PayAddress;
+  readonly billingAddress?: PayAddress;
+};
+
+type PayAddress = {
+  readonly name?: string;
+  readonly phone?: string;
+  readonly street?: string; // Over as many lines as they wrote
+  readonly city?: string;
+  readonly region?: string;
+  readonly postalCode?: string;
+  readonly country?: string; // 'GB'
+};
+```
+
+Your provider needs `token` and `wallet`, since each wallet encrypts the card its own way:
+
+| `wallet`    | `token`                                                                                                                      |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `applePay`  | The payment token's `paymentData`, as JSON text. Some providers want it in base64                                            |
+| `googlePay` | `paymentMethodData.tokenizationData.token`, in the form your provider made it: often JSON text with a one-time card ID in it |
+
+### `PayError`
+
+| `code`        | When                                                                                                                       |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable` | There's no paying here, as when `availability()` is `unsupported`                                                          |
+| `busy`        | Another `pay()` hasn't ended                                                                                               |
+| `timeout`     | `charge` took over 25 seconds. The card may still be charged: [ask your server](#charge-each-order-once)                   |
+| `failed`      | The sheet couldn't open, or gave no payment, and nothing was charged. The message says why, for you rather than the person |
+
+`failed` on Android with code 10 in the message means Google refused the request: usually an app that isn't approved for `production`, or `tokenization` with a mistake in it.
+
+### Platforms
+
+| Platform                                       | What it uses                                                                                                                                                                                                                                  |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS                                            | Apple Pay, through PassKit                                                                                                                                                                                                                    |
+| Android                                        | Google Pay, on phones with [Google Play services](/guide/glossary#google-play-services). `unsupported` without them                                                                                                                           |
+| [Web preview](/guide/glossary#web-preview)     | None: `unsupported`                                                                                                                                                                                                                           |
+| Unit tests with the testing library            | A fake sheet: [`setPayAvailability()`](/api/testing-library/fakes/accounts#setpayavailability), [`setPayOutcome()`](/api/testing-library/fakes/accounts#setpayoutcome) and [`payRequests()`](/api/testing-library/fakes/accounts#payrequests) |
+| [Lynx Explorer](/guide/glossary#lynx-explorer) | None: `unsupported`                                                                                                                                                                                                                           |
+
+### What it leaves out
+
+It has what both platforms share. These are not in it: prices that change with the address, delivery options on the sheet, coupon codes, recurring payments, and limits on which countries you deliver to. Check the address in `charge`, and throw to refuse it.
+
+## Testing
+
+In a unit test the person closes the sheet, until [`setPayOutcome()`](/api/testing-library/fakes/accounts#setpayoutcome) says how they pay:
+
+```typescript
+import {
+  fireEvent,
+  payRequests,
+  render,
+  screen,
+  setPayOutcome,
+} from '@blotch/angular-lynx-testing-library';
+
+setPayOutcome({ card: 'Visa 1234' });
+await render(Checkout, { inputs: { order } });
+// The button shows once availability() has answered.
+await vi.waitFor(() =>
+  expect(document.querySelector('pay-button')).not.toBeNull(),
+);
+
+fireEvent.tap(document.querySelector('pay-button')!);
+expect(await screen.findByText(/^Paid/)).toBeInTheDocument();
+expect(payRequests()).toMatchObject([{ amount: '24.99', charges: ['paid'] }]);
+```
+
+## Related
+
+- [`<pay-button>`](/api/elements/pay-button): the button that starts it
+- [`LynxPurchases`](/api/angular-lynx/accounts/purchases): sell digital goods and subscriptions
+- [Turn on device features](/guide/native-apps/device-features): `pay` and the other opt-in settings

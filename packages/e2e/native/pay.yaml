@@ -1,0 +1,17 @@
+# Layer 6, the app's own iOS build only: LynxPay asks Apple Pay whether the
+# person can pay, through the shell's payment module. The harness sets
+# angular.json's `pay`, so the app has the module, `<pay-button>` and the Apple
+# Pay entitlement. The line shows `ready` or `setupNeeded`, which depends on
+# the cards in the Simulator's Wallet: anything but `unsupported`, which would
+# mean the shell registered no module. The screenshot shows Apple's button
+# beside it. The flow doesn't open the sheet, whose contents depend on the
+# Apple Account the Simulator is signed in to.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open storage
+- tapOn: 'Pay: tap'
+- extendedWaitUntil:
+    visible: 'Pay: (ready|setupNeeded)'
+    timeout: 30000
+- takeScreenshot: pay

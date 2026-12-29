@@ -143,6 +143,17 @@ export type NativeAppOptions = {
    */
   readonly inAppPurchases?: boolean | InAppPurchasesOptions;
   /**
+   * Turns on paying for physical goods and services with the runtime's
+   * `LynxPay` and `<pay-button>`: Apple Pay on iOS, and Google Pay on
+   * Android. Says who is paid, and how each wallet encrypts the card for
+   * the provider that charges it (see {@link PayOptions}).
+   *
+   * Off by default, which leaves the native module and button out of both
+   * apps, the `com.apple.developer.in-app-payments` entitlement out of the
+   * iOS one, and Google Pay's library out of the Android one.
+   */
+  readonly pay?: PayOptions | false;
+  /**
    * Puts the app in other apps' share sheets for the types it lists, e.g.
    * `{ "mimeTypes": ["text/plain", "text/uri-list", "image/*"] }`, so the
    * runtime's `LynxShareTarget` receives what the person shares to it: an
@@ -776,6 +787,98 @@ export type ResolvedInAppPurchases = {
   readonly storeKitConfig?: string;
 };
 
+/**
+ * The card networks both Apple Pay and Google Pay take, by the names
+ * angular.json and `LynxPay` use.
+ */
+export const PAY_NETWORKS = [
+  'amex',
+  'discover',
+  'interac',
+  'jcb',
+  'mastercard',
+  'visa',
+] as const;
+
+/** One of {@link PAY_NETWORKS}. */
+export type PayNetwork = (typeof PAY_NETWORKS)[number];
+
+/** The networks an app takes unless it says: the ones every provider does. */
+const DEFAULT_PAY_NETWORKS: readonly PayNetwork[] = [
+  'amex',
+  'mastercard',
+  'visa',
+];
+
+/** Google Pay's two environments: fake cards, or real ones. */
+export type PayEnvironment = 'test' | 'production';
+
+const PAY_ENVIRONMENTS: readonly PayEnvironment[] = ['test', 'production'];
+
+/**
+ * angular.json's `pay`. It's here rather than in the call because iOS signs
+ * the merchant ID into the app, and because the payment sheet, the button
+ * and the check for a card must all be given the same settings.
+ */
+export type PayOptions = {
+  /**
+   * Who the person pays, as both sheets show it. The app's name unless set.
+   */
+  readonly merchantName?: string;
+  /**
+   * The two-letter code (ISO 3166-1) of the country the payment is
+   * processed in, such as `GB`: where the business's account with its
+   * payment provider is, not where the person is.
+   */
+  readonly country?: string;
+  /**
+   * The card networks the app's payment provider takes. `amex`,
+   * `mastercard` and `visa` unless set.
+   */
+  readonly networks?: readonly PayNetwork[];
+  /** Apple Pay's settings. Only iOS builds need them. */
+  readonly ios?: {
+    /**
+     * The merchant ID made in Apple's developer account, such as
+     * `merchant.com.example.shop`. The entitlement names it, which a free
+     * Personal Team can't sign.
+     */
+    readonly merchantId?: string;
+  };
+  /** Google Pay's settings. Only Android builds need them. */
+  readonly android?: {
+    /**
+     * `test` shows the real sheet and gives a token no provider can charge,
+     * and `production` takes real cards, once Google has approved the app.
+     * There's no default: an app released with the wrong one would take no
+     * money, or real money.
+     */
+    readonly environment?: PayEnvironment;
+    /**
+     * How Google encrypts the card, as Google Pay's
+     * `tokenizationSpecification.parameters`, copied from the payment
+     * provider's Google Pay page: `gateway` and what it needs beside it
+     * (usually `gatewayMerchantId`), or `publicKey` for a business that
+     * decrypts cards itself.
+     */
+    readonly tokenization?: Readonly<Record<string, string>>;
+  };
+};
+
+/** {@link PayOptions}, checked. */
+export type ResolvedPay = {
+  readonly merchantName: string;
+  readonly country: string;
+  readonly networks: readonly PayNetwork[];
+  /** Checked for being there when the iOS project is generated. */
+  readonly ios?: { readonly merchantId: string };
+  /** Checked for being there when the Android project is generated. */
+  readonly android?: {
+    readonly environment: PayEnvironment;
+    readonly tokenization: Readonly<Record<string, string>>;
+  };
+};
+
 /** {@link ShareTargetOptions}, checked, with each type in lowercase once. */
 export type ResolvedShareTarget = {
   readonly mimeTypes: readonly string[];
@@ -906,6 +1009,11 @@ export type ResolvedApp = {
    * which leaves the purchases module out of both apps.
    */
   readonly inAppPurchases: ResolvedInAppPurchases | undefined;
+  /**
+   * {@link NativeAppOptions.pay}, or undefined when it's off, which leaves
+   * the payment module and button out of both apps.
+   */
+  readonly pay: ResolvedPay | undefined;
   /** {@link NativeAppOptions.shareTarget}, or undefined when it's off. */
   readonly shareTarget: ResolvedShareTarget | undefined;
   readonly wifi: ResolvedWifi;
@@ -1198,6 +1306,9 @@ export const resolveAppOptions = (
   // an empty object, which turns purchases on.
   const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
 
+  // As googleSignIn: an empty object is a mistake to report, not off.
+  const pay = resolvePay(rawOptions.pay, name);
+
   const wifi = resolveWifi(options.wifi, permissions);
   // As for calendar.
   const motion = resolveSwitch(
@@ -1478,6 +1589,7 @@ export const resolveAppOptions = (
     signInWithApple,
     googleSignIn,
     inAppPurchases,
+    pay,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
     motion,
@@ -1920,6 +2032,159 @@ const resolveInAppPurchases = (
     );
   }
   return { storeKitConfig };
+};
+
+const PAY_EXAMPLE =
+  '{ "country": "GB", "ios": { "merchantId": "merchant.com.example.shop" }, "android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } } }';
+
+/** The part of {@link PAY_EXAMPLE} each platform needs, for its own errors. */
+export const PAY_IOS_EXAMPLE =
+  '"ios": { "merchantId": "merchant.com.example.shop" }';
+export const PAY_ANDROID_EXAMPLE =
+  '"android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } }';
+
+/** What an Apple merchant ID looks like: Apple adds the `merchant.` itself. */
+const APPLE_MERCHANT_ID = /^merchant\.[A-Za-z0-9.-]+$/;
+
+/**
+ * The settings of `value`, an object under `pay` named `path`, without the
+ * properties left undefined: Angular CLI fills in each one the schema
+ * declares. Throws for anything but an object, and for a key it doesn't know.
+ */
+const paySettings = (
+  path: string,
+  value: unknown,
+  supported: readonly string[],
+): Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `${path} ${JSON.stringify(value)} is not valid. Use an object, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const settings = Object.fromEntries(
+    Object.entries(value).filter(([, setting]) => setting !== undefined),
+  );
+  for (const key of Object.keys(settings)) {
+    if (!supported.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${path} option "${key}". Supported: ${supported.join(', ')}.`,
+      );
+    }
+  }
+  return settings;
+};
+
+/**
+ * Checks `pay.networks`: at least one of {@link PAY_NETWORKS}, each once.
+ */
+const resolvePayNetworks = (value: unknown): readonly PayNetwork[] => {
+  if (value === undefined) return DEFAULT_PAY_NETWORKS;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((network) => !PAY_NETWORKS.includes(network as PayNetwork))
+  ) {
+    throw new NativeConfigError(
+      `pay.networks ${JSON.stringify(value)} is not valid. List the card networks the app's payment provider takes: ${PAY_NETWORKS.join(', ')}.`,
+    );
+  }
+  return [...new Set(value as readonly PayNetwork[])];
+};
+
+/**
+ * Checks `pay.ios`, or undefined when it says nothing.
+ */
+const resolvePayIos = (value: unknown): ResolvedPay['ios'] => {
+  if (value === undefined) return undefined;
+  const { merchantId } = paySettings('pay.ios', value, ['merchantId']);
+  if (merchantId === undefined) return undefined;
+  if (typeof merchantId !== 'string' || !APPLE_MERCHANT_ID.test(merchantId)) {
+    throw new NativeConfigError(
+      `pay.ios.merchantId ${JSON.stringify(merchantId)} is not an Apple merchant ID. Make one in Apple's developer account under Identifiers > Merchant IDs, and copy it whole: it starts with "merchant.", e.g. "merchant.com.example.shop".`,
+    );
+  }
+  return { merchantId };
+};
+
+/**
+ * Checks `pay.android`, or undefined when it says nothing.
+ */
+const resolvePayAndroid = (value: unknown): ResolvedPay['android'] => {
+  if (value === undefined) return undefined;
+  const settings = paySettings('pay.android', value, [
+    'environment',
+    'tokenization',
+  ]);
+  if (Object.keys(settings).length === 0) return undefined;
+  const environment = settings['environment'] as PayEnvironment;
+  if (!PAY_ENVIRONMENTS.includes(environment)) {
+    throw new NativeConfigError(
+      `pay.android.environment ${JSON.stringify(environment)} is not valid. Use "test", which charges nobody, or "production" once Google has approved the app.`,
+    );
+  }
+  const tokenization = settings['tokenization'];
+  const parameters =
+    typeof tokenization === 'object' &&
+    tokenization !== null &&
+    !Array.isArray(tokenization)
+      ? (tokenization as Record<string, unknown>)
+      : {};
+  // Google Pay takes strings only, and refuses to open for a request with
+  // both: a gateway decrypts the card itself, with a key of its own.
+  if (
+    Object.values(parameters).some(
+      (parameter) => typeof parameter !== 'string' || !parameter,
+    ) ||
+    'gateway' in parameters === 'publicKey' in parameters
+  ) {
+    throw new NativeConfigError(
+      `pay.android.tokenization ${JSON.stringify(tokenization)} is not valid. Copy the tokenization parameters from the payment provider's Google Pay page, each a string: "gateway" and what it needs beside it, e.g. ${PAY_ANDROID_EXAMPLE}, or "publicKey" to decrypt the cards on the app's own server.`,
+    );
+  }
+  return {
+    environment,
+    tokenization: parameters as Readonly<Record<string, string>>,
+  };
+};
+
+/**
+ * Checks `pay`: off for `false` or nothing, and on for an object that says
+ * which country the payments are processed in. Whether `ios` and `android`
+ * are there is checked when each project is generated, so an app built for
+ * one platform needs only its half.
+ */
+const resolvePay = (
+  value: unknown,
+  appName: string,
+): ResolvedPay | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const settings = paySettings('pay', value, [
+    'merchantName',
+    'country',
+    'networks',
+    'ios',
+    'android',
+  ]);
+  const { merchantName = appName, country } = settings;
+  if (typeof merchantName !== 'string' || !merchantName.trim()) {
+    throw new NativeConfigError(
+      `pay.merchantName ${JSON.stringify(merchantName)} is not valid. Use the business's name as the payment sheet should show it, or leave it out to use the app's name.`,
+    );
+  }
+  if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) {
+    throw new NativeConfigError(
+      `pay.country ${JSON.stringify(country)} is not valid. Use the two-letter code, in capitals, of the country the payment provider processes the payments in, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const ios = resolvePayIos(settings['ios']);
+  const android = resolvePayAndroid(settings['android']);
+  return {
+    merchantName,
+    country,
+    networks: resolvePayNetworks(settings['networks']),
+    ...(ios && { ios }),
+    ...(android && { android }),
+  };
 };
 
 /**

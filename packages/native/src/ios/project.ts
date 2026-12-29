@@ -22,6 +22,7 @@ import {
   APP_NAME_PLACEHOLDER,
   NativeConfigError,
   type Orientation,
+  PAY_IOS_EXAMPLE,
   type ResolvedApp,
   reversedGoogleClientId,
   shortcutIdentifier,
@@ -321,6 +322,13 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.signInWithApple) {
       removeTemplateFiles(dir, IOS_APPLE_SIGN_IN_SOURCES);
+    }
+    // Apple Pay goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `pay` writes: App Review asks about PassKit code an app gives no
+    // reason for. LynxViewController registers the module, and
+    // XElementRegistry the button, by name.
+    if (!app.pay) {
+      removeTemplateFiles(dir, IOS_PAY_SOURCES);
     }
     // Google's sign-in goes with its SDK, which only `googleSignIn` adds
     // (withShellPackages): the module imports it, so an app without the
@@ -805,6 +813,15 @@ export const withShellPackages = (
 export const IOS_APPLE_SIGN_IN_SOURCES = [
   'App/AppleSignInModule.swift',
   'App/AppleSignInButton.swift',
+] as const;
+
+/**
+ * The module behind `LynxPay` and the `<pay-button>` element, which only
+ * `pay` keeps.
+ */
+export const IOS_PAY_SOURCES = [
+  'App/PayModule.swift',
+  'App/PayButton.swift',
 ] as const;
 
 /**
@@ -1409,6 +1426,16 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // PassKit shows no sheet for a merchant ID the app isn't signed with,
+    // behind LynxPay.
+    option: 'pay',
+    capability: 'Apple Pay Payment Processing',
+    entitlements: (app): Entitlements =>
+      app.pay?.ios
+        ? { 'com.apple.developer.in-app-payments': [app.pay.ios.merchantId] }
+        : {},
+  },
+  {
     // The container the Share Extension leaves each share in for the app
     // (ShareTargetModule). The extension has the same group in its own
     // entitlements (shareExtensionEntitlementsPlist).
@@ -1794,6 +1821,33 @@ export const infoPlistEntries = (
       `<string>${escapeXml(googleSignIn.iosClientId)}</string>`,
       '<key>GIDServerClientID</key>',
       `<string>${escapeXml(googleSignIn.webClientId)}</string>`,
+    );
+  }
+
+  // What PayModule puts in each payment request: Apple encrypts the card for
+  // the merchant ID, and shows the person the name.
+  const pay = app.pay;
+  if (pay) {
+    if (!pay.ios) {
+      throw new NativeConfigError(
+        `pay needs ios.merchantId to build for iOS: the merchant ID made in Apple's developer account, which Apple Pay encrypts each card for. Add it to pay, e.g. ${PAY_IOS_EXAMPLE}.`,
+      );
+    }
+    const text = (key: string, value: string) => [
+      `\t<key>${key}</key>`,
+      `\t<string>${escapeXml(value)}</string>`,
+    ];
+    lines.push(
+      '<key>AngularLynxPay</key>',
+      '<dict>',
+      ...text('merchantId', pay.ios.merchantId),
+      ...text('merchantName', pay.merchantName),
+      ...text('country', pay.country),
+      '\t<key>networks</key>',
+      '\t<array>',
+      ...pay.networks.map((network) => `\t\t<string>${network}</string>`),
+      '\t</array>',
+      '</dict>',
     );
   }
 

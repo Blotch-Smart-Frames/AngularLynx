@@ -24,6 +24,9 @@ import {
   ANDROID_STORE_REVIEW_SOURCE,
   ANDROID_PURCHASES_SOURCE,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_PAY_SOURCES,
+  ANDROID_PAY_MARKED,
+  PAY_CONFIG,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
   googleSignInStringsXml,
@@ -1292,6 +1295,76 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  it("keeps the payment module, its button, its settings and Google Pay's library only in an app with pay", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const files = [...ANDROID_PAY_SOURCES, PAY_CONFIG];
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    // Android reads only its own half: an app built for it alone needs no
+    // Apple merchant ID.
+    const tokenization = { gateway: 'example', gatewayMerchantId: 'shop-1' };
+    generate({
+      pay: {
+        merchantName: "Salt & Son's",
+        country: 'GB',
+        android: { environment: 'test', tokenization },
+      },
+    });
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(JSON.parse(read(PAY_CONFIG))).toEqual({
+      environment: 'test',
+      merchantName: "Salt & Son's",
+      country: 'GB',
+      networks: ['amex', 'mastercard', 'visa'],
+      tokenization,
+    });
+    expect(read(activity)).toContain('registerModule(PayModule.NAME');
+    expect(read(activity)).toContain('PayButtonUI.behavior()');
+    expect(read('app/build.gradle.kts')).toContain('play-services-wallet:');
+    expect(read(manifest)).toMatch(
+      /<meta-data\s+android:name="com\.google\.android\.gms\.wallet\.api\.enabled"\s+android:value="true" \/>/,
+    );
+
+    generate({});
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    for (const file of ANDROID_PAY_MARKED) {
+      expect(read(file)).not.toContain('angular-lynx:pay');
+    }
+    expect(read(activity)).not.toMatch(/Pay(Sheet|Module|ButtonUI)/);
+    expect(read('app/build.gradle.kts')).not.toContain('wallet');
+    expect(read(manifest)).not.toContain('wallet');
+  });
+
+  it('refuses to build for Android with pay but no Google Pay settings', () => {
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          pay: { country: 'GB', ios: { merchantId: 'merchant.com.example' } },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /^pay needs android to build for Android: .* e\.g\. "android": \{ "environment": "test", "tokenization": \{/,
+    );
   });
 
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
@@ -2901,6 +2974,10 @@ describe('androidGenerator.leaveOut', () => {
     backgroundRefresh: true,
     storeReview: true,
     inAppPurchases: true,
+    pay: {
+      country: 'GB',
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
     shareTarget: { mimeTypes: ['text/plain'] },

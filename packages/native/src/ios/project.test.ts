@@ -22,6 +22,7 @@ import {
   IOS_APPLE_SIGN_IN_SOURCES,
   GOOGLE_SIGN_IN_PACKAGE,
   IOS_GOOGLE_SIGN_IN_SOURCE,
+  IOS_PAY_SOURCES,
   withShellPackages,
   IOS_BIOMETRICS_SOURCES,
   IOS_ENTITLEMENTS,
@@ -277,6 +278,7 @@ describe('entitlements', () => {
       ['webCredentialDomains', 'Associated Domains'],
       ['pushNotifications', 'Push Notifications'],
       ['signInWithApple', 'Sign In with Apple'],
+      ['pay', 'Apple Pay Payment Processing'],
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
@@ -1471,6 +1473,98 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxGoogleSignInModule")');
+  });
+
+  it('keeps the payment module, its button, its settings and its entitlement only in an app with pay', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        sources: IOS_PAY_SOURCES.map((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        entitlements: existsSync(path.join(dir, 'Config/App.entitlements')),
+        plist: readFileSync(path.join(dir, 'App/Info.plist'), 'utf8'),
+      };
+    };
+
+    const on = generate({
+      pay: {
+        merchantName: 'Salt & Sons',
+        country: 'GB',
+        networks: ['visa', 'amex'],
+        ios: { merchantId: 'merchant.com.example.shop' },
+      },
+    });
+    expect(on.sources).toEqual([true, true]);
+    expect(
+      readFileSync(path.join(dir, 'Config/App.entitlements'), 'utf8'),
+    ).toContain(
+      [
+        '\t<key>com.apple.developer.in-app-payments</key>',
+        '\t<array>',
+        '\t\t<string>merchant.com.example.shop</string>',
+        '\t</array>',
+      ].join('\n'),
+    );
+    // Read without the file's indentation.
+    expect(on.plist.replace(/\s+/g, ' ')).toContain(
+      [
+        '<key>AngularLynxPay</key>',
+        '<dict>',
+        '<key>merchantId</key>',
+        '<string>merchant.com.example.shop</string>',
+        '<key>merchantName</key>',
+        '<string>Salt &amp; Sons</string>',
+        '<key>country</key>',
+        '<string>GB</string>',
+        '<key>networks</key>',
+        '<array>',
+        '<string>visa</string>',
+        '<string>amex</string>',
+        '</array>',
+        '</dict>',
+      ].join(' '),
+    );
+
+    expect(generate({})).toEqual({
+      sources: [false, false],
+      entitlements: false,
+      plist: expect.not.stringContaining('AngularLynxPay'),
+    });
+    /**
+     * The shell finds both by the names they give themselves.
+     */
+    const shell = (file: string) =>
+      readFileSync(path.join(TEMPLATES_DIR, 'ios/App', file), 'utf8');
+    expect(shell('PayModule.swift')).toContain('@objc(AngularLynxPayModule)');
+    expect(shell('LynxViewController.swift')).toContain(
+      'NSClassFromString("AngularLynxPayModule")',
+    );
+    expect(shell('PayButton.swift')).toContain('@objc(AngularLynxPayButton)');
+    expect(shell('XElementRegistry.swift')).toContain('"AngularLynxPayButton"');
+  });
+
+  it('refuses to build for iOS with pay but no merchant ID', () => {
+    expect(() =>
+      infoPlistEntries(
+        app({
+          pay: {
+            country: 'GB',
+            android: { environment: 'test', tokenization: { gateway: 'x' } },
+          },
+        }),
+      ),
+    ).toThrow(
+      /^pay needs ios\.merchantId to build for iOS: .* e\.g\. "ios": \{ "merchantId": "merchant\.com\.example\.shop" \}\./,
+    );
   });
 
   it('refuses to build for iOS with googleSignIn but no iOS client', () => {

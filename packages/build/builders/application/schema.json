@@ -613,6 +613,74 @@
         }
       ]
     },
+    "pay": {
+      "description": "Turns on LynxPay and <pay-button>, which take payments for physical goods and services: Apple Pay on iOS, and Google Pay on Android. An object of who is paid and how each wallet encrypts the card for the payment provider that charges it. On iOS it adds the com.apple.developer.in-app-payments entitlement, which a free Personal Team can't sign. Leave it out, or set false, to leave the payment module, the button and Google Pay's library out of both apps. A configuration that sets it replaces the whole object.",
+      "oneOf": [
+        {
+          "type": "boolean",
+          "enum": [false]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "merchantName": {
+              "type": "string",
+              "description": "Who the person pays, as the payment sheet shows it. The app's name by default."
+            },
+            "country": {
+              "type": "string",
+              "description": "The two-letter code, in capitals, of the country the payment provider processes the payments in, such as GB. Required."
+            },
+            "networks": {
+              "type": "array",
+              "description": "The card networks the payment provider takes. amex, mastercard and visa by default.",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "amex",
+                  "discover",
+                  "interac",
+                  "jcb",
+                  "mastercard",
+                  "visa"
+                ]
+              }
+            },
+            "ios": {
+              "type": "object",
+              "description": "Apple Pay's settings. Required to build for iOS. Android builds don't read them.",
+              "additionalProperties": false,
+              "properties": {
+                "merchantId": {
+                  "type": "string",
+                  "description": "The merchant ID made in Apple's developer account, such as merchant.com.example.shop, which Apple encrypts each card for."
+                }
+              }
+            },
+            "android": {
+              "type": "object",
+              "description": "Google Pay's settings. Required to build for Android. iOS builds don't read them.",
+              "additionalProperties": false,
+              "properties": {
+                "environment": {
+                  "type": "string",
+                  "enum": ["test", "production"],
+                  "description": "test shows Google's sheet and gives a token no provider can charge; production takes real cards, once Google has approved the app. Required, with no default, so an app is never released with the wrong one by mistake."
+                },
+                "tokenization": {
+                  "type": "object",
+                  "description": "How Google encrypts the card: the tokenization parameters on the payment provider's Google Pay page, such as { \"gateway\": \"example\", \"gatewayMerchantId\": \"1234\" }, or { \"publicKey\": \"...\" } to decrypt the cards on the app's own server.",
+                  "additionalProperties": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
     "inAppPurchases": {
       "description": "Turns on LynxPurchases, which sells digital goods and subscriptions in the app: StoreKit 2 on iOS, and Google Play's Billing Library on Android. true, or an object naming a StoreKit configuration file to test purchases with on iOS. On Android it adds Play's Billing Library, which declares the BILLING permission. Leave it out, or set false, to leave the purchases module and the library out of both apps.",
       "oneOf": [

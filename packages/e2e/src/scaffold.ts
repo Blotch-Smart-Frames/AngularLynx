@@ -200,6 +200,7 @@ export const scaffoldApp = async (
   addNotifications(appDir);
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
+  addPay(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
   addWifi(appDir);
@@ -2225,6 +2226,44 @@ const addInAppPurchases = (appDir: string) => {
     path.join(appDir, 'src/Products.storekit'),
   );
   options['inAppPurchases'] = { storeKitConfig: 'src/Products.storekit' };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on `pay`, so the native builds keep the shells' payment module and
+ * `<pay-button>`, with Google Pay's library on Android and the Apple Pay
+ * entitlement on iOS: only a build shows they still compile and link, and
+ * the storage page makes the platform's button. The merchant ID is made up
+ * and the gateway is the one Google's docs use for tests, so nobody is
+ * charged. native/pay.yaml asks the module whether the person can pay.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addPay = (appDir: string) => {
+  step('Layer 2: take payments, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addPay() in packages/e2e/src/scaffold.ts.",
+  );
+  options['pay'] = {
+    country: 'GB',
+    ios: { merchantId: 'merchant.com.example.e2e' },
+    android: {
+      environment: 'test',
+      tokenization: {
+        gateway: 'example',
+        gatewayMerchantId: 'exampleGatewayMerchantId',
+      },
+    },
+  };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

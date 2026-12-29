@@ -211,6 +211,7 @@ export {
   LynxListFor,
   LynxListItem,
   LynxOverlay,
+  LynxPayButton,
   LynxRefresh,
   LynxRefreshHeader,
   LynxRouterLinkActive,
@@ -447,6 +448,16 @@ export type {
   PurchaseResult,
   SubscriptionPeriod,
 } from './lib/purchases';
+export { LynxPay, PayError } from './lib/pay';
+export type {
+  PayAddress,
+  PayAvailability,
+  PayErrorCode,
+  PayItem,
+  Payment,
+  PayRequest,
+  PayResult,
+} from './lib/pay';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';

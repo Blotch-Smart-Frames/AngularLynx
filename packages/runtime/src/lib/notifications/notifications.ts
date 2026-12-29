@@ -13,6 +13,7 @@ import { Observable, type Subscriber } from 'rxjs';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
 import { completeSubscribers } from '../complete-subscribers';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import { pageWindow } from '../share/share';
 
@@ -595,7 +596,7 @@ export class NotificationTaps {
    * Asks the shell for the taps since the last time.
    */
   async #take(): Promise<void> {
-    if (this.#destroyed) return;
+    if (this.#destroyed || isHeadless()) return;
     let answer: Answer | typeof NO_MODULE;
     try {
       answer = await callModule('take', []);

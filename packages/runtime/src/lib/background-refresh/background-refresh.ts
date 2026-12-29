@@ -18,6 +18,7 @@ import {
 } from '@angular/core';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 import { checkWhole } from '../personal-data/personal-data';
 import { pageWindow } from '../share/share';
@@ -194,14 +195,6 @@ export class LynxBackgroundRefresh {
     return status;
   }
 }
-
-/**
- * Whether the shell started the app for a refresh, with no screen, which its
- * `headless` prop says from the app's first line.
- */
-const isHeadless = (): boolean =>
-  typeof lynx !== 'undefined' &&
-  (lynx.__globalProps as { headless?: unknown } | undefined)?.headless === true;
 
 /** What the app does in a refresh: each function given for it. */
 const REFRESHES = new InjectionToken<readonly (() => unknown)[]>(

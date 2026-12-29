@@ -9,6 +9,7 @@ import {
 import { Observable, type Subscriber } from 'rxjs';
 import { callOnBackground } from '../background-call';
 import { completeSubscribers } from '../complete-subscribers';
+import { isHeadless } from '../headless';
 import { LynxNativeModule } from '../native-module/native-module';
 
 /**
@@ -278,7 +279,7 @@ export class LynxShortcuts {
    * Asks the shell for the shortcuts that ran since the last time.
    */
   async #take(): Promise<void> {
-    if (this.#destroyed) return;
+    if (this.#destroyed || isHeadless()) return;
     let result: TakeResult | undefined;
     try {
       // The module answers through a callback on the background thread,

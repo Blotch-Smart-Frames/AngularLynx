@@ -95,11 +95,12 @@ export const PERMISSION_MAP: Record<
     ios: ['NSLocationAlwaysAndWhenInUseUsageDescription'],
     android: ['android.permission.ACCESS_BACKGROUND_LOCATION'],
   },
-  // Reading the photo library, on iOS only. Nothing in the shells reads it:
-  // LynxImagePicker uses PHPicker and Android's Photo Picker, which need no
-  // permission. Android declares nothing for it, since Google Play rejects
-  // an app that declares READ_MEDIA_IMAGES without a core need for the
-  // whole library (its Photo and Video Permissions policy).
+  // Reading the photo library, for LynxPhotoAlbums, on iOS only, whose
+  // photo albums module is only in apps that ask for this. LynxImagePicker
+  // doesn't need it: PHPicker and Android's Photo Picker need no permission.
+  // Android declares nothing for it, since Google Play rejects an app that
+  // declares READ_MEDIA_IMAGES without a core need for the whole library
+  // (its Photo and Video Permissions policy).
   photos: {
     ios: ['NSPhotoLibraryUsageDescription'],
     android: [],

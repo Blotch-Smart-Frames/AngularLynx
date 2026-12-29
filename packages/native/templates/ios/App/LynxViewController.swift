@@ -249,6 +249,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let reminders = NSClassFromString("AngularLynxRemindersModule") as? LynxModule.Type {
       config.register(reminders)
     }
+    // The albums behind LynxPhotoAlbums (PhotoAlbumsModule), by name too: the
+    // generator leaves its source out of an app whose angular.json doesn't
+    // set permissions.photos, since iOS ends an app that asks to read the
+    // library without NSPhotoLibraryUsageDescription.
+    if let photoAlbums = NSClassFromString("AngularLynxPhotoAlbumsModule") as? LynxModule.Type {
+      config.register(photoAlbums)
+    }
     // The Health data behind LynxHealth (HealthModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
     // set permissions.health, since iOS ends an app that asks for it without

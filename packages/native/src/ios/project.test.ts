@@ -50,6 +50,7 @@ import {
   IOS_AUDIO_RECORDER_SOURCE,
   IOS_CONTACTS_SOURCE,
   IOS_HEALTH_SOURCE,
+  IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
   IOS_WIFI_SOURCE,
   IOS_GEOLOCATION_SOURCE,
@@ -1571,6 +1572,48 @@ describe('iosGenerator', () => {
     );
     // The interruption that a call brings still pauses it.
     expect(source).toContain('AVAudioSession.interruptionNotification');
+  });
+
+  it('keeps the photo albums module only in an app with permissions.photos', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const plist = readFileSync(path.join(dir, 'App/Info.plist'), 'utf8');
+      return {
+        module: existsSync(path.join(dir, IOS_PHOTO_ALBUMS_SOURCE)),
+        // Not NSPhotoLibraryAddUsageDescription, which every app has.
+        reason:
+          /<key>NSPhotoLibraryUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(
+            plist,
+          )?.[1],
+      };
+    };
+    expect(generate({ permissions: { photos: 'Shows your album' } })).toEqual({
+      module: true,
+      reason: 'Shows your album',
+    });
+    expect(generate({})).toEqual({ module: false, reason: undefined });
+    // LynxViewController finds the module by this name when it's there.
+    const name = 'AngularLynxPhotoAlbumsModule';
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_PHOTO_ALBUMS_SOURCE),
+        'utf8',
+      ),
+    ).toContain(`@objc(${name})`);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+        'utf8',
+      ),
+    ).toContain(`NSClassFromString("${name}")`);
   });
 
   it('keeps the reminders module and its usage descriptions only in an app with permissions.reminders', () => {
@@ -3228,6 +3271,15 @@ describe('the privacy manifest', () => {
         JSON.stringify(options),
       ).toEqual(expected);
     }
+  });
+
+  it('gives the reason for reading when a photo was taken only with permissions.photos', () => {
+    expect(reasons(generate(), 'FileTimestamp')).toBeNull();
+    rmSync(dir, { recursive: true, force: true });
+    cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+    expect(
+      reasons(generate({ permissions: { photos: 'x' } }), 'FileTimestamp'),
+    ).toEqual(['3B52.1']);
   });
 
   it('leaves tracking out with permissions.tracking alone, as it has no domains to list', () => {

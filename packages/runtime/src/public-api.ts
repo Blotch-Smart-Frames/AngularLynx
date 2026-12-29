@@ -467,6 +467,17 @@ export type {
   SleepStageName,
   Workout,
 } from './lib/health';
+export { LynxPhotoAlbums, PhotoAlbumsError } from './lib/photo-albums';
+export type {
+  AlbumPhoto,
+  GetPhotosOptions,
+  LoadedPhoto,
+  LoadPhotoOptions,
+  PhotoAlbum,
+  PhotoAlbumKind,
+  PhotoAlbumsErrorCode,
+  PhotoAlbumsPermission,
+} from './lib/photo-albums';
 export { LynxReminders, RemindersError } from './lib/reminders';
 export type {
   GetRemindersOptions,

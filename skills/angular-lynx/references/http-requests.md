@@ -328,7 +328,7 @@ async saveEdit(blob: Blob): Promise<void> {
 - **Rejects with `PhotoLibraryError`**, `code` `permission-denied`, `unsupported-type`, `unavailable` (no `savePhotos`, Lynx Explorer) or `failed` (couldn't write, such as a full phone; on Android 7 to 9 also when the storage prompt couldn't show, because another permission prompt was open or the page was closing, which refused nothing, so don't send the person to Settings for it).
 - **Web preview:** downloads the file. Call it from a tap handler.
 - **Specs:** the testing library's `savedPhotos()` lists what was saved (`{ id, name, type, bytes }`), and `setPhotoLibraryPermission('denied')`, before `render()`, makes the person say no. Each test starts `undetermined`, and the first save is allowed.
-- **`permissions.photos`** (reading the whole library) is iOS only, and neither this nor `LynxImagePicker` needs it. Android declares nothing for it, since Google Play rejects `READ_MEDIA_IMAGES` without a core need.
+- **`permissions.photos`** (reading the whole library, with `LynxPhotoAlbums`: see "Read the person's photo albums" in [lynx-gotchas.md](lynx-gotchas.md)) is iOS only, and neither this nor `LynxImagePicker` needs it. Android declares nothing for it, since Google Play rejects `READ_MEDIA_IMAGES` without a core need.
 
 ## Scan a QR code or barcode
 

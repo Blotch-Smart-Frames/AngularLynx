@@ -309,6 +309,17 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  // Only iOS reads the library: the Android shell has no module.
+  it('has the photo albums module only when the app sets permissions.photos', () => {
+    const module = 'App/PhotoAlbumsModule.swift';
+    expect(render('ios').has(module)).toBe(false);
+    expect(
+      render('ios', undefined, {
+        permissions: { photos: 'Shows your album' },
+      }).has(module),
+    ).toBe(true);
+  });
+
   // Android has no reminders of the system's own, so its shell has no module.
   it('has the reminders module only when the app sets permissions.reminders', () => {
     const module = 'App/RemindersModule.swift';

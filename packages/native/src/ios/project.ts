@@ -78,7 +78,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.location` (and its Always and area code only in one with
  * `permissions.locationAlways`), the contacts reading module only in one
  * with `permissions.contacts`, the reminders module only in one with
- * `permissions.reminders`, the health module only in one with
+ * `permissions.reminders`, the photo albums module only in one with
+ * `permissions.photos`, the health module only in one with
  * `permissions.health`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
@@ -366,6 +367,12 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.reminders) {
       removeTemplateFiles(dir, [IOS_REMINDERS_SOURCE]);
     }
+    // The same goes for the photo albums module and
+    // NSPhotoLibraryUsageDescription, which only `permissions.photos` writes:
+    // iOS ends an app that asks to read the library without it.
+    if (!app.permissions.photos) {
+      removeTemplateFiles(dir, [IOS_PHOTO_ALBUMS_SOURCE]);
+    }
     // HealthKit goes with its usage descriptions and entitlement, which only
     // `permissions.health` writes: App Review asks about HealthKit code an app
     // gives no reason for. LynxViewController registers the module by name.
@@ -551,6 +558,14 @@ export const IOS_REQUIRED_REASONS: readonly {
     file: 'App/MotionModule.swift',
     category: 'SystemBootTime',
     reasons: ['35F9.1', '8FFB.1'],
+  },
+  // When a photo was taken, PHAsset's `creationDate`. Apple's list means a
+  // file's, but has that name, so it's declared in case App Store Connect
+  // goes by the name: 3B52.1 is for what the person gave the app access to.
+  {
+    file: 'App/PhotoAlbumsModule.swift',
+    category: 'FileTimestamp',
+    reasons: ['3B52.1'],
   },
 ];
 
@@ -761,6 +776,9 @@ export const IOS_CONTACTS_SOURCE = 'App/ContactsModule.swift';
 
 /** The module behind `LynxReminders`, which only `permissions.reminders` keeps. */
 export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
+
+/** The module behind `LynxPhotoAlbums`, which only `permissions.photos` keeps. */
+export const IOS_PHOTO_ALBUMS_SOURCE = 'App/PhotoAlbumsModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
 export const IOS_HEALTH_SOURCE = 'App/HealthModule.swift';

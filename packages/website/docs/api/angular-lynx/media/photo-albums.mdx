@@ -1,0 +1,215 @@
+# LynxPhotoAlbums
+
+Reads the **albums and photos in Apple's Photos app**, with the person's permission. `import { LynxPhotoAlbums } from '@blotch/angular-lynx';`
+
+Use it to play an album as a slideshow, or to keep a photo frame up to date with the newest photos.
+
+- **To have the person pick one photo, use [`LynxImagePicker`](/api/angular-lynx/media/image-picker)** instead. It needs no permission, and works on Android too.
+- **iOS only.** Google Play allows an app to read the whole library only when photos are its main use, so Android has no module: `permission()` is `unsupported` there, and every read rejects with `unavailable`.
+- **It only reads, and only photos.** Videos are left out, and so is where a photo was taken. [`LynxPhotoLibrary`](/api/angular-lynx/media/photo-library) saves one.
+
+## Turn it on
+
+Add `permissions.photos` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "photos": "Shows the album you choose" }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that reads albums, with `NSPhotoLibraryUsageDescription`.
+- **Android:** nothing.
+
+Without it, the code that reads albums is left out of the app, since iOS ends an app that asks for the library without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+Let the person choose an album, then show its newest photo:
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  LynxPhotoAlbums,
+  type PhotoAlbum,
+  PhotoAlbumsError,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-albums',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (photoAlbums.permission() === 'denied') {
+      <text>Allow Photos in Settings to see your albums here.</text>
+    }
+    <view (click)="loadAlbums()"><text>Choose an album</text></view>
+    @for (album of albums(); track album.id) {
+      <view (click)="open(album)"
+        ><text>{{ album.title }} ({{ album.count }})</text></view
+      >
+    }
+    @if (newest(); as src) {
+      <image [src]="src" style="width: 300px; height: 300px;" />
+    }
+  `,
+})
+export class Albums {
+  readonly photoAlbums = inject(LynxPhotoAlbums);
+  readonly albums = signal<readonly PhotoAlbum[]>([]);
+  readonly newest = signal<string | undefined>(undefined);
+
+  async loadAlbums() {
+    try {
+      // Asks the person the first time.
+      this.albums.set(await this.photoAlbums.albums());
+    } catch (error) {
+      // A refusal shows in permission(), which the template reads.
+      if (
+        !(error instanceof PhotoAlbumsError) ||
+        error.code !== 'permission-denied'
+      ) {
+        throw error;
+      }
+    }
+  }
+
+  async open(album: PhotoAlbum) {
+    const [photo] = await this.photoAlbums.photos({
+      album: album.id,
+      limit: 1,
+    });
+    if (!photo) return;
+    const { blob } = await this.photoAlbums.load(photo.id, {
+      maxDimension: 900,
+    });
+    this.newest.set(URL.createObjectURL(blob));
+  }
+}
+```
+
+- **Load only what you show.** `photos()` lists many photos quickly, without their images. `load()` gets one image, which travels to Angular through the background thread, so ask for the size you draw it at.
+- **Leave screenshots out** of a slideshow with `photos.filter((photo) => !photo.screenshot)`.
+- **The person can share only some photos.** `permission()` is then `limited`: the library has only the ones they chose, and iOS leaves out their own albums and the shared ones.
+- **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a new photo.
+
+## API
+
+### `LynxPhotoAlbums`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxPhotoAlbums {
+  readonly permission: Signal<PhotoAlbumsPermission>;
+  requestPermission(): Promise<PhotoAlbumsPermission>;
+  albums(): Promise<readonly PhotoAlbum[]>;
+  photos(options?: GetPhotosOptions): Promise<readonly AlbumPhoto[]>;
+  load(id: string, options?: LoadPhotoOptions): Promise<LoadedPhoto>;
+}
+```
+
+### `permission`
+
+Whether the app may read the person's photos. It's read as `LynxPhotoAlbums` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
+
+| Value          | Meaning                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read them all                                                                                                                   |
+| `limited`      | The app may read the ones the person chose                                                                                                  |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                       |
+| `undetermined` | They haven't been asked                                                                                                                     |
+| `unsupported`  | The host can't read albums: Android, an app without `permissions.photos`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+
+### `requestPermission()`
+
+Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read albums, it resolves `unsupported`.
+
+### `albums()`
+
+Reads the albums: the whole library first, then the favorites, the person's own albums and the iCloud albums shared with them. A shared album's photos aren't in the whole library, so read that album for them. Asks for permission first.
+
+### `photos(options)`
+
+Lists the photos in an album, newest first, without their images. Asks for permission first.
+
+| Option  | Type     | Default           | Description                                           |
+| ------- | -------- | ----------------- | ----------------------------------------------------- |
+| `album` | `string` | The whole library | The `id` of the album. One that's gone has no photos  |
+| `limit` | `number` | `100`             | The most photos to list                               |
+| `skip`  | `number` | `0`               | How many of the newest to skip, to list the next ones |
+
+Rejects with a `RangeError` when `limit` or `skip` isn't a whole number, or `limit` is less than 1.
+
+### `load(id, options)`
+
+Gets a photo's image, upright and with the person's edits. A photo that's only in iCloud is downloaded first, which can take a while. Asks for permission first.
+
+| Option         | Type     | Default | Description                                                              |
+| -------------- | -------- | ------- | ------------------------------------------------------------------------ |
+| `maxDimension` | `number` | `2048`  | The longest side of the image, in pixels. A smaller photo keeps its size |
+| `quality`      | `number` | `0.85`  | The JPEG's quality, from 0 to 1                                          |
+
+Resolves with `{ blob, width, height }`. The `Blob` is always a JPEG, whichever format the photo is kept in, and doesn't say where or when the photo was taken.
+
+### `PhotoAlbum`
+
+| Field   | Type                                              | Description                                                                               |
+| ------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `id`    | `string`                                          | The phone's id, for `photos()`                                                            |
+| `title` | `string`                                          | Its name, in the phone's language for the ones Photos makes                               |
+| `kind`  | `'recents' \| 'favorites' \| 'album' \| 'shared'` | The whole library, the favorites, an album of the person's own, or an iCloud shared album |
+| `count` | `number`                                          | How many photos it has, without its videos                                                |
+
+### `AlbumPhoto`
+
+| Field             | Type      | Description                                             |
+| ----------------- | --------- | ------------------------------------------------------- |
+| `id`              | `string`  | The phone's id, for `load()`                            |
+| `taken`           | `Date`    | When it was taken. Left out of a photo that doesn't say |
+| `width`, `height` | `number`  | Its full size in pixels                                 |
+| `favorite`        | `boolean` | Whether the person marked it as a favorite              |
+| `screenshot`      | `boolean` | Whether it's a screenshot                               |
+
+### `PhotoAlbumsError`
+
+`albums()`, `photos()` and `load()` reject with it. Its `code` is:
+
+| Code                | When                                                                                                  |
+| ------------------- | ----------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The host can't read albums, as for the `unsupported` permission                                       |
+| `permission-denied` | The person refused                                                                                    |
+| `not-found`         | `load()`'s photo is gone, or the person stopped sharing it with the app                               |
+| `failed`            | Anything else, such as a photo that's only in iCloud while the phone is offline. The message says why |
+
+## Testing
+
+[`setPhotoAlbums()`](/api/testing-library/fakes/media#setphotoalbums) and [`setPhotoAlbumsPermission()`](/api/testing-library/fakes/media#setphotoalbumspermission) set up the person's photos:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setPhotoAlbums,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setPhotoAlbums([
+  { title: 'Holiday', photos: [{ taken: new Date(2026, 7, 1) }] },
+]);
+await render(Albums);
+fireEvent.tap(screen.getByText('Choose an album'));
+await waitForUpdate();
+
+expect(screen.getByText('Holiday (1)')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxImagePicker`](/api/angular-lynx/media/image-picker): let the person pick a photo, without a permission
+- [`LynxPhotoLibrary`](/api/angular-lynx/media/photo-library): save a photo
+- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

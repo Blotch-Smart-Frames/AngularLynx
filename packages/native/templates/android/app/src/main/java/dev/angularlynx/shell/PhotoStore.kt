@@ -189,6 +189,8 @@ internal class PhotoStore(private val resolver: ContentResolver) {
 
         val FAVORITE_COLUMN = if (HAS_FAVORITES) arrayOf(MediaStore.MediaColumns.IS_FAVORITE) else emptyArray()
 
+        // ImageColumns has had the folder's two since the first Android. The
+        // documentation says Android 10, when they moved to MediaColumns.
         val ALBUM_COLUMNS = arrayOf(
             MediaStore.Images.ImageColumns.BUCKET_ID,
             MediaStore.Images.ImageColumns.BUCKET_DISPLAY_NAME,
@@ -280,6 +282,9 @@ internal fun photoRow(id: String): Long? = id.toLongOrNull()?.takeIf { it >= 0 }
 /**
  * A photo's size as it's shown, from the one it's stored at and how many
  * [degrees] it's turned to show it, or null when Android's index has none.
+ * Android's documentation doesn't say which of the two WIDTH and HEIGHT are:
+ * its scanner fills them in from the file as it's stored, before ORIENTATION.
+ * This makes them the shape of [PhotoStore.jpeg]'s image, which is upright.
  */
 internal fun uprightSize(width: Long?, height: Long?, degrees: Long?): PixelSize? {
     if (width == null || height == null || width <= 0 || height <= 0) return null

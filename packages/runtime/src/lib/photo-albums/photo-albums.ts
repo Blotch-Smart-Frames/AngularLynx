@@ -72,9 +72,8 @@ export type AlbumPhoto = {
   /** Whether the person marked it as a favorite. Never before Android 11. */
   readonly favorite: boolean;
   /**
-   * Whether it's a screenshot, which a photo frame or a slideshow may want
-   * to leave out. On Android, one in a folder called Screenshots, where
-   * Android saves them.
+   * Whether it's a screenshot, which an app may want to leave out. On
+   * Android, one in a folder called Screenshots, where Android saves them.
    */
   readonly screenshot: boolean;
 };
@@ -120,7 +119,9 @@ export type LoadedPhoto = {
  * - `limited`: the person chose which photos it may read, on iOS or on
  *   Android 14 or later. The library then has only those. iOS leaves out the
  *   person's own albums, and Android lists the folders those photos are in.
- *   {@link LynxPhotoAlbums.changeSelection} lets them choose again.
+ *   It isn't an error: every call works as it does with `granted`, though
+ *   the library can be empty. {@link LynxPhotoAlbums.changeSelection} lets
+ *   them choose again.
  * - `denied`: the person refused, or the phone doesn't let them choose
  *   (parental controls). Only Settings can change it now.
  * - `undetermined`: they haven't been asked. Android doesn't tell an app that
@@ -208,9 +209,8 @@ const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
 
 /**
  * Reads the albums and the photos in the person's photo library, with their
- * permission: to show an album as a slideshow, or to keep a photo frame up to
- * date with the newest ones. On iOS that's their Photos app. On Android it's
- * the photos on the phone, where each folder is an album.
+ * permission. On iOS that's their Photos app. On Android it's the photos on
+ * the phone, where each folder is an album.
  *
  * {@link albums} reads the albums, to let them choose which the app uses,
  * {@link photos} lists what's in one, newest first, and {@link load} gets
@@ -218,8 +218,9 @@ const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
  * only reads, and only photos: videos are left out, and so is where a photo
  * was taken.
  *
- * To have the person pick one photo, use `LynxImagePicker` instead, which
- * needs no permission. `LynxPhotoLibrary` saves one.
+ * To have the person pick a photo, use `LynxImagePicker` instead, which needs
+ * no permission, and on Android is what most apps should use.
+ * `LynxPhotoLibrary` saves one.
  *
  * It needs angular.json's `permissions.photos`, with the reason iOS shows as
  * it asks. The reason alone is for iOS. Android needs `"android": true`

@@ -2,10 +2,10 @@
 
 Reads the **albums and photos on the person's phone**, with their permission. `import { LynxPhotoAlbums } from '@blotch/angular-lynx';`
 
-Use it to play an album as a slideshow, or to keep a photo frame up to date with the newest photos.
+Use it in an app that works with whole albums, or that keeps up with the newest photos.
 
-- **To have the person pick one photo, use [`LynxImagePicker`](/api/angular-lynx/media/image-picker)** instead. It needs no permission.
-- **Android is a second setting.** Google Play reviews an app that asks to read the photos, and allows it only when the system's photo picker isn't enough. [Check that first](#before-you-turn-on-android).
+- **To have the person pick a photo, use [`LynxImagePicker`](/api/angular-lynx/media/image-picker)** instead. It needs no permission, and on Android it's what most apps should use.
+- **Android is a second setting.** Google Play allows it only for an app that the system's photo picker isn't enough for. [Check that first](#before-you-turn-on-android).
 - **On Android, an album is a folder on the phone.** Google Photos' own albums [aren't there](#what-differs-on-android).
 - **It only reads, and only photos.** Videos are left out, and so is where a photo was taken. [`LynxPhotoLibrary`](/api/angular-lynx/media/photo-library) saves one.
 
@@ -45,16 +45,18 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 ## Before you turn on Android
 
-This is for an app on Google Play. Its [Photo and Video Permissions policy](https://support.google.com/googleplay/android-developer/answer/14115180) decides which apps may declare `READ_MEDIA_IMAGES`, and Google can remove an app that doesn't comply. Read the policy itself before you decide: it can change, and only Google can say whether your app qualifies.
+**Most apps should use [`LynxImagePicker`](/api/angular-lynx/media/image-picker) instead.** It opens the system's photo picker, or its file picker on a phone without one, and the app gets the one photo the person picks. It needs no setting and no permission, so there's nothing to declare to Google. It can't list albums or say when there's a new photo.
+
+An app on Google Play that reads the whole library has to meet the [Photo and Video Permissions policy](https://support.google.com/googleplay/android-developer/answer/14115180). It decides which apps may ask for `READ_MEDIA_IMAGES`, and Google can remove an app that doesn't comply. Read the policy itself before you decide: it can change, and only Google can say whether your app qualifies.
 
 Check these:
 
-1. **Is broad access to photos what your app is for?** The policy allows it when the app's core functionality needs it, and gives a gallery app that manages all of a person's photos as an example.
-2. **Is the system's photo picker not enough?** When it's enough, the policy says to use it. An app that needs photos once, or now and then, has to. A picker of your own design isn't a reason by itself.
-3. **Can you explain that to Google?** You fill in a declaration in Play Console, under **App content**, that says why the photo picker isn't enough. Google can take several weeks to review it, and the release waits. It covers test tracks too.
-4. **Does the app still work without every photo?** The policy asks you to look after the people who don't allow it, such as with the photo picker.
+1. **Is broad access to photos what your app is for?** The policy allows it when the app's core functionality needs it, and gives a gallery app that manages all of a person's photos as an example. It doesn't say whether a slideshow or a photo frame qualifies.
+2. **Is the system's photo picker not enough?** When it's enough, the policy says to use it. Google asks the same of an app that needs photos only once, or now and then. A picker of your own design isn't a reason by itself.
+3. **Can you explain that to Google?** You send a declaration in Play Console that says what the app needs the photos for, and why the photo picker isn't enough. Google can take several weeks to review it, and the release waits. It covers test tracks too.
+4. **Does the app still work without every photo?** The policy asks for a reasonable effort for the people who don't allow it. From Android 14 they can also [share only some photos](#when-the-person-shares-only-some-photos).
 
-If any answer is no, leave `android` out and use [`LynxImagePicker`](/api/angular-lynx/media/image-picker), which opens the system's photo picker. It declares nothing, so there's nothing to review.
+If any answer is no, leave `android` out and use `LynxImagePicker`.
 
 ## What differs on Android
 
@@ -70,7 +72,7 @@ The calls and the types are the same. The photos aren't:
 | `limited`                           | The library and the favorites, without the person's albums | From Android 14. The folders of the chosen photos are there too, and photos the app saved itself                |
 | A photo without a date              | Has no `taken`                                             | The same, and it's sorted by when its file last changed                                                         |
 
-**Google Photos' albums aren't in the list.** People will look for them. An album made in Google Photos lives in the person's Google account, not on the phone, and Android gives apps only the folders. The same goes for a photo that Google Photos has backed up and removed from the phone. Say so beside your list of albums. [`LynxImagePicker`](/api/angular-lynx/media/image-picker) can reach those photos where the phone's picker offers them.
+**Google Photos' albums aren't in the list.** People will look for them. An album made in Google Photos lives in the person's Google account, not on the phone, and Android gives apps only the folders. The same goes for a photo that Google Photos has backed up and removed from the phone. Say so beside your list of albums. With [`LynxImagePicker`](/api/angular-lynx/media/image-picker), the person can pick a photo that's only in the cloud, where their phone's picker offers those.
 
 ## Usage
 
@@ -149,10 +151,18 @@ export class Albums {
 ```
 
 - **Load only what you show.** `photos()` lists many photos quickly, without their images. `load()` gets one image, which travels to Angular through the background thread, so ask for the size you draw it at.
-- **Leave screenshots out** of a slideshow with `photos.filter((photo) => !photo.screenshot)`.
-- **The person can share only some photos.** `permission()` is then `limited`, and the library has only the ones they chose. Show a button that calls [`changeSelection()`](#changeselection), so they can choose again.
+- **Leave screenshots out** with `photos.filter((photo) => !photo.screenshot)`.
 - **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. A phone doesn't tell an app that isn't running about a new photo. [`changes`](#changes) says when they change while it's open.
 - **Don't store a photo's `id` for good.** Android can number its photos anew. List them again instead.
+
+## When the person shares only some photos
+
+On iOS, and from Android 14, the person can let the app read only the photos they choose. `permission()` is then `limited`. **That isn't an error:** every call works as it does with `granted`, and finds only those photos.
+
+- **Show what they chose,** with a button that calls [`changeSelection()`](#changeselection), so they can choose again.
+- **Expect an empty library.** They can take photos away again, and [Android's documentation](https://developer.android.com/about/versions/14/changes/partial-photo-video-access) says that access to the chosen ones ends eventually, without saying when. Show the same button then.
+
+A refusal is `denied`, and the calls reject with `permission-denied`. On Android that's so even for photos the app saved itself.
 
 ## API
 

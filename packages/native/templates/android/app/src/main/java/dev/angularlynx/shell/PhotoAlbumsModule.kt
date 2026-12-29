@@ -204,6 +204,10 @@ class PhotoAlbumsModule(context: LynxContext, param: Any?) : LynxContextModule(c
                 callback.invoke(
                     when {
                         error != null -> failure(error)
+                        // From the permission, never from whether there are
+                        // photos: Android gives an app the ones it saved
+                        // itself without any, so a refusal would look like
+                        // a small library.
                         access() == PhotoAccess.NONE -> refusal()
                         else -> try {
                             permissionAnswer().apply(fill)

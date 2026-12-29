@@ -113,7 +113,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the health module
  * only in one with `permissions.health` that names data Android has, the audio
- * player's background service only in one with `backgroundAudio`, and
+ * player's background service only in one with `backgroundAudio`, the watch app
+ * module, its service and Google's wearable library only in one with
+ * `watchApp`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  */
 export const androidGenerator: PlatformGenerator = {

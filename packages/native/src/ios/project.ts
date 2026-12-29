@@ -74,8 +74,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
- * configuration file the scheme's Run applies), the games module only in one
- * with `games`, the
+ * configuration file the scheme's Run applies), the payment module and its
+ * button only in one with `pay`, the games module only in one with `games`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -89,7 +89,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * only in one with `permissions.health`, the home module only in one with
  * `permissions.appleHome`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`), the weather
- * module only in one with `weather`,
+ * module only in one with `weather`, the watch app module and the code that
+ * starts its session only in one with `watchApp`,
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.

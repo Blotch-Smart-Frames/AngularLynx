@@ -348,6 +348,17 @@ export const iosGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // The synced storage goes with its entitlement (see IOS_ENTITLEMENTS):
+    // the module with its values, and AppDelegate's line that starts it
+    // (`// angular-lynx:synced-storage`). LynxViewController registers the
+    // module by name.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, IOS_SYNCED_STORAGE_SOURCES);
+      removeMarkedLines(
+        path.join(dir, 'App/AppDelegate.swift'),
+        'synced-storage',
+      );
+    }
     // Talking to the watch is only for an app with a watch app of its own
     // (`watchApp`): the module, and AppDelegate's line that starts the session
     // (`// angular-lynx:watch-app`). LynxViewController registers the module
@@ -879,6 +890,12 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxSyncedStorage`, which only `syncedStorage` keeps. */
+export const IOS_SYNCED_STORAGE_SOURCES = [
+  'App/SyncedStorageModule.swift',
+  'App/SyncedValues.swift',
+];
 
 /** The code behind `LynxWatchApp`, which only `watchApp` keeps. */
 export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
@@ -1660,6 +1677,20 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HomeKit',
     entitlements: (app): Entitlements =>
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
+  },
+  {
+    // iCloud's key-value store keeps nothing outside the phone without it,
+    // behind LynxSyncedStorage. The value is Xcode's own, which gives the
+    // app a store that only it reads. It needs no iCloud container.
+    option: 'syncedStorage',
+    capability: 'iCloud',
+    entitlements: (app): Entitlements =>
+      app.syncedStorage
+        ? {
+            'com.apple.developer.ubiquity-kvstore-identifier':
+              '$(TeamIdentifierPrefix)$(CFBundleIdentifier)',
+          }
+        : {},
   },
   {
     // Apple refuses the app's requests without it, behind LynxWeather.

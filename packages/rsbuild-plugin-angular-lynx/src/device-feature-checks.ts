@@ -566,6 +566,12 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'isAvailable() resolves false and signIn() rejects with unsupported',
   },
   {
+    service: 'LynxSyncedStorage',
+    needs: [toggle('syncedStorage')],
+    effect:
+      'its permission is unsupported and every other call rejects with unavailable',
+  },
+  {
     service: 'LynxGames',
     // `true` is an iOS app's whole setting, and an object with `android` one
     // for both, so the fix is the one that builds for either.

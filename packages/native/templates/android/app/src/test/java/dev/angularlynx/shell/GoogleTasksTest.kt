@@ -59,7 +59,7 @@ class GoogleTasksTest {
         /** What it has in place of a token it's told to forget. */
         var next: String? = null
 
-        override fun grant() = token?.let { TasksGrant.Allowed(it) } ?: TasksGrant.NotAllowed { null }
+        override fun grant() = token?.let { GoogleGrant.Allowed(it) } ?: GoogleGrant.NotAllowed { null }
 
         override fun forget(token: String) {
             forgotten += token
@@ -68,7 +68,7 @@ class GoogleTasksTest {
     }
 
     private val google = Google()
-    private val access by lazy { TasksAccess(google, folder.root.resolve("access")) }
+    private val access by lazy { GoogleAccess(GOOGLE_TASKS, google, folder.root.resolve("access")) }
 
     private fun tasks(zone: String = "UTC") =
         GoogleTasks(access, client, { TimeZone.getTimeZone(zone) }, { waits += it })
@@ -87,7 +87,7 @@ class GoogleTasksTest {
         }
     }
 
-    private fun failure(read: () -> Unit): RemindersFailure = assertThrows(RemindersFailure::class.java) { read() }
+    private fun failure(read: () -> Unit): GoogleFailure = assertThrows(GoogleFailure::class.java) { read() }
 
     @Test
     fun readsEveryPageOfTheLists() {
@@ -381,6 +381,6 @@ class GoogleTasksTest {
             val failure = failure { tasks().lists() }
             assertFalse("$failure ${failure.stackTraceToString()}", "token-1" in failure.stackTraceToString())
         }
-        assertFalse("token-1" in TasksGrant.Allowed("token-1").toString())
+        assertFalse("token-1" in GoogleGrant.Allowed("token-1").toString())
     }
 }

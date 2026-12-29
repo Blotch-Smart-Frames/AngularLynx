@@ -80,6 +80,7 @@ internal object BackgroundRefresh {
         "AngularLynxReminders" to "RemindersModule",
         "AngularLynxWatchApp" to "WatchAppModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
+        "AngularLynxSyncedStorage" to "SyncedStorageModule",
         "AngularLynxWidgets" to "WidgetsModule",
     )
 

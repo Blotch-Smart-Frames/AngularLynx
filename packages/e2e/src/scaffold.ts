@@ -210,6 +210,7 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addSyncedStorage(appDir);
   addWidgets(appDir);
   addWatchApp(appDir);
   addWeather(appDir);
@@ -1156,6 +1157,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'synced-storage.ts',
     'map.ts',
     'wallet-passes.ts',
     'games.ts',
@@ -1282,6 +1284,11 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'synced-storage',
+    loadComponent: () =>
+      import('./synced-storage').then((m) => m.SyncedStorageRoute),
   },
   {
     path: 'map',
@@ -1784,6 +1791,32 @@ const addBackgroundRefresh = (appDir: string) => {
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
   );
+};
+
+/**
+ * Turns on angular.json's `syncedStorage`, so the native builds keep the
+ * shells' synced storage, with its entitlement on iOS and Google's
+ * authorization library on Android. native/synced-storage.yaml opens
+ * fixtures/synced-storage.ts, which keeps a value with it. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addSyncedStorage = (appDir: string) => {
+  step('Layer 2: keep synced storage, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSyncedStorage() in packages/e2e/src/scaffold.ts.",
+  );
+  options['syncedStorage'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**

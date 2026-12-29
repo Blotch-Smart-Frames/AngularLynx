@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { type PermissionOptions, resolveAppOptions } from '../options.ts';
+import { type NativeAppOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
@@ -22,6 +22,7 @@ import {
   ANDROID_BARCODE_SCANNER_SOURCE,
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
+  ANDROID_SYNCED_STORAGE_SOURCES,
   ANDROID_PURCHASES_SOURCE,
   ANDROID_MAP_MARKED,
   ANDROID_MAP_SOURCES,
@@ -36,7 +37,8 @@ import {
   ANDROID_TAKES_TOUCHES_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
-  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_ACCESS_MARKED,
+  ANDROID_GOOGLE_ACCESS_SOURCES,
   ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
@@ -1755,49 +1757,83 @@ describe('androidGenerator', () => {
     );
   });
 
-  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+  it("keeps Google's authorization library and the code that asks for the reminders module and the synced storage, each of which only its option keeps", () => {
     const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
-    const generate = (reminders?: PermissionOptions['reminders']) => {
+    const generate = (options: NativeAppOptions) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
-      const resolved = app(reminders && { permissions: { reminders } });
+      const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
         { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
-      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
-        existsSync(path.join(dir, file)),
-      );
+      const activity = read(ANDROID_GOOGLE_ACCESS_MARKED[0]);
+      const kept = (files: readonly string[]) =>
+        files.map((file) => existsSync(path.join(dir, file)));
+      return {
+        reminders: [
+          ...kept(ANDROID_GOOGLE_TASKS_SOURCES),
+          activity.includes(
+            'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+          ),
+        ],
+        storage: [
+          ...kept(ANDROID_SYNCED_STORAGE_SOURCES),
+          activity.includes(
+            'registerModule(SyncedStorageModule.NAME, SyncedStorageModule::class.java, googleConsent)',
+          ),
+        ],
+        google: [
+          ...kept(ANDROID_GOOGLE_ACCESS_SOURCES),
+          activity.includes('googleConsent = GoogleConsent(this)'),
+          read('app/build.gradle.kts').includes(
+            'com.google.android.gms:play-services-auth:',
+          ),
+        ],
+      };
     };
     const reason = 'Shows what is due today';
+    const readsTasks = {
+      permissions: { reminders: { reason, googleTasks: true } },
+    };
+    const all = (length: number, kept: boolean) =>
+      Array.from({ length }, () => kept);
 
-    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
-    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
-    expect(activity).toContain(
-      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
-    );
-    expect(activity).toContain('googleConsent = GoogleConsent(this)');
-    expect(read('app/build.gradle.kts')).toContain(
-      'com.google.android.gms:play-services-auth:',
-    );
-    // Google asks the person itself, so Android has no permission to declare.
-    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
-      /REMINDERS|TASKS|GET_ACCOUNTS/,
-    );
+    for (const [options, reminders, storage] of [
+      [readsTasks, true, false],
+      [{ syncedStorage: true }, false, true],
+      [{ ...readsTasks, syncedStorage: true }, true, true],
+    ] as const) {
+      expect(generate(options)).toEqual({
+        reminders: all(3, reminders),
+        storage: all(4, storage),
+        google: all(4, true),
+      });
+      // Google asks the person itself, so Android has no permission to
+      // declare.
+      expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+        /REMINDERS|TASKS|DRIVE|GET_ACCOUNTS/,
+      );
+    }
 
     // The reason alone is what an app that only reads them on iOS has.
-    for (const reminders of [
-      reason,
-      { reason },
-      { reason, googleTasks: false },
-      undefined,
+    for (const options of [
+      { permissions: { reminders: reason } },
+      { permissions: { reminders: { reason } } },
+      { permissions: { reminders: { reason, googleTasks: false } } },
+      { syncedStorage: false },
+      {},
     ]) {
-      expect(generate(reminders)).toEqual([false, false, false]);
-      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+      expect(generate(options)).toEqual({
+        reminders: all(3, false),
+        storage: all(4, false),
+        google: all(4, false),
+      });
+      for (const file of ANDROID_GOOGLE_ACCESS_MARKED) {
         expect(read(file)).not.toMatch(
-          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+          /google-tasks|google-access|synced-storage|GoogleConsent|RemindersModule|SyncedStorageModule|play-services-auth/,
         );
       }
     }
@@ -3677,6 +3713,7 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     backgroundRefresh: true,
+    syncedStorage: true,
     widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
     watchApp: true,
     storeReview: true,

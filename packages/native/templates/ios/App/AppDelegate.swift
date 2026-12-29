@@ -41,6 +41,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // backgroundRefresh has these lines.
     BackgroundRefresh.shared.register()
     // /angular-lynx:background-refresh
+    // angular-lynx:synced-storage
+    // As the app launches, so it hears what iCloud changed meanwhile, also
+    // that somebody else has signed in (SyncedStorageModule). Only an app
+    // whose angular.json sets syncedStorage has these lines.
+    SyncedStorage.shared.start()
+    // /angular-lynx:synced-storage
     // angular-lynx:watch-app
     // Before launching ends: what the watch sent may be why the app launches
     // (WatchAppModule). Only an app whose angular.json sets watchApp has these

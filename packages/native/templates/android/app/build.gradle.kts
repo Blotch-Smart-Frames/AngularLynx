@@ -259,14 +259,15 @@ dependencies {
     // shell's Kotlin 2.2 compiler can't read.
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     // /angular-lynx:google-sign-in
-    // Google's Authorization API, which GoogleTasksAccess asks for access to
-    // the person's Google Tasks with. The tasks themselves come from Google's
-    // web API, through OkHttp. Only an app whose angular.json sets
-    // permissions.reminders.googleTasks keeps these lines
-    // (@blotch/angular-lynx-native's android/project.ts).
-    // angular-lynx:google-tasks
+    // Google's Authorization API, which GoogleAccess asks for access to the
+    // person's Google Tasks and to the app's folder in their Google Drive
+    // with. What's in them comes from Google's web APIs, through OkHttp. Only
+    // an app whose angular.json sets permissions.reminders.googleTasks or
+    // syncedStorage keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:google-access
     implementation("com.google.android.gms:play-services-auth:22.0.0")
-    // /angular-lynx:google-tasks
+    // /angular-lynx:google-access
     // Google Play's Billing Library, which PurchasesModule sells the app's
     // products and reads the person's purchases with. It declares the
     // BILLING permission. Only an app whose angular.json sets inAppPurchases

@@ -196,6 +196,23 @@ describe('provideBackgroundRefresh', () => {
     expect(module.take).not.toHaveBeenCalled();
   });
 
+  it("doesn't run one it took as the app was destroyed, and ends it", async () => {
+    const module = stubModule();
+    let answer!: Done;
+    module.take.mockImplementation((done) => {
+      answer = done;
+    });
+    const refresh = vi.fn();
+    const { handleError } = start([refresh]);
+    await settle();
+    TestBed.resetTestingModule();
+    answer({ id: 3 });
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(handleError).not.toHaveBeenCalled();
+    expect(module.finish.mock.calls[0]!.slice(0, 2)).toEqual([3, false]);
+  });
+
   it.each([{ emitter: null }, { refuses: true }] as const)(
     'runs the first refresh on a host without global events: %j',
     async (options) => {

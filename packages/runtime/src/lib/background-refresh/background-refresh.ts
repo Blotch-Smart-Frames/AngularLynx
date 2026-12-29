@@ -257,9 +257,13 @@ class BackgroundRefreshRunner {
     if (this.#destroyed) return;
     const id = (await callModule('take'))?.['id'];
     if (typeof id !== 'number') return;
-    const succeeded = await Promise.all(
-      this.#refreshes.map((refresh) => this.#succeeds(refresh)),
-    );
+    // Destroyed while the shell answered, its injector can't run anything,
+    // but the phone still waits for the end.
+    const succeeded = this.#destroyed
+      ? [false]
+      : await Promise.all(
+          this.#refreshes.map((refresh) => this.#succeeds(refresh)),
+        );
     await callModule('finish', [id, succeeded.every(Boolean)]);
   }
 

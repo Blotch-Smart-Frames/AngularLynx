@@ -40,9 +40,9 @@ const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
   selector: 'today-card',
   imports: [LYNX_ELEMENTS],
   template: `
-    <view (bindtap)="ask()"><text>Connect</text></view>
-    <view (bindtap)="load()"><text>Load</text></view>
-    <view (bindtap)="loadEach()"><text>Load each</text></view>
+    <view (click)="ask()"><text>Connect</text></view>
+    <view (click)="load()"><text>Load</text></view>
+    <view (click)="loadEach()"><text>Load each</text></view>
     <view (click)="loadNoTime()"><text>Load no time</text></view>
     <view (click)="askInTurn()"><text>Ask in turn</text></view>
     <view (click)="check()"><text>Check</text></view>

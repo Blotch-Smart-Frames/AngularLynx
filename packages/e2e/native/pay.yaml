@@ -66,21 +66,20 @@ appId: ${APP_ID}
     when:
       platform: Android
     commands:
-      # Focus starts in the field above the button, so Tab gets there without
-      # going through the counter page. The first Tab may only take the phone
-      # out of touch mode.
-      - tapOn: Promo code
+      # Tab stops at the page's texts too, which Lynx makes focusable, and the
+      # first may only take the phone out of touch mode. The button itself must
+      # have the focus: one Tab too many goes on to the counter page.
       - repeat:
-          times: 3
+          times: 6
           while:
             notVisible:
+              text: '.*(Google.Pay|GPay).*'
               focused: true
-              below: Promo code
           commands:
             - pressKey: Tab
       - assertVisible:
+          text: '.*(Google.Pay|GPay).*'
           focused: true
-          below: Promo code
           label: Tab reaches <pay-button>
       - pressKey: Enter
       - extendedWaitUntil:

@@ -19,43 +19,42 @@ import { LYNX_ELEMENTS, LynxNativeModule, LynxPay } from '@blotch/angular-lynx';
  * anything was drawn: payButtonDrawn in src/native/maestro.ts compares the
  * two colors.
  *
- * "Promo code" is where the flow starts from to reach the button with a
- * keyboard's Tab. It doesn't open the on-screen keyboard, which would cover
- * the button.
+ * The page is a panel at the top of the screen, for the flow's Tab on Android,
+ * which must reach the button before the counter page's text field. That
+ * field opens the on-screen keyboard, which would cover the lines the flow
+ * reads. Android's Tab goes through the views of the page's root in order of
+ * their left edges, and the narrower first of two that share one. So the
+ * panel starts at the left edge, is narrower than the screen, and is a view
+ * of its own (`flatten`): `position: fixed` puts it in the root, beside the
+ * counter page's scroll view. Even with a keyboard open, it stays in sight.
  *
- * A page of its own, opened from the storage page's "Pay": the storage page
- * already fills CI's 320x640 Android emulator screen below the counter page.
+ * Opened from the storage page's "Pay": that page already fills CI's 320x640
+ * Android emulator screen below the counter page.
  */
 @Component({
   selector: 'app-pay',
   imports: [LYNX_ELEMENTS],
   template: `
-    <text flatten="false" style="margin-top: 16px;"
-      >Pay: {{ pay() }}, module {{ module() }}</text
-    >
     <view
-      style="display: flex; flex-direction: row; align-items: center; margin-top: 8px;"
+      [flatten]="false"
+      style="position: fixed; top: 64px; left: 0; width: 280px; padding: 8px 16px; background-color: #ffffff;"
     >
-      <input
-        accessibility-label="Promo code"
-        [show-soft-input-on-focus]="false"
-        style="width: 100px; height: 28px; border-width: 1px; border-color: #999999;"
-      />
-      <text flatten="false" style="margin-left: 16px;"
+      <text flatten="false">Pay: {{ pay() }}, module {{ module() }}</text>
+      <text flatten="false" style="margin-top: 8px;"
         >Pressed: {{ pressed() }}</text
       >
-    </view>
-    <view style="display: flex; flex-direction: row; margin-top: 8px;">
-      <view style="width: 152px; height: 48px; background-color: #ff00ff;">
-        <pay-button
-          type="buy"
-          style="width: 152px; height: 48px;"
-          (bindtap)="press()"
-        />
+      <view style="display: flex; flex-direction: row; margin-top: 8px;">
+        <view style="width: 152px; height: 48px; background-color: #ff00ff;">
+          <pay-button
+            type="buy"
+            style="width: 152px; height: 48px;"
+            (bindtap)="press()"
+          />
+        </view>
+        <view
+          style="margin-left: 8px; width: 76px; height: 48px; background-color: #00ffff;"
+        ></view>
       </view>
-      <view
-        style="margin-left: 8px; width: 76px; height: 48px; background-color: #00ffff;"
-      ></view>
     </view>
   `,
 })

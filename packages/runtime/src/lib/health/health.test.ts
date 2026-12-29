@@ -6,7 +6,7 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { type HealthError, LynxHealth } from './health';
+import { type HealthData, type HealthError, LynxHealth } from './health';
 
 const DAY = {
   start: new Date(Date.UTC(2026, 11, 24)),
@@ -147,6 +147,14 @@ describe('HealthError.readableFrom', () => {
 });
 
 describe('LynxHealth.refused', () => {
+  it('answers about the data it was called with, though the array changes', async () => {
+    stubModule({ refused: { refused: ['steps'] } });
+    const data: HealthData[] = ['steps'];
+    const refused = health().refused(data);
+    data.length = 0;
+    await expect(refused).resolves.toEqual(['steps']);
+  });
+
   it('names what the person refused, where the phone says', async () => {
     const module = stubModule({ refused: { refused: ['sleep', 'mood'] } });
     await expect(health().refused(['steps', 'sleep'])).resolves.toEqual([

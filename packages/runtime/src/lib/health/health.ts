@@ -636,11 +636,13 @@ export class LynxHealth {
     data: readonly HealthData[],
   ): Promise<readonly HealthData[] | undefined> {
     validateData(data);
-    const answer = await callModule('refused', { data: [...data] });
+    // The app can change its array before the answer comes.
+    const asked = [...data];
+    const answer = await callModule('refused', { data: asked });
     if (answer === NO_MODULE) return undefined;
     const refused = answer.refused;
     return Array.isArray(refused)
-      ? data.filter((name) => refused.includes(name))
+      ? asked.filter((name) => refused.includes(name))
       : undefined;
   }
 

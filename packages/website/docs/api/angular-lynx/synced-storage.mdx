@@ -258,7 +258,7 @@ An `Observable` that emits the keys another phone changed, once this phone has t
 
 Why the last sync failed, or `null` when it went well. Always `null` on iOS.
 
-**Look at `permission` first.** The app also tries to sync for a person who hasn't allowed it. That gives `null`, but `network` when Google can't be reached.
+**Look at `permission` first.** The app also tries to sync for a person who hasn't allowed it. That mostly gives `null`, but it can be `network` or `failed` when Google couldn't say whether they had.
 
 Watch it for `full`: the person's Google Drive has no room, so their values are only on this phone. Tell them before they lose it.
 

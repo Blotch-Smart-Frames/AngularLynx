@@ -417,8 +417,9 @@ export class LynxSyncedStorage {
    * for a person whose Google Drive has no room, so that an app can tell them
    * before they lose the phone. Always `null` on iOS, which doesn't say.
    *
-   * Look at {@link permission} first: a sync for a person who hasn't allowed
-   * the app gives `null`, but `network` when Google can't be reached.
+   * Look at {@link permission} first: for a person who hasn't allowed the app
+   * it's mostly `null`, but it can be `network` or `failed` when Google
+   * couldn't say whether they had.
    */
   readonly syncError: Signal<SyncedStorageErrorCode | null> =
     this.#syncError.asReadonly();

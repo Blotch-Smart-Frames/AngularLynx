@@ -24,6 +24,7 @@ const EVERYTHING = {
   pushNotifications: true,
   shareTarget: { mimeTypes: ['image/*'] },
   widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
+  liveActivities: [{ kind: 'timer' }],
 };
 
 /** What takes a tap out of an intent. */
@@ -118,12 +119,16 @@ describe("A tap on something of the app's own", () => {
       'ShortcutActivity.kt',
       'Notifications.kt',
       'WidgetsModule.kt',
+      'LiveActivityNotifications.kt',
     ]) {
       expect(read(`${SHELL}/${file}`), file).toContain('PrivateStart.intent(');
     }
-    // A widget without a route opens the app as its icon does (widgets.test.ts).
+    // A widget or a live activity without a route opens the app as its icon
+    // does.
     const files = readdirSync(path.join(dir, SHELL)).filter(
-      (file) => file.endsWith('.kt') && file !== 'WidgetsModule.kt',
+      (file) =>
+        file.endsWith('.kt') &&
+        !['WidgetsModule.kt', 'LiveActivityNotifications.kt'].includes(file),
     );
     for (const file of files) {
       expect(read(`${SHELL}/${file}`), file).not.toContain(

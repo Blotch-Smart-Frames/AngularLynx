@@ -53,6 +53,12 @@ import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import { stringResource } from './string-resource.ts';
 import { leaveOutRouteTaps } from './route-taps.ts';
+import {
+  leaveOutLiveActivities,
+  LIVE_ACTIVITY_PERMISSIONS,
+  liveActivityEntries,
+  writeLiveActivities,
+} from './live-activities.ts';
 import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
@@ -159,6 +165,11 @@ export const androidGenerator: PlatformGenerator = {
       backgroundRefreshEntries(app),
     );
     manifest = replaceMarker(manifest, 'widgets', widgetEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'live-activities',
+      liveActivityEntries(app),
+    );
     manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -321,6 +332,7 @@ export const androidGenerator: PlatformGenerator = {
     }
 
     writeWidgets(dir, app);
+    writeLiveActivities(dir, app);
 
     // The types ShareTargetModule checks each shared file against.
     if (app.shareTarget) {
@@ -710,10 +722,14 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
     // As on iOS, only an app that lists `widgets` has their code: the module,
-    // their receivers, which configure declares, and layouts, and what takes a
-    // tap's route to the router (`// angular-lynx:route-taps`).
-    if (app.widgets.length === 0) {
-      leaveOutWidgets(dir);
+    // their receivers, which configure declares, and layouts.
+    if (app.widgets.length === 0) leaveOutWidgets(dir);
+    // The same for `liveActivities`: the module, its notifications, and the
+    // receiver configure declares.
+    if (app.liveActivities.length === 0) leaveOutLiveActivities(dir);
+    // What takes the route of a tap on either to the router
+    // (`// angular-lynx:route-taps`).
+    if (app.widgets.length === 0 && app.liveActivities.length === 0) {
       leaveOutRouteTaps(dir);
     }
     // As on iOS, only an app with `watchApp` talks to a watch: the module and
@@ -812,6 +828,13 @@ export const androidGenerator: PlatformGenerator = {
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'health',
       );
+    }
+    // What both ask whether the app is on the screen.
+    if (
+      app.healthConnectPermissions.length === 0 &&
+      app.liveActivities.length === 0
+    ) {
+      removeTemplateFiles(dir, [ANDROID_IN_FRONT_SOURCE]);
     }
     // The step history's reader is only for an app that says why it reads
     // the steps (`permissions.stepHistory`, which also declares READ_STEPS).
@@ -1357,6 +1380,9 @@ export const ANDROID_HEALTH_SOURCES = [
   `${SHELL_SOURCES}/HealthStore.kt`,
 ] as const;
 
+/** Whether the app is on the screen, for LynxHealth and LynxLiveActivities. */
+export const ANDROID_IN_FRONT_SOURCE = `${SHELL_SOURCES}/InFront.kt`;
+
 /** The reasons HealthConnectRationaleActivity shows. */
 const HEALTH_CONNECT_STRINGS = `${RESOURCES}/values/health_connect.xml`;
 
@@ -1652,6 +1678,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
       ...(app.backgroundRecording ? BACKGROUND_RECORDING_PERMISSIONS : []),
       ...(app.backgroundRefresh ? BACKGROUND_REFRESH_PERMISSIONS : []),
+      ...(app.liveActivities.length > 0 ? LIVE_ACTIVITY_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>

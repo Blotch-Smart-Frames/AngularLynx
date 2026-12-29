@@ -666,6 +666,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:widgets
             registerModule(WidgetsModule.NAME, WidgetsModule::class.java, null)
             // /angular-lynx:widgets
+            // angular-lynx:live-activities
+            // The live activities behind LynxLiveActivities
+            // (LiveActivitiesModule.kt), which needs this activity to know
+            // whether the person can still be asked about notifications. Only
+            // an app with liveActivities keeps these lines and the module.
+            registerModule(LiveActivitiesModule.NAME, LiveActivitiesModule::class.java, permissionHost)
+            // /angular-lynx:live-activities
             // The document picker behind LynxFilePicker (FilePickerModule.kt),
             // which this activity launches. Only an app with filePicker keeps
             // these lines and the module.

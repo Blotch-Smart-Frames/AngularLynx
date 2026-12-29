@@ -55,10 +55,9 @@ appId: ${APP_ID}
     visible: '.*(Apple.Pay|Google.Pay|GPay).*'
     timeout: 15000
     label: "<pay-button> has the platform's button in it, with its words"
-# The page fades in: a color caught on the way isn't its own.
+# The page fades in: let it finish before the touch.
 - waitForAnimationToEnd:
     timeout: 5000
-- takeScreenshot: pay
 - tapOn: '.*(Apple.Pay|Google.Pay|GPay).*'
 - extendedWaitUntil:
     visible: 'Pressed: 1'
@@ -79,6 +78,9 @@ appId: ${APP_ID}
     visible: 'Pressed: 2'
     timeout: 10000
     label: 'A touch presses <pay-button> only while it is on (3 means it did while off)'
+# Late, for payButtonDrawn: Apple draws its button in a process of its own,
+# some time after the element is on the page, and nothing on the page says when.
+- takeScreenshot: pay
 - runFlow:
     when:
       platform: Android

@@ -12,20 +12,23 @@ import {
 } from '../personal-data/personal-data';
 
 /**
- * The native module of the iOS apps `ng build --platform ios` makes with
- * angular.json's `permissions.photos` (`PhotoAlbumsModule.swift` in
+ * The native module of the apps `ng build --platform` makes with
+ * angular.json's `permissions.photos`, and on Android its `android`
+ * (`PhotoAlbumsModule.swift` and `PhotoAlbumsModule.kt` in
  * `packages/native/templates`).
  */
 const PHOTO_ALBUMS_MODULE = 'AngularLynxPhotoAlbums';
 
 /**
  * What an album is:
- * - `recents`: every photo in the library, which Photos calls "Recents" or
- *   "Library".
- * - `favorites`: the ones the person marked as a favorite.
- * - `album`: one the person or an app made.
+ * - `recents`: every photo in the library, which the iPhone's Photos calls
+ *   "Recents" or "Library".
+ * - `favorites`: the ones the person marked as a favorite. Android has them
+ *   from Android 11.
+ * - `album`: on iOS, one the person or an app made. On Android, a folder with
+ *   photos in it, such as Camera or Screenshots.
  * - `shared`: an iCloud shared album, whose photos other people may have
- *   added. They aren't in the whole library.
+ *   added. They aren't in the whole library. iOS only.
  */
 export type PhotoAlbumKind = 'recents' | 'favorites' | 'album' | 'shared';
 
@@ -36,11 +39,15 @@ const KINDS: ReadonlySet<unknown> = new Set<PhotoAlbumKind>([
   'shared',
 ]);
 
-/** An album in the person's Photos app. */
+/** An album in the person's photo library. */
 export type PhotoAlbum = {
   /** The phone's id for the album, for {@link GetPhotosOptions.album}. */
   readonly id: string;
-  /** Its name, in the phone's language for the ones Photos makes. */
+  /**
+   * Its name. iOS has one in the phone's language for `recents` and
+   * `favorites`. Android has none, so they're "Recents" and "Favorites" there:
+   * show your own words for those kinds in an app that isn't in English.
+   */
   readonly title: string;
   /** What it is. */
   readonly kind: PhotoAlbumKind;
@@ -50,19 +57,23 @@ export type PhotoAlbum = {
 
 /** A photo, as {@link LynxPhotoAlbums.photos} lists it, without its image. */
 export type AlbumPhoto = {
-  /** The phone's id for the photo, for {@link LynxPhotoAlbums.load}. */
+  /**
+   * The phone's id for the photo, for {@link LynxPhotoAlbums.load}. Read the
+   * list again rather than keep it for long: Android can number its photos
+   * anew.
+   */
   readonly id: string;
   /** When it was taken, for a photo that says. */
   readonly taken?: Date;
-  /** Its full width in pixels, as Photos shows it: upright. */
+  /** Its full width in pixels, as the phone shows it: upright. */
   readonly width: number;
   /** Its full height in pixels. */
   readonly height: number;
-  /** Whether the person marked it as a favorite. */
+  /** Whether the person marked it as a favorite. Never before Android 11. */
   readonly favorite: boolean;
   /**
-   * Whether it's a screenshot, which a photo frame or a slideshow may want
-   * to leave out.
+   * Whether it's a screenshot, which an app may want to leave out. On
+   * Android, one in a folder called Screenshots, where Android saves them.
    */
   readonly screenshot: boolean;
 };
@@ -105,13 +116,21 @@ export type LoadedPhoto = {
 /**
  * Whether the app may read the person's photos:
  * - `granted`: it may read them all.
- * - `limited`: the person chose which photos it may read. The library then
- *   has only those, and iOS leaves out the person's own albums.
+ * - `limited`: the person chose which photos it may read, on iOS or on
+ *   Android 14 or later. The library then has only those and the ones the
+ *   app saved itself. iOS leaves out the person's own albums, and Android
+ *   lists the folders the photos are in.
+ *   It isn't an error: every call works as it does with `granted`, though
+ *   the library can be empty. {@link LynxPhotoAlbums.changeSelection} lets
+ *   them choose again.
  * - `denied`: the person refused, or the phone doesn't let them choose
  *   (parental controls). Only Settings can change it now.
- * - `undetermined`: they haven't been asked.
- * - `unsupported`: the host can't read albums: Android, Lynx Explorer, the
- *   web preview, or an iOS app without angular.json's `permissions.photos`.
+ * - `undetermined`: they haven't been asked. Android doesn't tell an app that
+ *   starts again about an earlier refusal, so it can be this until the app
+ *   asks.
+ * - `unsupported`: the host can't read albums: Lynx Explorer, the web
+ *   preview, an app without angular.json's `permissions.photos`, or an
+ *   Android app without its `android`.
  */
 export type PhotoAlbumsPermission =
   | 'granted'
@@ -128,7 +147,8 @@ export type PhotoAlbumsPermission =
  * - `not-found`: the photo to load is gone, or the person stopped sharing it
  *   with the app.
  * - `failed`: anything else, such as a photo that's only in iCloud while the
- *   phone is offline. The message says why.
+ *   phone is offline, or another permission's prompt being open on Android.
+ *   The message says why.
  */
 export type PhotoAlbumsErrorCode =
   | 'unavailable'
@@ -149,7 +169,7 @@ export class PhotoAlbumsError extends Error {
 
 const MESSAGES: Record<PhotoAlbumsErrorCode, string> = {
   unavailable:
-    "This host can't read photo albums. Only the iOS apps `ng build --platform ios` makes with angular.json's `permissions.photos` can.",
+    'This host can\'t read photo albums. Only the apps `ng build --platform` makes with angular.json\'s `permissions.photos` can, and on Android only with { "reason": ..., "android": true }.',
   'permission-denied': "The person didn't allow the app their photos.",
   'not-found': "The photo isn't in the library anymore.",
   failed: "The photos couldn't be read.",
@@ -189,9 +209,9 @@ const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
 };
 
 /**
- * Reads the albums and the photos in the person's Photos app, on iOS, with
- * their permission: to show an album as a slideshow, or to keep a photo
- * frame up to date with the newest ones.
+ * Reads the albums and the photos in the person's photo library, with their
+ * permission. On iOS that's their Photos app. On Android it's the photos on
+ * the phone, where each folder is an album.
  *
  * {@link albums} reads the albums, to let them choose which the app uses,
  * {@link photos} lists what's in one, newest first, and {@link load} gets
@@ -199,23 +219,31 @@ const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
  * only reads, and only photos: videos are left out, and so is where a photo
  * was taken.
  *
- * To have the person pick one photo, use `LynxImagePicker` instead, which
- * needs no permission and works on Android too. `LynxPhotoLibrary` saves one.
+ * To have the person pick a photo, use `LynxImagePicker` instead, which needs
+ * no permission, and on Android is what most apps should use.
+ * `LynxPhotoLibrary` saves one.
  *
  * It needs angular.json's `permissions.photos`, with the reason iOS shows as
- * it asks. Everywhere else its {@link permission} is `unsupported` and every
- * call rejects with `unavailable`. That includes Android, since Google Play
- * allows its photo permission only to apps whose main use is photos. The
- * testing library's `setPhotoAlbums()` and `setPhotoAlbumsPermission()` steer
- * it in specs.
+ * it asks. The reason alone is for iOS. Android needs `"android": true`
+ * beside it, since Google Play reviews an app that asks to read the photos,
+ * and only takes one whose core functionality the system's photo picker isn't
+ * enough for. Everywhere else its {@link permission} is `unsupported`, and
+ * {@link albums}, {@link photos} and {@link load} reject with `unavailable`.
+ * The testing library's `setPhotoAlbums()` and `setPhotoAlbumsPermission()`
+ * steer it in specs.
  *
- * iOS doesn't tell an app that isn't running about a new photo. Read again
+ * Android has only the photos on the phone and its memory card. Google
+ * Photos' own albums aren't there, nor are photos that are only in its cloud.
+ *
+ * Neither phone tells an app that isn't running about a new photo. Read again
  * when the app comes back to the foreground (`LynxAppState.active()`).
  *
  * @usageNotes
  * ```jsonc
  * // angular.json, in the build target's options
- * "permissions": { "photos": "Shows the album you choose" }
+ * "permissions": {
+ *   "photos": { "reason": "Shows the album you choose", "android": true }
+ * }
  * ```
  *
  * ```typescript
@@ -257,20 +285,23 @@ export class LynxPhotoAlbums {
   readonly permission: Signal<PhotoAlbumsPermission> = this.#data.permission;
   /**
    * Emits after a change to the photos or the albums, once for several close
-   * together, so the app can read again. It doesn't say what changed. iOS
+   * together, so the app can read again. It doesn't say what changed. A phone
    * saves a photo in steps, so one new photo can emit a few times.
    *
    * Subscribing never asks for permission: it starts to emit once the app has
-   * it. iOS doesn't run the app in the background for this, so read again as
-   * the app comes back too. It never errors, and completes when the app is
-   * destroyed: subscribe with `takeUntilDestroyed()`.
+   * it. The phone doesn't run the app in the background for this, so read
+   * again as the app comes back too, and after {@link changeSelection}, which
+   * changes what the app may read rather than the photos. It never errors,
+   * and completes when the app is destroyed: subscribe with
+   * `takeUntilDestroyed()`.
    */
   readonly changes: Observable<void> = this.#data.changes;
 
   /**
    * Asks the person to let the app read their photos, if they haven't been
-   * asked, and resolves with the {@link permission} after they answer. iOS
-   * asks only once: after that it resolves with the answer they gave.
+   * asked, and resolves with the {@link permission} after they answer. Once
+   * they have, it resolves with the answer they gave without asking again,
+   * except that Android asks once more after the app restarts.
    *
    * The other calls ask by themselves. Call this first to ask at a moment of
    * the app's choosing, such as after a screen that says what the app does
@@ -282,13 +313,36 @@ export class LynxPhotoAlbums {
   }
 
   /**
-   * Reads the person's albums: the whole library first, then their
-   * favorites, their own albums and the iCloud ones shared with them. Asks
-   * for permission first if the person hasn't been asked.
+   * Lets a person who chose some of their photos choose again, and resolves
+   * with the {@link permission} after: `limited` still, or `granted` when they
+   * allowed every photo instead. iOS opens its own list of the photos, and
+   * Android its permission prompt, which leads to one.
    *
-   * With `limited` access iOS leaves out their own albums and the shared
-   * ones, so there's only the library, with the photos they chose, and the
-   * favorites among them.
+   * Only `limited` access has anything to change: with any other it opens
+   * nothing and resolves with the permission as it is. Call it from a button
+   * the person taps, then read the albums or the photos again.
+   */
+  async changeSelection(): Promise<PhotoAlbumsPermission> {
+    const permission = await this.#data.request('changeSelection');
+    // A native project ejected before the shell had the call can still read
+    // the photos, so this gives what it may read. It doesn't ask: a person
+    // who was never asked has nothing to change yet.
+    return permission === 'unsupported'
+      ? this.#data.request('permission')
+      : permission;
+  }
+
+  /**
+   * Reads the person's albums: the whole library first, then their
+   * favorites, their own albums and the iCloud ones shared with them. On
+   * Android their own are the folders with photos in them, the one with the
+   * newest photo first. Asks for permission first if the person hasn't been
+   * asked.
+   *
+   * With `limited` access there's only the library, with the photos they
+   * chose and the ones the app saved itself, and the favorites among them.
+   * iOS leaves out their own albums and the shared ones, and Android has the
+   * folders those photos are in.
    *
    * Rejects with a {@link PhotoAlbumsError}: `permission-denied` when the
    * person refused, and `unavailable` where the host can't read albums.
@@ -300,8 +354,9 @@ export class LynxPhotoAlbums {
 
   /**
    * Lists the photos in an album, or in the whole library, newest first,
-   * without their images, which {@link load} gets. Asks for permission first
-   * if the person hasn't been asked.
+   * without their images, which {@link load} gets. Android sorts a photo that
+   * doesn't say when it was taken by when its file was last changed. Asks for
+   * permission first if the person hasn't been asked.
    *
    * Rejects with a {@link PhotoAlbumsError}, as {@link albums} does, and with
    * a `RangeError` for a `limit` or a `skip` that isn't a whole number.
@@ -322,7 +377,8 @@ export class LynxPhotoAlbums {
    * Gets a photo's image, upright and with the person's edits, as a JPEG no
    * larger than `maxDimension`. One that's only in iCloud is downloaded
    * first, which can take a while. The JPEG doesn't say where or when the
-   * photo was taken.
+   * photo was taken. A small `maxDimension` spares memory on Android, which
+   * decodes a photo in full unless it's at least twice that long.
    *
    * Rejects with a {@link PhotoAlbumsError}: `not-found` for a photo that's
    * gone, and `failed` for one that can't be read or downloaded, besides

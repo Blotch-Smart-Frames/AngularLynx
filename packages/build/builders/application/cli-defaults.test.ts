@@ -142,6 +142,18 @@ describe('the options Angular CLI hands the native builder', () => {
     });
   });
 
+  it('builds an app that reads the photos on Android as it would from the options angular.json sets', async () => {
+    await expectSameAppFilledIn({
+      ...NEW_APP,
+      permissions: { photos: { reason: REASON, android: true } },
+    });
+    // Whether Android reads them is left out here, and not filled in.
+    await expectSameAppFilledIn({
+      ...NEW_APP,
+      permissions: { photos: { reason: REASON } },
+    });
+  });
+
   it.each(FLAGS)(
     'builds an app that turns on %s as it would from the options angular.json sets',
     async (flag) => {

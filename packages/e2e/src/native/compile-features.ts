@@ -371,10 +371,16 @@ const APPLE_MUSIC_PROBE = 'App/AppleMusicModule.swift';
 
 /**
  * The module that reads the photo albums, which the variants build without,
- * as most apps are: the E2E app sets angular.json's `permissions.photos`.
- * iOS's alone.
+ * as most apps are: the E2E app sets angular.json's `permissions.photos`,
+ * with the `android` that brings Android's.
  */
-const PHOTO_ALBUMS_PROBE = 'App/PhotoAlbumsModule.swift';
+const PHOTO_ALBUMS_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/PhotoAlbumsModule.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/PhotoAlbumsModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PhotoStore.kt',
+  ],
+};
 
 /**
  * The module that reads the health data, which a variant keeps only with
@@ -877,10 +883,12 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${APPLE_MUSIC_PROBE}, though the variant builds without permissions.appleMusic.`,
           );
         }
-        if (existsSync(path.join(projectDir, PHOTO_ALBUMS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${PHOTO_ALBUMS_PROBE}, though the variant builds without permissions.photos.`,
-          );
+        for (const probe of PHOTO_ALBUMS_PROBES[platform]) {
+          if (existsSync(path.join(projectDir, probe))) {
+            failures.push(
+              `${name}: the generated project still has ${probe}, though the variant builds without permissions.photos.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_HOME_PROBE))) {
           failures.push(

@@ -203,7 +203,7 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxCalendar',
-    methods: ['events'],
+    methods: ['calendars', 'events'],
     needs: [CALENDAR],
     effect: 'it rejects with unavailable',
   },

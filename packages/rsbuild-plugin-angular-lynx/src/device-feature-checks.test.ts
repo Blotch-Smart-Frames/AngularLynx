@@ -614,15 +614,6 @@ export const uses = ${name};`,
     expect(photoAlbums).toContain(
       '"permissions": { "photos": "Shows the album you choose" }',
     );
-    const [reminders] = deviceFeatureCheckMessages(
-      [usage('LynxReminders')],
-      {},
-      '/app',
-    );
-    expect(reminders).toContain('so the iOS app leaves out its native code');
-    expect(reminders).toContain(
-      '"permissions": { "reminders": "Shows what is due today" }',
-    );
     const [health] = deviceFeatureCheckMessages(
       [usage('LynxHealth')],
       {},
@@ -656,6 +647,42 @@ export const uses = ${name};`,
         '/app',
       ),
     ).toEqual([]);
+  });
+
+  it('says what Android needs beside the reason to read reminders', () => {
+    const usages = DEVICE_FEATURE_RULES.flatMap((rule, index) =>
+      rule.service === 'LynxReminders'
+        ? [{ rule: index, label: 'LynxReminders', files: ['/app/src/app.ts'] }]
+        : [],
+    );
+    const messages = (reminders?: unknown) =>
+      deviceFeatureCheckMessages(
+        usages,
+        { permissions: { reminders } },
+        '/app',
+      );
+    const fix =
+      '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }';
+
+    // Once for both, for an app that sets nothing.
+    expect(messages()).toEqual([
+      expect.stringContaining(
+        'no permissions.reminders, so the iOS and Android',
+      ),
+    ]);
+    expect(messages()[0]).toContain(fix);
+    for (const reminders of ['Due', { reason: 'Due' }]) {
+      expect(messages(reminders)).toEqual([
+        expect.stringContaining(
+          'no permissions.reminders.googleTasks, so the Android app leaves out its native code',
+        ),
+      ]);
+      expect(messages(reminders)[0]).toContain(fix);
+    }
+    // Either answer is one: an app can want them on iOS alone.
+    for (const googleTasks of [true, false]) {
+      expect(messages({ reason: 'Due', googleTasks })).toEqual([]);
+    }
   });
 
   it('says nothing about the apps the build options no longer decide', () => {

@@ -105,6 +105,30 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
 });
 
 /**
+ * `permissions.reminders`, with the `googleTasks` that Android needs beside
+ * a reason.
+ */
+const REMINDERS: Setting = {
+  ...permission('reminders', ''),
+  add: '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }',
+};
+
+/**
+ * The `googleTasks` of an app that has {@link REMINDERS}: one without that
+ * hears about it already. `false` is an answer too, from an app that reads
+ * reminders on iOS alone.
+ */
+const GOOGLE_TASKS: Setting = {
+  name: 'permissions.reminders.googleTasks',
+  add: REMINDERS.add,
+  on: (options) => {
+    if (!REMINDERS.on(options)) return true;
+    const { reminders } = options['permissions'] as BuildOptions;
+    return isRecord(reminders) && reminders['googleTasks'] !== undefined;
+  },
+};
+
+/**
  * One of `wifi`'s parts, each of which brings its own methods.
  */
 const wifiPart = (part: string): Setting => ({
@@ -348,10 +372,16 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxReminders',
-    needs: [permission('reminders', 'Shows what is due today')],
-    platforms: ['ios'],
+    needs: [REMINDERS],
     effect:
       'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxReminders',
+    needs: [GOOGLE_TASKS],
+    platforms: ['android'],
+    effect:
+      'its permission is unsupported and its reads reject with unavailable, which "googleTasks": false says is meant',
   },
   {
     service: 'LynxSecureStorage',

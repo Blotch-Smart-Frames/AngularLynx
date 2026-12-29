@@ -1,22 +1,43 @@
-# Layer 6, iOS's own build only: LynxReminders. The harness asks for
-# angular.json's `permissions.reminders` (addReminders in src/scaffold.ts),
-# which keeps the module that reads reminders in the shell, and grants the
-# access before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no
-# prompt. The contacts page's "Reminders" line (fixtures/contacts.ts) reads the
-# lists and then the reminders. The Simulator has a list of its own and no
-# reminders in it: a list proves the module reads the phone's own database, and
-# "granted" that the shell registered it by name (LynxViewController.swift),
-# since without it the line shows "unsupported, lists: unavailable".
+# Layer 6, the app's own builds only: LynxReminders. The harness asks for
+# angular.json's `permissions.reminders`, with `googleTasks` for Android
+# (addReminders in src/scaffold.ts), which keeps the module that reads
+# reminders in both shells.
+#
+# The contacts page's "Reminders" line (fixtures/contacts.ts) shows what the
+# module itself answers as the page opens. Any permission but "unsupported"
+# proves that the shell registered it by name (LynxViewController.swift,
+# MainActivity.kt), since without it the line says "module missing". On Android
+# it also proves that Google Play services took the shell's question about
+# Google Tasks, and that asking it shows the person nothing.
+#
+# iOS then reads the lists and the reminders. The harness grants the access
+# before the app runs (IOS_GRANTS in src/native/ios.ts), so iOS shows no prompt.
+# The Simulator has a list of its own and no reminders in it: a list proves the
+# module reads the phone's own database.
+#
+# Android stops there. Reading takes a person who signs in to a Google account
+# on the phone and allows the app, and an OAuth client in Google Cloud for the
+# certificate the app is signed with, and CI has none of them. The shell's unit
+# tests (GoogleTasksTest, TasksAccessTest) read from a stand-in for Google's
+# API instead, and nothing in CI checks Google's screen or its real answers.
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
-- tapOn: 'Reminders: tap'
 - extendedWaitUntil:
-    visible: 'Reminders: (granted|denied|undetermined|unsupported), .+'
-    timeout: 20000
-    label: Wait for the reads to answer
-- assertVisible:
-    text: 'Reminders: granted, [1-9]\d* lists?, \d+ due'
-    label: 'lists() and reminders() read the phone (on failure the "Reminders:" line in the screenshot says which call failed, and why)'
+    visible: 'Reminders: tap, module (granted|denied|undetermined)'
+    timeout: 30000
+    label: 'The module said whether the app may read (on failure the "Reminders:" line in the screenshot says what it answered)'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Reminders: tap.*'
+      - extendedWaitUntil:
+          visible: 'Reminders: (granted|denied|undetermined|unsupported), .+, module .+'
+          timeout: 20000
+          label: Wait for the reads to answer
+      - assertVisible:
+          text: 'Reminders: granted, [1-9]\d* lists?, \d+ due, module .+'
+          label: 'lists() and reminders() read the phone (on failure the "Reminders:" line in the screenshot says which call failed, and why)'
 - takeScreenshot: reminders

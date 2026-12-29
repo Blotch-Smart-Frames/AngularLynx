@@ -24,6 +24,7 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      googleTasks: false,
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
@@ -218,6 +219,58 @@ describe('resolveAppOptions', () => {
         ).calendar,
       ).toBe(true);
     }
+  });
+
+  describe('permissions.reminders', () => {
+    const resolve = (reminders: unknown) =>
+      resolveAppOptions(
+        { permissions: { reminders } } as NativeAppOptions,
+        defaults,
+      );
+    const reason = 'Shows what is due today';
+
+    it('reads Google Tasks on Android only when googleTasks says so', () => {
+      for (const [reminders, googleTasks] of [
+        [reason, false],
+        [{ reason }, false],
+        [{ reason, googleTasks: undefined }, false],
+        [{ reason, googleTasks: false }, false],
+        [{ reason, googleTasks: true }, true],
+      ] as const) {
+        const app = resolve(reminders);
+        expect(app.permissions).toEqual({ reminders: reason });
+        expect(app.googleTasks).toBe(googleTasks);
+      }
+      const without = resolveAppOptions({}, defaults);
+      expect(without.permissions).toEqual({});
+      expect(without.googleTasks).toBe(false);
+    });
+
+    it('needs the reason, which iOS shows, with googleTasks too', () => {
+      for (const reminders of [
+        '',
+        true,
+        { googleTasks: true },
+        { reason: ' ', googleTasks: true },
+      ]) {
+        expect(() => resolve(reminders)).toThrow(
+          new NativeConfigError(
+            'permissions.reminders needs the reason shown to the user, e.g. "Scan receipts".',
+          ),
+        );
+      }
+    });
+
+    it('rejects a googleTasks that is not a boolean, and options it has none of', () => {
+      expect(() => resolve({ reason, googleTasks: 'false' })).toThrow(
+        /permissions\.reminders\.googleTasks "false" is not valid/,
+      );
+      expect(() => resolve({ reason, required: true })).toThrow(
+        new NativeConfigError(
+          'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
+        ),
+      );
+    });
   });
 
   describe('notifications', () => {

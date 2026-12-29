@@ -26,6 +26,8 @@ import {
   ANDROID_PURCHASES_MARKED,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
+  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
@@ -1292,6 +1294,54 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (reminders?: PermissionOptions['reminders']) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(reminders && { permissions: { reminders } });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const reason = 'Shows what is due today';
+
+    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
+    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
+    expect(activity).toContain(
+      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+    );
+    expect(activity).toContain('googleConsent = GoogleConsent(this)');
+    expect(read('app/build.gradle.kts')).toContain(
+      'com.google.android.gms:play-services-auth:',
+    );
+    // Google asks the person itself, so Android has no permission to declare.
+    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+      /REMINDERS|TASKS|GET_ACCOUNTS/,
+    );
+
+    // The reason alone is what an app that only reads them on iOS has.
+    for (const reminders of [
+      reason,
+      { reason },
+      { reason, googleTasks: false },
+      undefined,
+    ]) {
+      expect(generate(reminders)).toEqual([false, false, false]);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        expect(read(file)).not.toMatch(
+          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+        );
+      }
+    }
   });
 
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
@@ -2892,6 +2942,7 @@ describe('androidGenerator.leaveOut', () => {
       savePhotos: 'Save',
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
+      reminders: { reason: 'Shows what is due today', googleTasks: true },
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',

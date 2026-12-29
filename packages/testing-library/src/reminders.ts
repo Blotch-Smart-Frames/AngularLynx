@@ -1,6 +1,7 @@
 import type {
   ReminderList,
   ReminderPriority,
+  RemindersErrorCode,
   RemindersPermission,
 } from '@blotch/angular-lynx';
 import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
@@ -13,6 +14,15 @@ const MODULE = 'AngularLynxReminders';
  * `@blotch/angular-lynx`'s `RemindersPermission` names it.
  */
 export type FakeRemindersPermission = RemindersPermission;
+
+/**
+ * Why the fake reminders can't be read though the app may, for
+ * {@link setRemindersError}. {@link setRemindersPermission} has the others.
+ */
+export type FakeRemindersError = Exclude<
+  RemindersErrorCode,
+  'unavailable' | 'permission-denied'
+>;
 
 /**
  * A list for {@link setReminderLists}: its title, and whatever else the spec
@@ -46,6 +56,8 @@ type Done = (answer: Readonly<Record<string, unknown>>) => void;
 type FakeRemindersModule = FakeWatches & {
   /** Whether the app may read the reminders. */
   access: FakeRemindersPermission;
+  /** What a read fails with though the app may, if it does. */
+  failure: FakeRemindersError | undefined;
   /** The person's lists. */
   reminderLists: readonly ReminderList[];
   /** What's in them, as the spec gave it. */
@@ -68,12 +80,18 @@ const DEFAULT_LISTS: readonly ReminderList[] = [
 ];
 
 /**
- * Answers `done` with the refusal a read finds, or returns true when the app
- * may read. The person allows an app that asks, as the fake's prompt does.
+ * Answers `done` with the refusal or the error a read finds, or returns true
+ * when it can read. The person allows an app that asks, as the fake's prompt
+ * does.
  */
 const allowed = (module: FakeRemindersModule, done: Done): boolean => {
   if (module.access === 'undetermined') module.access = 'granted';
-  if (module.access === 'granted') return true;
+  if (module.access === 'granted') {
+    if (module.failure === undefined) return true;
+    // Without a message, the runtime gives the code's own.
+    done({ error: module.failure });
+    return false;
+  }
   done(
     module.access === 'denied'
       ? {
@@ -83,7 +101,7 @@ const allowed = (module: FakeRemindersModule, done: Done): boolean => {
       : {
           error: 'unavailable',
           message:
-            "The fake reminders are set to 'unsupported', as on Android or in an app without permissions.reminders.",
+            "The fake reminders are set to 'unsupported', as in an app without permissions.reminders.",
         },
   );
   return false;
@@ -110,9 +128,9 @@ const withIds = <T extends { readonly id?: string }>(
 
 /**
  * Gives the environment's background thread an `AngularLynxReminders`
- * module, as the iOS apps `ng build --platform ios` makes with
- * angular.json's `permissions.reminders` have. `LynxReminders` reaches it
- * through the background thread, as it reaches the shell's module, so specs
+ * module, as the apps `ng build --platform` makes with angular.json's
+ * `permissions.reminders` have, and its `googleTasks` on Android.
+ * `LynxReminders` reaches it through the background thread, as it reaches the shell's module, so specs
  * see the runtime's own behavior.
  *
  * It runs each time the environment injects the background thread's
@@ -125,6 +143,7 @@ export const installRemindersModule = (threadGlobals: {
   const module: FakeRemindersModule = {
     ...fakeWatches(),
     access: 'undetermined',
+    failure: undefined,
     reminderLists: DEFAULT_LISTS,
     held: [],
     permission(done) {
@@ -190,8 +209,8 @@ const fakeModule = (name: string): FakeRemindersModule => {
  * answered the prompt or changed it in Settings: `LynxReminders.permission`,
  * and what its calls find. Each test starts `undetermined`, where the person
  * allows an app that asks. `unsupported` is a host that can't read
- * reminders, such as Android: `lists()` and `reminders()` reject with
- * `unavailable`.
+ * reminders, such as an Android phone without Google Play services:
+ * `lists()` and `reminders()` reject with `unavailable`.
  *
  * `LynxReminders` reads it when it's created, and again when the app comes
  * back to the foreground, so set it before `render()`.
@@ -208,6 +227,27 @@ export const setRemindersPermission = (
   permission: FakeRemindersPermission,
 ): void => {
   fakeModule('setRemindersPermission').access = permission;
+};
+
+/**
+ * Has `LynxReminders.lists()` and `reminders()` reject with `code` though the
+ * app may read, until it's `undefined` again, as each test starts. `network`
+ * and `rate-limited` are what an Android app finds when Google can't be
+ * reached or has had enough.
+ *
+ * @example
+ * ```ts
+ * setRemindersError('network');
+ * await render(Today);
+ * await waitForUpdate();
+ *
+ * expect(screen.getByText('You are offline')).toBeInTheDocument();
+ * ```
+ */
+export const setRemindersError = (
+  code: FakeRemindersError | undefined,
+): void => {
+  fakeModule('setRemindersError').failure = code;
 };
 
 /**

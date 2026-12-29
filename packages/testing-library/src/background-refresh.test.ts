@@ -91,6 +91,18 @@ describe('background refreshes in specs', () => {
     );
   });
 
+  it('fails each of several at once when the app gives no function', async () => {
+    await render(Home);
+    const outcomes = await Promise.allSettled([
+      runBackgroundRefresh(),
+      runBackgroundRefresh(),
+    ]);
+    expect(outcomes.map(({ status }) => status)).toEqual([
+      'rejected',
+      'rejected',
+    ]);
+  });
+
   it('turns them on and off', async () => {
     await render(Home);
     await settle();

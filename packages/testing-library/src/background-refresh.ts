@@ -182,7 +182,8 @@ export const runBackgroundRefresh = async (): Promise<boolean> => {
   }
   for (let turn = 0; module.waiting.includes(id); turn++) {
     if (turn === TURNS) {
-      module.waiting.splice(0);
+      // Only its own: another call's is still waiting its turn.
+      module.waiting.splice(module.waiting.indexOf(id), 1);
       throw new Error(
         'Nothing ran the background refresh. Give the app a provideBackgroundRefresh() in its providers.',
       );

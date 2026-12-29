@@ -483,6 +483,42 @@ told apart. So the change reaches the screen one frame after the probe's
 Frame, the same in every app: the tap benchmarks' times compare the apps as
 they are, and a tap's change is on the glass 16.7 ms after its `frame_ms`.
 
+### On Android
+
+`harness/probe/TapProbe.java` marks the same things in the Android apps the
+tap benchmarks run (AngularLynx, ReactLynx and React Native 0.81), as lines
+in logcat that `harness/android_tap.py` reads. It does nothing unless the
+`debug.bench.probe` system property names a tap benchmark as the app starts.
+Its times are microseconds of `System.nanoTime()`, the clock the touch
+screen's and Choreographer's times are on.
+
+- **Touch**: a touch going down or up as it reaches the app's window
+  (`Window.Callback.dispatchTouchEvent`), before any view has it. The taps
+  are `adb shell input swipe`'s, held in one place for 60 ms, which the
+  system hands the app as it does a finger's.
+- **Commit**: the end of the UI thread's work on a frame (layout, drawing
+  commands and handing them to the render thread) that changed a sentinel
+  color on screen, or filled or emptied the first row's heart.
+- **Frame**: when the system expects to present that frame: the first of
+  Choreographer's frame timelines whose deadline the commit made.
+- **Stall**: as on iOS, a vsync for each tick.
+
+What changed is read from pixels, not views: Lynx draws several elements into
+one view, and React Native draws a background through a drawable of its own.
+After each frame's commit is timed, the probe draws the window again into a
+bitmap one pixel wide, down the middle of the boxes, and compares it with the
+last. So `changes` counts the boxes on screen, where iOS counts every box the
+app set, seen or not: 27 of the 1,000 for the update screen's third button.
+
+For the first tap, `debug.bench.tap=<x>,<y>` names the heart's point, and the
+probe taps it every 50 ms, 60 times, from the app's first window, by handing
+the window touches of its own from the main thread's queue. `input` starts a
+process on the phone for every tap, which is too slow to tap that often.
+
+`harness/android_probe_check.py` compares each Frame with when the system
+says it presented that frame (the frame timeline in a Perfetto trace, matched
+by the frame's vsync ID).
+
 ## Timing
 
 `harness/ios_session.py` takes each launch's times from the app itself, with

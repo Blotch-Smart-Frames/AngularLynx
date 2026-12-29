@@ -320,7 +320,7 @@ final class SyncedValues {
     copies.dropFirst().reduce(copies[0]) { all, copy in
       Copy(
         marks: all.marks + copy.marks,
-        entries: all.entries.merging(copy.entries, uniquingKeysWith: newest))
+        entries: all.entries.merging(copy.entries) { newest($0, $1) })
     }
   }
 

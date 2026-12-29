@@ -122,12 +122,12 @@ export class Settings {
 
 ## What differs by platform
 
-|                               | iOS                                      | Android                                                                   |
-| ----------------------------- | ---------------------------------------- | ------------------------------------------------------------------------- |
-| Asks the person               | Never                                    | Once, when you call `requestPermission()`                                 |
-| Says whether it synced        | No. An app can't tell if iCloud is on    | Yes: [`sync()`](#sync) and [`syncError`](#syncerror)                      |
-| Hears of another phone        | While the app runs, when iCloud sends it | When the app starts, when the person comes back, and after its own change |
-| A person who isn't signed in  | Values stay on the phone                 | Google's screen has them sign in                                          |
+|                              | iOS                                      | Android                                                                   |
+| ---------------------------- | ---------------------------------------- | ------------------------------------------------------------------------- |
+| Asks the person              | Never                                    | Once, when you call `requestPermission()`                                 |
+| Says whether it synced       | No. An app can't tell if iCloud is on    | Yes: [`sync()`](#sync) and [`syncError`](#syncerror)                      |
+| Hears of another phone       | While the app runs, when iCloud sends it | When the app starts, when the person comes back, and after its own change |
+| A person who isn't signed in | Values stay on the phone                 | Google's screen has them sign in                                          |
 
 **An Android app that stays open all day,** such as a display on the wall, doesn't hear of a change until one of those. Call `sync()` on a timer of your own, every few minutes.
 
@@ -149,11 +149,11 @@ Values belong to the account they were saved under, and AngularLynx sends them t
 - **Android** knows the Google account. What the app saved before anyone allowed it goes to the first account that does.
 - **iOS doesn't tell an app whose iCloud it has.** So AngularLynx leaves a mark of its own in iCloud, and goes by that:
 
-| iCloud on the phone has       | What your app sees                              | Does it sync? |
-| ----------------------------- | ----------------------------------------------- | ------------- |
-| This phone's mark             | The values                                      | Yes           |
-| Your app's values, but no mark | Those values. The old ones are set aside        | Yes           |
-| Nothing from your app         | The values from before, and what it saves now   | **No**        |
+| iCloud on the phone has        | What your app sees                            | Does it sync? |
+| ------------------------------ | --------------------------------------------- | ------------- |
+| This phone's mark              | The values                                    | Yes           |
+| Your app's values, but no mark | Those values. The old ones are set aside      | Yes           |
+| Nothing from your app          | The values from before, and what it saves now | **No**        |
 
 The last row is a person who signed out, or somebody new whose iCloud has nothing from your app yet. The phone can't tell which, so it keeps everything and sends nothing.
 
@@ -234,11 +234,11 @@ Removes every value, **on all of the person's phones**, not only this one. Don't
 
 Whether the person's other phones get what the app saves. It's read again each time the app comes back to the foreground.
 
-| Value          | Meaning                                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `granted`      | The person allowed it. Always this on iOS, also when iCloud is off: iOS doesn't say                                                                                                                                                                  |
-| `denied`       | They refused, or took it back                                                                                                                                                                                                                        |
-| `undetermined` | They haven't been asked                                                                                                                                                                                                                              |
+| Value          | Meaning                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `granted`      | The person allowed it. Always this on iOS, also when iCloud is off: iOS doesn't say                                                                                                                                                                    |
+| `denied`       | They refused, or took it back                                                                                                                                                                                                                          |
+| `undetermined` | They haven't been asked                                                                                                                                                                                                                                |
 | `unsupported`  | There's nowhere to sync with. An Android phone without Google Play services and the web preview keep the values anyway. An app without `syncedStorage` and [Lynx Explorer](/guide/glossary#lynx-explorer) can't: their calls reject with `unavailable` |
 
 ### `requestPermission()`
@@ -268,15 +268,15 @@ In a [background refresh](/api/angular-lynx/device/background-refresh) on Androi
 
 Every call rejects with it. Its `code` is:
 
-| Code                | When                                                                                                                                     |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable`       | The app has no synced storage. From `sync()`, also a phone without Google Play services, or the web preview                              |
-| `full`              | The storage has no room for the value. From `sync()`, the person's Google Drive has none                                                 |
-| `unreadable`        | A newer version of your app saved the value in a way this one doesn't know, or other native code of yours wrote it. It's left as it is   |
-| `permission-denied` | From `sync()`: the person hasn't allowed it                                                                                              |
-| `network`           | Google couldn't be reached                                                                                                               |
-| `rate-limited`      | The app asked Google too often                                                                                                           |
-| `failed`            | Anything else. The message says why, such as an app Google doesn't know, or a project without the Google Drive API                       |
+| Code                | When                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The app has no synced storage. From `sync()`, also a phone without Google Play services, or the web preview                            |
+| `full`              | The storage has no room for the value. From `sync()`, the person's Google Drive has none                                               |
+| `unreadable`        | A newer version of your app saved the value in a way this one doesn't know, or other native code of yours wrote it. It's left as it is |
+| `permission-denied` | From `sync()`: the person hasn't allowed it                                                                                            |
+| `network`           | Google couldn't be reached                                                                                                             |
+| `rate-limited`      | The app asked Google too often                                                                                                         |
+| `failed`            | Anything else. The message says why, such as an app Google doesn't know, or a project without the Google Drive API                     |
 
 ## In the web preview
 

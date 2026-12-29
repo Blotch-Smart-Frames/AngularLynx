@@ -8,6 +8,7 @@
     "devicetypes",
     "getprop",
     "htpasswd",
+    "kvstore",
     "launchservices",
     "logcat",
     "noasan",

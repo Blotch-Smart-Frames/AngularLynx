@@ -96,7 +96,7 @@ class GoogleScreensTest {
     }
 
     @Test
-    fun aScreenOfAnActivityAndroidMadeAgainIsNobodys() {
+    fun aScreenOfAnActivityAndroidMadeAgainBelongsToNobody() {
         screens.close("allowed")
         assertEquals("refused", show("tasks").also { screens.close("refused") }.answer())
     }

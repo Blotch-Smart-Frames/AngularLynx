@@ -206,14 +206,18 @@ type Step = readonly [command: string, ...rest: unknown[]];
 const PREFIX = 'angular-lynx-phone:';
 const MARK = '{"version":1}';
 
-/** The marks with these ids, as they are in a store. */
+/**
+ * The marks with these ids, as they are in a store.
+ */
 const marks = (...ids: string[]) =>
   Object.fromEntries(ids.map((id) => [PREFIX + id, MARK]));
 
 const entry = (changed: number, value?: unknown) =>
   JSON.stringify({ version: 1, changed, value });
 
-/** How many bytes keys and their texts take. */
+/**
+ * How many bytes keys and their texts take.
+ */
 const size = (texts: Readonly<Record<string, string>>) =>
   Buffer.byteLength(Object.entries(texts).flat().join(''));
 
@@ -778,15 +782,21 @@ describe.runIf(hasSwift)('the synced values, compiled', () => {
           ['signs in', 'A'],
           ['arrives', theirs],
           ['saves', 'theme', entry(5, 'dark')],
-          ['writes', [
-            { key: 'units', was: entry(9, 'theirs'), entry: removed },
-            { key: 'theme', was: entry(5, 'dark'), entry: removed },
-          ]],
+          [
+            'writes',
+            [
+              { key: 'units', was: entry(9, 'theirs'), entry: removed },
+              { key: 'theme', was: entry(5, 'dark'), entry: removed },
+            ],
+          ],
           ['store'],
-          ['writes', [
-            { key: 'units', was: removed },
-            { key: 'theme', was: removed },
-          ]],
+          [
+            'writes',
+            [
+              { key: 'units', was: removed },
+              { key: 'theme', was: removed },
+            ],
+          ],
           ['store'],
           ['syncs'],
         ),
@@ -802,16 +812,18 @@ describe.runIf(hasSwift)('the synced values, compiled', () => {
 
   describe("one account's values", () => {
     it('keep the newest of two as Android does', () => {
-      const cases: readonly Record<'keeps' | 'ours' | 'theirs' | 'kept', string>[] =
-        JSON.parse(
-          readFileSync(
-            path.join(
-              TEMPLATES_DIR,
-              'android/app/src/test/resources/newest-cases.json',
-            ),
-            'utf8',
+      const cases: readonly Record<
+        'keeps' | 'ours' | 'theirs' | 'kept',
+        string
+      >[] = JSON.parse(
+        readFileSync(
+          path.join(
+            TEMPLATES_DIR,
+            'android/app/src/test/resources/newest-cases.json',
           ),
-        );
+          'utf8',
+        ),
+      );
       expect(cases.length).toBeGreaterThan(20);
       const newest = run(
         ...cases.map(({ ours, theirs }): Step => ['newest', ours, theirs]),
@@ -894,16 +906,22 @@ describe.runIf(hasSwift)('the synced values, compiled', () => {
         run(
           ['signs in', 'A'],
           ['saves', 'a', entry(5, 'é')],
-          ['writes', [
-            { key: 'b', entry: entry(6) },
-            { key: 'a', was: entry(5, 'e\u0301'), entry: entry(6) },
-          ]],
+          [
+            'writes',
+            [
+              { key: 'b', entry: entry(6) },
+              { key: 'a', was: entry(5, 'e\u0301'), entry: entry(6) },
+            ],
+          ],
           ['writes', [{ key: 'a', entry: entry(6) }]],
           ['reads'],
-          ['writes', [
-            { key: 'b', entry: entry(6) },
-            { key: 'a', was: entry(5, 'é') },
-          ]],
+          [
+            'writes',
+            [
+              { key: 'b', entry: entry(6) },
+              { key: 'a', was: entry(5, 'é') },
+            ],
+          ],
           ['store'],
         ),
       ).toEqual([
@@ -928,10 +946,7 @@ describe.runIf(hasSwift)('the synced values, compiled', () => {
           ['reads'],
           ['store'],
         ),
-      ).toEqual([
-        { new: entry(now) },
-        { ...marks('mine1'), new: entry(now) },
-      ]);
+      ).toEqual([{ new: entry(now) }, { ...marks('mine1'), new: entry(now) }]);
     });
 
     it('take no key that iCloud ends the app over', () => {
@@ -979,10 +994,7 @@ describe.runIf(hasSwift)('the synced values, compiled', () => {
           ['files'],
         );
         expect(reads).toEqual({ units: entry(9, 'theirs') });
-        expect(files).toEqual([
-          expect.stringContaining('mine1'),
-          damaged,
-        ]);
+        expect(files).toEqual([expect.stringContaining('mine1'), damaged]);
       },
     );
 

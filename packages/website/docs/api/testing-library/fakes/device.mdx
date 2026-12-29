@@ -372,15 +372,15 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 
 ## Types
 
-| Type                         | Description                                                                                                      |
-| ---------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `FakePlatform`               | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
-| `AppState`                   | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
-| `FakeNotificationPermission` | What `setNotificationPermission()` takes                                                                         |
-| `FakePendingNotification`    | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
-| `FakeSyncedStoragePermission` | What `setSyncedStoragePermission()` takes |
-| `FakeSyncedStorageError` | What `setSyncedStorageError()` takes |
-| `FakePush`                   | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
+| Type                          | Description                                                                                                      |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `FakePlatform`                | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
+| `AppState`                    | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
+| `FakeNotificationPermission`  | What `setNotificationPermission()` takes                                                                         |
+| `FakePendingNotification`     | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
+| `FakeSyncedStoragePermission` | What `setSyncedStoragePermission()` takes                                                                        |
+| `FakeSyncedStorageError`      | What `setSyncedStorageError()` takes                                                                             |
+| `FakePush`                    | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
 
 ## Related
 

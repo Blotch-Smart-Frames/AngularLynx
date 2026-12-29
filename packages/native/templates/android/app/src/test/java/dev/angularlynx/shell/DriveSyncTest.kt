@@ -357,7 +357,7 @@ class DriveSyncTest {
      * allowed the app again.
      */
     @Test
-    fun aTokenThatRunsOutHalfwayDoesNotPutOnePersonsValuesInAnothersDrive() {
+    fun aTokenThatRunsOutHalfwayDoesNotMixTwoPeoplesValues() {
         val phone = phone("shared").apply { set("units", "metric", 1) }
         phone.sync()
         phone.set("units", "imperial", 2)

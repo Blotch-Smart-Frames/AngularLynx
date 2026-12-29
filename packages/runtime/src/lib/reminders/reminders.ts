@@ -227,7 +227,9 @@ const byDue = (a: Reminder, b: Reminder): number => {
  * and `setRemindersError()` steer it in specs.
  *
  * Neither phone tells an app that isn't running about a change. Read again
- * when the app comes back to the foreground (`LynxAppState.active()`).
+ * when the app comes back to the foreground: as `LynxAppState.active()` turns
+ * true, or on Android as {@link changes} emits, which it does then. Reading on
+ * both there asks Google twice.
  *
  * @usageNotes
  * ```jsonc

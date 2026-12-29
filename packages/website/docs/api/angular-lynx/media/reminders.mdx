@@ -132,7 +132,7 @@ export class Reminders {
 
 - **`permission` says what the app may do**, and reading it never asks. When it's `denied`, Android asks again with `requestPermission()`, and iOS needs a trip to Settings with [`openAppSettings()`](/guide/open-links). The example shows both buttons: show the one for the phone it's on.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the reminders.
-- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. Neither phone tells an app that isn't running about a change. [`changes`](#changes) says when to read again while it's open.
+- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. Neither phone tells an app that isn't running about a change. [`changes`](#changes) says when to read again while it's open. On Android it already emits as they come back, so an app that reads on `changes` doesn't read on `active()` too: it would ask Google twice.
 
 ### What Android can't tell you
 

@@ -69,6 +69,9 @@ import {
  * WeatherKit module and its entitlement out. Neither has `widgets`, which
  * leaves out the Home Screen's widgets: the iOS shell's two WidgetKit
  * extensions with their App Group, Android's receivers and the module in both.
+ * On iOS `canvas-2d` has a live activity, whose extension then has no widget
+ * and no App Group. On Android a live activity needs the notifications that
+ * the variants leave out, so neither has one there.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -137,6 +140,8 @@ export const VARIANTS: readonly {
   readonly map: boolean;
   /** Whether it sets `games` (see {@link GAMES}). */
   readonly games: boolean;
+  /** Whether it sets `liveActivities` on iOS. */
+  readonly liveActivities: boolean;
   /** Whether it keeps `permissions.health`. */
   readonly health: boolean;
   readonly plugin?: boolean;
@@ -158,6 +163,7 @@ export const VARIANTS: readonly {
     stepCounter: false,
     map: true,
     games: false,
+    liveActivities: false,
     health: true,
     plugin: true,
   },
@@ -178,6 +184,7 @@ export const VARIANTS: readonly {
     stepCounter: true,
     map: false,
     games: true,
+    liveActivities: true,
     health: false,
   },
 ];
@@ -419,18 +426,14 @@ const SYNCED_STORAGE_PROBES: Record<
 
 /**
  * What `widgets` adds, which the variants build without for the same reason:
- * the module, on iOS the extensions, their App Group and what reads the route
- * of a tapped widget, and on Android the receivers and the name a tap starts
- * the app by.
+ * the module, on iOS the protected extension and the App Group, and on Android
+ * the receivers.
  */
 const WIDGETS_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
   ios: [
     { path: 'App/WidgetsModule.swift' },
-    { path: 'WidgetKitExtension' },
-    { path: 'App/AppDelegate.swift', text: 'Widget' },
-    { path: 'App/LynxViewController.swift', text: 'initialRoute' },
     { path: 'App/Info.plist', text: 'AngularLynxWidget' },
-    { path: 'App.xcodeproj/project.pbxproj', text: 'WidgetKit' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'ProtectedWidgetKit' },
   ],
   android: [
     { path: 'app/src/main/java/dev/angularlynx/shell/WidgetsModule.kt' },
@@ -440,6 +443,33 @@ const WIDGETS_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
       text: 'WidgetsModule::class',
     },
     { path: 'app/src/main/AndroidManifest.xml', text: 'APPWIDGET' },
+  ],
+};
+
+/**
+ * What `liveActivities` adds: the module, on iOS the extension that draws them
+ * and what reads the route of a tapped one, and on Android the receiver of a
+ * dismissal.
+ */
+const LIVE_ACTIVITIES_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
+  ios: [
+    { path: 'App/LiveActivitiesModule.swift' },
+    { path: 'WidgetKitExtension/LiveActivityDrawing.swift' },
+    { path: 'App/AppDelegate.swift', text: 'Widget' },
+    { path: 'App/LynxViewController.swift', text: 'initialRoute' },
+    { path: 'App/Info.plist', text: 'NSSupportsLiveActivities' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'WidgetKitExtension' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/LiveActivitiesModule.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'LiveActivitiesModule::class',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'POST_PROMOTED_NOTIFICATIONS',
+    },
   ],
 };
 
@@ -875,9 +905,11 @@ export const compileFeatureVariants = async ({
       stepCounter,
       map,
       games,
+      liveActivities,
       health,
       plugin,
     } of variants) {
+      const hasLiveActivities = liveActivities && platform === 'ios';
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
       const bundleDir = path.join(variantDir, 'dist');
@@ -936,6 +968,7 @@ export const compileFeatureVariants = async ({
             backgroundRefresh: false,
             syncedStorage: false,
             widgets: [],
+            liveActivities: hasLiveActivities ? [{ kind: 'timer' }] : [],
             watchApp: false,
             weather: false,
             // Off with the microphone, which it needs.
@@ -1081,6 +1114,17 @@ export const compileFeatureVariants = async ({
           if (has !== games) {
             failures.push(
               `${name}: the generated project ${games ? 'has no' : 'still has'} ${text ? `${text} in ` : ''}${file}, though the variant builds ${games ? 'with' : 'without'} games.`,
+            );
+          }
+        }
+        for (const { path: file, text } of LIVE_ACTIVITIES_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          const has =
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text));
+          if (has !== hasLiveActivities) {
+            failures.push(
+              `${name}: the generated project ${hasLiveActivities ? 'has no' : 'still has'} ${text ? `${text} in ` : ''}${file}, though the variant builds ${hasLiveActivities ? 'with' : 'without'} liveActivities.`,
             );
           }
         }

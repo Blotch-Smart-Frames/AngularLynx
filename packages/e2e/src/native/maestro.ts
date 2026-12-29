@@ -1348,6 +1348,16 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'live-activities.yaml',
+    // A guess, until it has run in CI: about two of widgets.yaml, since it
+    // opens the page twice.
+    seconds: 50,
+    description:
+      'starts, changes and ends live activities with LynxLiveActivities, and finds one again after the app was closed',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'watch-app.yaml',
     seconds: 18,
     description:

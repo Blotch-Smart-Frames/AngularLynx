@@ -505,6 +505,20 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  it('names walletPasses for LynxWalletPasses, unless the app sets it', () => {
+    const uses = [usage('LynxWalletPasses')];
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: false }, '/app'),
+    ).toEqual([
+      expect.stringMatching(
+        /LynxWalletPasses is used in .*canAdd\(\) is false and add\(\) rejects with unavailable.*"walletPasses": true/s,
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: true }, '/app'),
+    ).toEqual([]);
+  });
+
   it('takes either form of games', () => {
     const uses = [usage('LynxGames')];
     expect(deviceFeatureCheckMessages(uses, {}, '/app')).toEqual([

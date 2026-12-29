@@ -376,6 +376,33 @@ async subscribe() {
 - **The phone can't be trusted by your server:** send `purchase.token` (iOS: the transaction's signed JWS; Android: Play's purchase token) and verify it there, with Apple's App Store Server Library or the Google Play Developer API.
 - **On the iOS Simulator**, StoreKit sells nothing unless Xcode runs the app with a StoreKit configuration file: set `"inAppPurchases": { "storeKitConfig": "src/Products.storekit" }`, run `ng build --platform ios`, and run the generated `App.xcodeproj` from Xcode. Launched any other way, `products()` finds none.
 
+### Add a pass to the phone's wallet with `LynxWalletPasses`
+
+A ticket, a boarding pass, or a loyalty or gift card, in Apple Wallet or Google Wallet. Set `"walletPasses": true` in the `build` target's options; it needs no entitlement. Without it, and in Lynx Explorer and the web preview, `canAdd()` is false and `add()` rejects with a `WalletPassError` of code `unavailable`.
+
+```typescript
+readonly #wallet = inject(LynxWalletPasses);
+readonly canAdd = resource({ defaultValue: false, loader: () => this.#wallet.canAdd() });
+
+// @if (canAdd.value()) { <add-to-wallet-button class="h-12 w-72" (bindtap)="add()" /> }
+async add() {
+  const result = await this.#wallet.add({
+    // A signed .pkpass as a Blob, or a list of them
+    ios: () => firstValueFrom(this.#http.get(`${this.url}/apple.pkpass`, { responseType: 'blob' })),
+    // A signed JWT, or the pay.google.com/gp/v/save/ link that ends with it, as plain text
+    android: () => firstValueFrom(this.#http.get(`${this.url}/google.jwt`, { responseType: 'text' })),
+  });
+  if (result === 'added') this.saved.set(true); // else 'canceled': show nothing
+}
+```
+
+- **The server signs both passes.** Never put Apple's certificate or Google's service account key in the app: anyone can unpack it and make passes in the app's name.
+- **Give both functions, and don't check the platform.** `add()` calls only the one for this phone, and shows nothing while it runs, so say that you're working.
+- **`add()` rejects with what the function threw,** or a `WalletPassError`: `unavailable`, `busy`, `invalid` (not a pass, or too big; no sheet opened) or `failed` (the wallet refused it: the message has Google's reason).
+- **Don't log the error's message in production, or show it to people:** Google's reason could quote what it read from the pass, such as a name or a card number. Log `code`.
+- **There's no asking whether the wallet has the pass:** remember `added` yourself. On iOS `added` also covers a person who had it already.
+- **Google Wallet needs setting up before anyone can add a pass:** the app's package name and signing SHA-1 in the Google Pay & Wallet Console, and publishing access. Until Google grants it, only the console's admins, developers and test accounts can add passes, which say "[TEST ONLY]".
+
 ### Report achievements and scores with `LynxGames`
 
 Game Center on iOS, Play Games Services on Android. Make the achievements and leaderboards in App Store Connect and Play Console, and give each a name in the `build` target's `games` option, with its ID in both; the code uses only the names. Without `games` the status is `unavailable` and every call rejects with a `GamesError` of code `unavailable`, as in Lynx Explorer, the web preview and an Android phone without Google Play services.

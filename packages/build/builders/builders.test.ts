@@ -2517,6 +2517,7 @@ describe('unit-test builder', () => {
       'webSocketCookies',
       'storeReview',
       'calendar',
+      'walletPasses',
       'notifications',
       'pushNotifications',
       'signInWithApple',

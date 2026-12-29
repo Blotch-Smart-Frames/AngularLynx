@@ -585,6 +585,11 @@
       "default": false,
       "description": "Whether the app adds events to the person's calendar with LynxCalendar, through the system's event editor (EventKitUI's on iOS 17 and later, the calendar app's on Android), which needs no calendar permission. false leaves the native module out of both apps. With permissions.calendar or permissions.calendarWriteOnly too, LynxCalendar also reads events or saves them without the editor."
     },
+    "walletPasses": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app offers passes for the phone's wallet, such as a ticket or a boarding pass, with LynxWalletPasses and <add-to-wallet-button>: Apple Wallet on iOS, and Google Wallet on Android. It needs no permission or entitlement. false leaves the native module and the button out of both apps, and Google's libraries out of the Android one."
+    },
     "notifications": {
       "type": "object",
       "additionalProperties": false,

@@ -26,6 +26,8 @@ import {
   ANDROID_GAMES_MARKED,
   ANDROID_GAMES_SOURCE,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_WALLET_PASSES_MARKED,
+  ANDROID_WALLET_PASSES_SOURCES,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
   ANDROID_GOOGLE_TASKS_MARKED,
@@ -1869,6 +1871,78 @@ describe('androidGenerator', () => {
     expect(kept).toContain('// angular-lynx:canvas');
   });
 
+  it("keeps the wallet passes module, its button and Google's libraries only in an app with walletPasses", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_WALLET_PASSES_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const [activity, gradle, rootGradle] = ANDROID_WALLET_PASSES_MARKED;
+
+    expect(generate({ walletPasses: true })).toEqual([true, true]);
+    expect(read(activity)).toContain('registerModule(WalletPassesModule.NAME');
+    expect(read(activity)).toContain('AddToWalletButtonUI.behavior()');
+    // Google's sheet answers here and nowhere else, so without the line no
+    // add() would ever end.
+    expect(read(activity)).toContain('passSheet.onResult(');
+    expect(read(gradle)).toContain('play-services-pay');
+    // Google's button is a Compose one, which only the compiler plugin can
+    // call. Its version is in the root build file.
+    expect(read(gradle)).toContain('id("org.jetbrains.kotlin.plugin.compose")');
+    expect(read(rootGradle)).toMatch(
+      /id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "[\d.]+" apply false/,
+    );
+    // Google Play would leave out the languages filed under another's code.
+    expect(read(gradle)).toContain('enableSplit = false');
+
+    expect(generate({})).toEqual([false, false]);
+    expect(read(activity)).not.toMatch(
+      /angular-lynx:wallet-passes|WalletPasses|passSheet|AddToWallet/,
+    );
+    expect(read(gradle)).not.toMatch(
+      /angular-lynx:wallet-passes|play-services-pay|compose|enableSplit/,
+    );
+    expect(read(rootGradle)).not.toMatch(/angular-lynx:wallet-passes|compose/);
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would open the wallet.
+  it("sends the wallet button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // WalletButtonFrame asks for some languages by the wrong codes this version
+  // files its pictures under. A later one has them right (Google's repository
+  // does), and the wrong codes would then show the button in English.
+  it("has the version of Google's button whose languages WalletButtonFrame knows", () => {
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'android/app/build.gradle.kts'),
+        'utf8',
+      ),
+      "Check PICTURE_LANGUAGES in AddToWalletButtonUI.kt against the new version's drawable folders, then change the version here.",
+    ).toContain('compose-wallet-button:0.1.0-beta01"');
+  });
+
   it("keeps only the calendar access code, and declares the calendar's permissions, an app's permissions ask for", () => {
     const module = path.join(dir, ANDROID_CALENDAR_SOURCE);
     const generate = (permissions: object) => {
@@ -3357,6 +3431,7 @@ describe('androidGenerator.leaveOut', () => {
     games: { android: { projectId: '123456789012' } },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
+    walletPasses: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },
     motion: true,

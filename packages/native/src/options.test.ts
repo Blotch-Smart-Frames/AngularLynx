@@ -36,6 +36,7 @@ describe('resolveAppOptions', () => {
       webSocketCookies: true,
       storeReview: false,
       calendar: false,
+      walletPasses: false,
       notifications: undefined,
       signInWithApple: false,
       games: undefined,
@@ -1711,6 +1712,21 @@ describe('resolveAppOptions', () => {
     expect(calendar(undefined)).toBe(false);
     expect(calendar(false)).toBe(false);
     expect(calendar(true)).toBe(true);
+  });
+
+  it('keeps the wallet passes module only when walletPasses is true', () => {
+    const walletPasses = (value: unknown) =>
+      resolveAppOptions({ walletPasses: value } as never, defaults)
+        .walletPasses;
+    expect(walletPasses(undefined)).toBe(false);
+    expect(walletPasses(false)).toBe(false);
+    expect(walletPasses(true)).toBe(true);
+  });
+
+  it.each(['false', 'true', 1, {}])('rejects walletPasses %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ walletPasses: value } as never, defaults),
+    ).toThrow(/walletPasses .* is not valid/);
   });
 
   it.each(['false', 'true', 1, {}])('rejects calendar %j', (value) => {

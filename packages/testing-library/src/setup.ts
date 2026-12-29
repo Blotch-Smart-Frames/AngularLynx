@@ -53,6 +53,10 @@ import { installStoreReviewModule } from './store-review.js';
 import { installPurchasesModule } from './purchases.js';
 import { installGamesModule } from './games.js';
 import {
+  answerAddToWalletButtonOnMainThread,
+  installWalletPassesModule,
+} from './wallet-passes.js';
+import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
 } from './apple-sign-in.js';
@@ -150,6 +154,8 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
+  answerAddToWalletButtonOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -176,6 +182,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
+  // steer and offeredWalletPasses() lists (see wallet-passes.ts).
+  installWalletPassesModule(threadGlobals);
   // LynxGames' player, achievements and leaderboards, which setGamePlayer()
   // and setGames() set, and reportedScores() and its like read (see games.ts).
   installGamesModule(threadGlobals);

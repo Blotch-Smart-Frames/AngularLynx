@@ -1376,6 +1376,15 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'wallet-passes.yaml',
+    seconds: 26,
+    description:
+      "finds the platform's own Add to Wallet button, whose press sends one tap, on Android a key's too, and gets a clear error for a pass that isn't one",
+    // Only the app's own builds have the wallet module and the button, and
+    // only with angular.json's walletPasses, which the harness sets.
+    only: { host: 'shell' },
+  },
+  {
     file: 'region.yaml',
     seconds: 45,
     description:

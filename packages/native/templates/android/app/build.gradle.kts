@@ -2,6 +2,11 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // Compiles AddToWalletButtonUI's Compose. Only an app whose angular.json
+    // sets walletPasses keeps it, and the Compose library below.
+    // angular-lynx:wallet-passes
+    id("org.jetbrains.kotlin.plugin.compose")
+    // /angular-lynx:wallet-passes
 }
 
 // App identity comes from angular.json, which the generator writes into
@@ -167,6 +172,18 @@ android {
         noCompress += listOf("bundle")
     }
 
+    // Google Play gives a phone only its own languages' resources, and Google
+    // files some languages' pictures of its wallet button under another's code
+    // (WalletButtonFrame asks for them by it). So an app with the button gives
+    // every phone all of them, which adds under a megabyte to the download.
+    // angular-lynx:wallet-passes
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
+    // /angular-lynx:wallet-passes
+
     packaging {
         jniLibs {
             // Store native libraries uncompressed and page-aligned in the APK,
@@ -243,6 +260,19 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
+    // Google Wallet, whose sheet WalletPassesModule opens to add a pass with,
+    // and Google's button, which AddToWalletButtonUI shows unchanged. The
+    // button is made with Compose, which nothing else in the shell uses. It
+    // asks for Compose's Material library too, but uses only Foundation.
+    // Only an app whose angular.json sets walletPasses keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:wallet-passes
+    implementation("com.google.android.gms:play-services-pay:16.5.0")
+    implementation("com.google.wallet.button:compose-wallet-button:0.1.0-beta01") {
+        exclude(group = "androidx.compose.material")
+    }
+    implementation("androidx.compose.foundation:foundation:1.12.1")
+    // /angular-lynx:wallet-passes
     // Google's Play Games Services library, which GamesModule reports the
     // achievements and scores with. It signs the person in by itself as the
     // app's first activity starts, from the project ID in the manifest. Only

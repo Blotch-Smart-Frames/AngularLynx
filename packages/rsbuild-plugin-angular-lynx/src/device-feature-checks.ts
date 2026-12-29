@@ -446,6 +446,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'every call rejects with unavailable',
   },
   {
+    service: 'LynxWalletPasses',
+    needs: [toggle('walletPasses')],
+    effect: 'canAdd() is false and add() rejects with unavailable',
+  },
+  {
     service: 'LynxPushNotifications',
     needs: [toggle('pushNotifications')],
     effect: 'register() rejects with unavailable',

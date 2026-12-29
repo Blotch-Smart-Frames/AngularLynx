@@ -44,7 +44,7 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
  * A page of its own, opened from the audio page's "Open places": the pages
  * under the counter page fill CI's 320x640 Android emulator screen.
  * "Open fonts" and "Open refresh", beside "Stop places", open fonts.ts and
- * refresh.ts.
+ * refresh.ts, and "Open passes", beside "Area", opens wallet-passes.ts.
  */
 @Component({
   selector: 'app-places',
@@ -53,9 +53,15 @@ const WESTMINSTER = { latitude: 51.5007, longitude: -0.1246, radius: 200 };
     <text flatten="false" style="margin-top: 16px;" (bindtap)="startRun()"
       >Run: {{ run() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="watchArea()"
-      >Area: {{ area() }}</text
-    >
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" (bindtap)="watchArea()">Area: {{ area() }}</text>
+      <text
+        flatten="false"
+        style="margin-left: 16px;"
+        routerLink="/wallet-passes"
+        >Open passes</text
+      >
+    </view>
     <view style="display: flex; flex-direction: row; margin-top: 8px;">
       <text flatten="false" (bindtap)="stop()">Stop places</text>
       <text flatten="false" style="margin-left: 16px;" routerLink="/fonts"

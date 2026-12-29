@@ -162,7 +162,7 @@ On iOS, and from Android 14, the person can let the app read only the photos the
 - **Show the photos you get,** with a button that calls [`changeSelection()`](#changeselection), so they can choose again.
 - **Expect an empty library.** They can take photos away again, and [Android's documentation](https://developer.android.com/about/versions/14/changes/partial-photo-video-access) says that access to the chosen ones ends eventually, without saying when. Show the same button then.
 
-A refusal is `denied`, and the calls reject with `permission-denied`. On Android that's so even for photos the app saved itself.
+A refusal is `denied`, and `albums()`, `photos()` and `load()` reject with `permission-denied`. On Android that's so even for photos the app saved itself.
 
 ## API
 

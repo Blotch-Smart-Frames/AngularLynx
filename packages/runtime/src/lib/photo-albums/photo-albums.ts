@@ -227,9 +227,10 @@ const photoFromNative = (photo: DataFields): AlbumPhoto | undefined => {
  * it asks. The reason alone is for iOS. Android needs `"android": true`
  * beside it, since Google Play reviews an app that asks to read the photos,
  * and only takes one whose core functionality the system's photo picker isn't
- * enough for. Everywhere else its {@link permission} is `unsupported` and
- * every call rejects with `unavailable`. The testing library's
- * `setPhotoAlbums()` and `setPhotoAlbumsPermission()` steer it in specs.
+ * enough for. Everywhere else its {@link permission} is `unsupported`, and
+ * {@link albums}, {@link photos} and {@link load} reject with `unavailable`.
+ * The testing library's `setPhotoAlbums()` and `setPhotoAlbumsPermission()`
+ * steer it in specs.
  *
  * Android has only the photos on the phone and its memory card. Google
  * Photos' own albums aren't there, nor are photos that are only in its cloud.

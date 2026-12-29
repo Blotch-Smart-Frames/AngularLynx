@@ -208,7 +208,7 @@ Sets whether the app may read the photos, as if the person had answered the prom
 - **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
 - **`limited`** leaves out the person's own albums and the shared ones, as iOS does.
 - **`changeSelection()`** resolves with what you set last, so set `granted` before the tap to have the person allow every photo.
-- **`unsupported`** is a host that can't read albums, such as an app without `permissions.photos`: the calls reject with `unavailable`.
+- **`unsupported`** is a host that can't read albums, such as an app without `permissions.photos`. `albums()`, `photos()` and `load()` reject with `unavailable`, and `requestPermission()` and `changeSelection()` resolve with `unsupported`.
 - **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
 
 ## File picker

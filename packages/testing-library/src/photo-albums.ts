@@ -306,8 +306,9 @@ const fakeModule = (name: string): FakePhotoAlbumsModule => {
  * what its calls find. Each test starts `undetermined`, where the person
  * allows an app that asks. `limited` leaves out their own albums and the
  * shared ones, as iOS does. `unsupported` is a host that can't read albums,
- * such as an app without `permissions.photos`: the calls reject with
- * `unavailable`.
+ * such as an app without `permissions.photos`: the reads reject with
+ * `unavailable`, and `requestPermission()` and `changeSelection()` resolve
+ * with `unsupported`.
  *
  * Set it again before `LynxPhotoAlbums.changeSelection()`, to what the
  * person changes it to.

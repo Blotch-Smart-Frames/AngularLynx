@@ -263,6 +263,8 @@ describe('LynxPhotoAlbums in specs', () => {
     expect(await codes()).toEqual(Array(3).fill('permission-denied'));
     setPhotoAlbumsPermission('unsupported');
     expect(await codes()).toEqual(Array(3).fill('unavailable'));
+    await expect(albums.requestPermission()).resolves.toBe('unsupported');
+    await expect(albums.changeSelection()).resolves.toBe('unsupported');
   });
 });
 

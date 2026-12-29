@@ -317,8 +317,11 @@ class GamesModule : LynxContextModule {
         private const val EVENT = "angularLynxGames"
         internal const val TAG = "AngularLynxGames"
 
-        /** Below the ones the activity's own launchers use. */
-        private const val REQUEST = 0x6a3e
+        /**
+         * Below the ones the activity's own launchers use, and those of the
+         * wallet's sheets (WalletPassesTest checks it).
+         */
+        internal const val REQUEST = 0x6a3e
 
         private val NUMBERS = setOf(ReadableType.Int, ReadableType.Long, ReadableType.Number)
 

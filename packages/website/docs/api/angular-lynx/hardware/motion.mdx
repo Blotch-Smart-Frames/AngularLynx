@@ -290,7 +290,7 @@ Emits the steps the person takes, counted from when the subscription began.
 
 - **It emits `0` first,** once the phone starts counting, then each new count as the person walks: every few seconds on iOS, about once a second on Android, often a few steps at a time.
 - **On iOS it can stay at `0` as the person starts walking,** then jump: iOS reports the first few steps together.
-- **It keeps counting in the background.** The steps taken meanwhile arrive once the app comes back. iOS can send them as several counts at once, each with its own `timestamp`, so show the latest one rather than taking the first. On Android they arrive with the person's next step, so the count is the old one until then ([#1711](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1711)).
+- **It keeps counting in the background.** The steps taken meanwhile arrive once the app comes back. iOS can send them as several counts at once, each with its own `timestamp`, so show the latest one rather than taking the first.
 - **Each subscription counts from its own start.** `since` is that time, and `timestamp` when the phone counted, both in milliseconds since the epoch.
 - **Subscribing asks for the permission** if the person hasn't been asked.
 - **It completes when the app is destroyed.** End the subscription with `takeUntilDestroyed()`, or read it with `toSignal()`.
@@ -324,7 +324,7 @@ It asks for the permission first if it needs to, and rejects as `steps()` errors
 On Android the permission is Health Connect's, not the step counter's:
 
 - **The first call shows Health Connect's screen,** where the person allows the app to read their steps. Refusing rejects with `permission-denied`. Health Connect asks again until the person has refused twice; after that, only its app permissions can allow it.
-- **Read it while the app is in front.** Health Connect can refuse a read from the background, which also rejects with `permission-denied`, though the person allowed it ([#1712](https://github.com/Blotch-Smart-Frames/AngularLynx/issues/1712)).
+- **Read it while the app is in front.** Health Connect can refuse a read from the background, though the person allowed it. That rejects with `failed`, so read again once the app is back.
 - **It doesn't change [`permission`](#permission-and-requestpermission),** which is the step counter's, and `requestPermission()` doesn't ask for it.
 - **Health Connect lets an app read only from 30 days before the person first allowed it.** Earlier steps aren't counted.
 

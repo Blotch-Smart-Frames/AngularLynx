@@ -122,10 +122,6 @@ class StepHistory internal constructor(
                 answer(start, end, host, made)
             } catch (error: CancellationException) {
                 throw error
-            } catch (error: SecurityException) {
-                // The person took the permission back between the check and
-                // the read.
-                failure(PERMISSION_DENIED, REFUSED)
             } catch (error: Exception) {
                 failure(FAILED, error.message ?: "Health Connect couldn't read the steps.")
             }
@@ -144,7 +140,20 @@ class StepHistory internal constructor(
         val to = end.toLong()
         // TimeRangeFilter refuses a range that ends where it starts, which
         // holds no steps.
-        val steps = if (from < to) health.steps(from, to) else 0L
+        val steps = try {
+            if (from < to) health.steps(from, to) else 0L
+        } catch (_: SecurityException) {
+            // Health Connect throws the same for two things: the person took
+            // the permission back since the check above, or the app is in
+            // the background, where reading needs a permission of its own
+            // (READ_HEALTH_DATA_IN_BACKGROUND) that the shell doesn't ask
+            // for. Only the first is a refusal (issue #1712).
+            return if (READ_STEPS in health.granted()) {
+                failure(FAILED, NOT_IN_FRONT)
+            } else {
+                failure(PERMISSION_DENIED, REFUSED)
+            }
+        }
         return JavaOnlyMap().apply { putDouble("steps", steps.toDouble()) }
     }
 
@@ -243,6 +252,8 @@ class StepHistory internal constructor(
         private const val UNAVAILABLE = "unavailable"
         private const val NO_HEALTH_CONNECT =
             "This phone doesn't have Health Connect, which keeps Android's step history: Android 14 and later have it built in, and Android 9 to 13 get it from Google Play."
+        private const val NOT_IN_FRONT =
+            "Health Connect refused to read the steps, though the person allowed it, as it does for an app in the background. Read them while the app is in front."
         private const val REFUSED =
             "The person didn't allow the app to read their steps from Health Connect. Health Connect asks again until they've refused twice; after that, only its app permissions can allow it."
     }

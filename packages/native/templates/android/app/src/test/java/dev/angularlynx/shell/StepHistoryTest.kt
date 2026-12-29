@@ -192,6 +192,24 @@ class StepHistoryTest {
         assertEquals(listOf(DENIED), errors())
     }
 
+    @Test
+    fun aReadRefusedInTheBackgroundDoesNotSayThePersonRefused() = test {
+        health.granted += StepHistory.READ_STEPS
+        health.inBackground = true
+        read()
+        advanceUntilIdle()
+
+        assertEquals(listOf("failed"), errors())
+        assertEquals(0, host.requests.size)
+
+        // Back in front, the same permission reads the steps.
+        health.inBackground = false
+        health.steps = 42
+        read()
+        advanceUntilIdle()
+        assertEquals(42.0, results.last().getDouble("steps"), 0.0)
+    }
+
     private var readHost: PermissionHost? = host
 
     /**
@@ -216,7 +234,12 @@ class StepHistoryTest {
         val granted = mutableSetOf<String>()
         var steps = 0L
         var stepReads = 0
+
+        /** The person takes the permission back between the check and the read. */
         var revoked = false
+
+        /** Health Connect refuses the read, with the permission still granted. */
+        var inBackground = false
         private val holds = ArrayDeque<CompletableDeferred<Unit>>()
 
         /** Holds the next permission check until the returned deferred completes. */
@@ -231,7 +254,11 @@ class StepHistoryTest {
 
         override suspend fun steps(start: Long, end: Long): Long {
             stepReads++
-            if (revoked) throw SecurityException("READ_STEPS was revoked")
+            if (revoked) {
+                granted -= StepHistory.READ_STEPS
+                throw SecurityException("READ_STEPS was revoked")
+            }
+            if (inBackground) throw SecurityException("The app is in the background")
             return steps
         }
     }

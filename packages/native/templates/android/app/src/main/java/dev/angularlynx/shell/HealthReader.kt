@@ -32,7 +32,8 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Connect says only what they allowed. Not in the preferences: Auto Backup
  * would carry those to a new phone, whose Health Connect has asked nothing.
  */
-internal class AskedPermissions(private val file: File) {
+internal class AskedPermissions(file: File) {
+    private val notes = Notes(file)
     private var names: Set<String>? = null
 
     @Synchronized
@@ -43,11 +44,10 @@ internal class AskedPermissions(private val file: File) {
         val all = read() + more
         if (all == names) return
         names = all
-        file.writeText(all.joinToString("\n"))
+        notes.write(all.toList())
     }
 
-    private fun read(): Set<String> = names
-        ?: (if (file.exists()) file.readLines().toSet() else emptySet()).also { names = it }
+    private fun read(): Set<String> = names ?: notes.read().toSet().also { names = it }
 }
 
 /**

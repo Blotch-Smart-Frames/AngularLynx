@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import androidx.health.connect.client.HealthConnectClient
 import java.io.File
+import java.io.IOException
 
 /**
  * Why the app can't read from Health Connect on this phone, or null when it
@@ -25,6 +26,52 @@ internal fun healthConnectUnavailable(context: Context): String? {
 }
 
 /**
+ * A few lines the app keeps in [file] for its next run. A phone whose storage
+ * is full can't write them. They're then kept for this run alone, since
+ * what's noted here must not stop the app from reading Health Connect, which
+ * is fine.
+ *
+ * Whichever of the app's modules asks finds the same lines: they're kept by
+ * file, not by instance.
+ */
+internal class Notes(private val file: File) {
+    /**
+     * The lines, or none when there's no file that can be read. One without
+     * its end was cut short, and is left out: the start of a time is another
+     * time, and of a permission's name can be another permission's.
+     */
+    fun read(): List<String> = synchronized(UNWRITTEN) {
+        UNWRITTEN[file] ?: try {
+            file.readText().split("\n").dropLast(1)
+        } catch (_: IOException) {
+            emptyList()
+        }
+    }
+
+    /** Writes a file of its own first, so that failing leaves the lines there were. */
+    fun write(lines: List<String>): Unit = synchronized(UNWRITTEN) {
+        val whole = File("${file.path}.new")
+        val isWritten = try {
+            whole.writeText(lines.joinToString("") { "$it\n" })
+            whole.renameTo(file)
+        } catch (_: IOException) {
+            false
+        }
+        if (isWritten) UNWRITTEN.remove(file) else UNWRITTEN[file] = lines
+    }
+
+    fun clear(): Unit = synchronized(UNWRITTEN) {
+        // Without a file there's nothing to write, or to fail at.
+        if (file.exists() && !file.delete()) UNWRITTEN[file] = emptyList() else UNWRITTEN.remove(file)
+    }
+
+    private companion object {
+        /** What couldn't be written, in place of what its file holds. */
+        val UNWRITTEN = HashMap<File, List<String>>()
+    }
+}
+
+/**
  * Since when the app has had a permission of Health Connect's, in a file.
  * Health Connect gives an app nothing older than 30 days before that, unless
  * the person allows it (`READ_HEALTH_DATA_HISTORY`), doesn't say that it
@@ -41,8 +88,10 @@ internal fun healthConnectUnavailable(context: Context): String? {
  * counts, whichever of them asked. Auto Backup leaves the file out, as a new
  * phone's Health Connect starts anew.
  */
-internal class AllowedSince(private val file: File, private val now: () -> Long = System::currentTimeMillis) {
+internal class AllowedSince(file: File, private val now: () -> Long = System::currentTimeMillis) {
     constructor(context: Context) : this(File(context.noBackupFilesDir, "angular-lynx-health-allowed"))
+
+    private val notes = Notes(file)
 
     /**
      * The time in milliseconds since 1970, for an app that has [granted] now,
@@ -51,15 +100,14 @@ internal class AllowedSince(private val file: File, private val now: () -> Long 
      */
     fun note(granted: Set<String>): Long? = synchronized(LOCK) {
         if (granted.isEmpty()) {
-            file.delete()
+            notes.clear()
             return null
         }
-        val noted = if (file.exists()) file.readText().toLongOrNull() else null
-        noted ?: now().also { file.writeText(it.toString()) }
+        notes.read().firstOrNull()?.toLongOrNull() ?: now().also { notes.write(listOf(it.toString())) }
     }
 
     private companion object {
-        /** For the file, which both modules' instances write. */
+        /** For both modules' instances: the first to look notes the time. */
         val LOCK = Any()
     }
 }

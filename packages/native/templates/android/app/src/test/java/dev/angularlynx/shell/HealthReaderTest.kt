@@ -363,6 +363,70 @@ class HealthReaderTest {
         assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-02-01T00:00")))
     }
 
+    // What it keeps in files.
+
+    @Test
+    fun aPhoneThatCannotWriteStillReads() = test {
+        // As with its storage full: no file can be made in a missing folder.
+        file = File(folder.root, "missing/asked")
+        allowedFile = File(folder.root, "missing/allowed")
+        restart()
+        now = at("2026-06-30T12:00")
+        val read = mutableListOf<JavaOnlyMap>()
+        reader.readings("steps", millis("2026-06-01T00:00"), millis("2026-06-30T12:00"), false) { read += it }
+        runCurrent()
+        host.answer(STEPS)
+        runCurrent()
+        assertFalse(read.single().hasKey("error"))
+
+        // It knows both for as long as the app runs, also after a reload.
+        now = at("2026-07-20T12:00")
+        restart()
+        assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-05-01T00:00")))
+        store.granted += SLEEP
+        store.granted -= STEPS
+        assertEquals(0, readSteps("2026-06-01T00:00").getArray("readings").size())
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
+    fun aTimeThatWasCutShortOrIsNoTimeIsNotedAgain() = test {
+        store.granted += STEPS
+        now = at("2026-06-30T12:00")
+        // The start of a time is a time too, soon after 1970, from which on
+        // everything could be read.
+        for (kept in listOf("", "1767", "not a time\n", "\u0000\u0000\n")) {
+            allowedFile.writeText(kept)
+            restart()
+            assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-05-01T00:00")))
+        }
+    }
+
+    @Test
+    fun aPermissionThatWasCutShortWasNotAskedFor() = test {
+        // The start of the variability's is the heart rate's.
+        store.asked(STEPS, VARIABILITY)
+        file.writeText(file.readText().substringBefore("_VARIABILITY"))
+        restart()
+        assertEquals("asked", permission("steps"))
+        assertEquals("undetermined", permission("heartRate"))
+        assertEquals("undetermined", permission("heartRateVariability"))
+    }
+
+    @Test
+    fun filesThatCannotBeReadAreLikeNone() = test {
+        for (unreadable in listOf(file, allowedFile)) unreadable.mkdir()
+        now = at("2026-06-30T12:00")
+        val read = steps()
+        runCurrent()
+        host.answer()
+        runCurrent()
+        assertEquals(0, read.single().getArray("readings").size())
+        assertEquals("asked", permission("steps"))
+        store.granted += STEPS
+        assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-05-01T00:00")))
+    }
+
     // Hours and days.
 
     @Test
@@ -671,6 +735,12 @@ class HealthReaderTest {
             inFront = { inFront },
             zone = { zone },
         ) { told += it }
+    }
+
+    /** The app loads its page again, or starts anew. */
+    private fun TestScope.restart() {
+        reader.close()
+        start()
     }
 
     /** The one answer to a call, which needs nobody to answer a request. */

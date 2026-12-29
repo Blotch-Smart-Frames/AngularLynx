@@ -202,16 +202,30 @@ class RecordedLaunchesTest(unittest.TestCase):
                 android_launch.recorded_launches(path), {("angular-lynx", 1), ("flutter", 1), ("flutter", 2)}
             )
 
-    def test_a_row_cut_off_as_the_session_stopped_is_made_again(self):
+    def after_dropping(self, text):
+        """What drop_cut_row() leaves of a CSV with this text."""
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "launch.csv")
-            with open(path, "w") as out:
-                out.write("timestamp,app,run\r\nt,angular-lynx,1\r\nt,flutter,1")
-            android_launch.drop_cut_row(path)
-            self.assertEqual(android_launch.recorded_launches(path), {("angular-lynx", 1)})
+            with open(path, "w", newline="") as out:
+                out.write(text)
             android_launch.drop_cut_row(path)
             with open(path, newline="") as rows:
-                self.assertEqual(rows.read(), "timestamp,app,run\r\nt,angular-lynx,1\r\n")
+                return rows.read()
+
+    def test_a_row_cut_off_as_the_session_stopped_is_dropped(self):
+        whole = ",".join(android_launch.FIELDS) + "\r\nt,Pixel 9,angular-lynx\r\n"
+        self.assertEqual(self.after_dropping(whole + "t,Pixel 9,fl"), whole)
+        self.assertEqual(self.after_dropping(whole), whole)
+
+    def test_a_header_cut_off_is_dropped(self):
+        header = ",".join(android_launch.FIELDS)
+        for text in ("", header[:20], header, header + "\r"):
+            self.assertEqual(self.after_dropping(text), "")
+
+    def test_another_files_last_line_is_kept(self):
+        # main() refuses the file after, and it's still whole.
+        for text in ("a note", "name,value\r\nx,1", ",".join(android_launch.FIELDS[:-1]) + "\r\nt,1"):
+            self.assertEqual(self.after_dropping(text), text)
 
     def test_no_row_to_drop_before_the_first_session(self):
         android_launch.drop_cut_row("/nonexistent/launch.csv")

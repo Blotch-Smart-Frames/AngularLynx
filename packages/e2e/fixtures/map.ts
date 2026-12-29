@@ -13,7 +13,9 @@ import {
 const LONDON = { latitude: 51.53, longitude: -0.12 };
 const PARIS = { latitude: 48.87, longitude: 2.33 };
 
-/** A place as the page shows it, such as `51.5 -0.1`. */
+/**
+ * A place as the page shows it, such as `51.5 -0.1`.
+ */
 const rounded = ({ latitude, longitude }: MapTapDetail): string =>
   `${latitude.toFixed(1)} ${longitude.toFixed(1)}`;
 

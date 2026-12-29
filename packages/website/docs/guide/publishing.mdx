@@ -134,8 +134,41 @@ In CI, store the key files and passwords as the CI service's secrets, and expose
 2. Upload `my-app.aab` to a release. Start on the **internal testing** track. New apps must be uploaded as `.aab` files.
 3. When testing is done, promote the release to production.
 
+## What the stores ask about some features
+
+Google and Apple look harder at an app that reads people's data or runs in the background. **Start early:** Google's review can take weeks. For photos it holds back test releases too.
+
+An app without the setting has nothing to declare for it: AngularLynx leaves the feature's permissions and code out.
+
+**Declare these in Play Console, for the Android app:**
+
+| Your app sets                                                                                                                                                                                                                                                                         | What Google asks for                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [`permissions.photos`](/api/angular-lynx/media/photo-albums#before-you-turn-on-android) with `android: true`                                                                                                                                                                          | A photo and video permissions declaration: why the system's photo picker isn't enough |
+| [`permissions.contacts`](/api/angular-lynx/media/contacts#before-you-publish-on-google-play)                                                                                                                                                                                          | A contacts declaration, for an app that targets Android 17 or later                   |
+| [`permissions.health`](/api/angular-lynx/media/health#before-you-publish) with `data`, or [`permissions.stepHistory`](/api/angular-lynx/hardware/motion#turn-it-on)                                                                                                                   | The Health apps declaration, a privacy policy, and approval of each kind of data      |
+| [`permissions.locationAlways`](/api/angular-lynx/hardware/geolocation#turn-it-on)                                                                                                                                                                                                     | The background location declaration, with a video                                     |
+| [`backgroundAudio`](/api/angular-lynx/hardware/audio-player#play-in-the-background), [`backgroundRecording`](/api/angular-lynx/hardware/audio-recorder#record-in-the-background) or [`backgroundLocation`](/api/angular-lynx/hardware/geolocation#follow-the-phone-in-the-background) | What the foreground service is for                                                    |
+
+**Get these approved outside Play Console:**
+
+- **Google Tasks,** for `permissions.reminders` with `googleTasks`: Google [verifies the app](/api/angular-lynx/media/reminders#set-up-google-cloud), which can take months. Until then only 100 people can allow it.
+- **[Google Pay](/api/angular-lynx/accounts/pay#set-up-google-pay):** production access, with screenshots of your checkout. Without it, no real card works.
+- **[Google Wallet](/api/angular-lynx/accounts/wallet-passes#google-wallet):** publishing access. Without it, only your testers can add passes.
+- **[Games](/api/angular-lynx/accounts/games#turn-it-on):** publish the Play Games settings at least two hours before the game, and send the first Game Center achievements and leaderboards to Apple's review with an app version.
+
+**App Review looks at these on iOS:**
+
+- **The reason for each [permission](/guide/native-apps/permissions)** has to say what the app does with the data.
+- **`backgroundAudio`, `backgroundRecording` and `backgroundLocation`** need a use the reviewer can find (guideline 2.5.4).
+- **[Health data](/api/angular-lynx/media/health#before-you-publish)** isn't for advertising or for sale (guideline 5.1.3).
+- **A Google or Facebook login** needs one like [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in#when-app-review-asks-for-it) beside it (guideline 4.8).
+
+**Say what leaves the phone,** in both stores: App Privacy in App Store Connect, and Data safety in Play Console. That covers your own server, and a service the app asks for you, such as [Apple's weather](/api/angular-lynx/device/weather#what-to-tell-people).
+
 ## Before you ship
 
+- **Store forms:** you've filled in what [the stores ask about your app's features](#what-the-stores-ask-about-some-features).
 - **App ID:** you've replaced `ng add`'s `com.example.*` placeholder. The stores don't let you change it later.
 - **Build number:** it's higher than in your last upload.
 - **The built app works:** install `MyApp-simulator.app` or `my-app.apk` and try it. That's what your users get, not Lynx Explorer.

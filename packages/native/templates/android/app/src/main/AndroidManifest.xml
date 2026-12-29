@@ -30,8 +30,9 @@
     <!--
       The apps this one can see from Android 11: those that open
       angular.json's canOpenURLSchemes (LinkingModule), Health Connect's,
-      which HealthModule and StepHistory read from on Android 9 to 13, and
-      those that write to it, which HealthModule names.
+      which HealthModule and StepHistory read from on Android 9 to 13, those
+      that write to it, which HealthModule names, and those that play media,
+      which LynxNowPlaying names.
     -->
     <!-- angular-lynx:queries -->
 
@@ -179,6 +180,13 @@
           a restart (Notifications.kt).
         -->
         <!-- angular-lynx:notifications -->
+
+        <!--
+          angular.json's permissions.nowPlaying: what the person turns on in
+          Settings for LynxNowPlaying, which reads no notification
+          (NowPlayingModule.kt).
+        -->
+        <!-- angular-lynx:now-playing -->
 
         <!--
           angular.json's pushNotifications: the service that hears Firebase

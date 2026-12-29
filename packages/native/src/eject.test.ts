@@ -320,6 +320,31 @@ describe('renderEjectedProject', () => {
     ).toBe(true);
   });
 
+  it('has what LynxNowPlaying reads with only when the app sets permissions.nowPlaying', () => {
+    const shell = 'app/src/main/java/dev/angularlynx/shell';
+    for (const [platform, files] of [
+      ['ios', ['App/AppleMusicModule.swift']],
+      [
+        'android',
+        [
+          `${shell}/NowPlayingModule.kt`,
+          `${shell}/NowPlayingArtwork.kt`,
+          `${shell}/PlayingSession.kt`,
+          'app/src/main/res/values/now_playing.xml',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const kept = render(platform, undefined, {
+        permissions: { nowPlaying: 'Shows your song' },
+      });
+      for (const file of files) {
+        expect(without.has(file)).toBe(false);
+        expect(kept.has(file)).toBe(true);
+      }
+    }
+  });
+
   // The reason alone turns it on only on iOS: Google Play reviews an app
   // that asks to read the photos.
   it('has the photo albums module only when the app sets permissions.photos, and on Android only with its android', () => {

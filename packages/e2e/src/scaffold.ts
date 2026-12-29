@@ -193,6 +193,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addAppleMusic(appDir);
+  addNowPlaying(appDir);
   addPhotoAlbums(appDir);
   addReminders(appDir);
   addHealth(appDir);
@@ -2048,6 +2049,38 @@ const addAppleMusic = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     appleMusic: 'Shows your song in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read what's playing (`permissions.nowPlaying`), so the Android build
+ * keeps the shell's module that reads the other apps' media sessions, with its
+ * notification listener, which now-playing.yaml's "Playing" line
+ * (fixtures/places.ts) runs. On iOS it's addAppleMusic()'s module under another
+ * name. compile-features.ts builds the shells without it, as most apps get
+ * them.
+ */
+const addNowPlaying = (appDir: string) => {
+  step(
+    "Layer 2: ask to read what's playing, so the native builds keep the module",
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addNowPlaying() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    nowPlaying: "Shows what's playing in the end-to-end tests",
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

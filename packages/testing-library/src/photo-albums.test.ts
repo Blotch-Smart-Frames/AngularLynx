@@ -133,6 +133,23 @@ describe('LynxPhotoAlbums in specs', () => {
     await expect(albums.photos({ album: 'gone' })).resolves.toEqual([]);
   });
 
+  it('has one record of a photo that several albums have, whichever gives its details', async () => {
+    setPhotoAlbums([
+      { title: 'Best', kind: 'favorites', photos: [{ id: 'beach' }] },
+      HOLIDAY,
+      { title: 'Prints', photos: [{ id: 'beach' }] },
+    ]);
+    const albums = await renderAlbums();
+    const all = await albums.photos();
+    const beach = all.find(({ id }) => id === 'beach');
+    expect(beach!.taken).toEqual(new Date(2026, 7, 1));
+    for (const album of ['album-1', 'album-3']) {
+      await expect(albums.photos({ album })).resolves.toEqual([beach]);
+    }
+    const { blob } = await albums.load('beach');
+    await expect(blob.text()).resolves.toBe('sand');
+  });
+
   it("keeps a shared album's photos out of the library, and from an app with limited access", async () => {
     setPhotoAlbums([
       HOLIDAY,

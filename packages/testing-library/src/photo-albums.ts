@@ -15,7 +15,8 @@ export type FakePhotoAlbumsPermission = PhotoAlbumsPermission;
 /**
  * A photo in a {@link FakePhotoAlbum}: whatever the spec needs. Without an
  * `id`, it gets one, `photo-1` for the first in the first album and so on.
- * Two albums can have the same photo, by its `id`.
+ * Two albums can have the same photo, by its `id`: give its details in one, and
+ * only the `id` in the others.
  */
 export type FakeAlbumPhoto = {
   readonly id?: string;
@@ -329,12 +330,20 @@ export const setPhotoAlbums = (albums: readonly FakePhotoAlbum[]): void => {
     'photo',
     new Set(albums.flatMap(({ photos }) => photos?.map(({ id }) => id) ?? [])),
   );
-  fakeModule('setPhotoAlbums').held = albums.map(
-    ({ id, title, kind = 'album', photos = [] }) => ({
-      id: id ?? (kind === 'recents' ? RECENTS : albumId()),
-      title,
-      kind,
-      photos: photos.map((photo) => ({ ...photo, id: photo.id ?? photoId() })),
+  const records = new Map<string, HeldPhoto>();
+  const held = albums.map(({ id, title, kind = 'album', photos = [] }) => ({
+    id: id ?? (kind === 'recents' ? RECENTS : albumId()),
+    title,
+    kind,
+    photoIds: photos.map((photo) => {
+      const its = photo.id ?? photoId();
+      // One record for a photo in several albums, as in the library.
+      records.set(its, { ...records.get(its), ...photo, id: its });
+      return its;
     }),
-  );
+  }));
+  fakeModule('setPhotoAlbums').held = held.map(({ photoIds, ...album }) => ({
+    ...album,
+    photos: photoIds.map((id) => records.get(id)!),
+  }));
 };

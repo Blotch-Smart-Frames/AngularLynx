@@ -320,8 +320,8 @@ For something longer, such as a parcel that comes tomorrow, use [notifications](
 - **Before Android 14,** the person can't swipe it away. They can turn the channel off.
 - **It changes once a second at most.** The last change always shows.
 - **At the end of the countdown,** Android goes on below zero while the app isn't running. iOS stops at zero. `end()` it, or `update()` it without `endsAt`.
-- **The person can turn Live Updates off** for an app, in Settings. It's then an ordinary notification, and `prominent` is `false`.
-- **The first version of Android 16** may show an ordinary notification too.
+- **The person can turn Live Updates off** for an app in Settings, or minimize a channel. Android then shows an ordinary notification. `prominent` is `false` when that goes for every kind.
+- **The first version of Android 16** shows an ordinary notification too, and `prominent` is `false`. Its later updates show a Live Update.
 
 In a spec, the testing library's [`shownLiveActivities()`](/api/testing-library/fakes/device#shownliveactivities) reads what the person sees, and [`dismissLiveActivity()`](/api/testing-library/fakes/device#dismissliveactivity) dismisses one.
 

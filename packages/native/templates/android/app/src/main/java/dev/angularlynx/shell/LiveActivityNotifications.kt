@@ -23,9 +23,7 @@ internal class LiveActivityNotifications(private val context: Context) : Activit
     private val channels by lazy { Notifications.createChannels(context).associateBy { it.id } }
 
     override fun show(activity: LiveActivity, timeout: Long) = post(activity, timeout) {
-        setOngoing(true)
-        setRequestPromotedOngoing(true)
-        setDeleteIntent(removed(activity.id))
+        goesOn().setDeleteIntent(removed(activity.id))
     }
 
     override fun showEnded(activity: LiveActivity, timeout: Long) = post(activity, timeout) {
@@ -40,15 +38,30 @@ internal class LiveActivityNotifications(private val context: Context) : Activit
     /** Android drops a notification past its limit without a word. */
     fun isFull(): Boolean = manager.activeNotifications.size >= MOST_NOTIFICATIONS
 
-    /** Whether Android shows them as Live Updates: from 16, unless the person turned that off. */
-    fun isPromoted(): Boolean = manager.canPostPromotedNotifications()
+    /**
+     * Whether Android would show one of the kinds as a Live Update now: from
+     * 16, unless the person turned that off or minimized the channel of each.
+     * Android answers for the app and for a notification separately, and
+     * promotes only with a yes to both. What it accepts of a notification isn't
+     * the same in every version, so this asks about one of these too.
+     */
+    fun isPromoted(): Boolean = manager.canPostPromotedNotifications() && isPromotable &&
+        AngularLynxLiveActivities.channels.keys.any { importance(it) > NotificationManagerCompat.IMPORTANCE_MIN }
+
+    /** What Android says of one made as [show] makes them. Nobody sees it. */
+    private val isPromotable by lazy {
+        val sample = LiveActivity(id = "", kind = "", route = null, startedAt = 0, content = """{"title":"-"}""")
+        NotificationCompat.hasPromotableCharacteristics(draw(sample, channels.values.first()).goesOn().build())
+    }
 
     /** Whether the person left the channel of this kind on. */
-    fun isOn(kind: String): Boolean {
-        val channel = channels[AngularLynxLiveActivities.channels[kind]] ?: return false
-        // Android 7 has no channels to turn off.
-        val current = manager.getNotificationChannelCompat(channel.id) ?: return true
-        return current.importance != NotificationManagerCompat.IMPORTANCE_NONE
+    fun isOn(kind: String): Boolean = importance(kind) != NotificationManagerCompat.IMPORTANCE_NONE
+
+    /** What the person made of the importance angular.json gives a kind's channel. */
+    private fun importance(kind: String): Int {
+        val channel = channels[AngularLynxLiveActivities.channels[kind]] ?: return NotificationManagerCompat.IMPORTANCE_NONE
+        // Android 7 has no channels to change.
+        return manager.getNotificationChannelCompat(channel.id)?.importance ?: channel.androidImportance
     }
 
     /**
@@ -95,6 +108,9 @@ internal class LiveActivityNotifications(private val context: Context) : Activit
         }
         return builder
     }
+
+    /** What Android asks of a notification before it promotes it. */
+    private fun NotificationCompat.Builder.goesOn() = setOngoing(true).setRequestPromotedOngoing(true)
 
     /**
      * A tap opens the activity's route, or the app where it was. Android tells

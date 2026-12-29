@@ -37,7 +37,7 @@ import { LYNX_ELEMENTS, LynxNativeModule, LynxPay } from '@blotch/angular-lynx';
   template: `
     <view
       [flatten]="false"
-      style="position: fixed; top: 64px; left: 0; width: 280px; padding: 8px 16px; background-color: #ffffff;"
+      style="position: fixed; top: 64px; left: 0; width: 280px; padding: 8px 16px; background-color: white;"
     >
       <text flatten="false">Pay: {{ pay() }}, module {{ module() }}</text>
       <text flatten="false" style="margin-top: 8px;"

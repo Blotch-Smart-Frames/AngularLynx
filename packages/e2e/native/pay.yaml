@@ -13,7 +13,9 @@
 #
 # Then the platform's button: that it's on the page with the words a screen
 # reader says, that it's drawn (payButtonDrawn in src/native/maestro.ts reads
-# the screenshot), and that a tap on it reaches the app once. Google's button
+# the screenshot), and that a tap on it reaches the app once. Apple's button
+# keeps a touch to itself, so there <pay-button> sends the tap
+# (PayButton.swift), and on Android the touch is Lynx's own. Google's button
 # comes from the phone's Play services, and where those are out of date, as on
 # CI's emulator, Google's library draws the logo alone in its place, called
 # "Google Pay". Newer ones say "Buy with GPay".
@@ -66,9 +68,9 @@ appId: ${APP_ID}
     when:
       platform: Android
     commands:
-      # Tab stops at the page's texts too, which Lynx makes focusable, and the
-      # first may only take the phone out of touch mode. The button itself must
-      # have the focus: one Tab too many goes on to the counter page.
+      # Tab stops at the page's texts too, as Lynx lets them take the focus, and
+      # the first may only take the phone out of touch mode. The button itself
+      # must have the focus: one Tab too many goes on to the counter page.
       - repeat:
           times: 6
           while:

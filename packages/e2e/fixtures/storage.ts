@@ -212,7 +212,12 @@ const collectedFromArrays = async (): Promise<string> => {
         (bindtap)="checkArraySlots()"
         >Array slots: {{ arraySlots() }}</text
       >
-      <text flatten="false" style="margin-left: 16px;" routerLink="/pay"
+      <!-- The page is centered, and moves sideways as its lines get their
+           values. The padding keeps a tap aimed just before that on the link. -->
+      <text
+        flatten="false"
+        style="margin-left: 4px; padding: 12px;"
+        routerLink="/pay"
         >Pay</text
       >
     </view>

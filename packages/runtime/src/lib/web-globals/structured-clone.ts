@@ -402,10 +402,12 @@ class Cloner {
     const bytes = ArrayBuffer.prototype.slice.call(buffer, 0);
     if (!isResizable(buffer)) return bytes;
     // A resizable buffer's copy is resizable to the same limit.
-    const resizable = new (ArrayBuffer as unknown as new (
-      length: number,
-      options: { maxByteLength: number },
-    ) => ArrayBuffer)(bytes.byteLength, {
+    const resizable = new (
+      ArrayBuffer as unknown as new (
+        length: number,
+        options: { maxByteLength: number },
+      ) => ArrayBuffer
+    )(bytes.byteLength, {
       maxByteLength: maxByteLengthOf(buffer),
     });
     new Uint8Array(resizable).set(new Uint8Array(bytes));

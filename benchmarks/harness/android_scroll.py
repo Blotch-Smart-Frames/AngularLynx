@@ -179,6 +179,20 @@ MOTION_GAP_NS = 250_000_000
 MIN_MOTION_NS = 150_000_000
 MIN_MOTION_FRAMES = 15
 FAST_WINDOW_NS = 400_000_000
+# Android's own scrolling views show a scroll bar while they scroll. It fades
+# out over 250 ms, starting 300 ms after the last scroll
+# (ViewConfiguration's getScrollBarFadeDuration() and
+# getScrollDefaultDelay()), and each step of the fade is a frame: about 16 of
+# them at 60 Hz, 360-410 ms after the list's last in React Native, Angular
+# Native and NativeScript on a Pixel 9. The list is still by then, so they
+# aren't its motion: counted, each swipe had a 383 ms stall and 49 frames per
+# second for the 60 it moved at. A run of frames is taken for the fade when
+# it's a swipe's last, starts at least the delay after the frame before it,
+# and lasts no longer than the fade and three frames at 60 Hz. A list that
+# really stood still that long, and then moved for less than that, would be
+# taken for one too.
+SCROLL_BAR_DELAY_NS = 300_000_000
+SCROLL_BAR_FADE_NS = 300_000_000
 # The app has its first frame of a swipe ready this soon after the finger
 # lands (15-39 ms in both apps on a Pixel 9 Pro Fold), or the wait past it is
 # a stall: it counts as a hitch, and the swipe's 400 ms window starts here
@@ -238,10 +252,22 @@ def is_motion(run):
     return run[-1][1] - run[0][1] >= MIN_MOTION_NS and len(run) >= MIN_MOTION_FRAMES
 
 
+def without_scroll_bar_fade(frames):
+    """A swipe's frames, sorted by when they were ready, without the ones that
+    only faded the scroll bar out after the list came to rest."""
+    rested = next(
+        (i for i in range(len(frames) - 1, 0, -1) if frames[i][1] - frames[i - 1][1] >= SCROLL_BAR_DELAY_NS), None
+    )
+    if rested is None or frames[-1][1] - frames[rested][1] > SCROLL_BAR_FADE_NS:
+        return frames
+    return frames[:rested]
+
+
 def motions(frames, swipes):
     """Each swipe's motion: its frames, (expected_ns, actual_ns) pairs, from
     its finger down to the end of the last run of frames in its slot that is
-    a motion (is_motion), so a stall inside a swipe stays in it. Raises
+    a motion (is_motion), so a stall inside a swipe stays in it, but not the
+    scroll bar's fade after it. Raises
     SwipeMismatch when a swipe drew no motion or the list moved before the
     first one."""
     ordered = sorted(frames, key=lambda f: f[1])
@@ -251,7 +277,7 @@ def motions(frames, swipes):
     found = []
     for i, down in enumerate(downs):
         end = downs[i + 1] if i + 1 < len(downs) else float("inf")
-        slot = runs([f for f in ordered if down <= f[1] < end])
+        slot = runs(without_scroll_bar_fade([f for f in ordered if down <= f[1] < end]))
         last = max((j for j, run in enumerate(slot) if is_motion(run)), default=None)
         if last is None:
             raise SwipeMismatch(f"swipe {i + 1} of {len(downs)} drew no motion")

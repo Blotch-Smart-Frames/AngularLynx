@@ -5,6 +5,7 @@ mount's duration (python3 -m unittest discover -s benchmarks/harness -p
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import android_launch  # noqa: E402
@@ -129,6 +130,31 @@ class MountMsTest(unittest.TestCase):
     def test_empty_when_drawn_before_the_start(self):
         marks = [("42", None, 1_000_000_000), ("42", "MountStart", 1_200_000_000)]
         self.assertEqual(android_launch.mount_ms(marks, "42"), "")
+
+
+class LaunchTest(unittest.TestCase):
+    """How long launch() waits for an app that isn't fully drawn."""
+
+    def waits_until(self, seconds, drawn_within):
+        device = mock.Mock()
+        device.shell.return_value = "Status: ok\nTotalTime: 230\nLaunchState: COLD\n"
+        device.app_memory.return_value = None
+        watcher = mock.Mock()
+        watcher.mark.return_value = (0, 0)
+        watcher.wait.return_value = None
+        watcher.shell_marks.return_value = []
+        with mock.patch.object(android_launch.time, "monotonic", return_value=100.0), mock.patch.object(
+            android_launch.time, "sleep"
+        ):
+            android_launch.launch(device, watcher, "app", "app/.Main", seconds, 6, lambda: None, "", drawn_within)
+        return watcher.wait.call_args.args[2] - 100.0
+
+    def test_ten_seconds_by_default(self):
+        self.assertEqual(self.waits_until(10, 0), 10)
+
+    def test_longer_for_a_screen_that_takes_longer(self):
+        self.assertEqual(self.waits_until(10, 40), 40)
+
 
 
 if __name__ == "__main__":

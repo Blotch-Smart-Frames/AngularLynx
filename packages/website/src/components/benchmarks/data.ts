@@ -89,7 +89,7 @@ const splitCsvLine = (line: string): string[] => {
   return cells;
 };
 
-const parseCsv = <Column extends string>(
+export const parseCsv = <Column extends string>(
   text: string,
 ): Record<Column, string>[] => {
   // No cell holds a newline, so each line is a row.
@@ -103,13 +103,13 @@ const parseCsv = <Column extends string>(
   });
 };
 
-const number = (value: string): number | undefined =>
+export const number = (value: string): number | undefined =>
   value === '' ? undefined : Number(value);
 
 /**
  * The CSV's `charging` column, `true` or `false`; missing in the oldest CSVs.
  */
-const boolean = (value: string | undefined): boolean | undefined =>
+export const boolean = (value: string | undefined): boolean | undefined =>
   value === 'true' ? true : value === 'false' ? false : undefined;
 
 /**
@@ -397,7 +397,7 @@ export type ScrollRun = {
 const sum = (values: readonly number[]): number =>
   values.reduce((total, value) => total + value, 0);
 
-const readScrollRuns = (text: string, session: string): ScrollRun[] => {
+export const readScrollRuns = (text: string, session: string): ScrollRun[] => {
   const rows = parseCsv<
     | 'app'
     | 'timestamp'
@@ -431,7 +431,8 @@ const readScrollRuns = (text: string, session: string): ScrollRun[] => {
      * not counted as 0.
      */
     const having = (column: 'fps' | 'hitch_ms' | 'cpu_ms') =>
-      measured.filter((s) => s[column] !== '');
+      // An Android CSV has no CPU column at all.
+      measured.filter((s) => (s[column] ?? '') !== '');
     const perSecond = (
       column: 'fps' | 'hitch_ms',
       weight: (s: (typeof measured)[number]) => number,

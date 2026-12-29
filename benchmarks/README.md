@@ -70,7 +70,7 @@ The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](re
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
+[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
 
 ## Running it
 
@@ -751,6 +751,10 @@ clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
   usual per-screen CSVs. One build of each app opens on every screen: each
   launch names its own (`android_launch.py --screen`, `SPEC.md`,
   "Benchmark screens").
+- **A slow screen can have longer.** A launch lasts ten seconds, and one that
+  isn't fully drawn by then has no time in its row. `--drawn-within 40` lets
+  only that launch run on, for up to 40 seconds: Angular Native's 5,000
+  images take 16 s or more on a Pixel 9.
 
 It prints each cost per element from each screen's fastest `mount_ms` at the
 end: (fastest 15,000-element mount − fastest 1,500-element mount) / 13,500.
@@ -794,7 +798,7 @@ python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
 python3 harness/android_mount.py --device <serial> --rival react-lynx --runs 10 \
   --no-build --phone --max-load 0 --out-dir results/android-<phone>
 
-# Scrolling
+# Scrolling. With Flutter among the apps, add --buffers flutter
 python3 harness/android_scroll.py --device <serial> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
@@ -824,9 +828,15 @@ flings the list up eleven times, four seconds apart; the first swipe is a
 warm-up. For each of the app's frames it reads when it was expected on
 screen and when the app had it ready for SurfaceFlinger (the app's side of
 the frame timeline, not when the screen showed it; a frame SurfaceFlinger
-dropped isn't counted). Each swipe is bounded by its finger, from the
+dropped isn't counted). Flutter draws into a surface of its own that has no
+frame timeline, so `--buffers flutter` reads its frames from the buffers it
+hands SurfaceFlinger instead: its rates compare, and its late frames are a
+lower bound. Each swipe is bounded by its finger, from the
 system's touch down for the app's window to the next swipe's, so a stall
-inside a swipe stays in it; a run whose swipes and motions don't pair up
+inside a swipe stays in it. Android's own scroll views (React Native's,
+Angular Native's and NativeScript's lists) fade their scroll bar out 300 ms
+after the list stops, about 16 more frames, which are left out: counted, they
+made a stall of every swipe's end. A run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its
 duration (`scroll_ms`), frames per second over it (`fps`), frames per
 second over the 400 ms from its first frame (`fast_fps`, while the list
@@ -864,9 +874,11 @@ An app can be in the session twice under two names, each with a screen of its
 own: `--app react-lynx-main-thread=com.angularlynx.bench.reactlynx --screen
 'react-lynx-main-thread=tap?handler=main-thread'`.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds
-the first phone's session, with its README. A Pixel 9 Pro Fold is a
-high-end phone; a budget one is still to be measured (#842).
+[`results/android-pixel-9`](results/android-pixel-9) holds the session with
+all eight apps, and
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) an
+earlier one with the two Lynx apps, each with its README. Both are high-end
+phones, so neither says how the apps compare on a budget one.
 
 ## The main thread's JavaScript, without a device
 

@@ -139,6 +139,7 @@ def main():
     )
     parser.add_argument("--phone", action="store_true", help="write to ../results/android, not android-emulator")
     parser.add_argument("--max-load", help="passed to android_launch.py")
+    parser.add_argument("--drawn-within", help="passed to android_launch.py")
     parser.add_argument(
         "--out-dir",
         help="where the CSVs go (default ../results/android-emulator, or ../results/android with --phone): "
@@ -160,6 +161,8 @@ def main():
     folder = args.out_dir or os.path.join(HERE, "..", "results", "android" if args.phone else "android-emulator")
     os.makedirs(folder, exist_ok=True)
     extra = ["--max-load", args.max_load] if args.max_load else []
+    if args.drawn_within:
+        extra += ["--drawn-within", args.drawn_within]
     outs = {}
     kinds = list(dict.fromkeys(kind for kind, _ in screens))
 

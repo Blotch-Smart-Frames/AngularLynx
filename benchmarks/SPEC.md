@@ -111,6 +111,14 @@ Flutter's Dart prints them itself, since a call to Kotlin would wait for the
 Dart code that's running to return. `mount_ms` there is from the earliest `MountStart`
 to the first `Fully Drawn` of the same process, as on iOS.
 
+Angular Native's app makes the call once Android's UI thread is done with the
+frame it's on, not from JavaScript's frame callback alone. That callback can
+run before the frame is drawn, and as this app lets its splash screen go
+before its screen is complete, Android wouldn't hold the mark back to the
+first frame. With 5,000 images on a Pixel 9 it came at 1.5 s in some launches
+and at 16 s or more in others, and only the second is when they were on
+screen.
+
 ## Scrolling
 
 The iOS scroll test (`harness/ios-scroll`) measures each swipe with UIKit's
@@ -515,9 +523,14 @@ probe taps it every 50 ms, 60 times, from the app's first window, by handing
 the window touches of its own from the main thread's queue. `input` starts a
 process on the phone for every tap, which is too slow to tap that often.
 
-`harness/android_probe_check.py` compares each Frame with when the system
-says it presented that frame (the frame timeline in a Perfetto trace, matched
-by the frame's vsync ID).
+`harness/android_probe_check.py` compares each Frame with when the screen
+showed it: when SurfaceFlinger's own frame, the one the app's went into, was
+presented (the frame timeline in a Perfetto trace, matched by the frame's
+vsync ID). On the Pixel 9 on 2026-12-29, one run of the tap screen in each of
+the three apps, they agreed to within 0.2 ms by each app's median and 3 ms at
+most, in the 10 of its 12 taps whose frame the trace had. So a tap's
+`frame_ms` on Android is when its change is on the glass, where on iOS that's
+one frame later.
 
 ## Timing
 

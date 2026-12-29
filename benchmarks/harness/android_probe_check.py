@@ -88,9 +88,8 @@ def check(device, trace_processor, package):
         device.shell("am", "start", "-S", "-W", "-n", device.activity(package))
         pid = device.shell("pidof", package).strip()
         time.sleep(start_wait)
-        # Each tap also starts a process on the phone, so the taps take longer
-        # than their intervals: with 3 s to spare, the last was cut off.
-        duration = round((count * interval + 6) * 1000)
+        duration = round((count * interval + 3) * 1000)
+        ends = time.monotonic() + duration / 1000
         subprocess.run(
             [device.adb, "-s", device.serial, "shell", "perfetto", "--background", "--txt", "-c", "-", "-o",
              DEVICE_TRACE],
@@ -98,7 +97,8 @@ def check(device, trace_processor, package):
         )
         time.sleep(1.5)
         device.shell(tap_script(POINTS["tap"], count, interval, *size))
-        time.sleep(4)
+        # The trace is only written to its file once it has ended.
+        time.sleep(max(ends - time.monotonic(), 0) + 2)
         log = device.run("logcat", "-d", "-v", "brief", "-s", "TapProbe:I")
         with tempfile.TemporaryDirectory() as folder:
             local = os.path.join(folder, "check.pftrace")

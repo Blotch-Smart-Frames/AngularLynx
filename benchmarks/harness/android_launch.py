@@ -338,7 +338,7 @@ def wait_for_load(max_load):
         time.sleep(5)
 
 
-def launch(device, watcher, package, activity, seconds, memory_after, on_start, screen=""):
+def launch(device, watcher, package, activity, seconds, memory_after, on_start, screen="", drawn_within=0):
     """Launches the app once from a stopped process, on the screen if one is
     named, and returns what it measured. The app is stopped again at the end. on_start is called once
     the app has started, even if what follows fails."""
@@ -362,7 +362,8 @@ def launch(device, watcher, package, activity, seconds, memory_after, on_start, 
     if pause > 0:
         time.sleep(pause)
     memory = device.app_memory(package)
-    fully_drawn = watcher.wait(package, since, started + seconds)
+    # Past the launch's own time only while the app still isn't drawn.
+    fully_drawn = watcher.wait(package, since, started + max(seconds, drawn_within))
     rest = started + seconds - time.monotonic()
     if rest > 0:
         time.sleep(rest)
@@ -396,6 +397,13 @@ def main():
     parser.add_argument("--runs", type=int, default=20, help="launches per app")
     parser.add_argument("--seconds", type=float, default=10, help="how long each launch runs before it's stopped")
     parser.add_argument("--out", required=True, help="the CSV to append to")
+    parser.add_argument(
+        "--drawn-within",
+        type=float,
+        default=0,
+        help="let a launch that isn't fully drawn after --seconds run on until it is, up to this many seconds, "
+        "for a screen one app takes longer than --seconds to draw",
+    )
     parser.add_argument("--rest", type=float, default=3, help="seconds between launches")
     parser.add_argument(
         "--memory-after",
@@ -464,7 +472,7 @@ def main():
                 try:
                     launch(
                         device, watcher, package, activities[package], args.seconds, args.memory_after,
-                        lambda: started(app), screens.get(app, ""),
+                        lambda: started(app), screens.get(app, ""), args.drawn_within,
                     )
                 except (RuntimeError, subprocess.CalledProcessError) as error:
                     print(f"{app} warm-up: {error}", file=sys.stderr, flush=True)
@@ -490,7 +498,7 @@ def main():
                     try:
                         values = launch(
                             device, watcher, package, activities[package], args.seconds, args.memory_after,
-                            lambda: started(app), screens.get(app, ""),
+                            lambda: started(app), screens.get(app, ""), args.drawn_within,
                         )
                     except (RuntimeError, subprocess.CalledProcessError) as error:
                         print(f"{app} run {run}: {error}", file=sys.stderr, flush=True)

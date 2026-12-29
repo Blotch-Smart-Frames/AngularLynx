@@ -256,11 +256,16 @@ def stalls_in(events, start, end):
 
 
 def measure_taps(trace, points, tapped, busy=False):
+    """A recorded run's rows (tap_rows())."""
+    _start, _fully_drawn, events, thermal = probe_events(trace)
+    return tap_rows(events, thermal, points, tapped, busy)
+
+
+def tap_rows(events, thermal, points, tapped, busy=False):
     """One row per tap: how long the finger was down, how long the touch took
     to reach the app (from the touch screen's timestamp), and from its
     reaching the app to the last commit and the last frame of what it
-    changed."""
-    _start, _fully_drawn, events, thermal = probe_events(trace)
+    changed. android_tap.py measures its events with it too."""
     found = taps_of(events)
     # A tap's button is its place in the run, so a run that lost one can't
     # say which button the rest were.
@@ -294,15 +299,23 @@ def measure_taps(trace, points, tapped, busy=False):
 
 
 def measure_first_tap(trace):
+    """A recorded launch's row (first_tap_row()), its start and fully-drawn
+    times put on the clock its events' times are on."""
+    start, fully_drawn, events, thermal = probe_events(trace)
+    offset = clock_offset(events)
+    on_clock = lambda time: (time - offset) / 1e9
+    return first_tap_row(on_clock(start), on_clock(fully_drawn) if fully_drawn else None, events, thermal)
+
+
+def first_tap_row(start, fully_drawn, events, thermal):
     """From the process starting to the frame of the first change a tap made
     (the heart's label changing), and which tap it was. The probe can't say
     which touch a change answers, so it's the last touch before the change's
     commit: right while the app answers faster than the taps come, and a
     lower bound on tap_to_frame_ms (with taps_before too high) when a late
-    answer to one tap is committed after the next."""
-    start, fully_drawn, events, thermal = probe_events(trace)
-    offset = clock_offset(events)
-    to_ms = lambda seconds: f"{(seconds * 1e9 + offset - start) / 1e6:.1f}"
+    answer to one tap is committed after the next. Every time is in seconds,
+    on the app's clock. android_tap.py measures its events with it too."""
+    to_ms = lambda seconds: f"{(seconds - start) * 1e3:.1f}"
     ups = [e for e in events if e["name"] == "Touch" and e["phase"] == "up"]
     # The app taps itself, so a launch with no touch wasn't measured: an app
     # built before the probe's taps, or a probe that logged why it couldn't
@@ -310,7 +323,7 @@ def measure_first_tap(trace):
     if not ups:
         raise RuntimeError("no touch reached the app: is it built with the probe's taps? (its log says why not)")
     row = {
-        "fully_drawn_ms": f"{(fully_drawn - start) / 1e6:.1f}" if fully_drawn else "",
+        "fully_drawn_ms": to_ms(fully_drawn) if fully_drawn is not None else "",
         "first_touch_ms": to_ms(ups[0]["now"]),
         "thermal_state": thermal,
     }

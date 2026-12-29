@@ -62,7 +62,7 @@ public final class BenchProbe extends ContentProvider implements Application.Act
 
     // android.os.SystemProperties isn't in the SDK, but Android lets apps call
     // it. Without it, the app opens on the screen it was built with.
-    private static String property(String name) {
+    static String property(String name) {
         try {
             Object value = Class.forName("android.os.SystemProperties")
                     .getMethod("get", String.class, String.class)

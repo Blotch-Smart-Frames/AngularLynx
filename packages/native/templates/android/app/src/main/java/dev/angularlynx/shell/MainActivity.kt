@@ -64,6 +64,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // every touch (EngineThreadHint.kt). Android 12 and later.
     private var engineThreadHint: EngineThreadHint? = null
 
+    // Readies the page for TalkBack when it starts with the page open
+    // (ScreenReaderCatchUp.kt).
+    private var screenReaderCatchUp: ScreenReaderCatchUp? = null
+
     // Whether the page draws under the system bars and the cutout:
     // angular.json's edgeToEdge, which app/build.gradle.kts writes as a
     // resource.
@@ -854,7 +858,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             lynxView.defaultFocusHighlightEnabled = false
         }
+        screenReaderCatchUp = ScreenReaderCatchUp.of(this, lynxView)
         lynxView.addLynxViewClient(object : LynxViewClient() {
+            // Every load, the debug build's reloads too.
+            override fun onPageStart(url: String?) = runOnUiThread {
+                screenReaderCatchUp?.pageStarted()
+            }
+
             override fun onReceivedError(error: LynxError?) {
                 Log.e(TAG, "Lynx error: ${error?.msg}")
             }
@@ -1350,6 +1360,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (BackgroundRefresh.page?.lynxView === lynxView) BackgroundRefresh.page = null
         // /angular-lynx:background-refresh
         engineThreadHint?.close()
+        screenReaderCatchUp?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

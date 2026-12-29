@@ -1,5 +1,6 @@
 package dev.angularlynx.shell
 
+import com.lynx.tasm.behavior.ui.LynxBaseUI
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -88,6 +89,31 @@ class ScreenReaderCatchUpTest {
 
         // The first keeps its view, so what's in it doesn't move.
         assertEquals(listOf(2), page.readied)
+    }
+
+    @Test
+    fun leavesANativeElementWithANameAsItIs() {
+        page.root = root(native(2, "pay-button", named = true), view(3, native(4, "map-view", named = true)))
+
+        startTalkBack()
+
+        // Each has put its name on the view inside it, which TalkBack reads.
+        assertEquals(emptyList<Int>(), page.readied)
+    }
+
+    /**
+     * Google's button inside `<pay-button>` or `<add-to-wallet-button>` answers
+     * TalkBack's press, and the element sends the app its tap. With a delegate
+     * the element could be a second button around that one, which sends the tap
+     * too.
+     */
+    @Test
+    fun givesNoDelegateToAnElementThatAnswersAPressItself() {
+        for (type in listOf(PayButtonUI::class.java, AddToWalletButtonUI::class.java, MapUI::class.java)) {
+            assertFalse(type.simpleName, takesDelegate(withoutConstructor(type) as LynxBaseUI))
+        }
+        // A plugin's element is a `<view>` to Lynx, with Lynx's delegate.
+        assertTrue(takesDelegate(withoutConstructor(HostElementUI::class.java) as LynxBaseUI))
     }
 
     @Test
@@ -323,8 +349,8 @@ class ScreenReaderCatchUpTest {
 
     private fun text(sign: Int) = Element(sign, "text", flattened = true)
 
-    private fun native(sign: Int, tag: String, vararg children: Element) =
-        Element(sign, tag, children = children.toList())
+    private fun native(sign: Int, tag: String, vararg children: Element, named: Boolean = false) =
+        Element(sign, tag, named = named, children = children.toList())
 
     private fun overlay(sign: Int, vararg children: Element) = native(sign, "overlay", *children)
 

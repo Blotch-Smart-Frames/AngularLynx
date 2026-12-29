@@ -353,14 +353,19 @@ private class LynxElement(element: LynxBaseUI) : PageElement {
     override val children get() = ui.children.map(::LynxElement)
 }
 
-/**
- * Whether Lynx would have given [ui]'s view a delegate and hasn't: it gives
- * one to `<view>`, `<text>` and what's built on them.
- */
+/** Whether Lynx would have given [ui]'s view a delegate and hasn't. */
 private fun lacksDelegate(ui: LynxBaseUI): Boolean {
-    if (ui !is UIView && ui !is UIText) return false
+    if (!takesDelegate(ui)) return false
     val view = (ui as LynxUI<*>).view ?: return false
     return ViewCompat.getAccessibilityDelegate(view) !is CustomAccessibilityDelegateCompat
 }
+
+/**
+ * Whether Lynx gives the element's view its delegate, which it does for
+ * `<view>`, `<text>` and what's built on them. An element that draws one of
+ * Android's own views, such as a field, `<map-view>` or `<pay-button>`, gets
+ * none: that view says what it is and answers a screen reader's press itself.
+ */
+internal fun takesDelegate(ui: LynxBaseUI): Boolean = ui is UIView || ui is UIText
 
 private const val ATTRIBUTE_PREFIX = "accessibility-"

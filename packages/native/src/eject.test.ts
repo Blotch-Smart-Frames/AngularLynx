@@ -320,15 +320,25 @@ describe('renderEjectedProject', () => {
     ).toBe(true);
   });
 
-  // Only iOS reads the library: the Android shell has no module.
-  it('has the photo albums module only when the app sets permissions.photos', () => {
-    const module = 'App/PhotoAlbumsModule.swift';
-    expect(render('ios').has(module)).toBe(false);
+  // The reason alone turns it on only on iOS: Google Play reviews an app
+  // that asks to read the photos.
+  it('has the photo albums module only when the app sets permissions.photos, and on Android only with its android', () => {
+    const ios = 'App/PhotoAlbumsModule.swift';
+    const android =
+      'app/src/main/java/dev/angularlynx/shell/PhotoAlbumsModule.kt';
+    const photos = 'Shows your album';
+    expect(render('ios').has(ios)).toBe(false);
+    expect(render('ios', undefined, { permissions: { photos } }).has(ios)).toBe(
+      true,
+    );
     expect(
-      render('ios', undefined, {
-        permissions: { photos: 'Shows your album' },
-      }).has(module),
-    ).toBe(true);
+      render('android', undefined, { permissions: { photos } }).has(android),
+    ).toBe(false);
+    const onBoth = {
+      permissions: { photos: { reason: photos, android: true } },
+    };
+    expect(render('ios', undefined, onBoth).has(ios)).toBe(true);
+    expect(render('android', undefined, onBoth).has(android)).toBe(true);
   });
 
   // Android has no reminders of the system's own, so its shell has no module.

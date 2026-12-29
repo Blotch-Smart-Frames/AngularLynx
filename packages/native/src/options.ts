@@ -538,16 +538,29 @@ export type PermissionOption =
   | { readonly reason: string; readonly required?: boolean };
 
 /**
+ * `permissions.photos` with more than its reason. The reason alone gives the
+ * iPhone app `LynxPhotoAlbums`, and `android` gives it to the Android app
+ * too. It's apart from the reason because of what it declares there: Google
+ * Play reviews every app that asks to read the photos, and only takes one
+ * whose main purpose needs them (its Photo and Video Permissions policy).
+ */
+export type PhotosOptions = Exclude<PermissionOption, string> & {
+  readonly android?: boolean;
+};
+
+/**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
- * {@link PermissionOption}), and `preciseLocation`'s reasons for asking iOS
+ * {@link PermissionOption}), `photos` with whether Android reads them too
+ * (see {@link PhotosOptions}), and `preciseLocation`'s reasons for asking iOS
  * for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Permission, PermissionOption>
+  Record<Exclude<Permission, 'photos'>, PermissionOption>
 > & {
+  readonly photos?: string | PhotosOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -874,6 +887,11 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * Whether the Android app reads the phone's photos too
+   * (`permissions.photos.android`).
+   */
+  readonly photosOnAndroid: boolean;
+  /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
    * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
@@ -1139,6 +1157,12 @@ export const resolveAppOptions = (
     permissions[permission] = reason;
     if (required) requiredHardware.push(permission);
   }
+
+  // From the options as given: compact() drops an empty object, so an
+  // `android` of `{}` would read as left out rather than be rejected.
+  const photosOnAndroid = resolvePhotosOnAndroid(
+    rawOptions.permissions?.photos,
+  );
 
   // Checked here because the generators keep the module, or the Info.plist
   // keys, for any truthy value, so a string such as "false" would quietly
@@ -1467,6 +1491,7 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    photosOnAndroid,
     preciseLocation,
     filePicker,
     fileSharing,
@@ -1815,6 +1840,33 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Whether `permissions.photos` asks for the photos on Android too. A key it
+ * doesn't know is an error: one mistyped would leave the photos out of the
+ * Android app without a word. The reason is checked with the others.
+ */
+const resolvePhotosOnAndroid = (
+  photos: PermissionOptions['photos'],
+): boolean => {
+  if (typeof photos !== 'object') return false;
+  for (const [key, option] of Object.entries(photos)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (
+      option !== undefined &&
+      !['reason', 'required', 'android'].includes(key)
+    ) {
+      throw new NativeConfigError(
+        `permissions.photos.${key} isn't an option. Supported: reason, android.`,
+      );
+    }
+  }
+  return resolveSwitch(
+    'permissions.photos.android',
+    photos.android,
+    "to read the phone's photos on Android too, which Google Play reviews",
+  );
 };
 
 /** What a Google OAuth client's ID looks like. */

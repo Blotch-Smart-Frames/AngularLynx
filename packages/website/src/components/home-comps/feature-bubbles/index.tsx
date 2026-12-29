@@ -141,7 +141,7 @@ const features: { label: string; link: string; size: Size }[] = [
   {
     label: 'Apple Health',
     link: '/api/angular-lynx/media/health',
-    size: 'small',
+    size: 'medium',
   },
   { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
 

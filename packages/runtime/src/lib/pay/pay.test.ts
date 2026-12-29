@@ -106,6 +106,26 @@ describe('LynxPay', () => {
       );
     });
 
+    // Apple takes a total of zero, and Google's format has room for one.
+    it('asks for a total of zero, such as one a discount covers', async () => {
+      const module = stubModule({ pay: CLOSED });
+      await createPay().pay(
+        {
+          amount: '0',
+          currency: 'GBP',
+          items: [
+            { label: 'Tea', amount: '5' },
+            { label: 'Gift card', amount: '-5' },
+          ],
+        },
+        never,
+      );
+      expect(module.pay).toHaveBeenCalledWith(
+        expect.objectContaining({ amount: '0.00' }),
+        expect.any(Function),
+      );
+    });
+
     it('asks for the items, and the contact details the app wants', async () => {
       const module = stubModule({ pay: CLOSED });
       await createPay().pay(

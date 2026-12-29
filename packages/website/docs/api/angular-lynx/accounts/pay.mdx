@@ -167,6 +167,7 @@ Amounts are **decimal strings** in the currency, such as `'24.99'`. A `number` t
 
 - **Currencies without decimals** take whole units: `{ amount: '500', currency: 'JPY' }` is 500 yen, and `'500.00'` throws.
 - **Currencies with three decimals,** such as KWD and BHD, take up to three, and the last must be 0: `'1.250'`. Google Pay takes two decimals, and payment providers commonly ask for that 0. Any other digit throws rather than being rounded.
+- **A total can be `'0'`, but not below.** If a discount covers the whole order, there's nothing to charge: take the order without `pay()`. To check a card with a total of zero, ask your provider first whether it takes one.
 - **If your server counts in minor units,** divide on the server, or place the point in the text: 2499 pence is `'24.99'`.
 
 List what the total is made of with `items`, which must add up to `amount`:

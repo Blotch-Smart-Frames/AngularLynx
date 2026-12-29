@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { resolveAppOptions } from '../options.ts';
+import { type PermissionOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,

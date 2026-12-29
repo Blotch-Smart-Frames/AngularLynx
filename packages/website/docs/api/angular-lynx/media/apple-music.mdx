@@ -142,6 +142,8 @@ Reads the song that's playing or paused, as `{ track, playing, position }`, or `
 
 Reads the songs the person played last, the latest first. `limit` is the most to read, 25 by default. Asks for permission first.
 
+Rejects with a `RangeError` when `limit` isn't a whole number of 1 or more.
+
 ### `artwork(id, options)`
 
 Gets a song's artwork as `{ blob, width, height }`, a JPEG, or `null` for a song the phone has none for. The song is the one that's playing, or one in the person's library. Asks for permission first.
@@ -150,6 +152,8 @@ Gets a song's artwork as `{ blob, width, height }`, a JPEG, or `null` for a song
 | -------------- | -------- | ------- | ---------------------------------------- |
 | `maxDimension` | `number` | `600`   | The longest side of the image, in pixels |
 | `quality`      | `number` | `0.85`  | The JPEG's quality, from 0 to 1          |
+
+Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or more, or `quality` isn't from 0 to 1.
 
 ### `MusicTrack`
 
@@ -165,7 +169,7 @@ Gets a song's artwork as `{ blob, width, height }`, a JPEG, or `null` for a song
 
 ### `AppleMusicError`
 
-The reads reject with it. Its `code` is:
+The reads reject with it, except for an option out of range, which is a `RangeError`. Its `code` is:
 
 | Code                | When                                                               |
 | ------------------- | ------------------------------------------------------------------ |

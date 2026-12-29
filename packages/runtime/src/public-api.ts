@@ -452,6 +452,21 @@ export type {
   CalendarSheetResult,
   SavedCalendarEvent,
 } from './lib/calendar';
+export { HealthError, LynxHealth } from './lib/health';
+export type {
+  ActivityRing,
+  ActivityRings,
+  HealthData,
+  HealthErrorCode,
+  HealthMetric,
+  HealthPermission,
+  HealthQuery,
+  HealthRange,
+  HealthReading,
+  SleepStage,
+  SleepStageName,
+  Workout,
+} from './lib/health';
 export { LynxReminders, RemindersError } from './lib/reminders';
 export type {
   GetRemindersOptions,

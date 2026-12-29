@@ -1,0 +1,181 @@
+/**
+ * LynxHealth in rendered specs.
+ *
+ * There's no Health app in a spec, so the setup file gives the environment a
+ * health module that a spec fills with setHealthReadings(), setSleepStages()
+ * and setActivityRings(). The answers go through the background thread, as
+ * the shell's do.
+ */
+
+import { Component, inject, signal } from '@angular/core';
+import {
+  type HealthError,
+  LYNX_ELEMENTS,
+  LynxHealth,
+} from '@blotch/angular-lynx';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  fireEvent,
+  render,
+  screen,
+  setActivityRings,
+  setHealthLocked,
+  setHealthPermission,
+  setHealthReadings,
+  setSleepStages,
+  setWorkouts,
+  waitForUpdate,
+} from './index.js';
+
+/**
+ * Waits until the relay's promises have settled and the view has caught up.
+ */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await waitForUpdate();
+};
+
+const DAY = { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25) };
+
+@Component({
+  selector: 'today-card',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view (bindtap)="ask()"><text>Connect</text></view>
+    <view (bindtap)="load()"><text>Load</text></view>
+    <view (bindtap)="loadEach()"><text>Load each</text></view>
+    <text>{{ status() }}</text>
+  `,
+})
+class Today {
+  readonly #health = inject(LynxHealth);
+  readonly status = signal('Idle');
+
+  async ask(): Promise<void> {
+    const before = await this.#health.permission(['steps']);
+    const after = await this.#health.requestPermission(['steps']);
+    this.status.set(`${before}, then ${after}`);
+  }
+
+  async loadEach(): Promise<void> {
+    const reads = await Promise.allSettled([
+      this.#health.readings({ metric: 'steps', ...DAY }),
+      this.#health.sleep(DAY),
+      this.#health.activityRings(DAY),
+      this.#health.workouts(DAY),
+    ]);
+    this.status.set(
+      `Each: ${reads.map((read) => (read as PromiseRejectedResult).reason.code).join(', ')}`,
+    );
+  }
+
+  async load(): Promise<void> {
+    try {
+      const steps = await this.#health.readings({ metric: 'steps', ...DAY });
+      const sleep = await this.#health.sleep(DAY);
+      const rings = await this.#health.activityRings(DAY);
+      const workouts = await this.#health.workouts(DAY);
+      this.status.set(
+        [
+          `steps ${steps.map(({ value }) => value).join('+')}`,
+          `sleep ${sleep.map(({ stage }) => stage).join('+')}`,
+          `move ${rings.map(({ date, move }) => `${date.getDate()}:${move.value}/${move.goal}`).join('+')}`,
+          `workouts ${workouts.map(({ activity, duration }) => `${activity}:${duration}`).join('+')}`,
+        ].join(', '),
+      );
+    } catch (error) {
+      this.status.set(`Error: ${(error as HealthError).code}`);
+    }
+  }
+}
+
+const load = async () => {
+  await render(Today);
+  fireEvent.tap(screen.getByText('Load'));
+  await settle();
+};
+
+describe('LynxHealth under the testing library', () => {
+  it('starts undetermined and without data, and the person answers an app that asks', async () => {
+    await render(Today);
+    fireEvent.tap(screen.getByText('Connect'));
+    await settle();
+    expect(screen.getByText('undetermined, then asked')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Load'));
+    await settle();
+    expect(
+      screen.getByText('steps , sleep , move , workouts'),
+    ).toBeInTheDocument();
+  });
+
+  it('reads what overlaps the range, in order', async () => {
+    const hour = (from: number, day = 24) => ({
+      start: new Date(2026, 11, day, from),
+      end: new Date(2026, 11, day, from + 1),
+    });
+    setHealthReadings('steps', [
+      { ...hour(9), value: 900 },
+      { ...hour(8), value: 800 },
+      { ...hour(8, 25), value: 1 },
+    ]);
+    setHealthReadings('heartRate', [{ ...hour(9), value: 61 }]);
+    setSleepStages([
+      { ...hour(0), stage: 'rem' },
+      { ...hour(-2), stage: 'deep' },
+      // Across the start of the range.
+      { ...hour(-1), end: new Date(2026, 11, 24, 0, 30), stage: 'core' },
+    ]);
+    setActivityRings([
+      { date: new Date(2026, 11, 25), move: { value: 9, goal: 500 } },
+      { date: new Date(2026, 11, 24, 12), move: { value: 412, goal: 500 } },
+    ]);
+    setWorkouts([
+      { ...hour(18), activity: 'yoga', duration: 1200 },
+      { ...hour(8), activity: 'running' },
+      { ...hour(8, 25), activity: 'rowing' },
+    ]);
+    await load();
+    expect(
+      screen.getByText(
+        'steps 800+900, sleep core+rem, move 24:412/500, workouts running:3600+yoga:1200',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('refuses every read while the phone is locked, and without Health data', async () => {
+    setHealthLocked(true);
+    await load();
+    expect(screen.getByText('Error: locked')).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Load each'));
+    await settle();
+    expect(
+      screen.getByText('Each: locked, locked, locked, locked'),
+    ).toBeInTheDocument();
+    setHealthPermission('unsupported');
+    fireEvent.tap(screen.getByText('Load each'));
+    await settle();
+    expect(
+      screen.getByText(
+        'Each: unavailable, unavailable, unavailable, unavailable',
+      ),
+    ).toBeInTheDocument();
+    fireEvent.tap(screen.getByText('Connect'));
+    await settle();
+    expect(
+      screen.getByText('unsupported, then unsupported'),
+    ).toBeInTheDocument();
+  });
+
+  describe('without the environment', () => {
+    const environment = (globalThis as any).lynxTestingEnv;
+    afterEach(() => {
+      (globalThis as any).lynxTestingEnv = environment;
+    });
+
+    it('says that the setup file is missing', () => {
+      (globalThis as any).lynxTestingEnv = undefined;
+      expect(() => setHealthLocked(true)).toThrow(
+        "setHealthLocked() needs the testing library's environment",
+      );
+    });
+  });
+});

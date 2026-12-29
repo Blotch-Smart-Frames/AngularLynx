@@ -1233,6 +1233,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'health.yaml',
+    seconds: 16,
+    description:
+      "asks HealthKit with LynxHealth whether it would still ask about the person's data",
+    // Android's shell has no module, and neither has Lynx Explorer.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'record-audio.yaml',
     seconds: 24,
     description:

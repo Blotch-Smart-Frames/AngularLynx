@@ -1,0 +1,24 @@
+# Layer 6, iOS's own build only: LynxHealth. The harness asks for
+# angular.json's `permissions.health` (addHealth in src/scaffold.ts), which
+# keeps the module that reads Health data in the shell and signs the app with
+# the HealthKit entitlement. The contacts page's "Health" line
+# (fixtures/contacts.ts) asks whether iOS would still ask the person about
+# their steps, sleep and rings. "undetermined" proves that the shell registered
+# the module by name (LynxViewController.swift), since without it the line
+# shows "unsupported", and that the entitlement is there, since HealthKit
+# answers with an error without it. It doesn't ask: simctl can't grant Health
+# data, and iOS draws the sheet in a process of its own, which can stay over
+# the app for the flows after this one (see calendar-events.yaml).
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: 'Health: tap'
+- extendedWaitUntil:
+    visible: 'Health: (undetermined|asked|unsupported|unavailable|locked|permission-denied|failed).*'
+    timeout: 20000
+    label: Wait for HealthKit to answer
+- assertVisible:
+    text: 'Health: undetermined'
+    label: 'permission() asked HealthKit (on failure the "Health:" line in the screenshot says why it could not)'
+- takeScreenshot: health

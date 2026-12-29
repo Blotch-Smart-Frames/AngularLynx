@@ -324,6 +324,13 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 const REMINDERS_PROBE = 'App/RemindersModule.swift';
 
 /**
+ * The module that reads the Health data, which the variants build without, as
+ * most apps are: the E2E app sets angular.json's `permissions.health`. iOS's
+ * alone.
+ */
+const HEALTH_PROBE = 'App/HealthModule.swift';
+
+/**
  * The notifications module, which the variants build without, as most apps
  * are: the E2E app sets angular.json's `permissions.notifications` (issue
  * #929). On Android its receivers and MainActivity's lines for it go too, and
@@ -540,7 +547,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, notifications, stepHistory, motion
+          // microphone, contacts, reminders, health, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -573,6 +580,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'microphone' &&
                   permission !== 'contacts' &&
                   permission !== 'reminders' &&
+                  permission !== 'health' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
                   (stepCounter || permission !== 'motion') &&
@@ -768,6 +776,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, HEALTH_PROBE))) {
+          failures.push(
+            `${name}: the generated project still has ${HEALTH_PROBE}, though the variant builds without permissions.health.`,
           );
         }
         if (existsSync(path.join(projectDir, NOTIFICATIONS_PROBES[platform]))) {

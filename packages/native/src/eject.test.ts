@@ -320,6 +320,19 @@ describe('renderEjectedProject', () => {
     ).toBe(true);
   });
 
+  // HealthKit is iOS's alone, so Android's shell has no module.
+  it('has the health module and its entitlement only when the app sets permissions.health', () => {
+    const module = 'App/HealthModule.swift';
+    const ejected = render('ios');
+    expect(ejected.has(module)).toBe(false);
+    expect(ejected.has('Config/App.entitlements')).toBe(false);
+    const withHealth = render('ios', undefined, {
+      permissions: { health: 'Shows your steps' },
+    });
+    expect(withHealth.has(module)).toBe(true);
+    expect(withHealth.has('Config/App.entitlements')).toBe(true);
+  });
+
   // Sign in with Apple is iOS's alone: the Android shell has no module.
   it('has the Sign in with Apple module and its entitlement only when the app sets signInWithApple', () => {
     const ejected = render('ios');

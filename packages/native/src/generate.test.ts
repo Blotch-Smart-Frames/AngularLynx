@@ -346,6 +346,21 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the health module and its entitlement back once the app sets permissions.health, and drops them once it stops', () => {
+    const files = ['App/HealthModule.swift', 'Config/App.entitlements'].map(
+      (file) => path.join(workDir, 'ios', file),
+    );
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+    expect(
+      prepare('ios', { permissions: { health: 'Shows your steps' } })
+        .regenerated,
+    ).toBe(true);
+    expect(files.every((file) => existsSync(file))).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+  });
+
   it('brings the Sign in with Apple module and its entitlement back once the app sets signInWithApple, and drops them once it stops', () => {
     const module = path.join(workDir, 'ios', 'App/AppleSignInModule.swift');
     const entitlements = path.join(workDir, 'ios', 'Config/App.entitlements');

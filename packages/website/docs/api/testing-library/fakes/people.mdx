@@ -1,6 +1,6 @@
-# Contact, calendar and reminder fakes
+# Contact, calendar, reminder and Health fakes
 
-Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar and the reminders in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders and the Health app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
 ## Contacts
 
@@ -256,6 +256,67 @@ expect(screen.getByText('Buy milk')).toBeInTheDocument();
 expect(screen.queryByText('Call the bank')).toBeNull();
 ```
 
+## Health
+
+Fakes the Health data [`LynxHealth`](/api/angular-lynx/media/health) reads. Each test starts with none.
+
+### `setHealthReadings()`
+
+```typescript
+function setHealthReadings(
+  metric: FakeHealthMetric,
+  readings: readonly FakeHealthReading[],
+): void;
+```
+
+Gives the Health app `readings` of `metric`, in place of the ones it had. Each has a `start`, an `end` and a `value`, and may have `min` and `max`. Give one for each hour or day the app reads: they're read as they are, whatever its `every` asks for.
+
+```typescript
+setHealthReadings('steps', [
+  { start: new Date(2026, 11, 24), end: new Date(2026, 11, 25), value: 8214 },
+]);
+```
+
+### `setSleepStages()`
+
+```typescript
+function setSleepStages(stages: readonly FakeSleepStage[]): void;
+```
+
+Gives the Health app the parts of the person's nights, in place of the ones it had. Each has a `start`, an `end` and a `stage`, and may have a `source`.
+
+### `setActivityRings()`
+
+```typescript
+function setActivityRings(rings: readonly FakeActivityRings[]): void;
+```
+
+Gives the Health app a day of Activity rings for each of `rings`, in place of the ones it had. Each has a `date` and a `move` ring, and may have `exercise` and `stand`. A ring left out is empty, as it is for someone without an Apple Watch.
+
+### `setWorkouts()`
+
+```typescript
+function setWorkouts(workouts: readonly FakeWorkout[]): void;
+```
+
+Gives the Health app these workouts, in place of the ones it had. Each has a `start`, an `end` and an `activity`, such as `running`, and may have a `duration` in seconds, `energy`, `distance` and `source`.
+
+### `setHealthPermission()`
+
+```typescript
+function setHealthPermission(permission: FakeHealthPermission): void;
+```
+
+Sets whether the person has been asked: `undetermined`, which each test starts with, `asked`, or `unsupported` for a host without Health data. There's no `denied`, as iOS never says so: someone who refused looks like someone without the data.
+
+### `setHealthLocked()`
+
+```typescript
+function setHealthLocked(locked: boolean): void;
+```
+
+Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each test starts unlocked.
+
 ## Types
 
 | Type                         | Description                                                 |
@@ -275,6 +336,12 @@ expect(screen.queryByText('Call the bank')).toBeNull();
 | `FakeRemindersPermission`    | What `setRemindersPermission()` takes                       |
 | `FakeReminderList`           | One of the lists `setReminderLists()` takes                 |
 | `FakeReminder`               | One of the reminders `setReminders()` takes                 |
+| `FakeHealthMetric`           | What `setHealthReadings()` takes readings of                |
+| `FakeHealthReading`          | One of the readings `setHealthReadings()` takes             |
+| `FakeSleepStage`             | One of the stages `setSleepStages()` takes                  |
+| `FakeActivityRings`          | One of the days `setActivityRings()` takes                  |
+| `FakeWorkout`                | One of the workouts `setWorkouts()` takes                   |
+| `FakeHealthPermission`       | What `setHealthPermission()` takes                          |
 
 ## Related
 
@@ -282,3 +349,4 @@ expect(screen.queryByText('Call the bank')).toBeNull();
 - [`LynxContacts`](/api/angular-lynx/media/contacts)
 - [`LynxCalendar`](/api/angular-lynx/media/calendar)
 - [`LynxReminders`](/api/angular-lynx/media/reminders)
+- [`LynxHealth`](/api/angular-lynx/media/health)

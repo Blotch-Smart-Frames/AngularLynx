@@ -2,7 +2,8 @@
 
 All eight benchmark apps on a physical Android phone, from
 `harness/android_launch.py`, `harness/android_mount.py` and
-`harness/android_scroll.py` (issue #842). A Pixel 9 is a high-end phone
+`harness/android_scroll.py` (issue #842), and the taps of three of them, from
+`harness/android_tap.py` (issue #1438). A Pixel 9 is a high-end phone
 (Google Tensor G4): these numbers say nothing about a budget phone.
 
 An earlier session on a Pixel 9 Pro Fold, with the two Lynx apps alone, is in
@@ -196,3 +197,77 @@ over 10 bad.
 
 The session was stopped in its tenth round, when the Mac ran short of memory,
 with Angular Native and NativeScript still to go: those two have nine runs.
+
+### Tapping
+
+The tap benchmarks (`harness/android_tap.py`, issue #1438) on AngularLynx,
+ReactLynx and React Native 0.81, from builds of the same day with the tap
+probe in (`harness/probe/TapProbe.java`), which the other sessions' builds
+don't have. ReactLynx ran twice: with its default handlers, which run on the
+background thread, and with main-thread handlers. Ten launches per app and
+screen, 12 taps a launch, the apps in turn; every one of the taps was
+answered. `SPEC.md` ("Benchmark screens") says what each screen does.
+
+Median / p90, in milliseconds, from the finger lifting to the frame that
+shows the change:
+
+| App                              | Tap         | 1 row         | Every 10th row | Every row     |
+| -------------------------------- | ----------- | ------------- | -------------- | ------------- |
+| AngularLynx                      | 41.7 / 42.2 | 74.2 / 75.2   | 75.0 / 90.7    | 158.2 / 175.0 |
+| ReactLynx                        | 41.7 / 42.4 | 66.4 / 75.4   | 107.9 / 125.2  | 241.8 / 274.1 |
+| ReactLynx (main-thread handlers) | 41.7 / 41.9 | 74.5 / 75.2   | 75.3 / 91.9    | 141.4 / 142.0 |
+| React Native 0.81                | 57.9 / 58.3 | 140.9 / 257.5 | 174.8 / 191.7  | 341.5 / 376.3 |
+
+- **The screen draws every 16.7 ms, so the times come in steps of that.** Two
+  apps a few milliseconds apart may be the same step.
+- **A tap's change shows in the same frame in both Lynx apps,** and one frame
+  later in React Native.
+- **Updating rows, AngularLynx is level with ReactLynx's main-thread handlers**
+  on one row and every 10th, and a frame behind on every row (158 ms against
+  141). Against ReactLynx's default handlers it's about two frames ahead on
+  every 10th row and five on every row, and half a frame behind on one row.
+- **React Native takes about twice as long as AngularLynx** on each button.
+- **They don't compare with the iPhone's times** (`../ios`): a `frame_ms` here
+  is when the change is on the glass, and there it's one frame before.
+
+The busy screen, whose tap spends 50 ms busy on its handler's thread, beside
+a box that slides back and forth. Median / p90:
+
+| App                              | Tap to change (ms) | Frames held up after the tap | Before it |
+| -------------------------------- | ------------------ | ---------------------------- | --------- |
+| AngularLynx                      | 90.1 / 91.0        | 2 / 2.1                      | 0 / 0     |
+| ReactLynx                        | 90.1 / 91.0        | 0 / 0                        | 0 / 0     |
+| ReactLynx (main-thread handlers) | 90.0 / 90.9        | 2 / 3                        | 0 / 0     |
+| React Native 0.81                | 105.7 / 106.8      | 0 / 1                        | 0 / 1     |
+
+- **A busy handler holds up AngularLynx's animations,** by 2 frames (50 ms
+  from one to the next) after nearly every tap: it runs on the thread Lynx
+  animates on. ReactLynx's main-thread handlers do the same.
+- **ReactLynx's default handlers and React Native's don't:** they run on
+  another thread, so the box keeps moving. The tap itself takes no less time.
+
+The first tap: the Pokédex's first heart, tapped every 50 ms from the app's
+first window. Medians of ten launches, in milliseconds from the process
+starting:
+
+| App                              | First change a tap made | Fully drawn | Taps before it |
+| -------------------------------- | ----------------------- | ----------- | -------------- |
+| AngularLynx                      | 322                     | 142         | 3              |
+| ReactLynx                        | 321                     | 162         | 2              |
+| ReactLynx (main-thread handlers) | 316                     | 170         | 2              |
+| React Native 0.81                | 673                     | 440         | 7              |
+
+- **The Lynx apps answer their first tap at about the same time,** 320 ms in,
+  and React Native after about twice as long. The taps come 50 ms apart, so
+  gaps shorter than that aren't a difference.
+- **The Mac was quiet for these launches,** at a load of 4 to 16 on 18 cores:
+  the list waits for data from it.
+
+Two sets of runs were dropped whole and taken again:
+
+- the first launches of the first tap: the Mac's load ran from 16 to 82;
+- the first busy screens: the probe drew the window again after every frame to
+  find the sliding box, which lost the Lynx apps about 6 frames in 60 with
+  nothing tapped, and React Native none. It now has Android report the frames
+  each app drew (`SPEC.md`, "On Android"). The tap and update screens were
+  measured before that change, which doesn't touch what the probe does on them.

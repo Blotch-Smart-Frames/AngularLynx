@@ -10,8 +10,8 @@ export type NativeModule = typeof Native;
 /**
  * Like the rsbuild plugin, the native builder is this package's own
  * dependency, resolved from here. Imported only for `--platform`, and by a
- * build without it to check `nativePlugins` entries, so a plain bundle build
- * without plugins, or `ng serve`, never loads it.
+ * build without it to check `nativePlugins` entries and `watchApp`'s folder, so a
+ * plain bundle build without them, or `ng serve`, never loads it.
  */
 export const importNative = (): Promise<NativeModule> =>
   import('@blotch/angular-lynx-native');

@@ -521,6 +521,36 @@ describe('application builder', () => {
     }
   });
 
+  it("fails before bundling for a watchApp whose folder can't be built, without --platform", async () => {
+    const watchApp = { path: 'native/watch' };
+    const run = async () => {
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { watchApp },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      return { result, bundled: vi.mocked(rspeedy.loadConfig).mock.calls };
+    };
+    expect(await run()).toEqual({
+      result: {
+        success: false,
+        error:
+          "watchApp has the path native/watch, which is not a folder. Give the watch app's, relative to the project root.",
+      },
+      bundled: [],
+    });
+    mkdirSync(path.join(root, 'native/watch/ios'), { recursive: true });
+    writeFileSync(
+      path.join(root, 'native/watch/ios/CookApp.swift'),
+      '@main struct CookApp {}',
+    );
+    expect((await run()).result.success).toBe(true);
+  });
+
   describe('nativePlugins without --platform', () => {
     // The native builder's own check, which a device build runs: a web-only
     // build (a repo's verify step) catches a broken entry too.

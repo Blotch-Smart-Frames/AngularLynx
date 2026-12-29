@@ -945,9 +945,22 @@
       "description": "Whether the app keeps values that follow the person to their other phones of the same platform, with LynxSyncedStorage: iCloud's key-value store on iOS, and on Android the app's own folder in the person's Google Drive, which they allow on Google's screen once the app calls requestPermission(). iOS needs ios.teamId, a team in the paid Apple Developer Program. Android needs a Google Cloud project with the Google Drive API and an Android OAuth client for the app. false leaves the native code, the entitlement and Google's library out of both apps."
     },
     "watchApp": {
-      "type": "boolean",
-      "default": false,
-      "description": "Whether the app talks to its own watch app with LynxWatchApp: WatchConnectivity on iOS, and on Android the Wear OS Data Layer, with Google's play-services-wearable library. You write the watch app in Swift or Kotlin. The person sees no prompt. false leaves the native code out of both apps."
+      "description": "Turns on LynxWatchApp, which talks to the app's own watch app: WatchConnectivity on iOS, and on Android the Wear OS Data Layer, with Google's play-services-wearable library. You write the watch app in Swift or Kotlin. An object with its folder builds it with the phone app; true leaves building it to you. The person sees no prompt. Leave it out, or set false, to leave the native code out of both apps.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The watch app's folder, relative to the project root, e.g. native/watch. Its ios folder has the Apple Watch app: Swift files, and if it needs them an Info.plist, a WatchApp.entitlements and an asset catalog. The build puts it in the iPhone app, with the same version, build number and name, and the same icon unless its catalog has an AppIcon. Required."
+            }
+          }
+        }
+      ]
     },
     "weather": {
       "type": "boolean",

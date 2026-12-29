@@ -46,8 +46,13 @@ import {
   selector: 'app-reminders',
   imports: [LYNX_ELEMENTS],
   template: `
-    @if (reminders.permission() === 'denied') {
-      <text>Allow Reminders in Settings to see them here.</text>
+    @switch (reminders.permission()) {
+      @case ('denied') {
+        <text>Allow Reminders in Settings to see them here.</text>
+      }
+      @case ('unsupported') {
+        <text>Your reminders show here in the iPhone app.</text>
+      }
     }
     <view (click)="loadLists()"><text>Choose a list</text></view>
     @for (list of lists(); track list.id) {
@@ -70,8 +75,10 @@ export class Reminders {
       // Asks the person the first time.
       this.lists.set(await this.reminders.lists());
     } catch (error) {
-      // permission() says why, and the template shows it.
-      if (!(error instanceof RemindersError)) throw error;
+      // The template shows a refusal, and a host without reminders.
+      if (!(error instanceof RemindersError) || error.code === 'failed') {
+        throw error;
+      }
     }
   }
 

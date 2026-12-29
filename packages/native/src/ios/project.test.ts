@@ -1587,6 +1587,8 @@ describe('iosGenerator', () => {
             `<key>${key}</key>\\s*<string>Shows your reminders</string>`,
           ).test(plist),
         ),
+        // Either key, whatever its reason.
+        asks: /NSReminders\w*UsageDescription/.test(plist),
       };
     };
     expect(
@@ -1597,8 +1599,9 @@ describe('iosGenerator', () => {
         'NSRemindersFullAccessUsageDescription',
         'NSRemindersUsageDescription',
       ],
+      asks: true,
     });
-    expect(generate({})).toEqual({ module: false, reasons: [] });
+    expect(generate({})).toEqual({ module: false, reasons: [], asks: false });
     // LynxViewController finds the module by this name when it's there.
     const name = 'AngularLynxRemindersModule';
     expect(

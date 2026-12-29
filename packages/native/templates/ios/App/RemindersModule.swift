@@ -72,7 +72,7 @@ final class RemindersModule: NSObject, LynxModule {
 
   @objc func requestPermission(_ callback: @escaping LynxCallbackBlock) {
     queue.async {
-      self.ask { callback(["permission": Self.status()]) }
+      self.ask { _ in callback(["permission": Self.status()]) }
     }
   }
 
@@ -112,13 +112,20 @@ final class RemindersModule: NSObject, LynxModule {
   }
 
   /// Runs `read` on the queue once the person has allowed access, asking
-  /// first if they haven't answered, or calls back with their refusal.
+  /// first if they haven't answered, or calls back with their refusal, or
+  /// with what stopped iOS from asking.
   private func withAccess(
     _ callback: @escaping LynxCallbackBlock, _ read: @escaping () -> Void
   ) {
     queue.async {
-      self.ask {
-        guard Self.status() == "granted" else {
+      self.ask { failure in
+        let status = Self.status()
+        // Still not answered: iOS couldn't ask, which isn't a refusal.
+        guard status != "undetermined" else {
+          callback(["error": "failed", "message": failure ?? "iOS didn't ask the person."])
+          return
+        }
+        guard status == "granted" else {
           callback([
             "error": "permission-denied",
             "message": "The person didn't allow the app to read their reminders.",
@@ -131,14 +138,17 @@ final class RemindersModule: NSObject, LynxModule {
   }
 
   /// Asks if the person hasn't answered, since iOS shows its prompt only
-  /// once, then calls `done` on the queue.
-  private func ask(_ done: @escaping () -> Void) {
+  /// once, then calls `done` on the queue, with iOS's message if asking
+  /// failed.
+  private func ask(_ done: @escaping (String?) -> Void) {
     guard Self.status() == "undetermined" else {
-      done()
+      done(nil)
       return
     }
-    let answered: (Bool, Error?) -> Void = { granted, _ in
-      self.queue.async { self.settle(granted, done) }
+    let answered: (Bool, Error?) -> Void = { granted, error in
+      self.queue.async {
+        self.settle(granted) { done(error?.localizedDescription) }
+      }
     }
     if #available(iOS 17.0, *) {
       store.requestFullAccessToReminders(completion: answered)

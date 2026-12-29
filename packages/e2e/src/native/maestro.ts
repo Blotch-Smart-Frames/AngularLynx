@@ -1257,6 +1257,14 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'first-page.yaml',
+    // A guess, until it has run in CI: a start of the app and two steps.
+    seconds: 12,
+    description: 'starts the app at its first page, as nobody tapped anything',
+    // Explorer opens a page of its own first.
+    only: { host: 'shell' },
+  },
+  {
     file: 'background-refresh.yaml',
     seconds: 16,
     description:

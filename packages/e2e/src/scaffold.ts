@@ -1150,6 +1150,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'fonts.ts',
     'refresh.ts',
     'watch.ts',
+    'opened.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1264,6 +1265,10 @@ export const routes: Routes = [
   {
     path: 'watch',
     loadComponent: () => import('./watch').then((m) => m.WatchRoute),
+  },
+  {
+    path: 'opened',
+    loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
   },
 ];
 `,

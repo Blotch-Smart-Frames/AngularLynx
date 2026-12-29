@@ -105,7 +105,7 @@ const toNative = ({
   id: idOf(track),
 });
 
-const toBase64 = (content: string | Uint8Array): string => {
+export const toBase64 = (content: string | Uint8Array): string => {
   const bytes =
     typeof content === 'string' ? new TextEncoder().encode(content) : content;
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''));

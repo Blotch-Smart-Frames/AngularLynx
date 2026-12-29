@@ -141,6 +141,16 @@ const cases: readonly Case[] = [
     '<webview (bindlocationchange)="$p($event)" />',
     'LynxEvent<WebViewUrlDetail>',
   ),
+  probe(
+    '<map-view (bindmarkertap)="$p($event)" />',
+    'LynxEvent<MapMarkerTapDetail>',
+  ),
+  probe('<map-view (bindmaptap)="$p($event)" />', 'LynxEvent<MapTapDetail>'),
+  probe(
+    '<map-view (bindcameraidle)="$p($event)" />',
+    'LynxEvent<MapCameraIdleDetail>',
+  ),
+  probe('<map-view (binderror)="$p($event)" />', 'LynxEvent<MapErrorDetail>'),
   // …and on a tag HTML also has.
   probe('<input (bindinput)="$p($event)" />', 'LynxEvent<InputDetail>'),
   probe('<input (bindconfirm)="$p($event)" />', 'LynxEvent<InputValueDetail>'),
@@ -341,6 +351,7 @@ const cases: readonly Case[] = [
       ],
       ['refresh', ['enable-refresh']],
       ['title-bar-view', ['moveable']],
+      ['map-view', ['show-location', 'enable-gestures']],
     ] as const
   ).flatMap(([tag, names]) =>
     names.flatMap((name): Case[] => [
@@ -372,6 +383,22 @@ const cases: readonly Case[] = [
       },
     ]),
   ),
+  {
+    name: "a map's places, from an app's own objects",
+    template:
+      '<map-view [camera]="home" [markers]="shops" [lines]="[{ coordinates: shops }]" color-scheme="dark" />',
+    members:
+      "protected home = { latitude: 1, longitude: 2, zoom: 3 }; protected shops = [{ id: 'a', latitude: 1, longitude: 2, name: 'A' }];",
+    errors: [],
+  },
+  {
+    name: 'a map marker without an id',
+    template: '<map-view [markers]="[{ latitude: 1, longitude: 2 }]" />',
+    members: '',
+    errors: [
+      `Type '{ latitude: number; longitude: number; }' is not assignable to type 'LynxMapMarker'.`,
+    ],
+  },
   // The autocomplete tokens the app builds read, as on the web, and any other
   // string, which compiles as Angular's DOM schema lets it (the field gets no
   // hint on iOS and Android, and a warning in development).

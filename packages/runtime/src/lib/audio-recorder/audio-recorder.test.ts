@@ -233,6 +233,26 @@ describe('LynxAudioRecorder', () => {
     expect(module.requestPermission).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ['failed', 'The permission prompt closed.'],
+    ['busy', 'Another permission prompt is open.'],
+  ])(
+    'rejects with %s when nobody answered the prompt, and stays undetermined',
+    async (code, message) => {
+      stubModule({
+        permission: { permission: 'undetermined' },
+        requestPermission: { error: code, message },
+      });
+      const recorder = await createRecorder();
+      await expect(recorder.requestPermission()).rejects.toMatchObject({
+        name: 'AudioRecorderError',
+        code,
+        message,
+      });
+      expect(recorder.permission()).toBe('undetermined');
+    },
+  );
+
   it('starts a recording, with its maxDuration rounded up, and stops it into a clip', async () => {
     const module = stubModule();
     const recorder = await createRecorder();

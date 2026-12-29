@@ -1,6 +1,6 @@
 # Contact, calendar, reminder, music, Health and home fakes
 
-Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music, the Health app and the Home app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music, the health data and the Home app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
 Give the person other data after rendering, and the service's `changes` emits, as it does when they edit it on a phone. As there, it emits only while something is subscribed and the app has permission or, for `LynxHealth`, once the person has been asked about all the data it watches. `setPlayedTracks()` doesn't make it emit: `LynxAppleMusic`'s `changes` follows the song that's playing, which `setNowPlaying()` sets.
 
@@ -323,9 +323,53 @@ Fills the library with songs the person played, in place of the ones they had. E
 
 Each is a track, as `setNowPlaying()` takes, with `lastPlayed`, a `Date`, and may have `playCount`, 1 without it.
 
+## Now playing
+
+Fakes the apps that play on the phone, for [`LynxNowPlaying`](/api/angular-lynx/media/now-playing). `LynxAppleMusic` has its own, [above](#music).
+
+### `setNowPlayingItem()`
+
+```typescript
+function setNowPlayingItem(item: FakeNowPlayingItem | null): void;
+```
+
+Has an app play `item`, or nothing with `null`. Each test starts with nothing playing.
+
+An item has a `title`, and may have `artist`, `album`, and `artwork`, what `artwork()`'s `Blob` holds. The rest has defaults:
+
+| Field      | Default                                              |
+| ---------- | ---------------------------------------------------- |
+| `id`       | The `title`                                          |
+| `playing`  | `true`                                               |
+| `position` | `0`                                                  |
+| `duration` | `180`                                                |
+| `app`      | `{ id: 'com.example.music', name: 'Example Music' }` |
+
+Set `duration` or `position` to `undefined` for an app that doesn't say, as for live radio:
+
+```typescript
+setNowPlayingItem({
+  title: 'News at Ten',
+  duration: undefined,
+  app: { id: 'com.example.radio' },
+});
+```
+
+### `setNowPlayingPermission()`
+
+```typescript
+function setNowPlayingPermission(permission: FakeNowPlayingPermission): void;
+```
+
+Sets whether the app may read what's playing, as if the person had answered iOS's prompt or changed Android's switch in Settings.
+
+- **Each test starts `undetermined`.** The reads reject with `permission-denied` until the app calls `requestPermission()`, which the person allows. To have them refuse, set `denied`.
+- **`unsupported`** is a host that can't read it: the reads reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
 ## Health
 
-Fakes the Health data [`LynxHealth`](/api/angular-lynx/media/health) reads. Each test starts with none.
+Fakes the health data [`LynxHealth`](/api/angular-lynx/media/health) reads. Each test starts with none.
 
 ### `setHealthReadings()`
 
@@ -336,7 +380,7 @@ function setHealthReadings(
 ): void;
 ```
 
-Gives the Health app `readings` of `metric`, in place of the ones it had. Each has a `start`, an `end` and a `value`, and may have `min` and `max`. Give one for each hour or day the app reads: they're read as they are, whatever its `every` asks for.
+Gives the person `readings` of `metric`, in place of the ones they had. Each has a `start`, an `end` and a `value`, and may have `min` and `max`. `heartRateVariability`'s are iOS's measure, or Android's with `measure: 'rmssd'`. Give one for each hour or day the app reads: they're read as they are, whatever its `every` asks for.
 
 ```typescript
 setHealthReadings('steps', [
@@ -350,7 +394,7 @@ setHealthReadings('steps', [
 function setSleepStages(stages: readonly FakeSleepStage[]): void;
 ```
 
-Gives the Health app the parts of the person's nights, in place of the ones it had. Each has a `start`, an `end` and a `stage`, and may have a `source`.
+Gives the person the parts of their nights, in place of the ones they had. Each has a `start`, an `end` and a `stage`, and may have a `source`.
 
 ### `setActivityRings()`
 
@@ -358,7 +402,7 @@ Gives the Health app the parts of the person's nights, in place of the ones it h
 function setActivityRings(rings: readonly FakeActivityRings[]): void;
 ```
 
-Gives the Health app a day of Activity rings for each of `rings`, in place of the ones it had. Each has a `date` and a `move` ring, and may have `exercise` and `stand`. A ring left out is empty, as it is for someone without an Apple Watch.
+Gives the person a day of Activity rings for each of `rings`, in place of the ones they had. Each has a `date` and a `move` ring, and may have `exercise` and `stand`. A ring left out is empty, as it is for someone without an Apple Watch.
 
 ### `setWorkouts()`
 
@@ -366,7 +410,7 @@ Gives the Health app a day of Activity rings for each of `rings`, in place of th
 function setWorkouts(workouts: readonly FakeWorkout[]): void;
 ```
 
-Gives the Health app these workouts, in place of the ones it had. Each has a `start`, an `end` and an `activity`, such as `running`, and may have a `duration` in seconds, `energy`, `distance` and `source`.
+Gives the person these workouts, in place of the ones they had. Each has a `start`, an `end` and an `activity`, such as `running`, and may have a `duration` in seconds, `energy`, `distance` and `source`.
 
 ### `setHealthPermission()`
 
@@ -374,7 +418,35 @@ Gives the Health app these workouts, in place of the ones it had. Each has a `st
 function setHealthPermission(permission: FakeHealthPermission): void;
 ```
 
-Sets whether the person has been asked about all their Health data: `undetermined`, which each test starts with, `asked`, or `unsupported` for a host without Health data. From `undetermined`, each kind of data becomes `asked` once the app asks about it or reads it. There's no `denied`, as iOS never says so: someone who refused looks like someone without the data.
+Sets whether the person has been asked about all their health data: `undetermined`, which each test starts with, `asked`, or `unsupported` for a host without health data. From `undetermined`, each kind of data becomes `asked` once the app asks about it or reads it. There's no `denied`: someone who refused looks like someone without the data.
+
+### `setHealthRefused()`
+
+```typescript
+function setHealthRefused(data: readonly FakeHealthData[] | undefined): void;
+```
+
+Has the person refuse `data`, on a phone that says so, as Android does. `refused()` names it, and it reads as data they don't have. A workout goes without its `energy` when they refuse `activeEnergy`, and without its `distance` when they refuse that. Each test starts as on iOS, where `refused()` resolves with `undefined`. Call it again for someone who changes their mind, and `changes()` emits.
+
+```typescript
+setHealthRefused(['sleep']);
+```
+
+### `setHealthReadableFrom()`
+
+```typescript
+function setHealthReadableFrom(from: Date | undefined): void;
+```
+
+Has the phone let the app read only what's from `from` on, [as Android does](/api/angular-lynx/media/health#data-from-before-the-app). A read that starts earlier rejects with `unavailable`, and the error's `readableFrom` is `from`. Each test starts without a limit, as on iOS.
+
+```typescript
+setHealthReadableFrom(new Date(2026, 10, 24));
+await render(LastYear);
+await waitForUpdate();
+
+expect(screen.getByText('Since November 24')).toBeInTheDocument();
+```
 
 ### `setHealthLocked()`
 
@@ -382,7 +454,7 @@ Sets whether the person has been asked about all their Health data: `undetermine
 function setHealthLocked(locked: boolean): void;
 ```
 
-Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each test starts unlocked.
+Locks the phone, or unlocks it. The reads reject with `locked` meanwhile, as on iOS. Each test starts unlocked.
 
 ## Home
 
@@ -455,6 +527,9 @@ setHomeAccessories([
 | `FakeMusicTrack`             | What `setNowPlaying()` plays                                |
 | `NowPlayingOptions`          | `setNowPlaying()`'s `options`: `playing` and `position`     |
 | `FakePlayedTrack`            | One of the songs `setPlayedTracks()` takes                  |
+| `FakeNowPlayingItem`         | What `setNowPlayingItem()` plays                            |
+| `FakeNowPlayingPermission`   | What `setNowPlayingPermission()` takes                      |
+| `FakeHealthData`             | What `setHealthRefused()` takes                             |
 | `FakeHealthMetric`           | What `setHealthReadings()` takes readings of                |
 | `FakeHealthReading`          | One of the readings `setHealthReadings()` takes             |
 | `FakeSleepStage`             | One of the stages `setSleepStages()` takes                  |
@@ -473,5 +548,6 @@ setHomeAccessories([
 - [`LynxCalendar`](/api/angular-lynx/media/calendar)
 - [`LynxReminders`](/api/angular-lynx/media/reminders)
 - [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)
+- [`LynxNowPlaying`](/api/angular-lynx/media/now-playing)
 - [`LynxHealth`](/api/angular-lynx/media/health)
 - [`LynxAppleHome`](/api/angular-lynx/media/apple-home)

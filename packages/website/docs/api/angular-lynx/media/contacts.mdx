@@ -144,7 +144,7 @@ Whether the app may read the address book. Reading it never asks. It's read when
 requestPermission(): Promise<ContactsPermission>;
 ```
 
-Asks the person, if they haven't been asked, and resolves with `permission` after they answer. `getAll()` asks by itself: call this to ask at a moment of the app's choosing. Rejects with `busy` while Android shows another permission prompt.
+Asks the person, if they haven't been asked, and resolves with `permission` after they answer. `getAll()` asks by itself: call this to ask at a moment of the app's choosing. Rejects with `busy` while Android shows another permission prompt, and `failed` when Android closed this one before the person answered: ask again.
 
 ### `changes`
 

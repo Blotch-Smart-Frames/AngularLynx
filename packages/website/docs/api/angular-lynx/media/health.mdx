@@ -1,28 +1,54 @@
 # LynxHealth
 
-Reads what the person's **Health app** keeps, with their permission: their steps, their heart rate, their sleep and their Activity rings. `import { LynxHealth } from '@blotch/angular-lynx';`
+Reads the person's **health data**, with their permission: their steps, their heart rate, their sleep and their workouts. `import { LynxHealth } from '@blotch/angular-lynx';`
 
-- **iOS only.** On Android, `permission()` resolves `unsupported` and every read rejects with `unavailable`. To count steps on both, use [`LynxMotion`](/api/angular-lynx/hardware/motion#count-steps).
-- **It only reads.** It can't add anything to the Health app.
+- **iOS and Android, with the same code.** It reads Apple Health on iOS, and [Health Connect](https://developer.android.com/health-and-fitness/health-connect) on Android, where Fitbit, Samsung Health and others keep it.
+- **It only reads.** It can't add anything.
 
 ## Turn it on
 
-Add `permissions.health` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+Add `permissions.health` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
 "options": {
-  "permissions": { "health": "Shows your steps and your sleep" }
+  "permissions": {
+    "health": {
+      "reason": "Shows your steps and your sleep: https://example.com/privacy",
+      "data": ["steps", "sleep"]
+    }
+  }
 }
 ```
 
+| Option       | Type           | Description                                                                                                                                                      |
+| ------------ | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reason`     | `string`       | Why the app reads it. iOS shows it when it [asks](/guide/native-apps/permissions). Health Connect links to a screen with it, where a web address becomes a link  |
+| `data`       | `HealthData[]` | What the app reads on Android. Each one declares Health Connect's permission for it. iOS doesn't need it                                                         |
+| `history`    | `boolean`      | Asks to read data from [more than 30 days](#data-from-before-the-app) before the person first allowed the app, on Android                                        |
+| `background` | `boolean`      | Asks to read while the app is in the background on Android, such as in a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data) |
+
+**Name only the data you use.** Google Play asks why the app needs each one. If that's only what [Android doesn't have](#what-differs), name it all the same, such as `"data": ["activityRings"]`: the Android app gets no health code, and the build doesn't warn that `data` is missing.
+
+A plain reason, `"health": "Shows your steps"`, is enough for an app that's only on iOS. On Android it adds nothing, and `permission()` resolves `unsupported`.
+
 What it adds:
 
-- **iOS:** the module that reads Health data, the HealthKit [entitlement](/guide/glossary#entitlement), and `NSHealthShareUsageDescription`. It writes `NSHealthUpdateUsageDescription` too, which App Store Connect can ask for even in an app that only reads. iOS never shows that one.
-- **Android:** nothing.
+- **iOS:** the module that reads the data, the HealthKit [entitlement](/guide/glossary#entitlement), and `NSHealthShareUsageDescription`. It writes `NSHealthUpdateUsageDescription` too, which App Store Connect can ask for even in an app that only reads. iOS never shows that one.
+- **Android:** the module, Health Connect's client library, a permission for each kind of `data`, and the screen that shows the reason.
 
-Without it, the code that reads Health data is left out of the app. `permission()` then resolves `unsupported`, and every read rejects with `unavailable`.
+Without it, the app has none of that. `permission()` then resolves `unsupported`, and every read rejects with `unavailable`.
 
-**App Review has rules for Health data.** Say in the app, and in its privacy policy, what you use it for. Don't use it for advertising, and don't sell it. See Apple's [guideline 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research).
+### Before you publish
+
+**App Store:** say in the app, and in its privacy policy, what you use the data for. Don't use it for advertising, and don't sell it. See Apple's [guideline 5.1.3](https://developer.apple.com/app-store/review/guidelines/#health-and-health-research).
+
+**Google Play:** in [Play Console](https://developer.android.com/health-and-fitness/health-connect/publish), before the release:
+
+1. Fill in the **Health apps declaration** (App content). Say what each kind of data is for. Fill it in again when `data` changes.
+2. Fill in the **Data safety** section.
+3. Add a **privacy policy** to the store listing, and put the same address in `reason`.
+
+Until Google has approved the data, people who install the app from Google Play can be told that it can't use Health Connect. Read Google's [health permissions policy](https://support.google.com/googleplay/android-developer/answer/12991134) first.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
@@ -50,31 +76,85 @@ export class Today {
     const start = new Date();
     start.setHours(0, 0, 0, 0);
     try {
-      // One sheet, with a switch for each.
+      // One screen, with a switch for each.
       await this.#health.requestPermission(['steps', 'sleep']);
       const [today] = await this.#health.readings({
         metric: 'steps',
         start,
         end: new Date(),
       });
-      // No steps, or no permission: iOS doesn't say which.
+      // No steps, or no permission: iOS never says which.
       this.message.set(today ? `${today.value} steps` : 'No steps to show');
     } catch (error) {
       if (!(error instanceof HealthError)) throw error;
       this.message.set(
         error.code === 'locked'
           ? 'Unlock your phone to see your steps'
-          : 'Your steps show here in the iPhone app',
+          : 'This phone has no steps to show',
       );
     }
   }
 }
 ```
 
-- **iOS never says that the person refused.** What they refused reads as data they don't have. Show the same for both, and say how to check: Settings, Privacy & Security, Health.
-- **Ask for everything together** with `requestPermission()`. Each read asks for its own data if nothing has, which shows a sheet for each.
-- **Nothing can be read while the phone is locked.** iOS encrypts Health data until the person unlocks it. The reads reject with `locked`, so keep what you last read.
-- **Read again when the app comes back,** as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. [`changes()`](#changesdata) says when they change while it's open.
+- **What the person refused reads as data they don't have.** iOS never says which it is, so show the same for both, and say how to check: Settings, Privacy & Security, Health. Android says: see [`refused()`](#refuseddata).
+- **Ask for everything together** with `requestPermission()`. Each read asks for its own data if nothing has, which shows a screen for each.
+- **Nothing can be read while an iPhone is locked.** iOS encrypts the data until the person unlocks it. The reads reject with `locked`, so keep what you last read.
+- **Read again when the app comes back,** as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. [`changes()`](#changesdata) says when the data changes while it's open.
+
+## Android
+
+**Health Connect is part of Android 14 and later.** On Android 9 to 13 it's [an app from Google Play](https://play.google.com/store/apps/details?id=com.google.android.apps.healthdata), and `permission()` resolves `unsupported` until the person has it. Older versions and work profiles never have it.
+
+### What differs
+
+| Data                                                   | iOS                                    | Android                                                                                             |
+| ------------------------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `activityRings`, `standTime`, `timeInDaylight`         | From an Apple Watch                    | None: the reads reject with `unavailable`                                                           |
+| `heartRateVariability`                                 | SDNN                                   | RMSSD, another measure: see [`measure`](#readingsquery)                                             |
+| `distance`                                             | Walked and run                         | Every way of moving, such as a bike ride                                                            |
+| `exerciseTime`                                         | The minutes a Watch counts as exercise | How long the person's workouts lasted                                                               |
+| A night's `inBed`                                      | Yes                                    | None                                                                                                |
+| A workout's `energy` and `distance`                    | With the workout                       | Only once the person allowed `activeEnergy` and `distance` too                                      |
+| Data from before the app                               | All of it                              | From 30 days before the person first allowed it, or all with [`history`](#data-from-before-the-app) |
+| The same `water`, `weight` or heart rate from two apps | Counted once                           | Counted twice. The metrics of moving count once, by the apps' order in Health Connect               |
+
+### Asking again
+
+On iOS, `requestPermission()` asks about each kind of data once. Android asks again about what the person refused, so call it from a button rather than each time the app starts. **After two refusals Health Connect stops asking,** and only its settings can allow it. Closing its screen counts as refusing.
+
+### Data from before the app
+
+**Health Connect lets an app read only from 30 days before the person first allowed it.** A read that starts more than 10 minutes earlier rejects with `unavailable`, rather than give you a part of the range that looks like all of it. The error's `readableFrom` is when the app can read from:
+
+```typescript
+async lastYear() {
+  const end = new Date();
+  const start = new Date(end);
+  start.setFullYear(end.getFullYear() - 1);
+  const query = { metric: 'steps', end } as const;
+  try {
+    return await this.#health.readings({ ...query, start });
+  } catch (error) {
+    if (!(error instanceof HealthError && error.readableFrom)) throw error;
+    // Say so in the app: earlier days aren't days without steps.
+    this.since.set(error.readableFrom);
+    return this.#health.readings({ ...query, start: error.readableFrom });
+  }
+}
+```
+
+- **Handle it in an app that reads more than the last 30 days,** which a calendar month can be. Your own phone may have allowed the app long ago, and read it all. Someone who installs it today can't. Use [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) to test it.
+- **For older data, set `"history": true`.** `requestPermission()` then asks for that too, as does a read that needs it. The person can refuse it, and an older Health Connect doesn't have it, so handle the error all the same.
+- **A range can start up to 10 minutes too early,** so that "the last 30 days" also works in the read that asks for the permission. Those minutes can then be missing from what it reads. A night or a workout that was under way at `readableFrom` is left out.
+- **`readableFrom` can be later than it has to be.** Android doesn't say when the person first allowed the app, so the app notes when it first sees that they did. That's later for someone who allowed it in Health Connect's settings, or who allowed `stepsBetween()` in a version of your app from before AngularLynx kept that note.
+- **The 30 days start over** when the person takes back all the app's permissions, or installs it again.
+
+iOS has no such limit, and never sets `readableFrom`.
+
+### In the background
+
+**Health Connect refuses to read for an app that isn't in front,** which rejects with `failed`. Set `"background": true` for a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data), and call `requestPermission()` while the app is open: nothing can ask in the background.
 
 ## API
 
@@ -85,6 +165,9 @@ export class Today {
 class LynxHealth {
   permission(data: readonly HealthData[]): Promise<HealthPermission>;
   requestPermission(data: readonly HealthData[]): Promise<HealthPermission>;
+  refused(
+    data: readonly HealthData[],
+  ): Promise<readonly HealthData[] | undefined>;
   readings(query: HealthQuery): Promise<readonly HealthReading[]>;
   sleep(range: HealthRange): Promise<readonly SleepStage[]>;
   activityRings(range: HealthRange): Promise<readonly ActivityRings[]>;
@@ -99,19 +182,32 @@ class LynxHealth {
 
 Resolves with whether the person has been asked about all of `data`, without asking:
 
-| Value          | Meaning                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `undetermined` | iOS would still ask about some of it                                                                                                                                          |
-| `asked`        | They've answered about all of it. iOS doesn't say how                                                                                                                         |
-| `unsupported`  | The host has no Health data: Android, a device without the Health app, an app without `permissions.health`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+| Value          | Meaning                                                                                                                                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `undetermined` | They haven't been asked about some of it                                                                                                                                                                                        |
+| `asked`        | They've answered about all of it. It doesn't say how                                                                                                                                                                            |
+| `unsupported`  | The host has none of it: a device without the Health app or Health Connect, an app without `permissions.health` (on Android, without the data in its `data`), [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+
+Data the host doesn't have is left out when you name it with some it does. So `['steps', 'activityRings']` is about the steps alone on Android.
 
 ### `requestPermission(data)`
 
-Shows iOS's sheet for those of `data` the person hasn't answered about, and resolves with `permission(data)` once it closes. Where the host has no Health data, it resolves `unsupported`.
+Shows iOS's sheet, or Health Connect's screen, for those of `data` the person hasn't answered about, and resolves with `permission(data)` once it closes. On Android it [asks again](#asking-again) about what they refused. Where the host has none of the data, it resolves `unsupported`.
+
+### `refused(data)`
+
+Resolves with those of `data` the person was asked about and didn't allow, **on Android**. It resolves with `undefined` where the phone doesn't say, as on iOS:
+
+```typescript
+const refused = await this.#health.refused(['sleep']);
+if (refused?.includes('sleep')) {
+  this.message.set('Allow sleep in Health Connect to see it here');
+}
+```
 
 ### `readings(query)`
 
-Reads a metric for each hour or day of a range, in order. An hour or a day without data is left out. What an iPhone and a Watch both recorded counts once, as in the Health app.
+Reads a metric for each hour or day of a range, in order. An hour or a day without data is left out. What a phone and a watch both recorded counts once, apart from [some data on Android](#what-differs).
 
 | Option         | Type                            | Default | Description                                              |
 | -------------- | ------------------------------- | ------- | -------------------------------------------------------- |
@@ -121,35 +217,38 @@ Reads a metric for each hour or day of a range, in order. An hour or a day witho
 
 Each `HealthReading` has a `start`, an `end` and a `value`. `start` and `end` are the whole hour's or day's, so the first can start before the range does, and the last can end after it. A metric that doesn't add up has `min` and `max` too.
 
+**`heartRateVariability` has a `measure`:** `'sdnn'` on iOS, the standard deviation of the times between beats, and `'rmssd'` on Android, how much each differs from the one before. The same heart gives different numbers for the two. Don't compare them, or judge both by one scale.
+
 ### `HealthMetric`
 
 | Metric                          | `value`     | Unit                                                |
 | ------------------------------- | ----------- | --------------------------------------------------- |
 | `steps`, `flightsClimbed`       | The total   | A count                                             |
-| `distance`                      | The total   | Meters walked and run                               |
+| `distance`                      | The total   | Meters                                              |
 | `activeEnergy`                  | The total   | Kilocalories burned by moving                       |
-| `exerciseTime`, `standTime`     | The total   | Minutes, from an Apple Watch                        |
-| `timeInDaylight`                | The total   | Minutes, from an Apple Watch. iOS 17 and later      |
+| `exerciseTime`                  | The total   | Minutes                                             |
+| `standTime`                     | The total   | Minutes, from an Apple Watch. iOS only              |
+| `timeInDaylight`                | The total   | Minutes, from an Apple Watch. iOS 17 and later only |
 | `water`                         | The total   | Milliliters                                         |
 | `heartRate`, `restingHeartRate` | The average | Beats per minute                                    |
-| `heartRateVariability`          | The average | Milliseconds between beats, as a standard deviation |
+| `heartRateVariability`          | The average | Milliseconds, by its [`measure`](#readingsquery)    |
 | `weight`                        | The average | Kilograms                                           |
 
 ### `sleep(range)`
 
 Reads the parts of the person's nights that overlap a range, by when they start. Read from one midday to the next for a whole night.
 
-| Field          | Type     | Description                                                                                                                              |
-| -------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `start`, `end` | `Date`   | When it was                                                                                                                              |
-| `stage`        | `string` | `inBed`, `awake`, `core`, `deep` or `rem`, or `asleep` from something that doesn't tell the stages apart                                 |
-| `source`       | `string` | What recorded it. Two of them can cover the same night, so add up only one's. It can hold the person's name, such as "Sam's Apple Watch" |
+| Field          | Type     | Description                                                                                                                                                                            |
+| -------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`, `end` | `Date`   | When it was                                                                                                                                                                            |
+| `stage`        | `string` | `awake`, `core` (Android's light sleep), `deep`, `rem`, or `asleep` for sleep of no known stage. iOS has `inBed` too                                                                   |
+| `source`       | `string` | What recorded it: a device or an app on iOS, an app on Android. Two of them can cover the same night, so add up only one's. It can hold the person's name, such as "Sam's Apple Watch" |
 
 **To add up how long they slept,** take one `source`'s `core`, `deep`, `rem` and `asleep` parts. Leave out `inBed`, which covers the same time as the others, and `awake`.
 
 ### `activityRings(range)`
 
-Reads the person's Activity rings for each day of a range that has some, in order. Someone without an Apple Watch has at most the Move ring.
+**iOS only.** On Android it rejects with `unavailable`. Reads the person's Activity rings for each day of a range that has some, in order. Someone without an Apple Watch has at most the Move ring.
 
 | Field      | Type                    | Description                                                                                      |
 | ---------- | ----------------------- | ------------------------------------------------------------------------------------------------ |
@@ -164,14 +263,16 @@ A `goal` is 0 when the person has set none.
 
 Reads the person's workouts that overlap a range, by when they start.
 
-| Field          | Type     | Description                                                                                                                                      |
-| -------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `start`, `end` | `Date`   | When it was                                                                                                                                      |
-| `activity`     | `string` | What they did, as HealthKit names it: `running`, `cycling`, `yoga`, `traditionalStrengthTraining` and so on. `other` for what it has no name for |
-| `duration`     | `number` | How long they worked out, in seconds, without the pauses                                                                                         |
-| `energy`       | `number` | Kilocalories burned by moving. Left out when it wasn't recorded                                                                                  |
-| `distance`     | `number` | Meters. Left out when it wasn't recorded                                                                                                         |
-| `source`       | `string` | What recorded it. It can hold the person's name, such as "Sam's Apple Watch"                                                                     |
+| Field          | Type     | Description                                                                                                                               |
+| -------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `start`, `end` | `Date`   | When it was                                                                                                                               |
+| `activity`     | `string` | What they did, as HealthKit names it: `running`, `cycling`, `yoga`, `traditionalStrengthTraining` and so on. `other` for what has no name |
+| `duration`     | `number` | How long they worked out, in seconds, without the pauses                                                                                  |
+| `energy`       | `number` | Kilocalories burned by moving. Left out when it wasn't recorded                                                                           |
+| `distance`     | `number` | Meters. Left out when it wasn't recorded                                                                                                  |
+| `source`       | `string` | What recorded it: a device or an app on iOS, an app on Android. It can hold the person's name, such as "Sam's Apple Watch"                |
+
+These names are only Android's: `bootCamp`, `calisthenics`, `exerciseClass`, `guidedBreathing`, `paragliding`, `skiing`, `snowshoeing`, `strengthTraining` and `wheelchair`.
 
 ### `changes(data)`
 
@@ -186,24 +287,32 @@ constructor() {
 }
 ```
 
-It emits once for several changes close together, and doesn't say what changed: read again. Of the Activity rings, it watches today's. Subscribing never asks: it starts to emit once the person has been asked about all of `data`, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too, or in a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data).
+It emits once for several changes close together, and doesn't say what changed: read again. Of the Activity rings, it watches today's. Subscribing never asks: it starts to emit once the person has been asked about all of `data`, and completes when the app is destroyed.
+
+**On Android it can be half a minute late.** Health Connect doesn't tell apps of changes, so the app asks it now and then while it's in front, and as it comes back.
+
+The phone doesn't run the app in the background for it, so read again as the app comes back too, or in a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data).
 
 ### `HealthError`
 
 The calls reject with it. Its `code` is:
 
-| Code                | When                                                             |
-| ------------------- | ---------------------------------------------------------------- |
-| `unavailable`       | The host has no Health data, as for the `unsupported` permission |
-| `locked`            | The phone is locked                                              |
-| `permission-denied` | The person closed the sheet without choosing                     |
-| `failed`            | Anything else. The message says why                              |
+| Code                | When                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The host has no such data, as for the `unsupported` permission, or the range starts [too early on Android](#data-from-before-the-app). The message says which |
+| `locked`            | The iPhone is locked                                                                                                                                          |
+| `permission-denied` | The person closed iOS's sheet without choosing, or the Android app is in the background and they haven't been asked                                           |
+| `failed`            | Anything else, such as a read in the background without `background`. The message says why                                                                    |
+
+Its `readableFrom` is a `Date` for a range that starts too early, and `undefined` for every other error.
+
+Health Connect limits how often an app reads. An app that reads thousands of times in a quarter of an hour gets `failed`.
 
 A range that ends before it starts, or data `LynxHealth` doesn't know, throws a `TypeError`.
 
 ## Testing
 
-[`setHealthReadings()`](/api/testing-library/fakes/people#sethealthreadings), [`setSleepStages()`](/api/testing-library/fakes/people#setsleepstages), [`setActivityRings()`](/api/testing-library/fakes/people#setactivityrings), [`setWorkouts()`](/api/testing-library/fakes/people#setworkouts), [`setHealthPermission()`](/api/testing-library/fakes/people#sethealthpermission) and [`setHealthLocked()`](/api/testing-library/fakes/people#sethealthlocked) set up the person's Health app:
+[`setHealthReadings()`](/api/testing-library/fakes/people#sethealthreadings), [`setSleepStages()`](/api/testing-library/fakes/people#setsleepstages), [`setActivityRings()`](/api/testing-library/fakes/people#setactivityrings), [`setWorkouts()`](/api/testing-library/fakes/people#setworkouts), [`setHealthPermission()`](/api/testing-library/fakes/people#sethealthpermission), [`setHealthRefused()`](/api/testing-library/fakes/people#sethealthrefused), [`setHealthReadableFrom()`](/api/testing-library/fakes/people#sethealthreadablefrom) and [`setHealthLocked()`](/api/testing-library/fakes/people#sethealthlocked) set up the person's health data:
 
 ```typescript
 import {
@@ -227,6 +336,6 @@ expect(screen.getByText('8214 steps')).toBeInTheDocument();
 
 ## Related
 
-- [`LynxMotion`](/api/angular-lynx/hardware/motion): count steps on iOS and Android
+- [`LynxMotion`](/api/angular-lynx/hardware/motion): count steps as the person walks
 - [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
 - [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

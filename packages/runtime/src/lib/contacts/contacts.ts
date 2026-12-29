@@ -550,6 +550,10 @@ export class LynxContacts {
    * app's choosing, such as after a screen that says what the app does with
    * the contacts, which App Store Review and Google Play ask for before an
    * upload.
+   *
+   * On Android it rejects with a {@link ContactsError} when nobody answered
+   * the prompt: `busy` while another one is open, and `failed` when it closed
+   * first. Ask again.
    */
   async requestPermission(): Promise<ContactsPermission> {
     if (pageWindow()) {
@@ -568,9 +572,9 @@ export class LynxContacts {
       );
       this.#decide(toPermission(answer.permission));
     } catch (error) {
-      // Another prompt being open refuses nothing: the permission is what it
+      // A prompt nobody answered refuses nothing: the permission is what it
       // was, which a fresh read finds.
-      if ((error as ContactsError).code === 'busy') {
+      if ((error as ContactsError).code !== 'unavailable') {
         void this.#refreshPermission();
         throw error;
       }

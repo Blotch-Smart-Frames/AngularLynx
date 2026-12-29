@@ -309,26 +309,28 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
             permissionHost.permissionsAnswered(results)
         }
-    // angular-lynx:step-history
-    // Health Connect's permission screen, which StepHistory.kt asks to read
-    // the steps with: Android's own prompt doesn't ask for Health Connect's
-    // permissions. Registered as the activity is created, as the prompt
-    // above is. Only an app whose angular.json sets permissions.stepHistory
-    // keeps these lines, with Health Connect's client library.
+    // angular-lynx:health-connect
+    // Health Connect's permission screen, which HealthModule.kt and
+    // StepHistory.kt ask to read the person's data with: Android's own prompt
+    // doesn't ask for Health Connect's permissions. Registered as the activity
+    // is created, as the prompt above is. Only an app whose angular.json sets
+    // permissions.health, with some data Android has, or
+    // permissions.stepHistory keeps these lines, with Health Connect's client
+    // library.
     private val healthPermissionPrompt =
         registerForActivityResult(
             androidx.health.connect.client.PermissionController.createRequestPermissionResultContract(),
         ) { granted ->
             permissionHost.healthPermissionsAnswered(granted)
         }
-    // /angular-lynx:step-history
+    // /angular-lynx:health-connect
     // Typed, as the launchers above and it name each other.
     private val permissionHost: PermissionRequests = PermissionRequests(
         prompt = { names -> permissionPrompt.launch(names) },
         rationale = { name -> shouldShowRequestPermissionRationale(name) },
-        // angular-lynx:step-history
+        // angular-lynx:health-connect
         healthPrompt = { names -> healthPermissionPrompt.launch(names) },
-        // /angular-lynx:step-history
+        // /angular-lynx:health-connect
     )
 
     // The document picker and save screen behind LynxFilePicker (see
@@ -414,6 +416,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:calendar
 
+    // angular-lynx:pay
+    // Google Pay's sheet (PaySheet in PayModule.kt), registered as the
+    // activity is created, as the image picker's launcher is. Only an app
+    // whose angular.json sets pay keeps these lines, the module and the
+    // button (@blotch/angular-lynx-native's android/project.ts).
+    private val paySheet = PaySheet(this)
+    // /angular-lynx:pay
+
     // angular-lynx:google-tasks
     // Google's screen, where the person lets the app read their Google Tasks
     // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
@@ -422,6 +432,23 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // and the module (@blotch/angular-lynx-native's android/project.ts).
     private val googleConsent = GoogleConsent(this)
     // /angular-lynx:google-tasks
+
+    // angular-lynx:wallet-passes
+    // Google Wallet's sheet (PassSheet in WalletPassesModule.kt). Only an app
+    // whose angular.json sets walletPasses keeps these lines, the module and
+    // the button (@blotch/angular-lynx-native's android/project.ts).
+    private val passSheet = PassSheet(this)
+
+    // Google's library opens the sheet itself, and answers here: it takes no
+    // launcher, as the image picker's activities do. Every other result goes
+    // on to the launchers.
+    @Deprecated("Activity's own, which AndroidX's launchers replace.")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        passSheet.onResult(requestCode, resultCode, data)
+    }
+    // /angular-lynx:wallet-passes
 
     // angular-lynx:share-target
     // Tells the runtime's LynxShareTarget a share is waiting (see onCreate).
@@ -694,12 +721,33 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // module, these lines and Play's Billing Library.
             registerModule(PurchasesModule.NAME, PurchasesModule::class.java, this@MainActivity)
             // /angular-lynx:in-app-purchases
+            // angular-lynx:pay
+            // Google Pay behind LynxPay (PayModule.kt), whose sheet opens over
+            // this activity. An app whose angular.json doesn't set pay is
+            // built without the module, its button (below), these lines and
+            // Google Pay's library.
+            registerModule(PayModule.NAME, PayModule::class.java, paySheet)
+            // /angular-lynx:pay
+            // angular-lynx:games
+            // Play Games Services behind LynxGames (GamesModule.kt), whose
+            // screens open over this activity. An app whose angular.json
+            // doesn't set games is built without the module, these lines and
+            // Google's games library.
+            registerModule(GamesModule.NAME, GamesModule::class.java, this@MainActivity)
+            // /angular-lynx:games
             // angular-lynx:calendar
             // The calendar app's editor behind LynxCalendar (CalendarModule.kt),
             // which this activity opens. An app whose angular.json doesn't set
             // calendar is built without the module and these lines.
             registerModule(CalendarModule.NAME, CalendarModule::class.java, calendarHost)
             // /angular-lynx:calendar
+            // angular-lynx:wallet-passes
+            // Google Wallet behind LynxWalletPasses (WalletPassesModule.kt),
+            // whose sheet opens over this activity. An app whose angular.json
+            // doesn't set walletPasses is built without the module, its button
+            // (below), these lines and Google's libraries.
+            registerModule(WalletPassesModule.NAME, WalletPassesModule::class.java, passSheet)
+            // /angular-lynx:wallet-passes
             // angular-lynx:tracking
             // The advertising ID's opt-out behind LynxTracking
             // (TrackingModule.kt). An app whose angular.json doesn't set
@@ -744,6 +792,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular.json doesn't set permissions.motion is built without it.
             registerModule(PedometerModule.NAME, PedometerModule::class.java, permissionHost)
             // /angular-lynx:pedometer
+            // angular-lynx:health
+            // The person's health data behind LynxHealth (HealthModule.kt),
+            // which asks for Health Connect's permissions through this
+            // activity's launcher. An app whose angular.json doesn't name some
+            // data Android has in permissions.health is built without the
+            // module and these lines.
+            registerModule(HealthModule.NAME, HealthModule::class.java, permissionHost)
+            // /angular-lynx:health
             // The shortcuts the person runs from the app icon's menu, which
             // LynxShortcuts takes (ShortcutsModule.kt).
             registerModule(ShortcutsModule.NAME, ShortcutsModule::class.java, null)
@@ -782,6 +838,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // lines.
             registerModule(BackgroundRefreshModule.NAME, BackgroundRefreshModule::class.java, null)
             // /angular-lynx:background-refresh
+            // angular-lynx:watch-app
+            // The watch app behind LynxWatchApp (WatchAppModule.kt). An app
+            // whose angular.json doesn't set watchApp is built without the
+            // module and these lines.
+            registerModule(WatchAppModule.NAME, WatchAppModule::class.java, null)
+            // /angular-lynx:watch-app
             // angular-lynx:contacts
             // The address book behind LynxContacts.getAll() (ContactsModule.kt),
             // which asks for READ_CONTACTS through this activity's prompt. An
@@ -789,6 +851,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(ContactsModule.NAME, ContactsModule::class.java, permissionHost)
             // /angular-lynx:contacts
+            // angular-lynx:now-playing
+            // What the other apps play, behind LynxNowPlaying
+            // (NowPlayingModule.kt), which opens Settings from this activity
+            // and sees the person come back to it. An app whose angular.json
+            // doesn't set permissions.nowPlaying is built without the module
+            // and these lines.
+            registerModule(NowPlayingModule.NAME, NowPlayingModule::class.java, this@MainActivity)
+            // /angular-lynx:now-playing
             // angular-lynx:google-tasks
             // The person's Google Tasks behind LynxReminders
             // (RemindersModule.kt), which Google asks them for over this
@@ -863,6 +933,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // Without the canvas, XElementBehaviors' own <video> plays.
             addBehavior(VideoUI.behavior())
             // /angular-lynx:canvas
+            // angular-lynx:pay
+            // Google Pay's button, <pay-button> (PayButtonUI.kt).
+            addBehavior(PayButtonUI.behavior())
+            // /angular-lynx:pay
+            // angular-lynx:wallet-passes
+            // Google's button, <add-to-wallet-button> (AddToWalletButtonUI.kt).
+            addBehavior(AddToWalletButtonUI.behavior())
+            // /angular-lynx:wallet-passes
             // Live reload, in the debug build: it renders the bundle again
             // after every edit.
             // A new app starts from the phone's color scheme, as the runtime
@@ -871,16 +949,26 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
                 colorSchemeOverride = null
                 lynxView.renderTemplateUrl(bundleUrl, "")
             }
+            // angular-lynx:map
+            // `<map-view>`, Google's map (MapUI.kt), which follows this
+            // activity's lifecycle, and the module that tells the runtime
+            // it's here (MapModule.kt). An app whose angular.json doesn't set
+            // map is built without them, these lines and Google's library.
+            registerModule(MapModule.NAME, MapModule::class.java, null)
+            addBehavior(MapUI.behavior(this@MainActivity))
+            MapUI.setDarkPage(builtColorScheme == LynxColorScheme.DARK)
+            // /angular-lynx:map
             // The app's native plugins' modules and elements (angular.json's
             // `nativePlugins`), after the shell's own and the dev server's,
             // as on iOS. A module gets this activity as its param, as the
             // shell's own modules that need one do.
             AngularLynxPlugins.register(this, this@MainActivity)
         }.build(this)
-        // angular-lynx:background-refresh
-        // Where a refresh runs while the app is in memory.
-        BackgroundRefresh.page = BackgroundRefresh.Page(lynxView) { resumed }
-        // /angular-lynx:background-refresh
+        // angular-lynx:background-page
+        // Where a refresh runs, and a question from the watch is answered,
+        // while the app is in memory.
+        BackgroundPage.page = BackgroundPage.Page(lynxView) { resumed }
+        // /angular-lynx:background-page
         // The LynxView is focusable, so it takes focus whenever the window
         // isn't in touch mode: after any key press, from a hardware keyboard,
         // a D-pad, the keyboard's Enter, or a key sent with adb.
@@ -1140,6 +1228,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (scheme == appliedColorScheme) return
         appliedColorScheme = scheme
         lynxView.updateColorScheme(scheme)
+        // angular-lynx:map
+        MapUI.setDarkPage(scheme == LynxColorScheme.DARK)
+        // /angular-lynx:map
     }
 
     // Lynx 4 lays the page out again at a new size by itself, once the host
@@ -1329,6 +1420,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         resumed = true
         // After the timers resume, so what the app starts on its return runs.
         sendAppState(if (topResumed) "active" else "inactive")
+        // angular-lynx:watch-app
+        // What the watch sent meanwhile, and from now on.
+        WatchApp.open(this)
+        // /angular-lynx:watch-app
         // Back from a Custom Tab without its redirect: the person closed it.
         // Android says nothing else when a Custom Tab closes.
         webAuthSession?.takeIf { it.opened }?.let {
@@ -1349,6 +1444,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
 
     override fun onPause() {
         resumed = false
+        // angular-lynx:watch-app
+        // Google Play services keeps what comes until the app is back.
+        WatchApp.close(this)
+        // /angular-lynx:watch-app
         // Before Lynx pauses the timers, so the app hears it on its way out.
         sendAppState("inactive")
         lynxView.onEnterBackground()
@@ -1395,10 +1494,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // As for the shares.
         if (PushModule.arrived === pushArrived) PushModule.arrived = null
         // /angular-lynx:push-notifications
-        // angular-lynx:background-refresh
+        // angular-lynx:background-page
         // As for the shares.
-        if (BackgroundRefresh.page?.lynxView === lynxView) BackgroundRefresh.page = null
-        // /angular-lynx:background-refresh
+        if (BackgroundPage.page?.lynxView === lynxView) BackgroundPage.page = null
+        // /angular-lynx:background-page
         engineThreadHint?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)

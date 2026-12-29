@@ -103,7 +103,7 @@ const emptySamplePhotoLibrary = (udid: string) => {
  * boot ("Data Migration Failed"); like Lynx's own CI
  * (run_sparkling_smoke.sh), fall back to the next runtime when that happens.
  */
-const bootSimulator = async (
+export const bootSimulator = async (
   logFile: string,
   { wait = true }: { wait?: boolean } = {},
 ): Promise<string> => {
@@ -374,7 +374,7 @@ export const IOS_GRANTS = [
   'calendar',
   // contacts.yaml's getAll(), with full access, which "Share All" gives.
   'contacts',
-  // apple-music.yaml's songs.
+  // apple-music.yaml's songs, and what now-playing.yaml finds playing.
   'media-library',
   // photo-albums.yaml's albums and photos, with full access.
   'photos',
@@ -393,8 +393,8 @@ export const IOS_GRANTS = [
 ] as const;
 
 /**
- * Lets links open Lynx Explorer without iOS asking first ("Open in
- * “LynxExplorer”?"), by saving the answer iOS would after a person taps Open:
+ * Lets links with `scheme` open the app `bundleId`, such as Lynx Explorer,
+ * without iOS asking first ("Open in “LynxExplorer”?"), by saving the answer iOS would after a person taps Open:
  * LaunchServices keeps it per scheme and per app the link came from, which
  * for one `simctl` opens is CoreSimulatorBridge.
  *
@@ -403,7 +403,12 @@ export const IOS_GRANTS = [
  * the nightly run of 2026-12-23 it came up after the flow stopped looking for
  * it, and the link opened 58 seconds after it was sent (#1653).
  */
-const approveExplorerLinks = (udid: string, logFile: string) =>
+export const approveLinks = (
+  udid: string,
+  scheme: string,
+  bundleId: string,
+  logFile: string,
+) =>
   simctl(
     [
       'spawn',
@@ -411,9 +416,9 @@ const approveExplorerLinks = (udid: string, logFile: string) =>
       'defaults',
       'write',
       'com.apple.launchservices.schemeapproval',
-      'com.apple.CoreSimulator.CoreSimulatorBridge-->lynx',
+      `com.apple.CoreSimulator.CoreSimulatorBridge-->${scheme}`,
       '-string',
-      EXPLORER.ios.bundleId,
+      bundleId,
     ],
     logFile,
   );
@@ -453,7 +458,7 @@ export const runOnIosSimulator = async ({
       await simctl(['privacy', udid, 'grant', service, appId], logFile);
     }
   } else {
-    await approveExplorerLinks(udid, logFile);
+    await approveLinks(udid, 'lynx', EXPLORER.ios.bundleId, logFile);
   }
 
   // The app's own log, for JavaScript errors and for debugging failures,

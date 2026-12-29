@@ -99,6 +99,21 @@ export const resolveIosSigning = (
 };
 
 /**
+ * The arguments that say what Xcode builds the app for. An ejected project can
+ * have a watch app's target, which `-sdk` would build for the phone too, so
+ * only `-destination` says it there, and Xcode picks each target's SDK.
+ */
+const destination = (
+  project: Pick<PreparedProject, 'ejected'>,
+  sdk: 'iphoneos' | 'iphonesimulator',
+  device: string,
+): string[] => [
+  ...(project.ejected ? [] : ['-sdk', sdk]),
+  '-destination',
+  device,
+];
+
+/**
  * Builds the iOS shell: a simulator `.app`, plus an `.ipa` when signing
  * says how to export one. With `device`, only a development-signed `.app` for
  * that iPhone instead, which is all `--run` installs there: the simulator app
@@ -211,13 +226,10 @@ export const buildIos = async ({
       ...common,
       '-configuration',
       configuration,
-      '-sdk',
-      'iphoneos',
       // The phone itself rather than generic/platform=iOS, so automatic
       // signing knows which device the development profile must list, and
       // -allowProvisioningDeviceRegistration adds it to the team if it's new.
-      '-destination',
-      `id=${device.udid}`,
+      ...destination(project, 'iphoneos', `id=${device.udid}`),
       '-derivedDataPath',
       buildDir,
       ...auth(signing.apiKey),
@@ -247,10 +259,11 @@ export const buildIos = async ({
     ...common,
     '-configuration',
     configuration,
-    '-sdk',
-    'iphonesimulator',
-    '-destination',
-    simulator ? `id=${simulator.udid}` : 'generic/platform=iOS Simulator',
+    ...destination(
+      project,
+      'iphonesimulator',
+      simulator ? `id=${simulator.udid}` : 'generic/platform=iOS Simulator',
+    ),
     '-derivedDataPath',
     buildDir,
   ]);

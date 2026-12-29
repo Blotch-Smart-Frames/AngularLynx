@@ -7,7 +7,8 @@ import Lynx
 
 /// The native module behind the runtime's `LynxHealth`, which calls it as
 /// `NativeModules.AngularLynxHealth` (from the background thread, where
-/// NativeModules lives). Android's shell has none.
+/// NativeModules lives). The Android shell's (`HealthModule.kt`) reads Health
+/// Connect.
 ///
 /// It reads the person's Health data with HealthKit, and never writes any.
 /// Data goes by name: a metric (see `metrics`), `sleep`, `activityRings` or
@@ -25,7 +26,8 @@ import Lynx
 ///   `hour` or `day` that has data. `value` is the total of a metric that
 ///   adds up, such as steps, and the average of one that doesn't, such as the
 ///   heart rate, which has `min` and `max` too. HealthKit counts what an
-///   iPhone and a Watch both recorded once.
+///   iPhone and a Watch both recorded once. The heart rate's variability is
+///   SDNN, which the runtime says in its `measure`, and Android's isn't.
 /// - `sleep` takes `{ start, end }`, asks if it needs to, and answers
 ///   `{ stages }`: `{ start, end, stage, source? }`.
 /// - `activityRings` takes `{ start, end }`, asks if it needs to, and answers

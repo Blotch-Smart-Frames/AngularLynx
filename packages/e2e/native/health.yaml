@@ -1,24 +1,77 @@
-# Layer 6, iOS's own build only: LynxHealth. The harness asks for
+# Layer 6, the app's own builds only: LynxHealth. The harness asks for
 # angular.json's `permissions.health` (addHealth in src/scaffold.ts), which
-# keeps the module that reads Health data in the shell and signs the app with
-# the HealthKit entitlement. The contacts page's "Health" line
-# (fixtures/contacts.ts) asks whether iOS would still ask the person about
-# their steps, sleep and rings. "undetermined" proves that the shell registered
-# the module by name (LynxViewController.swift), since without it the line
-# shows "unsupported", and that the entitlement is there, since HealthKit
-# answers with an error without it. It doesn't ask: simctl can't grant Health
-# data, and iOS draws the sheet in a process of its own, which can stay over
-# the app for the flows after this one (see calendar-events.yaml).
+# keeps the module that reads health data in both shells, signs the iOS app
+# with the HealthKit entitlement, and declares Health Connect's permissions
+# for the data in the Android app.
+#
+# The health page's "Health" line (fixtures/health.ts) asks whether the
+# person was asked about their steps, sleep, rings and workouts.
+# "undetermined" proves that the shell registered the module by name
+# (LynxViewController.swift, MainActivity.kt), since without it the line shows
+# "unsupported". On iOS it also proves that the entitlement is there, since
+# HealthKit answers with an error without it, and on Android that the emulator
+# has Health Connect and the app declares the permissions. Android shows
+# "asked" on an emulator where an earlier run answered.
+#
+# Then, on Android, "Health data" asks for the data on Health Connect's own
+# screen, which the flow allows, as motion.yaml does for the steps alone, and
+# reads today's of each from it: the emulator has none, so it reads nothing
+# without an error, and nothing is refused. A read of the last years rejects,
+# since the app doesn't ask for `history`, and one from the time its error
+# gives works: 30 days back, or more on an emulator where an earlier run
+# asked days ago. iOS isn't asked: simctl can't grant Health data, and iOS
+# draws the sheet in a process of its own, which can stay over the app for the
+# flows after this one (see calendar-events.yaml).
 appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
+- tapOn: Open health
 - tapOn: 'Health: tap'
 - extendedWaitUntil:
     visible: 'Health: (undetermined|asked|unsupported|unavailable|locked|permission-denied|failed).*'
     timeout: 20000
-    label: Wait for HealthKit to answer
-- assertVisible:
-    text: 'Health: undetermined'
-    label: 'permission() asked HealthKit (on failure the "Health:" line in the screenshot says why it could not)'
+    label: Wait for HealthKit or Health Connect to answer
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - assertVisible:
+          text: 'Health: undetermined'
+          label: 'permission() asked HealthKit (on failure the "Health:" line in the screenshot says why it could not)'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - assertVisible:
+          text: 'Health: (undetermined|asked)'
+          label: 'permission() asked Health Connect (on failure the "Health:" line in the screenshot says why it could not)'
+      - tapOn: 'Health data: tap'
+      # Health Connect's screen, with its introduction the first time an app
+      # asks on the emulator, or the answer where an earlier run allowed it.
+      - extendedWaitUntil:
+          visible: 'Get started|Allow all|Health data: \w+[,:] .*'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: Get started
+          commands:
+            - tapOn: Get started
+            - extendedWaitUntil:
+                visible: Allow all
+                timeout: 60000
+      - runFlow:
+          when:
+            visible: Allow all
+          commands:
+            - tapOn: Allow all
+            # The screen's button, which a text matches only in full.
+            - tapOn: Allow
+      - extendedWaitUntil:
+          visible: 'Health data: \w+[,:] .*'
+          timeout: 60000
+          label: Wait for LynxHealth to ask and read
+      - assertVisible:
+          text: 'Health data: asked, read \d+/\d+/\d+/\d+, refused 0, history \d+ days'
+          label: 'LynxHealth read from Health Connect (on failure the "Health data:" line in the screenshot says which read could not, and why)'
 - takeScreenshot: health

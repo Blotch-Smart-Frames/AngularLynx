@@ -67,7 +67,7 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
      * MainActivity's permission prompt. It's null for a module registered
      * without it, as a project ejected before the prompt was lent to this
      * module registers it: that app can't ask, so a read without the
-     * permission answers `denied`.
+     * permission answers `failed`.
      */
     private val permissions = param as? PermissionHost
 
@@ -75,29 +75,14 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
      * The location prompt, which the reads waiting for the person's answer
      * share: the first one opens it, and those that come while it's open
      * wait for the same answer, since the activity shows one prompt at a
-     * time. It's all on the main thread, so it runs its work at once. Each
-     * read waiting is handed what to do with its callback.
+     * time. It's all on the main thread, so it runs its work at once.
      */
-    private val prompt = PermissionPrompt<(Callback) -> Unit>(
+    private val prompt = PermissionPrompt(
         names = LOCATION_PERMISSIONS,
         host = { permissions },
         post = { it() },
         postMain = { it() },
-    ) { ended ->
-        val notAsked = locationPromptError(ended)
-        when {
-            notAsked != null -> {
-                val answer = error(notAsked.code, notAsked.message)
-                ({ it.invoke(answer) })
-            }
-            // The person answered: each waiting read goes on or fails.
-            locationGranted() -> ::read
-            else -> {
-                val answer = error("denied", REFUSED)
-                ({ it.invoke(answer) })
-            }
-        }
-    }
+    )
 
     /** Set once Lynx lets the module go, after which it asks no more. */
     private var destroyed = false
@@ -127,7 +112,13 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
             callback.invoke(error("failed", PAGE_CLOSED))
             return
         }
-        prompt.ask { answer -> answer(callback) }
+        prompt.ask { unanswered ->
+            when {
+                unanswered != null -> callback.invoke(error(unanswered.code, unanswered.message))
+                locationGranted() -> read(callback)
+                else -> callback.invoke(error("denied", REFUSED))
+            }
+        }
     }
 
     /** Reads the network, once the app has the location permission. */
@@ -379,8 +370,7 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
         main.post {
             // angular-lynx:wifi-read
             destroyed = true
-            val answer = error("failed", PAGE_CLOSED)
-            prompt.cancel { it.invoke(answer) }
+            prompt.cancel()
             // /angular-lynx:wifi-read
             // angular-lynx:wifi-join
             for (request in requests.values) request.release("The app was reloaded.")
@@ -406,35 +396,9 @@ class WifiModule(context: Context, param: Any?) : LynxModule(context, param) {
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         )
+        private const val PAGE_CLOSED = "The page closed before the person answered."
         private const val REFUSED =
             "The person didn't give the app their precise location, which Android needs to give the Wi-Fi network's name. Once they've refused it twice, Android stops asking, and only Settings can grant it."
         // /angular-lynx:wifi-read
     }
 }
-// angular-lynx:wifi-read
-
-/**
- * What the reads waiting for the location prompt are answered once it has
- * ended, other than the network: null once Android has answered, when each
- * read checks the permission itself. Without a host the app can't ask, which
- * is as good as refused (`denied`). Another module's prompt being open is
- * only for now, and an activity that's going (its launcher threw) leaves
- * nobody to answer, so neither refused anything: both are `failed`, each
- * saying which, as WifiErrorCode has no `busy`.
- */
-internal fun locationPromptError(ended: PermissionPrompt.Ended): PermissionPrompt.Error? = when (ended) {
-    is PermissionPrompt.Ended.Answered -> null
-    PermissionPrompt.Ended.NoHost -> PermissionPrompt.Error("denied", NO_PROMPT)
-    PermissionPrompt.Ended.Busy -> PermissionPrompt.Error("failed", PROMPT_OPEN)
-    PermissionPrompt.Ended.Closed -> PermissionPrompt.Error("failed", PAGE_CLOSED)
-}
-
-// Top-level, rather than in the module's companion, so locationPromptError
-// reads them without loading the module's class, which the shell's JVM unit
-// tests can't.
-private const val NO_PROMPT =
-    "ACCESS_FINE_LOCATION is not granted, and this app can't ask for it: its MainActivity doesn't lend the module its permission prompt. The person can grant it in Settings."
-private const val PROMPT_OPEN =
-    "Another permission prompt is open. Ask again once the person has answered it."
-private const val PAGE_CLOSED = "The page closed before the person answered the location prompt."
-// /angular-lynx:wifi-read

@@ -252,6 +252,14 @@ The identity a Google Cloud project gives an app that signs people in with Googl
 
 Android's API for signing in: passkeys, saved passwords, and Sign in with Google's account chooser. [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) uses it on Android. Phones before Android 14 get it through [Google Play services](#google-play-services).
 
+### Game Center
+
+Apple's service for games on the iPhone. It knows the player across all their games, and keeps the achievements and scores each game reports. Android's match is [Play Games Services](#play-games-services). See [`LynxGames`](/api/angular-lynx/accounts/games).
+
+### Play Games Services
+
+Google's service for games on Android: the player, their achievements and their scores. It needs [Google Play services](#google-play-services) on the phone. iOS's match is [Game Center](#game-center). See [`LynxGames`](/api/angular-lynx/accounts/games).
+
 ### NFC
 
 Near-field communication: a phone reads a small tag, such as a card or a sticker, held a few centimeters away. See [`LynxNfc`](/api/angular-lynx/hardware/nfc).

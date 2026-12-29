@@ -1,0 +1,89 @@
+# `<add-to-wallet-button>`
+
+The button that offers a pass with [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes), as each company supplies it: "Add to Apple Wallet" on iOS, and "Add to Google Wallet" on Android.
+
+Both companies require their own button, and check for it. So use this rather than drawing one.
+
+- **Its words are in the phone's language,** or in English where the company has none for it.
+- **Lynx has no such element.** This one is AngularLynx's.
+
+## Usage
+
+```typescript title="src/app/ticket.ts"
+import { Component, inject, resource } from '@angular/core';
+import { LYNX_ELEMENTS, LynxWalletPasses } from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-ticket',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (canAdd.value()) {
+      <add-to-wallet-button class="m-2 h-12 w-72" (bindtap)="add()" />
+    }
+  `,
+})
+export class Ticket {
+  readonly #wallet = inject(LynxWalletPasses);
+
+  readonly canAdd = resource({
+    defaultValue: false,
+    loader: () => this.#wallet.canAdd(),
+  });
+
+  async add() {
+    // Call this.#wallet.add() here.
+  }
+}
+```
+
+Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements/)).
+
+**Give it a size, with classes or an inline style.** It has none of its own, so without one it has no height. Make it 48 tall and at least 240 wide, and leave 8 clear on every side. Google asks for the height and the space, and its narrower button is 240 wide. Apple names no size for its button.
+
+- **Apple's button fills the element.**
+- **Google's button is never stretched or squeezed,** because Google doesn't allow it. It's always 48 tall. It's 280 wide with its words on one line, or 240 wide with them on two lines, where the element is narrower or the words are too long. It stays in the middle of a bigger element, and sticks out of a smaller one.
+
+## Attributes
+
+| Attribute             | Type     | Default                  | Description                                                                                                                                                        |
+| --------------------- | -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `accessibility-label` | `string` | `'Add to Google Wallet'` | Android only: what a screen reader says. Google's words are a picture, so give this in the person's language. iOS reads Apple's own words, in the phone's language |
+
+`user-interaction-enabled="false"`, on the button or an element around it, turns it off: no press sends a tap. It looks the same, and a screen reader still finds it, as an Android keyboard does. So say why near it, or leave the button out.
+
+Don't dim it to show that it's off. [Google](https://developers.google.com/wallet/generic/resources/brand-guidelines) lets no app change its button's color, and [Apple](https://developer.apple.com/wallet/add-to-apple-wallet-guidelines/) asks for no dimmed version of the badge it has for web pages and email.
+
+No attribute sets its color: Google allows only black, so the button is black on both.
+
+## Events
+
+`bindtap`, as on any element, once for each press: a touch, a screen reader, or, on Android, Enter on a keyboard. Call [`LynxWalletPasses.add()`](/api/angular-lynx/accounts/wallet-passes#addsources) from it.
+
+## Methods
+
+None.
+
+## Children
+
+None. The phone draws what's in it.
+
+## Platform support
+
+| Where                                                                                   | What draws it                                                                                                                       |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| iOS apps with [`walletPasses`](/api/angular-lynx/accounts/wallet-passes#turn-it-on)     | Apple's own `PKAddPassButton`                                                                                                       |
+| Android apps with [`walletPasses`](/api/angular-lynx/accounts/wallet-passes#turn-it-on) | Google's own `WalletButton`, from its Compose library                                                                               |
+| The web preview, Lynx Explorer, and apps without `walletPasses`                         | Nothing: an empty `<view>`. There's no wallet to add to, and [`canAdd()`](/api/angular-lynx/accounts/wallet-passes#canadd) is false |
+
+A CSS rule that names the tag (`add-to-wallet-button { … }`) doesn't match the empty `<view>`, so size it with a class.
+
+**Indonesian and Hebrew on Android show Google's English button.** Google's release files those pictures where Android doesn't look for them.
+
+## Testing
+
+In the [testing library](/api/testing-library/), `document.querySelector('add-to-wallet-button')` finds it, with its attributes, and `fireEvent.tap()` taps it. It has no text to find: the phone draws it.
+
+## Related
+
+- [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes): the pass the button offers
+- Apple's [guidelines for the button](https://developer.apple.com/wallet/add-to-apple-wallet-guidelines/) and Google's [brand guidelines](https://developers.google.com/wallet/generic/resources/brand-guidelines)

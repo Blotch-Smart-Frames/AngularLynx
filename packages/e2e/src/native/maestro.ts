@@ -53,7 +53,7 @@ export type Flow = {
    * How long the flow takes in CI's iOS job, in seconds: the median of its
    * passed runs there, without a restart after a device fault. CI splits the
    * flows between machines by these times ({@link splitIntoShards}), so a
-   * shard holding the slow flows doesn't finish minutes after the other.
+   * shard holding the slow flows doesn't finish minutes after the others.
    * Every flow CI shards needs one (maestro.test.ts checks); a flow without
    * one counts as {@link DEFAULT_FLOW_SECONDS} until it has a time of its own.
    */
@@ -290,6 +290,13 @@ const CONTACTS_PICKER: SystemUi = {
  * it doesn't help: the app asks for the process once, and every sheet it opens
  * waits for that one.
  *
+ * The simulator creates the process as soon as it's asked, and the launch
+ * call returns late, for every process it's starting at the time: on a PR's
+ * run of 2026-12-29, the contact picker's took 62s twice, and a daemon's,
+ * created just before it, came back in the same second. Maestro looking at
+ * the screen isn't the cause, as the simulator starts other processes on time
+ * while it looks as often.
+ *
  * Only each app process's first request counts, up to its first start: the
  * event editor's later requests come once its process is up. The process may
  * still be starting when the session ends, or when a later flow's launchApp
@@ -378,7 +385,7 @@ const CONTACTS_PICKER_LATE_GAP_MS = (CONTACTS_PICKER_LATE_SECONDS + 1) * 1000;
  * PlugInKit has its pid, and the simulator can stall after that too. On a
  * PR's run of 2026-12-04 it took 23s to get the pid, 8s more until the
  * process was ready for the app, and the picker appeared about 41s after the
- * app showed it, past contacts.yaml's 30s wait for it. ContactsUI logged
+ * app showed it, past the 30s contacts.yaml waited then. ContactsUI logged
  * that it was late at 10, 20 and 30s. On passing runs it appears in 15s or
  * less, so ContactsUI logs it once at most.
  *
@@ -839,6 +846,40 @@ export const displayNoneLabels: ScreenshotCheck = (colors) => {
   return undefined;
 };
 
+/**
+ * The color of the view pay.ts's `<pay-button>` lies on, and covers when it's
+ * drawn. Nothing else on the screen has it.
+ */
+export const PAY_BUTTON_BACKDROP = '255,0,255';
+
+/**
+ * The color of the view beside it, as tall and half as wide, so the check
+ * needs neither the button's size nor the screen's density.
+ */
+export const PAY_BUTTON_HALF = '0,255,255';
+
+/**
+ * Fails when pay.yaml's `<pay-button>` drew nothing. Its element is on the
+ * page with its size either way: the drawing is the platform's, and Google's
+ * library has more than one way to draw none (PayButtonUI.kt). The corners are
+ * round and a platform may leave a margin, so some of the view under the
+ * button still shows, but less than half.
+ */
+export const payButtonDrawn: ScreenshotCheck = (colors) => {
+  const page = colors('pay');
+  if (!page) {
+    return 'the flow saved no pay screenshot';
+  }
+  const half = page.get(PAY_BUTTON_HALF) ?? 0;
+  if (half < SHOWN_PIXELS) {
+    return `the view beside <pay-button> covered only ${half} pixels of ${PAY_BUTTON_HALF} in pay.png, too few to tell whether the button is drawn: has pay.ts changed?`;
+  }
+  const bare = page.get(PAY_BUTTON_BACKDROP) ?? 0;
+  return bare < half
+    ? undefined
+    : `<pay-button> wasn't drawn: ${bare} pixels of the ${PAY_BUTTON_BACKDROP} under it show in pay.png, and half its size is ${half}`;
+};
+
 export const FLOWS: readonly Flow[] = [
   {
     file: 'app.yaml',
@@ -956,6 +997,19 @@ export const FLOWS: readonly Flow[] = [
     // angular.json's inAppPurchases, which the harness sets. Lynx Explorer
     // has none, and the row is below the Android emulator's screen.
     only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'pay.yaml',
+    // A guess until it has run in CI with a page of its own: the 18 it took
+    // on the storage page, and two taps and a screenshot more.
+    seconds: 24,
+    description:
+      "asks Apple Pay or Google Pay whether the person can pay, and presses the platform's own button, on Android with a key too",
+    // Only the app's own builds have the payment module and its button, and
+    // only with angular.json's pay, which the harness sets. Lynx Explorer
+    // has neither.
+    only: { host: 'shell' },
+    screenshots: payButtonDrawn,
   },
   {
     file: 'tracking.yaml',
@@ -1232,6 +1286,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'now-playing.yaml',
+    seconds: 45,
+    description:
+      "asks to read what's playing with LynxNowPlaying, in Android's Settings (the harness grants it on iOS), and reads it",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'photo-albums.yaml',
     seconds: 20,
     description:
@@ -1278,6 +1340,23 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'watch-app.yaml',
+    seconds: 18,
+    description:
+      'says with LynxWatchApp that no watch app is there, and refuses to send to it',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'weather.yaml',
+    seconds: 27,
+    description:
+      "asks for a forecast with LynxWeather, which answers with one of its codes, and shows the service's name",
+    // Only the app's own builds send the phone's time zone, and only iOS's has
+    // the module, with angular.json's weather, which the harness sets.
+    only: { host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:
@@ -1287,11 +1366,14 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'health.yaml',
-    seconds: 16,
+    // A guess for Android until it has run in CI: Health Connect's screen
+    // takes a few taps more than iOS's 16 seconds.
+    seconds: 24,
     description:
-      "asks HealthKit with LynxHealth whether it would still ask about the person's data",
-    // Android's shell has no module, and neither has Lynx Explorer.
-    only: { platform: 'ios', host: 'shell' },
+      'asks with LynxHealth whether the person was asked about their data, and on Android asks for it and reads it from Health Connect',
+    // Only the app's own builds have the module, and only with angular.json's
+    // permissions.health, which the harness sets. Lynx Explorer has none.
+    only: { host: 'shell' },
   },
   {
     file: 'record-audio.yaml',
@@ -1350,6 +1432,24 @@ export const FLOWS: readonly Flow[] = [
       "draws text in a font added at runtime, under an @font-face font's name or its own",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'map.yaml',
+    seconds: 44,
+    description:
+      'shows a map with <map-view>, moves it and taps it, and on iOS its marker',
+    // Only the app's own builds have the map, and only with angular.json's
+    // map, which the harness sets. In Lynx Explorer it's an empty view.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'wallet-passes.yaml',
+    seconds: 26,
+    description:
+      "finds the platform's own Add to Wallet button, whose press sends one tap, on Android a key's too, and gets a clear error for a pass that isn't one",
+    // Only the app's own builds have the wallet module and the button, and
+    // only with angular.json's walletPasses, which the harness sets.
     only: { host: 'shell' },
   },
   {
@@ -1449,7 +1549,7 @@ export const LIBRARY_PHOTO = path.join(
 
 /**
  * One of `count` parts of a host's flows, numbered from 1, for CI to run on
- * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * that many machines at once (`run-native.ts --shard 1/3`). Every opt-in
  * feature adds flows, and on one simulator the iOS job's flows ran into its
  * limit (#1028).
  */
@@ -1476,10 +1576,11 @@ export const DEFAULT_FLOW_SECONDS = 30;
 /**
  * The time iOS shard 1 spends on its own after the flows: e2e.yml's "the iOS
  * shell with code left out" step, which builds two more shells (a median of
- * 80s on the PR runs of 2026-11-29). The split counts it as shard 1's head
- * start, so that shard takes fewer flows.
+ * 80s on the PR runs of 2026-11-29), and its "the iOS app with games" step,
+ * which opens one of them once (40s, an estimate). The split counts it as
+ * shard 1's head start, so that shard takes fewer flows.
  */
-export const IOS_FIRST_SHARD_SECONDS = 80;
+export const IOS_FIRST_SHARD_SECONDS = 120;
 
 /**
  * Splits `flows` between `count` shards so they take about as long: each
@@ -1746,6 +1847,12 @@ export type FlowRunOptions = {
    */
   readonly recover?: () => Promise<void>;
   /**
+   * Puts back what a flow changes on the device outside the app, before every
+   * Maestro session: the first, and each that runs flows again. Unlike
+   * {@link recover}, that's also after a session that hung.
+   */
+  readonly beforeSession?: () => Promise<void>;
+  /**
    * Whether the device has shut down, asked after a session that didn't pass
    * every flow (see {@link SIMULATOR_OFF_RETRIES}). The iOS Simulator also
    * saves CoreSimulator's log when it finds itself off, since why it shut
@@ -1800,9 +1907,10 @@ const DRIVER_STARTUP_TIMEOUT_MS = Number(
  * The longest one flow may take. The slowest to pass in ten iOS and Android
  * CI jobs' logs took 97s. One that fails stops at the wait it failed on, the
  * longest of which are webview.yaml's 120s for WebKit's processes to start
- * (issue #633), after about 15s of opening the app and its pages, and
+ * (issue #633), after about 15s of opening the app and its pages,
  * photo.yaml's 120s for Maestro's driver to give up on the closed picker's
- * process, after about 50s.
+ * process, after about 50s, and contacts.yaml's 150s for the contact picker's
+ * process, after 12 to 27s.
  * open-app.yaml's for Explorer is 60s, tried twice, which with starting
  * Explorer each time comes to about as long.
  */
@@ -2662,6 +2770,7 @@ export const runFlows = async (
     // logged would otherwise rerun a flow that failed this time with WebKit
     // starting normally.
     const appLogStart = options.appLog?.().length ?? 0;
+    await options.beforeSession?.();
     const result = await runMaestro(
       pending,
       options,

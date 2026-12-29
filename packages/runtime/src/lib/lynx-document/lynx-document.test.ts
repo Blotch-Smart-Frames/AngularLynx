@@ -909,6 +909,43 @@ describe('LynxDocument', () => {
       });
     });
 
+    // Lynx has none: it's the shell's (create-map-view-element.ts).
+    describe('map-view', () => {
+      afterEach(() => vi.unstubAllGlobals());
+
+      it('is the shell’s map where the app has one, and takes its attributes as they are', () => {
+        vi.stubGlobal('lynx', {
+          module: () => ({ invoke: () => ({ available: true }) }),
+        });
+        const map = doc.createElement('map-view');
+        expect(map.tagName).toBe('map-view');
+        expect(asMock(globalThis.__CreateElement)).toHaveBeenCalledWith(
+          'map-view',
+          expect.any(Number),
+        );
+        const camera = { latitude: 51.5, longitude: -0.12, zoom: 12 };
+        map.setAttribute('camera', camera);
+        expect(asMock(globalThis.__SetAttribute)).toHaveBeenCalledWith(
+          map.element,
+          'camera',
+          camera,
+        );
+      });
+
+      it('is an empty view elsewhere, without a word about an unknown tag', () => {
+        vi.stubGlobal('lynx', {});
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const map = doc.createElement('map-view');
+        expect(map.tagName).toBe('map-view');
+        expect(asMock(globalThis.__CreateElement)).not.toHaveBeenCalledWith(
+          'map-view',
+          expect.any(Number),
+        );
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+      });
+    });
+
     it('gives a new blur-view its material on Android', () => {
       vi.stubGlobal('SystemInfo', { platform: 'Android' });
       const el = doc.createElement('blur-view');

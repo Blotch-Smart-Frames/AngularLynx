@@ -7,7 +7,10 @@ import com.google.android.gms.common.api.Status
 import com.google.android.gms.common.api.UnsupportedApiCallException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -58,6 +61,14 @@ class TasksAccessTest {
 
     /** The access as an app that starts now has it. */
     private fun access() = TasksAccess(google, file)
+
+    private fun waitFor(thread: Thread, state: Thread.State) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != state) {
+            assertTrue("The thread is ${thread.state}, not $state", System.nanoTime() < end)
+            Thread.sleep(1)
+        }
+    }
 
     private fun refusal(read: () -> Unit) = assertThrows(RemindersFailure::class.java) { read() }.code
 
@@ -145,13 +156,17 @@ class TasksAccessTest {
             answered.await()
             "token"
         }
-        val threads = Executors.newFixedThreadPool(3)
+        val workers = mutableListOf<Thread>()
+        val threads = Executors.newFixedThreadPool(3) { work -> Thread(work).also { workers += it } }
         try {
             val first = threads.submit<String> { access.token() }
             assertTrue(opened.await(5, TimeUnit.SECONDS))
             assertTrue(access.isAsking)
             val second = threads.submit<String> { access.token() }
             val third = threads.submit<String> { access.request() }
+            // Both wait for the person. A call that only starts once they've
+            // answered shares nothing, and passes too.
+            for (worker in workers.drop(1)) waitFor(worker, Thread.State.WAITING)
             // While Google asks them, they haven't refused.
             assertEquals("undetermined", access.permission())
             answered.countDown()
@@ -185,12 +200,77 @@ class TasksAccessTest {
     }
 
     @Test
+    fun anAnswerThatComesAsACallActsOnWhatGoogleSaidIsNotUndone() {
+        google.person = { "token" }
+        for (call in listOf<(TasksAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
+            google.token = null
+            file.delete()
+            google.asked = 0
+            // The call has Google's answer, that nobody has allowed it.
+            val said = CountDownLatch(1)
+            val goOn = CountDownLatch(1)
+            google.meanwhile = {
+                said.countDown()
+                goOn.await()
+            }
+            val answer = FutureTask { call(access()) }
+            val caller = Thread(answer).apply { start() }
+            assertTrue(said.await(5, TimeUnit.SECONDS))
+
+            // Before it can act on it, the person allows it on another page.
+            synchronized(TasksAccess) {
+                goOn.countDown()
+                waitFor(caller, Thread.State.BLOCKED)
+                assertEquals("granted", access().request())
+            }
+
+            assertTrue(answer.get(5, TimeUnit.SECONDS) in listOf("granted", "token"))
+            assertEquals("allowed", file.readText())
+            assertEquals(1, google.asked)
+        }
+    }
+
+    @Test
     fun keepsOnlyTheAnswerOnThePhone() {
         google.person = { "token" }
         access().token()
 
         assertEquals("allowed", file.readText())
         assertEquals(listOf("access"), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun anAnswerAFullPhoneCannotKeepCountsUntilTheAppEnds() {
+        // Writing to it fails, as on a full phone.
+        val full = folder.root.resolve("missing/access")
+        fun access() = TasksAccess(google, full)
+
+        assertEquals("denied", access().request())
+        assertEquals("permission-denied", refusal { access().token() })
+        assertEquals("denied", access().permission())
+        assertEquals(1, google.asked)
+
+        google.person = { "token" }
+        assertEquals("granted", access().request())
+        google.failure = RemindersFailure("network", "Offline")
+        assertEquals("granted", access().permission())
+        assertFalse(full.exists())
+    }
+
+    @Test
+    fun aCallNeverFindsAnotherOnesAnswerHalfWritten() {
+        google.token = "token"
+        access().permission()
+        val offline = Google().apply { failure = RemindersFailure("network", "Offline") }
+        val isOver = AtomicBoolean()
+        // Each writes the answer again.
+        val writer = thread { while (!isOver.get()) access().permission() }
+        try {
+            repeat(5_000) { assertEquals("granted", TasksAccess(offline, file).permission()) }
+        } finally {
+            isOver.set(true)
+            writer.join()
+        }
     }
 
     @Test

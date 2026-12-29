@@ -96,9 +96,6 @@ class AudioRecorderModule : LynxContextModule {
     // Whether the person refused when this module asked.
     private var refused = false
 
-    // How the person's answer came out for those waiting on it.
-    private enum class Answer { GRANTED, DENIED, BUSY, CLOSED }
-
     // The prompt for RECORD_AUDIO, which a second start joins while it's
     // open instead of opening another. A prompt posted to the UI thread
     // before destroy() isn't opened after (PermissionPrompt).
@@ -108,19 +105,9 @@ class AudioRecorderModule : LynxContextModule {
         post = { handler.post(it) },
         postMain = { main.post(it) },
         closed = { destroyed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                val allowed = granted()
-                refused = !allowed
-                if (allowed) Answer.GRANTED else Answer.DENIED
-            }
-            // Another module's prompt (the Wi-Fi module's location prompt).
-            PermissionPrompt.Ended.Busy -> Answer.BUSY
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+        answered = { refused = !granted() },
+    )
 
     private class Recording(
         val id: Int,
@@ -214,7 +201,7 @@ class AudioRecorderModule : LynxContextModule {
             }
             recording = null
             stopService()
-            prompt.cancel(Answer.CLOSED)
+            prompt.cancel()
             thread.quitSafely()
         }
         super.destroy()
@@ -230,12 +217,10 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun requestPermission(callback: Callback) {
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    else -> callback.invoke(JavaOnlyMap().apply { putString("permission", permissionState()) })
-                }
+            whenAnswered { error ->
+                callback.invoke(
+                    error?.let(::failure) ?: JavaOnlyMap().apply { putString("permission", permissionState()) },
+                )
             }
         }
     }
@@ -243,13 +228,14 @@ class AudioRecorderModule : LynxContextModule {
     @LynxMethod
     fun start(options: ReadableMap?, callback: Callback) {
         handler.post {
-            whenAnswered { answer ->
-                when (answer) {
-                    Answer.CLOSED -> callback.invoke(failure(FAILED, PAGE_CLOSED))
-                    Answer.BUSY -> callback.invoke(failure(BUSY, PROMPT_OPEN))
-                    Answer.DENIED -> callback.invoke(failure(DENIED, "The person didn't allow the microphone."))
-                    Answer.GRANTED -> callback.invoke(begin(options))
-                }
+            whenAnswered { error ->
+                callback.invoke(
+                    when {
+                        error != null -> failure(error)
+                        !granted() -> failure(DENIED, "The person didn't allow the microphone.")
+                        else -> begin(options)
+                    },
+                )
             }
         }
     }
@@ -372,13 +358,12 @@ class AudioRecorderModule : LynxContextModule {
     }
 
     /**
-     * Calls [done] with whether the app may record, asking the person first
-     * when it doesn't know: [Answer.BUSY] while another module's prompt is
-     * open, which says nothing about the microphone, and [Answer.CLOSED] once
-     * the page has closed.
+     * Calls [done] once the app may record or the person has refused, asking
+     * them first without the permission, or with the error to answer with
+     * when nobody answered the prompt.
      */
-    private fun whenAnswered(done: (Answer) -> Unit) {
-        if (granted()) return done(Answer.GRANTED)
+    private fun whenAnswered(done: (PermissionPrompt.Error?) -> Unit) {
+        if (granted()) return done(null)
         prompt.ask(done)
     }
 
@@ -592,6 +577,8 @@ class AudioRecorderModule : LynxContextModule {
         mLynxContext.sendGlobalEvent(EVENT, JavaOnlyArray().apply { pushMap(payload) })
     }
 
+    private fun failure(error: PermissionPrompt.Error) = failure(error.code, error.message)
+
     private fun failure(code: String, message: String) = JavaOnlyMap().apply {
         putString("error", code)
         putString("message", message)
@@ -607,8 +594,6 @@ class AudioRecorderModule : LynxContextModule {
         private const val DENIED = "denied"
         private const val BUSY = "busy"
         private const val FAILED = "failed"
-        private const val PAGE_CLOSED = "The page closed before the person answered."
-        private const val PROMPT_OPEN = "Another permission prompt is open: try again once it's answered."
 
         /** The service that keeps a recording going in the background, which only `backgroundRecording` keeps. */
         private const val RECORDING_SERVICE = "dev.angularlynx.shell.RecordingService"

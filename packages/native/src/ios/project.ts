@@ -20,8 +20,11 @@ import { ANGLE_IOS_FRAMEWORKS } from './frameworks.ts';
 import { readPngSize } from '../png.ts';
 import {
   APP_NAME_PLACEHOLDER,
+  iosGames,
   NativeConfigError,
   type Orientation,
+  PAY_IOS_EXAMPLE,
+  type PlatformGames,
   type ResolvedApp,
   reversedGoogleClientId,
   shortcutIdentifier,
@@ -75,12 +78,15 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `camera` permission, the Bluetooth module only in an app with the
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
+ * wallet passes module and its button only in one with `walletPasses`, the
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
+ * map element only in one with `map`, the
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
- * configuration file the scheme's Run applies), the
+ * configuration file the scheme's Run applies), the payment module and its
+ * button only in one with `pay`, the games module only in one with `games`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -90,10 +96,12 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * with `permissions.contacts`, the reminders module only in one with
  * `permissions.reminders`, the photo albums module only in one with
  * `permissions.photos`, the Apple Music module only in one with
- * `permissions.appleMusic`, the health module only in one with
- * `permissions.health`, the home module only in one with
+ * `permissions.appleMusic` or `permissions.nowPlaying`, the health module
+ * only in one with `permissions.health`, the home module only in one with
  * `permissions.appleHome`, the motion module only in one with `motion`
- * (and its step counter only in one with `permissions.motion`),
+ * (and its step counter only in one with `permissions.motion`), the weather
+ * module only in one with `weather`, the watch app module and the code that
+ * starts its session only in one with `watchApp`,
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, the widgets' module and the
  * extensions that draw them only in one with `widgets`, and the Wi-Fi module only in
@@ -294,6 +302,12 @@ export const iosGenerator: PlatformGenerator = {
         { writeOnlyMarkers: true },
       );
     }
+    // Nor does an app that offers no passes for the wallet (`walletPasses`)
+    // ship the code for them, or link PassKit for it. LynxViewController
+    // registers the module, and XElementRegistry the button, by name.
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, IOS_WALLET_PASSES_SOURCES);
+    }
     // Push only for an app that turns it on (`pushNotifications`), with the
     // entitlement it needs (see IOS_ENTITLEMENTS): the module, AppDelegate's
     // lines that hand it the device token, and the notifications module's
@@ -314,6 +328,14 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.inAppPurchases) {
       removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
     }
+    // Game Center goes with its entitlement (see IOS_ENTITLEMENTS), which
+    // only `games` adds: the module, and SplashScreen's lines that sign the
+    // person in once the app is on screen (`// angular-lynx:games`).
+    // LynxViewController registers the module by name.
+    if (!app.games) {
+      removeTemplateFiles(dir, [IOS_GAMES_SOURCE]);
+      removeMarkedLines(path.join(dir, IOS_SPLASH_SCREEN_SOURCE), 'games');
+    }
     // Refreshes in the background are only for an app that turns them on
     // (`backgroundRefresh`), with the background mode and the identifier they
     // need (infoPlistEntries): the module, and AppDelegate's line that tells
@@ -325,6 +347,24 @@ export const iosGenerator: PlatformGenerator = {
         path.join(dir, 'App/AppDelegate.swift'),
         'background-refresh',
       );
+    }
+    // Talking to the watch is only for an app with a watch app of its own
+    // (`watchApp`): the module, and AppDelegate's line that starts the session
+    // (`// angular-lynx:watch-app`). LynxViewController registers the module
+    // by name.
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, [IOS_WATCH_APP_SOURCE]);
+      removeMarkedLines(path.join(dir, 'App/AppDelegate.swift'), 'watch-app');
+    }
+    // What both run the page with while it's off the screen.
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [IOS_BACKGROUND_PAGE_SOURCE]);
+    }
+    // WeatherKit goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `weather` writes: without it Apple refuses every request.
+    // LynxViewController registers the module by name.
+    if (!app.weather) {
+      removeTemplateFiles(dir, [IOS_WEATHER_SOURCE]);
     }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
@@ -343,6 +383,27 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.signInWithApple) {
       removeTemplateFiles(dir, IOS_APPLE_SIGN_IN_SOURCES);
+    }
+    // Apple's map is only for an app that shows one (angular.json's `map`).
+    // Without `permissions.location` it keeps no code that looks for the
+    // person (`// angular-lynx:map-location`), for the reason
+    // IOS_GEOLOCATION_SOURCE goes. Registered by name, as above.
+    if (!app.map) {
+      removeTemplateFiles(dir, IOS_MAP_SOURCES);
+    } else if (!app.permissions.location) {
+      removeMarkedLines(path.join(dir, IOS_MAP_SOURCES[0]), 'map-location');
+    }
+    // Apple Pay goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `pay` writes: App Review asks about PassKit code an app gives no
+    // reason for. LynxViewController registers the module, and
+    // XElementRegistry the button, by name.
+    if (!app.pay) {
+      removeTemplateFiles(dir, IOS_PAY_SOURCES);
+    }
+    // Apple Pay's button and Apple Wallet's both send a tap of their own, so
+    // either keeps the check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [IOS_TAKES_TOUCH_SOURCE]);
     }
     // Google's sign-in goes with its SDK, which only `googleSignIn` adds
     // (withShellPackages): the module imports it, so an app without the
@@ -415,8 +476,8 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [IOS_PHOTO_ALBUMS_SOURCE]);
     }
     // And for the Apple Music module and NSAppleMusicUsageDescription, which
-    // only `permissions.appleMusic` writes.
-    if (!app.permissions.appleMusic) {
+    // only `permissions.appleMusic` and `permissions.nowPlaying` write.
+    if (!app.permissions.appleMusic && !app.permissions.nowPlaying) {
       removeTemplateFiles(dir, [IOS_APPLE_MUSIC_SOURCE]);
     }
     // HealthKit goes with its usage descriptions and entitlement, which only
@@ -713,6 +774,12 @@ export const IOS_STORE_REVIEW_SOURCE = 'App/StoreReviewModule.swift';
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const IOS_PURCHASES_SOURCE = 'App/PurchasesModule.swift';
 
+/** The module behind `LynxGames`, which only `games` keeps. */
+export const IOS_GAMES_SOURCE = 'App/GamesModule.swift';
+
+/** Whose lines between `// angular-lynx:games` markers start Game Center. */
+export const IOS_SPLASH_SCREEN_SOURCE = 'App/SplashScreen.swift';
+
 /** The shared scheme `xcodebuild` builds and Xcode runs. */
 export const IOS_SCHEME = 'App.xcodeproj/xcshareddata/xcschemes/App.xcscheme';
 
@@ -740,8 +807,65 @@ export const withStoreKitConfig = (scheme: string, file: string): string => {
   );
 };
 
+/**
+ * Info.plist's `AngularLynxGames` dictionary.
+ */
+const gamesPlist = ({
+  achievements,
+  leaderboards,
+}: PlatformGames): readonly string[] => {
+  const dict = (key: string, entries: readonly string[]) => [
+    `\t<key>${key}</key>`,
+    '\t<dict>',
+    ...entries.map((line) => `\t\t${line}`),
+    '\t</dict>',
+  ];
+  const entry = (name: string, values: readonly string[]) => [
+    `<key>${escapeXml(name)}</key>`,
+    '<dict>',
+    ...values.map((line) => `\t${line}`),
+    '</dict>',
+  ];
+  return [
+    '<dict>',
+    ...dict(
+      'achievements',
+      Object.entries(achievements).flatMap(([name, { id, steps }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          ...(steps === undefined
+            ? []
+            : ['<key>steps</key>', `<integer>${steps}</integer>`]),
+        ]),
+      ),
+    ),
+    ...dict(
+      'leaderboards',
+      Object.entries(leaderboards).flatMap(([name, { id, score }]) =>
+        entry(name, [
+          '<key>id</key>',
+          `<string>${escapeXml(id)}</string>`,
+          '<key>score</key>',
+          `<string>${score}</string>`,
+        ]),
+      ),
+    ),
+    '</dict>',
+  ];
+};
+
 /** The module behind `LynxCalendar`, which only `calendar` keeps. */
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
+
+/**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const IOS_WALLET_PASSES_SOURCES = [
+  'App/WalletPassesModule.swift',
+  'App/AddToWalletButton.swift',
+] as const;
 
 /**
  * The module behind `LynxNotifications`, which only
@@ -755,6 +879,18 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxWatchApp`, which only `watchApp` keeps. */
+export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const IOS_BACKGROUND_PAGE_SOURCE = 'App/BackgroundPage.swift';
+
+/** The module behind `LynxWeather`, which only `weather` keeps. */
+export const IOS_WEATHER_SOURCE = 'App/WeatherModule.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`
@@ -834,6 +970,28 @@ export const IOS_APPLE_SIGN_IN_SOURCES = [
   'App/AppleSignInButton.swift',
 ] as const;
 
+/** `<map-view>` and the module that announces it, which only `map` keeps. */
+export const IOS_MAP_SOURCES = [
+  'App/MapView.swift',
+  'App/MapData.swift',
+  'App/MapModule.swift',
+] as const;
+
+/**
+ * The module behind `LynxPay` and the `<pay-button>` element, which only
+ * `pay` keeps.
+ */
+export const IOS_PAY_SOURCES = [
+  'App/PayModule.swift',
+  'App/PayButton.swift',
+] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const IOS_TAKES_TOUCH_SOURCE = 'App/TakesTouch.swift';
+
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
  * keeps.
@@ -852,7 +1010,10 @@ export const IOS_REMINDERS_SOURCE = 'App/RemindersModule.swift';
 /** The module behind `LynxPhotoAlbums`, which only `permissions.photos` keeps. */
 export const IOS_PHOTO_ALBUMS_SOURCE = 'App/PhotoAlbumsModule.swift';
 
-/** The module behind `LynxAppleMusic`, which only `permissions.appleMusic` keeps. */
+/**
+ * The module behind `LynxAppleMusic` and `LynxNowPlaying`, which only
+ * `permissions.appleMusic` and `permissions.nowPlaying` keep.
+ */
 export const IOS_APPLE_MUSIC_SOURCE = 'App/AppleMusicModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
@@ -1436,6 +1597,23 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // PassKit shows no sheet for a merchant ID the app isn't signed with,
+    // behind LynxPay.
+    option: 'pay',
+    capability: 'Apple Pay Payment Processing',
+    entitlements: (app): Entitlements =>
+      app.pay?.ios
+        ? { 'com.apple.developer.in-app-payments': [app.pay.ios.merchantId] }
+        : {},
+  },
+  {
+    // GameKit signs nobody in without it, behind LynxGames.
+    option: 'games',
+    capability: 'Game Center',
+    entitlements: (app): Entitlements =>
+      app.games ? { 'com.apple.developer.game-center': true } : {},
+  },
+  {
     // The container the Share Extension leaves each share in for the app
     // (ShareTargetModule). The extension has the same group in its own
     // entitlements (shareExtensionEntitlementsPlist).
@@ -1482,6 +1660,13 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HomeKit',
     entitlements: (app): Entitlements =>
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
+  },
+  {
+    // Apple refuses the app's requests without it, behind LynxWeather.
+    option: 'weather',
+    capability: 'WeatherKit',
+    entitlements: (app): Entitlements =>
+      app.weather ? { 'com.apple.developer.weatherkit': true } : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind
@@ -1707,14 +1892,19 @@ export const infoPlistEntries = (
   // Two permissions can share a key (both of the calendar's write
   // NSCalendarsUsageDescription, which iOS 16 and earlier ask with), and a
   // plist with a key twice is malformed. `calendar`'s reason stands, which
-  // asks for the more: iOS 16 has only full access to ask for. angular.json
-  // may list `calendarWriteOnly` first, so it can't simply be the first
-  // permission's.
+  // asks for the more: iOS 16 has only full access to ask for. So does
+  // `appleMusic`'s over `nowPlaying`'s, since it also reads what was played
+  // before. angular.json may list either of a pair first, so it can't simply
+  // be the first permission's.
   const reasons = new Map<string, string>();
   for (const [permission, reason] of Object.entries(permissions)) {
     for (const key of PERMISSION_MAP[permission as keyof typeof PERMISSION_MAP]
       .ios) {
-      if (!reasons.has(key) || permission === 'calendar') {
+      if (
+        !reasons.has(key) ||
+        permission === 'calendar' ||
+        permission === 'appleMusic'
+      ) {
         reasons.set(key, reason!);
       }
     }
@@ -1833,6 +2023,40 @@ export const infoPlistEntries = (
       '<key>GIDServerClientID</key>',
       `<string>${escapeXml(googleSignIn.webClientId)}</string>`,
     );
+  }
+
+  // What PayModule puts in each payment request: Apple encrypts the card for
+  // the merchant ID, and shows the person the name.
+  const pay = app.pay;
+  if (pay) {
+    if (!pay.ios) {
+      throw new NativeConfigError(
+        `pay needs ios.merchantId to build for iOS: the merchant ID made in Apple's developer account, which Apple Pay encrypts each card for. Add it to pay, e.g. ${PAY_IOS_EXAMPLE}.`,
+      );
+    }
+    const text = (key: string, value: string) => [
+      `\t<key>${key}</key>`,
+      `\t<string>${escapeXml(value)}</string>`,
+    ];
+    lines.push(
+      '<key>AngularLynxPay</key>',
+      '<dict>',
+      ...text('merchantId', pay.ios.merchantId),
+      ...text('merchantName', pay.merchantName),
+      ...text('country', pay.country),
+      '\t<key>networks</key>',
+      '\t<array>',
+      ...pay.networks.map((network) => `\t\t<string>${network}</string>`),
+      '\t</array>',
+      '</dict>',
+    );
+  }
+
+  // The app's names for its achievements and leaderboards, with the IDs they
+  // have in App Store Connect, which GamesModule reads.
+  const games = iosGames(app);
+  if (games) {
+    lines.push('<key>AngularLynxGames</key>', ...gamesPlist(games));
   }
 
   // The Share Extension opens the app with a scheme of its own, which

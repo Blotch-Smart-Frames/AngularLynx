@@ -130,22 +130,9 @@ class BluetoothModule : LynxContextModule {
         post = { post(it) },
         postMain = { main.post(it) },
         closed = { destroyed },
-    ) { ended ->
-        when (ended) {
-            // No host can't ask, which is as good as refused.
-            is PermissionPrompt.Ended.Answered, PermissionPrompt.Ended.NoHost -> {
-                refused = !permitted()
-                stateChanged()
-                Answer.ANSWERED
-            }
-            PermissionPrompt.Ended.Busy -> {
-                stateChanged()
-                Answer.BUSY
-            }
-            // The page closed: nobody's left to hear about the state.
-            PermissionPrompt.Ended.Closed -> Answer.CLOSED
-        }
-    }
+        busy = BUSY,
+        answered = { refused = !permitted() },
+    )
 
     // The state the app last heard, so a `state` event goes out only when it
     // changes.
@@ -210,13 +197,7 @@ class BluetoothModule : LynxContextModule {
             stateChanged()
             return@serve reply.ok(stateResult())
         }
-        ask(reply) { answer ->
-            when (answer) {
-                Answer.ANSWERED -> reply.ok(stateResult())
-                Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-            }
-        }
+        ask(reply) { reply.ok(stateResult()) }
     }
 
     /**
@@ -477,7 +458,7 @@ class BluetoothModule : LynxContextModule {
                     it.disconnecting = true
                     drop(it, Failure(FAILED, PAGE_CLOSED))
                 }
-                prompt.cancel(Answer.CLOSED)
+                prompt.cancel()
             }
         }
         // Runs what's posted before it, the teardown above included.
@@ -524,13 +505,8 @@ class BluetoothModule : LynxContextModule {
         val adapter = adapter
         if (!supported || adapter == null) return reply.fail(UNSUPPORTED, "This device has no Bluetooth LE.")
         if (!permitted()) {
-            return ask(reply) { answer ->
-                when {
-                    answer == Answer.BUSY -> reply.fail(BUSY, PROMPT_OPEN)
-                    answer == Answer.CLOSED -> reply.fail(FAILED, PAGE_CLOSED)
-                    permitted() -> whenReady(reply, action)
-                    else -> reply.fail(UNAUTHORIZED, UNAUTHORIZED_MESSAGE)
-                }
+            return ask(reply) {
+                if (permitted()) whenReady(reply, action) else reply.fail(UNAUTHORIZED, UNAUTHORIZED_MESSAGE)
             }
         }
         val on = try {
@@ -544,13 +520,19 @@ class BluetoothModule : LynxContextModule {
 
     /**
      * Shows Android's permission prompt through the activity, and calls
-     * [done] on the module's thread once it's answered. While this module's
-     * prompt is open, a second call waits for the same answer. [done] carries
-     * on the method [reply] answers, so it answers as [serve] would when
-     * [done] throws, and the calls waiting after it still get their turn.
+     * [done] on the module's thread once the person has answered it. When
+     * nobody did, [reply] answers why. While this module's prompt is open, a
+     * second call waits for the same answer. [done] carries on the method
+     * [reply] answers, so it answers as [serve] would when [done] throws,
+     * and the calls waiting after it still get their turn.
      */
-    private fun ask(reply: Reply, done: (Answer) -> Unit) {
-        prompt.ask { answer -> answering(reply) { done(answer) } }
+    private fun ask(reply: Reply, done: () -> Unit) {
+        prompt.ask { error ->
+            answering(reply) {
+                stateChanged()
+                if (error == null) done() else reply.fail(error.code, error.message)
+            }
+        }
     }
 
     // Android 6 to 11 return no scan results while Location is off, and
@@ -1149,18 +1131,6 @@ class BluetoothModule : LynxContextModule {
     /** One of the contract's error codes, and a sentence for the person. */
     private class Failure(val code: String, val message: String)
 
-    /** How a permission prompt ended. */
-    private enum class Answer {
-        /** The person chose (or Android chose for them). */
-        ANSWERED,
-
-        /** Another module's prompt is open. */
-        BUSY,
-
-        /** The module was destroyed first. */
-        CLOSED,
-    }
-
     companion object {
         const val NAME = "AngularLynxBluetooth"
 
@@ -1181,7 +1151,6 @@ class BluetoothModule : LynxContextModule {
 
         private const val UNAUTHORIZED_MESSAGE = "The app isn't allowed to use Bluetooth."
         private const val POWERED_OFF_MESSAGE = "Bluetooth is turned off."
-        private const val PROMPT_OPEN = "Another permission prompt is open."
         private const val PAGE_CLOSED = "The page closed."
         private const val LOCATION_OFF = "Location is turned off, and this Android version finds no Bluetooth devices without it."
 

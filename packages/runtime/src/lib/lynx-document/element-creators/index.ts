@@ -13,6 +13,7 @@ export { createListElement } from './create-list-element';
 export { createListItemElement } from './create-list-item-element';
 export { createOverlayElement } from './create-overlay-element';
 export { createPageElement } from './create-page-element';
+export { createMapViewElement } from './create-map-view-element';
 export { createRawTextElement } from './create-raw-text-element';
 export {
   createRefreshElement,

@@ -189,6 +189,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let appleSignIn = NSClassFromString("AngularLynxAppleSignInModule") as? LynxModule.Type {
       config.register(appleSignIn)
     }
+    // What tells the runtime that <map-view> is here (MapModule), by name too:
+    // the generator leaves it and the map (MapView) out of an app whose
+    // angular.json doesn't set map.
+    if let map = NSClassFromString("AngularLynxMapModule") as? LynxModule.Type {
+      config.register(map)
+    }
     // Google's sign-in behind LynxGoogleSignIn (GoogleSignInModule), by name
     // too: the generator leaves its source, and Google's SDK it imports, out
     // of an app whose angular.json doesn't set googleSignIn.

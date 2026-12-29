@@ -108,6 +108,12 @@ export const buildAndroid = async ({
       ORG_GRADLE_PROJECT_angularLynxKeyAlias: signing.keyAlias,
       ORG_GRADLE_PROJECT_angularLynxKeyPassword: signing.keyPassword,
     }),
+    // The generated project has it too (angular-lynx.properties), but an
+    // ejected one only has the key angular.json had when it was ejected, and
+    // none with map.androidApiKeyEnv.
+    ...(app.map?.androidApiKey && {
+      ORG_GRADLE_PROJECT_angularLynxMapApiKey: app.map.androidApiKey,
+    }),
   };
   if (!signing && !development) {
     log(

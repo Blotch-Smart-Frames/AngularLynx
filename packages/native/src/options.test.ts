@@ -7,6 +7,7 @@ import {
   compact,
   resolveAppOptions,
   reversedGoogleClientId,
+  withMapKey,
 } from './options.ts';
 import { PERMISSION_MAP } from './permissions.ts';
 
@@ -479,6 +480,95 @@ describe('resolveAppOptions', () => {
     it("reverses the iOS client's ID into the URL scheme Google returns with", () => {
       expect(reversedGoogleClientId(IOS)).toBe(
         'com.googleusercontent.apps.1234-ios',
+      );
+    });
+  });
+
+  describe('map', () => {
+    const resolve = (map: unknown) =>
+      resolveAppOptions({ map } as NativeAppOptions, defaults).map;
+    const rejects = (map: unknown, message: string | RegExp) =>
+      expect(() => resolve(map)).toThrow(message);
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).map).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('turns on for true or an object, and keeps the key or its name', () => {
+      expect(resolve(true)).toEqual({});
+      expect(resolve({})).toEqual({});
+      expect(resolve({ androidApiKey: 'AIza-Sy_1' })).toEqual({
+        androidApiKey: 'AIza-Sy_1',
+      });
+      // Angular CLI fills the properties the schema declares as undefined.
+      expect(
+        resolve({ androidApiKey: undefined, androidApiKeyEnv: 'MAPS_KEY' }),
+      ).toEqual({ androidApiKeyEnv: 'MAPS_KEY' });
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects('AIza', /map "AIza" is not valid\. Use true, false/);
+      rejects(null, /map null is not valid/);
+      rejects([], /map \[\] is not valid/);
+      rejects(
+        { apiKey: 'AIza' },
+        'Unknown map option "apiKey". Supported: androidApiKey, androidApiKeyEnv.',
+      );
+      rejects(
+        { androidApiKey: 'AIza', androidApiKeyEnv: 'MAPS_KEY' },
+        /map has both androidApiKey and androidApiKeyEnv/,
+      );
+      rejects({ androidApiKeyEnv: 3 }, /map\.androidApiKeyEnv 3 is not valid/);
+      rejects(
+        { androidApiKeyEnv: '' },
+        /map\.androidApiKeyEnv "" is not valid/,
+      );
+    });
+
+    it('rejects a key no key looks like, without repeating it', () => {
+      for (const key of ['', 'AIza Sy', 'AIza\n', '$MAPS_KEY', 3]) {
+        rejects(
+          { androidApiKey: key },
+          /^map\.androidApiKey is not an API key: it has a character none has, or is empty\./,
+        );
+      }
+    });
+  });
+
+  describe('withMapKey', () => {
+    const app = (map?: unknown) =>
+      resolveAppOptions(
+        { appId: 'com.example.shops', map } as NativeAppOptions,
+        defaults,
+      );
+
+    it('leaves an app without a map, or with its key, as it is', () => {
+      const none = app();
+      expect(withMapKey(none, {})).toBe(none);
+      const keyed = app({ androidApiKey: 'AIza' });
+      expect(withMapKey(keyed, {})).toBe(keyed);
+    });
+
+    it('reads the key from the environment', () => {
+      const named = app({ androidApiKeyEnv: 'MAPS_KEY' });
+      expect(withMapKey(named, { MAPS_KEY: 'AIza' })).toEqual({
+        ...named,
+        map: { androidApiKey: 'AIza' },
+      });
+    });
+
+    it("fails the build without a key, which Google's map doesn't", () => {
+      expect(() => withMapKey(app(true), {})).toThrow(
+        /map needs a Google Maps API key to build for Android.*restrict it to this app \(com\.example\.shops\).*iOS shows Apple's map, which needs no key/,
+      );
+      const named = app({ androidApiKeyEnv: 'MAPS_KEY' });
+      expect(() => withMapKey(named, {})).toThrow(
+        "map.androidApiKeyEnv names MAPS_KEY, which isn't set in the environment.",
+      );
+      expect(() => withMapKey(named, { MAPS_KEY: 'a secret' })).toThrow(
+        /^map\.androidApiKeyEnv names MAPS_KEY, whose value is not an API key: it has a character none has\.$/,
       );
     });
   });

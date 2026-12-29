@@ -68,6 +68,7 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
+ * map element only in one with `map`, the
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
  * configuration file the scheme's Run applies), the
@@ -321,6 +322,15 @@ export const iosGenerator: PlatformGenerator = {
     // LynxViewController registers the module by name.
     if (!app.signInWithApple) {
       removeTemplateFiles(dir, IOS_APPLE_SIGN_IN_SOURCES);
+    }
+    // Apple's map is only for an app that shows one (angular.json's `map`).
+    // Without `permissions.location` it keeps no code that looks for the
+    // person (`// angular-lynx:map-location`), for the reason
+    // IOS_GEOLOCATION_SOURCE goes. Registered by name, as above.
+    if (!app.map) {
+      removeTemplateFiles(dir, IOS_MAP_SOURCES);
+    } else if (!app.permissions.location) {
+      removeMarkedLines(path.join(dir, IOS_MAP_SOURCES[0]), 'map-location');
     }
     // Google's sign-in goes with its SDK, which only `googleSignIn` adds
     // (withShellPackages): the module imports it, so an app without the
@@ -805,6 +815,13 @@ export const withShellPackages = (
 export const IOS_APPLE_SIGN_IN_SOURCES = [
   'App/AppleSignInModule.swift',
   'App/AppleSignInButton.swift',
+] as const;
+
+/** `<map-view>` and the module that announces it, which only `map` keeps. */
+export const IOS_MAP_SOURCES = [
+  'App/MapView.swift',
+  'App/MapData.swift',
+  'App/MapModule.swift',
 ] as const;
 
 /**

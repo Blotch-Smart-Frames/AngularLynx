@@ -291,6 +291,7 @@ export type {
   FakeGoogleSignInResult,
   GoogleSignInRequest,
 } from './google-sign-in.js';
+export { tapMapMarker } from './map-view.js';
 export { screen, within, getQueriesForElement, queries } from './queries.js';
 export type {
   BoundAccessibilityLabelQueries,

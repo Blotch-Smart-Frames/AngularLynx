@@ -752,6 +752,7 @@ export default defineConfig({
           text: '<apple-sign-in-button>',
           link: '/api/elements/apple-sign-in-button',
         },
+        { text: '<map-view>', link: '/api/elements/map-view' },
         { text: '<title-bar-view>', link: '/api/elements/title-bar-view' },
         { text: '<cover-view>', link: '/api/elements/cover-view' },
       ],

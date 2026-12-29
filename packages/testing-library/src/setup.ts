@@ -54,6 +54,7 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
+import { answerMapOnMainThread } from './map-view.js';
 import { installTrackingModule } from './tracking.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
@@ -146,6 +147,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // <map-view> is the map's, as in an app with angular.json's map (see
+  // map-view.ts).
+  answerMapOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);

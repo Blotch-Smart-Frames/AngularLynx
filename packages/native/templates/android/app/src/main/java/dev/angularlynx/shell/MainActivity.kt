@@ -823,6 +823,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
                 colorSchemeOverride = null
                 lynxView.renderTemplateUrl(bundleUrl, "")
             }
+            // angular-lynx:map
+            // `<map-view>`, Google's map (MapUI.kt), which follows this
+            // activity's lifecycle, and the module that tells the runtime
+            // it's here (MapModule.kt). An app whose angular.json doesn't set
+            // map is built without them, these lines and Google's library.
+            registerModule(MapModule.NAME, MapModule::class.java, null)
+            addBehavior(MapUI.behavior(this@MainActivity))
+            MapUI.setDarkPage(builtColorScheme == LynxColorScheme.DARK)
+            // /angular-lynx:map
             // The app's native plugins' modules and elements (angular.json's
             // `nativePlugins`), after the shell's own and the dev server's,
             // as on iOS. A module gets this activity as its param, as the
@@ -1086,6 +1095,9 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (scheme == appliedColorScheme) return
         appliedColorScheme = scheme
         lynxView.updateColorScheme(scheme)
+        // angular-lynx:map
+        MapUI.setDarkPage(scheme == LynxColorScheme.DARK)
+        // /angular-lynx:map
     }
 
     // Lynx 4 lays the page out again at a new size by itself, once the host

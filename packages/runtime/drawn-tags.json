@@ -51,6 +51,7 @@
   "list": "list",
   "list-item": "list-item",
   "main": "view",
+  "map-view": "map-view",
   "mark": "text",
   "menu": "view",
   "nav": "view",

@@ -49,6 +49,7 @@ export const LYNX_ELEMENT_TAGS: ReadonlySet<string> = new Set([
   'cover-view',
   'canvas',
   'apple-sign-in-button',
+  'map-view',
   'comment',
 ]);
 

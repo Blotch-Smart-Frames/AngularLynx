@@ -187,6 +187,7 @@ export const scaffoldApp = async (
   addCalendar(appDir);
   addSignInWithApple(appDir);
   addGoogleSignIn(appDir);
+  addMap(appDir);
   addShareTarget(appDir);
   addTracking(appDir);
   addNfc(appDir);
@@ -1146,6 +1147,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'map.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1251,6 +1253,10 @@ export const routes: Routes = [
   {
     path: 'refresh',
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
+  },
+  {
+    path: 'map',
+    loadComponent: () => import('./map').then((m) => m.MapRoute),
   },
 ];
 `,
@@ -1949,6 +1955,32 @@ const addGoogleSignIn = (appDir: string) => {
     webClientId: '000000000000-e2e-web.apps.googleusercontent.com',
     iosClientId: '000000000000-e2e-ios.apps.googleusercontent.com',
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `map`, so the native builds keep `<map-view>`, with
+ * Google's Maps library on Android: only a build shows that they still compile
+ * and link, and that the map opens in the app. The key is made up, so Google
+ * sends nothing to draw. native/map.yaml opens the map page.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addMap = (appDir: string) => {
+  step('Layer 2: show a map, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addMap() in packages/e2e/src/scaffold.ts.",
+  );
+  options['map'] = { androidApiKey: 'e2e-not-a-real-key' };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

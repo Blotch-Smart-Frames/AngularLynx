@@ -2521,6 +2521,7 @@ describe('unit-test builder', () => {
       'pushNotifications',
       'signInWithApple',
       'googleSignIn',
+      'map',
       'inAppPurchases',
       'shareTarget',
       'wifi',

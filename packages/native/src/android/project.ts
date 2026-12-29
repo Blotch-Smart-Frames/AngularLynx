@@ -82,7 +82,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
  * with `inAppPurchases`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the calendar module only in one with `calendar`, the
+ * in one with `googleSignIn`, the map element, Google's Maps library and its key
+ * only in one with `map`, the calendar module only in one with `calendar`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -154,6 +155,7 @@ export const androidGenerator: PlatformGenerator = {
       'web-credentials',
       webCredentialsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'map', mapEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -374,6 +376,20 @@ export const androidGenerator: PlatformGenerator = {
       for (const file of ANDROID_GOOGLE_SIGN_IN_MARKED) {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
+    }
+    // As on iOS, an app that shows no maps (angular.json's `map`) leaves out
+    // the map element and its module, the lines that register them, Google's
+    // Maps library and the key (`// angular-lynx:map`). Without
+    // `permissions.location`, the map keeps no code that looks for the
+    // person (`// angular-lynx:map-location`): the manifest declares no
+    // location permission for it.
+    if (!app.map) {
+      removeTemplateFiles(dir, ANDROID_MAP_SOURCES);
+      for (const file of ANDROID_MAP_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'map');
+      }
+    } else if (!app.permissions.location) {
+      removeMarkedLines(path.join(dir, ANDROID_MAP_SOURCES[0]), 'map-location');
     }
     // As on iOS, an app that doesn't sell in-app purchases
     // (`inAppPurchases`) leaves out the module, the lines that register it
@@ -865,6 +881,22 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 
+/** `<map-view>` and the module that announces it, which only `map` keeps. */
+export const ANDROID_MAP_SOURCES = [
+  `${SHELL_SOURCES}/MapUI.kt`,
+  `${SHELL_SOURCES}/MapData.kt`,
+  `${SHELL_SOURCES}/MapModule.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:map` markers register the map
+ * and pull in Google's Maps library and the key, which only `map` keeps.
+ */
+export const ANDROID_MAP_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
 /** The module behind `LynxPurchases`, which only `inAppPurchases` keeps. */
 export const ANDROID_PURCHASES_SOURCE = `${SHELL_SOURCES}/PurchasesModule.kt`;
 
@@ -1125,6 +1157,11 @@ export const properties = (app: ResolvedApp): string =>
     `maxTextScale=${app.textScaling.max ?? 0}`,
     // Whether WebSocketModule's handshakes send and store the app's cookies.
     `webSocketCookies=${app.webSocketCookies}`,
+    // Google's key for <map-view>, when angular.json has it or the builder has
+    // read it from the environment. app/build.gradle.kts reads it.
+    ...(app.map?.androidApiKey
+      ? [`mapApiKey=${propertyValue(app.map.androidApiKey)}`]
+      : []),
     '',
   ].join('\n');
 
@@ -1287,6 +1324,16 @@ export const webCredentialsEntries = (app: ResolvedApp): string =>
   app.webCredentialDomains.length === 0
     ? ''
     : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
+
+/**
+ * The manifest's entry for `map`: Google's key, which its Maps library stops
+ * the app without. app/build.gradle.kts fills in the placeholder, so the key
+ * can come from the environment.
+ */
+export const mapEntries = (app: ResolvedApp): string =>
+  app.map
+    ? '<meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapApiKey}" />'
+    : '';
 
 /**
  * res/values/web_credentials.xml: `asset_statements`, the app's Digital

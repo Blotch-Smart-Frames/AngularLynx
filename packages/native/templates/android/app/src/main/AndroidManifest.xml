@@ -200,6 +200,12 @@
           autofill and Credential Manager read it from <application>.
         -->
         <!-- angular-lynx:web-credentials -->
+
+        <!--
+          angular.json's map: the Google Maps key behind <map-view>
+          (MapUI.kt), which app/build.gradle.kts fills in.
+        -->
+        <!-- angular-lynx:map -->
     </application>
 
 </manifest>

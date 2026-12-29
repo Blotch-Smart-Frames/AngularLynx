@@ -36,6 +36,7 @@ import {
   IOS_CANVAS_SOURCES,
   IOS_BACKGROUND_REFRESH_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
+  IOS_MAP_SOURCES,
   IOS_PURCHASES_SOURCE,
   IOS_SCHEME,
   withStoreKitConfig,
@@ -1019,6 +1020,45 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxBackgroundRefreshModule")');
+  });
+
+  it('keeps the map element only in an app with map, and what looks for the person only with permissions.location', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return IOS_MAP_SOURCES.map((file) => existsSync(path.join(dir, file)));
+    };
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const permissions = { location: 'Shows shops near you' };
+
+    // Apple's map needs no key, so true is enough.
+    expect(generate({ map: true, permissions })).toEqual([true, true, true]);
+    expect(read(IOS_MAP_SOURCES[0])).toContain('showsUserLocation');
+    // LynxViewController and XElementRegistry look for them by these names.
+    expect(read(IOS_MAP_SOURCES[0])).toContain('@objc(AngularLynxMapView)');
+    expect(read(IOS_MAP_SOURCES[2])).toContain('@objc(AngularLynxMapModule)');
+    expect(read('App/LynxViewController.swift')).toContain(
+      'NSClassFromString("AngularLynxMapModule")',
+    );
+    expect(read('App/XElementRegistry.swift')).toContain(
+      'NSClassFromString("AngularLynxMapView")',
+    );
+
+    // App Store Connect asks an app whose code names the location manager
+    // for a reason, which this one's Info.plist doesn't have.
+    expect(generate({ map: true })).toEqual([true, true, true]);
+    expect(read(IOS_MAP_SOURCES[0])).not.toMatch(
+      /showsUserLocation|CLLocationManager|import CoreLocation|"show-location"|angular-lynx:/,
+    );
+
+    expect(generate({ permissions })).toEqual([false, false, false]);
   });
 
   it('keeps the purchases module only in an app with inAppPurchases', () => {

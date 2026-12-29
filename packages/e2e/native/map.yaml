@@ -1,0 +1,46 @@
+# Layer 6, the app's own builds only: `<map-view>`, Apple's map on iOS and
+# Google's on Android. The harness sets angular.json's `map` (addMap in
+# src/scaffold.ts), which keeps the element in both shells, and Google's Maps
+# library on Android. The map page (fixtures/map.ts) shows a map of London with
+# one marker, where the map came to rest, and what was tapped.
+#
+# The Google Maps key is made up, since CI has none, so Google sends no map to
+# draw: its map stays an empty grid, though it still has its camera, its
+# markers, its taps and its events. So this shows that the element is
+# registered, reads its attributes, answers its methods and sends its events.
+# It can't show the streets, that a real key works, or that one restricted to
+# the app is accepted. The screenshots show what each map drew.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open map
+- extendedWaitUntil:
+    visible: 'Camera: 51.5 -0.1 at 12'
+    timeout: 60000
+    label: 'The map opened where its camera is (on failure the "Camera:" line says why: none without the element, unavailable without Google Play services)'
+- takeScreenshot: map
+# By its title, which is how a screen reader finds it, so this shows it can.
+- tapOn: '.*Cafe.*'
+- extendedWaitUntil:
+    visible: 'Tapped: first'
+    timeout: 10000
+- tapOn: Move map
+- extendedWaitUntil:
+    visible: 'Camera: 48.9 2.3 at 10'
+    timeout: 20000
+    label: moveCamera() went to Paris
+# The marker is in London, so there's only the map under this.
+- tapOn:
+    point: 30%,20%
+- extendedWaitUntil:
+    visible: 'Tapped: place'
+    timeout: 10000
+- tapOn: Fit map
+- extendedWaitUntil:
+    visible: 'Camera: 50.2 1.1 at \d+'
+    timeout: 20000
+    label: fitCoordinates() shows both cities
+- takeScreenshot: map-fit

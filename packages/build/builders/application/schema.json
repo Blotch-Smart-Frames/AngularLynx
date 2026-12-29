@@ -613,6 +613,28 @@
         }
       ]
     },
+    "map": {
+      "description": "Turns on <map-view>, a native map: Apple's (MapKit) on iOS, which needs nothing else, and Google's (the Maps SDK for Android) on Android, which needs an API key from a Google Cloud project with billing turned on. true for iOS alone, or an object with the key. Leave it out, or set false, to leave the map element out of both apps, and Google's library out of the Android one.",
+      "oneOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "androidApiKey": {
+              "type": "string",
+              "description": "The Google Maps API key. It's in the Android app, where anyone can read it, so restrict it in the Google Cloud console to the app's package name and signing certificate, and to the Maps SDK for Android."
+            },
+            "androidApiKeyEnv": {
+              "type": "string",
+              "description": "The environment variable that holds the Google Maps API key, in place of androidApiKey, to keep it out of the repository. It's in the Android app all the same, so restrict it."
+            }
+          }
+        }
+      ]
+    },
     "inAppPurchases": {
       "description": "Turns on LynxPurchases, which sells digital goods and subscriptions in the app: StoreKit 2 on iOS, and Google Play's Billing Library on Android. true, or an object naming a StoreKit configuration file to test purchases with on iOS. On Android it adds Play's Billing Library, which declares the BILLING permission. Leave it out, or set false, to leave the purchases module and the library out of both apps.",
       "oneOf": [

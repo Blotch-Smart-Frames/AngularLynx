@@ -26,7 +26,11 @@ import {
 import { resolveLynxFrameworks } from './ios/frameworks.ts';
 import { iosGenerator } from './ios/project.ts';
 import { startIosTarget } from './ios/run.ts';
-import { type NativeAppOptions, resolveAppOptions } from './options.ts';
+import {
+  type NativeAppOptions,
+  resolveAppOptions,
+  withMapKey,
+} from './options.ts';
 import { NativeBuildError } from './process.ts';
 import type { DevServerOptions, RunOptions } from './run.ts';
 import { splashWarnings } from './splash.ts';
@@ -45,6 +49,7 @@ export type {
   AndroidOptions,
   IosExportMethod,
   IosOptions,
+  MapOptions,
   NativeAppOptions,
   Orientation,
   Permission,
@@ -133,10 +138,11 @@ export const buildNativeApp = async (
       'Building for iOS needs macOS with Xcode installed: Apple only ships its build tools for macOS.',
     );
   }
-  const app = resolveAppOptions(options.app, {
+  const resolvedApp = resolveAppOptions(options.app, {
     projectName: options.projectName,
     packageVersion: options.packageVersion,
   });
+  const app = platform === 'android' ? withMapKey(resolvedApp) : resolvedApp;
   // Resolved before generating anything, so a missing secret fails in
   // milliseconds rather than after a native build. The development app is
   // signed only as far as a device needs: an iPhone takes the team's

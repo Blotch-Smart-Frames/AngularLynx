@@ -16,6 +16,7 @@ import { createImageElement } from './element-creators/create-image-element';
 import { createInlineTruncationElement } from './element-creators/create-inline-truncation-element';
 import { createInputElement } from './element-creators/create-input-element';
 import { createListItemElement } from './element-creators/create-list-item-element';
+import { createMapViewElement } from './element-creators/create-map-view-element';
 import { createOverlayElement } from './element-creators/create-overlay-element';
 import { createRawTextElement } from './element-creators/create-raw-text-element';
 import {
@@ -126,6 +127,8 @@ export const createNativeRefByTag = (
       return createCoverViewElement(pageId);
     case 'canvas':
       return createCanvasElement(pageId);
+    case 'map-view':
+      return createMapViewElement(pageId);
     // A <list> is a LynxListElement (see LynxDocument.createElement): it
     // gets here only without the list's code, which already said so, as the
     // view an unknown tag is.

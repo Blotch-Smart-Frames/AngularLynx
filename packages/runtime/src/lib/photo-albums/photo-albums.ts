@@ -1,4 +1,5 @@
 import { Injectable, type Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
 import { base64ToBytes } from '../network/base64';
 import { installBlob } from '../network/index';
 import {
@@ -244,6 +245,7 @@ export class LynxPhotoAlbums {
       'undetermined',
       'unsupported',
     ],
+    readable: ['granted', 'limited'],
     messages: MESSAGES,
     error: (code, message) => new PhotoAlbumsError(code, message),
   });
@@ -253,6 +255,17 @@ export class LynxPhotoAlbums {
    * Settings meanwhile. Reading it never asks.
    */
   readonly permission: Signal<PhotoAlbumsPermission> = this.#data.permission;
+  /**
+   * Emits after a change to the photos or the albums, once for several close
+   * together, so the app can read again. It doesn't say what changed. iOS
+   * saves a photo in steps, so one new photo can emit a few times.
+   *
+   * Subscribing never asks for permission: it starts to emit once the app has
+   * it. iOS doesn't run the app in the background for this, so read again as
+   * the app comes back too. It never errors, and completes when the app is
+   * destroyed: subscribe with `takeUntilDestroyed()`.
+   */
+  readonly changes: Observable<void> = this.#data.changes;
 
   /**
    * Asks the person to let the app read their photos, if they haven't been

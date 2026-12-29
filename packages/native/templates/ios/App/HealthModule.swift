@@ -34,7 +34,10 @@ import Lynx
 /// - `workouts` takes `{ start, end }`, asks if it needs to, and answers
 ///   `{ workouts }`: `{ start, end, activity, duration, energy?, distance?,
 ///   source }`, with the duration in seconds.
-/// Each answers `{ error, message }` instead when it can't: `unavailable`
+/// - `watch` takes an id and `{ data }`, and sends the runtime `DataWatches`'
+///   event after each change to any of it until `unwatch` takes the id. It
+///   waits until the person has been asked, and doesn't ask.
+/// The others answer `{ error, message }` instead when they can't: `unavailable`
 /// (a device without Health data), `locked` (iOS encrypts it while the phone
 /// is locked), `permission-denied` (the person closed the sheet without
 /// choosing) or `failed`.
@@ -45,7 +48,7 @@ import Lynx
 /// this file only then, and LynxViewController registers the class by its
 /// Objective-C name instead of naming it.
 @objc(AngularLynxHealthModule)
-final class HealthModule: NSObject, LynxModule {
+final class HealthModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxHealth" }
 
   static var methodLookup: [String: String] {
@@ -56,20 +59,60 @@ final class HealthModule: NSObject, LynxModule {
       "sleep": NSStringFromSelector(#selector(sleep(_:callback:))),
       "activityRings": NSStringFromSelector(#selector(activityRings(_:callback:))),
       "workouts": NSStringFromSelector(#selector(workouts(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
   /// Apple says to keep one store for as long as the app reads.
   private let store = HKHealthStore()
 
+  /// One of the runtime's watches. On the main thread only.
+  private final class Watch {
+    let types: Set<HKObjectType>
+    let changed: () -> Void
+    var samples: [HKQuery] = []
+    var rings: HKQuery?
+    var dayChange: NSObjectProtocol?
+    var isStopped = false
+
+    init(_ types: Set<HKObjectType>, _ changed: @escaping () -> Void) {
+      self.types = types
+      self.changed = changed
+    }
+  }
+
+  /// The watches that wait for the person to be asked, on the main thread.
+  private var unasked: [Watch] = []
+
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   @objc func permission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
@@ -269,6 +312,90 @@ final class HealthModule: NSObject, LynxModule {
     return answer
   }
 
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    let types = Set((options["data"] as? [String] ?? []).compactMap(Self.type(named:)))
+    watches.add(id) { changed in
+      let watch = Watch(types, changed)
+      self.startOnceAsked(watch)
+      return { self.stop(watch) }
+    }
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
+  }
+
+  /// Starts `watch` once the person has been asked about all its types, now
+  /// or after a later request: HealthKit observes nothing they haven't been
+  /// asked about. It never asks.
+  private func startOnceAsked(_ watch: Watch) {
+    guard !watch.types.isEmpty, HKHealthStore.isHealthDataAvailable() else { return }
+    store.getRequestStatusForAuthorization(toShare: [], read: watch.types) { status, _ in
+      DispatchQueue.main.async {
+        guard !watch.isStopped else { return }
+        if status == .unnecessary {
+          self.start(watch)
+        } else {
+          self.unasked.append(watch)
+        }
+      }
+    }
+  }
+
+  private func start(_ watch: Watch) {
+    watch.samples = watch.types.compactMap { $0 as? HKSampleType }
+      .map { Self.observer(of: $0, watch.changed) }
+    watch.samples.forEach(store.execute)
+    guard watch.types.contains(HKObjectType.activitySummaryType()) else { return }
+    watchTodaysRings(for: watch)
+    // Their query is for one day, so the next day needs its own.
+    watch.dayChange = NotificationCenter.default.addObserver(
+      forName: .NSCalendarDayChanged, object: nil, queue: .main
+    ) { [weak self, weak watch] _ in
+      guard let self, let watch, !watch.isStopped else { return }
+      self.watchTodaysRings(for: watch)
+    }
+  }
+
+  private func stop(_ watch: Watch) {
+    watch.isStopped = true
+    unasked.removeAll { $0 === watch }
+    watch.samples.forEach(store.stop)
+    watch.rings.map(store.stop)
+    watch.dayChange.map(NotificationCenter.default.removeObserver)
+  }
+
+  /// A query that calls `changed` each time the person's data of `type` does.
+  private static func observer(of type: HKSampleType, _ changed: @escaping () -> Void) -> HKQuery {
+    // HealthKit calls it once as the query starts, with nothing changed.
+    var isStarted = false
+    return HKObserverQuery(sampleType: type, predicate: nil) { _, done, error in
+      if error == nil {
+        if isStarted { changed() }
+        isStarted = true
+      }
+      done()
+    }
+  }
+
+  /// Has `watch` hear about today's rings, the ones that move, in place of
+  /// those it heard about before. The rings aren't samples, and have a query
+  /// of their own for changes.
+  private func watchTodaysRings(for watch: Watch) {
+    watch.rings.map(store.stop)
+    let calendar = Calendar(identifier: .gregorian)
+    var today = calendar.dateComponents([.era, .year, .month, .day], from: Date())
+    today.calendar = calendar
+    let query = HKActivitySummaryQuery(
+      predicate: HKQuery.predicateForActivitySummary(with: today)) { _, _, _ in }
+    let changed = watch.changed
+    query.updateHandler = { _, _, error in
+      if error == nil { changed() }
+    }
+    watch.rings = query
+    store.execute(query)
+  }
+
   /// Calls `done` once iOS has asked the person about `types`, which it does
   /// only for those they haven't answered about, or calls back with what
   /// stopped it.
@@ -288,6 +415,11 @@ final class HealthModule: NSObject, LynxModule {
         guard asked else {
           callback(Self.failure(for: error))
           return
+        }
+        DispatchQueue.main.async {
+          let waiting = self.unasked
+          self.unasked = []
+          waiting.forEach(self.startOnceAsked)
         }
         done()
       }

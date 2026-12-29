@@ -22,6 +22,9 @@ import UIKit
 /// - `load` takes `{ id, maxDimension, quality }`, and answers
 ///   `{ permission, base64, width, height }`, a JPEG.
 /// The last three answer `{ error, message }` instead when they can't read.
+/// - `watch` takes an id and options, and sends the runtime `DataWatches`'
+///   event after each change until `unwatch` takes the id. The runtime calls
+///   it only once the person has allowed access.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `permissions.photos`: iOS ends an app that asks to read the library
@@ -30,7 +33,7 @@ import UIKit
 /// name. Saving to the library is PhotoLibraryModule's, which asks for
 /// add-only access.
 @objc(AngularLynxPhotoAlbumsModule)
-final class PhotoAlbumsModule: NSObject, LynxModule {
+final class PhotoAlbumsModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxPhotoAlbums" }
 
   static var methodLookup: [String: String] {
@@ -40,6 +43,8 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
       "albums": NSStringFromSelector(#selector(albums(_:))),
       "photos": NSStringFromSelector(#selector(photos(_:callback:))),
       "load": NSStringFromSelector(#selector(load(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
@@ -47,15 +52,34 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
   /// block, and so does making a JPEG.
   private let queue = DispatchQueue(label: "dev.angularlynx.photo-albums", qos: .userInitiated)
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   /// `status` as the runtime names it.
@@ -81,6 +105,18 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
     PHPhotoLibrary.requestAuthorization(for: .readWrite) {
       callback(["permission": Self.name(of: $0)])
     }
+  }
+
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    watches.add(id) { changed in
+      let observer = PhotoLibraryObserver(changed)
+      PHPhotoLibrary.shared().register(observer)
+      return { PHPhotoLibrary.shared().unregisterChangeObserver(observer) }
+    }
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   @objc func albums(_ callback: @escaping LynxCallbackBlock) {
@@ -219,5 +255,18 @@ final class PhotoAlbumsModule: NSObject, LynxModule {
     ]
     if let taken = photo.creationDate { answer["taken"] = taken.timeIntervalSince1970 * 1000 }
     return answer
+  }
+}
+
+/// PhotoKit tells an object rather than a closure.
+private final class PhotoLibraryObserver: NSObject, PHPhotoLibraryChangeObserver {
+  private let changed: () -> Void
+
+  init(_ changed: @escaping () -> Void) {
+    self.changed = changed
+  }
+
+  func photoLibraryDidChange(_ change: PHChange) {
+    changed()
   }
 }

@@ -2,6 +2,7 @@ import type {
   PhotoAlbumKind,
   PhotoAlbumsPermission,
 } from '@blotch/angular-lynx';
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
 
 /** What `LynxPhotoAlbums` calls, named as the shell names its module. */
 const MODULE = 'AngularLynxPhotoAlbums';
@@ -58,7 +59,7 @@ type HeldAlbum = {
 
 type Done = (answer: Readonly<Record<string, unknown>>) => void;
 
-type FakePhotoAlbumsModule = {
+type FakePhotoAlbumsModule = FakeWatches & {
   /** Whether the app may read the photos. */
   access: FakePhotoAlbumsPermission;
   /** The person's albums, besides the whole library. */
@@ -193,6 +194,7 @@ export const installPhotoAlbumsModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakePhotoAlbumsModule = {
+    ...fakeWatches(),
     access: 'undetermined',
     held: [],
     permission(done) {
@@ -360,8 +362,10 @@ export const setPhotoAlbums = (albums: readonly FakePhotoAlbum[]): void => {
       return its;
     }),
   }));
-  fakeModule('setPhotoAlbums').held = held.map(({ photoIds, ...album }) => ({
+  const module = fakeModule('setPhotoAlbums');
+  module.held = held.map(({ photoIds, ...album }) => ({
     ...album,
     photos: photoIds.map((id) => records.get(id)!),
   }));
+  tellWatches(MODULE, module);
 };

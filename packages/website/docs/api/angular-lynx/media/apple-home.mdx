@@ -88,6 +88,7 @@ export class Rooms {
 @Injectable({ providedIn: 'root' })
 class LynxAppleHome {
   readonly permission: Signal<AppleHomePermission>;
+  readonly changes: Observable<void>;
   requestPermission(): Promise<AppleHomePermission>;
   homes(): Promise<readonly AppleHome[]>;
   accessories(
@@ -110,6 +111,20 @@ Whether the app may read the person's home. It's read as `LynxAppleHome` is made
 ### `requestPermission()`
 
 Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read the home, it resolves `unsupported`.
+
+### `changes`
+
+An `Observable` that emits after a change in the home: an accessory's state, name or room, or the accessories themselves, while the app is open:
+
+```typescript
+constructor() {
+  this.home.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too. Not every accessory tells the phone by itself, so read now and then as well.
 
 ### `homes()`
 

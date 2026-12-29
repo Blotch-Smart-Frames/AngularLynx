@@ -16,7 +16,11 @@ import UIKit
 ///   state to ask for, asks the person if it needs to, and answers
 ///   `{ permission, accessories }`, each `{ id, name, homeId, room?,
 ///   reachable, states }`, and each of those `{ kind, name, value }`.
-/// The last two answer `{ error, message }` instead when they can't read.
+/// - `watch` takes an id and options, and sends the runtime `DataWatches`'
+///   event after each change until `unwatch` takes the id. The runtime calls
+///   it only once the person has allowed access.
+/// `homes` and `accessories` answer `{ error, message }` instead when they
+/// can't read.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `permissions.appleHome`: iOS ends an app that reads the home without
@@ -24,7 +28,7 @@ import UIKit
 /// gives no reason for. LynxViewController registers the module by its
 /// Objective-C name only when it's there, hence the `@objc` name.
 @objc(AngularLynxAppleHomeModule)
-final class AppleHomeModule: NSObject, LynxModule {
+final class AppleHomeModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxAppleHome" }
 
   static var methodLookup: [String: String] {
@@ -33,6 +37,8 @@ final class AppleHomeModule: NSObject, LynxModule {
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
       "homes": NSStringFromSelector(#selector(homes(_:))),
       "accessories": NSStringFromSelector(#selector(accessories(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
@@ -40,15 +46,34 @@ final class AppleHomeModule: NSObject, LynxModule {
   /// or gone can take HomeKit far longer to give up on.
   private static let answerLimit = 10.0
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   @objc func permission(_ callback: @escaping LynxCallbackBlock) {
@@ -61,6 +86,14 @@ final class AppleHomeModule: NSObject, LynxModule {
     DispatchQueue.main.async {
       HomeAccess.shared.request { callback(["permission": $0]) }
     }
+  }
+
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    watches.add(id) { HomeAccess.shared.observe($0) }
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   @objc func homes(_ callback: @escaping LynxCallbackBlock) {
@@ -253,7 +286,9 @@ private struct HomeStateKind {
 /// iOS asks the person as the first manager is made, and only a manager can
 /// say what they answered. So whether they've been asked is kept in the app's
 /// own defaults, and `status` makes no manager before.
-private final class HomeAccess: NSObject, HMHomeManagerDelegate {
+private final class HomeAccess: NSObject, HMHomeManagerDelegate, HMHomeDelegate,
+  HMAccessoryDelegate
+{
   static let shared = HomeAccess()
 
   private static let askedKey = "dev.angularlynx.apple-home.asked"
@@ -264,6 +299,8 @@ private final class HomeAccess: NSObject, HMHomeManagerDelegate {
 
   private var manager: HMHomeManager?
   private var loaded = false
+  /// Who to call after a change, by an id of their own.
+  private var observers: [UUID: () -> Void] = [:]
 
   /// `granted`, `denied` or `undetermined`, without asking.
   func status(_ done: @escaping (String) -> Void) {
@@ -294,9 +331,72 @@ private final class HomeAccess: NSObject, HMHomeManagerDelegate {
     wait(until: { self.loaded }) { done($0 ? manager.homes : nil) }
   }
 
-  func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
-    loaded = true
+  /// Calls `changed` after each change to the homes, the accessories or what
+  /// an accessory says of itself, until the closure it answers with is called.
+  func observe(_ changed: @escaping () -> Void) -> () -> Void {
+    let id = UUID()
+    observers[id] = changed
+    homes { _ in self.follow() }
+    return {
+      self.observers[id] = nil
+      self.follow()
+    }
   }
+
+  /// Hears the accessories while something observes them. One that can tell
+  /// the phone by itself what changed does so only when asked to.
+  private func follow() {
+    guard let manager else { return }
+    let on = !observers.isEmpty
+    for home in manager.homes {
+      home.delegate = on ? self : nil
+      for accessory in home.accessories {
+        accessory.delegate = on ? self : nil
+        for characteristic in accessory.services.flatMap(\.characteristics)
+        where HomeStateKind.of(characteristic) != nil
+          && characteristic.properties.contains(HMCharacteristicPropertySupportsEventNotification)
+          && characteristic.isNotificationEnabled != on
+        {
+          characteristic.enableNotification(on) { _ in }
+        }
+      }
+    }
+  }
+
+  /// Something changed. What's new has to be followed too.
+  private func changed() {
+    guard !observers.isEmpty else { return }
+    follow()
+    observers.values.forEach { $0() }
+  }
+
+  func homeManagerDidUpdateHomes(_ manager: HMHomeManager) {
+    if loaded {
+      changed()
+    } else {
+      // The homes loading isn't a change. They can take longer than `observe`
+      // waits for them, so what observes is started here too.
+      loaded = true
+      follow()
+    }
+  }
+
+  func homeDidUpdateName(_ home: HMHome) { changed() }
+  func home(_ home: HMHome, didAdd accessory: HMAccessory) { changed() }
+  func home(_ home: HMHome, didRemove accessory: HMAccessory) { changed() }
+  func home(_ home: HMHome, didUpdate room: HMRoom, for accessory: HMAccessory) { changed() }
+  func home(_ home: HMHome, didAdd room: HMRoom) { changed() }
+  func home(_ home: HMHome, didRemove room: HMRoom) { changed() }
+  func home(_ home: HMHome, didUpdateNameFor room: HMRoom) { changed() }
+
+  func accessoryDidUpdateName(_ accessory: HMAccessory) { changed() }
+  func accessoryDidUpdateServices(_ accessory: HMAccessory) { changed() }
+  func accessoryDidUpdateReachability(_ accessory: HMAccessory) { changed() }
+  func accessory(_ accessory: HMAccessory, didUpdateNameFor service: HMService) { changed() }
+  func accessory(
+    _ accessory: HMAccessory, service: HMService,
+    didUpdateValueFor characteristic: HMCharacteristic
+  ) { changed() }
 
   private func start() -> HMHomeManager {
     if let manager { return manager }

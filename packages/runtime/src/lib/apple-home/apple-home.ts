@@ -1,4 +1,5 @@
 import { Injectable, type Signal } from '@angular/core';
+import type { Observable } from 'rxjs';
 import {
   type DataFields,
   PersonalData,
@@ -283,6 +284,17 @@ export class LynxAppleHome {
    * Settings meanwhile. Reading it never asks.
    */
   readonly permission: Signal<AppleHomePermission> = this.#data.permission;
+  /**
+   * Emits after a change in the home, once for several close
+   * together, so the app can read again. It doesn't say what changed. Not
+   * every accessory tells the phone by itself: read now and then as well.
+   *
+   * Subscribing never asks for permission: it starts to emit once the app has
+   * it. iOS doesn't run the app in the background for this, so read again as
+   * the app comes back too. It never errors, and completes when the app is
+   * destroyed: subscribe with `takeUntilDestroyed()`.
+   */
+  readonly changes: Observable<void> = this.#data.changes;
 
   /**
    * Asks the person to let the app read their home, if they haven't been

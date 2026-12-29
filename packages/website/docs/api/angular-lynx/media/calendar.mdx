@@ -154,6 +154,7 @@ export class FreeSlots {
 @Injectable({ providedIn: 'root' })
 class LynxCalendar {
   readonly permission: Signal<CalendarPermission>;
+  readonly changes: Observable<void>;
   addEvent(event: CalendarEvent): Promise<CalendarSheetResult>;
   requestPermission(access: CalendarAccess): Promise<CalendarPermission>;
   calendars(): Promise<readonly PersonCalendar[]>;
@@ -204,6 +205,20 @@ Asks for `access`, `full` or `writeOnly`, if the person hasn't answered, and res
 - `full` needs `permissions.calendar`. In an app with only `calendarWriteOnly`, it rejects with `unavailable`.
 - `writeOnly` needs either permission. With only `permissions.calendar`, it asks for full access.
 - Where the host can't reach the calendar, it resolves `unsupported`.
+
+### `changes`
+
+An `Observable` that emits after a change to the person's calendars or events, once the app has `full` access, while the app is open:
+
+```typescript
+constructor() {
+  this.#calendar.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. Neither phone runs the app in the background for it, so read again as the app comes back too.
 
 ### `calendars()`
 

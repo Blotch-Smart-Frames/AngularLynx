@@ -1,4 +1,5 @@
 import {
+  computed,
   effect,
   inject,
   type Signal,
@@ -6,9 +7,11 @@ import {
   untracked,
   type WritableSignal,
 } from '@angular/core';
+import type { Observable } from 'rxjs';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
 import { pageWindow } from '../share/share';
+import { DataChanges } from './data-changes';
 
 /** The permissions every kind of {@link PersonalData} has. */
 export type DataPermission =
@@ -42,6 +45,8 @@ export type PersonalDataOptions<
   readonly permissions: readonly (Permission | DataPermission)[];
   /** Every error code the service has, with the message for one without its own. */
   readonly messages: Readonly<Record<Code | DataErrorCode, string>>;
+  /** The ones the app may read some of the data with. `granted` by default. */
+  readonly readable?: readonly (Permission | DataPermission)[];
   /** Makes the service's own error. */
   readonly error: (code: Code | DataErrorCode, message: string) => Error;
 };
@@ -120,6 +125,12 @@ export class PersonalData<
     this.#permission.asReadonly();
 
   /**
+   * Emits after each change to the data in the app that keeps it, while the
+   * app may read it. See {@link DataChanges}.
+   */
+  readonly changes: Observable<void>;
+
+  /**
    * How many calls have asked the person, so a read of the permission that
    * started before one doesn't overwrite its answer.
    */
@@ -127,6 +138,11 @@ export class PersonalData<
 
   constructor(options: PersonalDataOptions<Permission, Code>) {
     this.#options = options;
+    const { module, readable = ['granted'] } = options;
+    this.changes = new DataChanges(
+      module,
+      computed(() => readable.includes(this.#permission())),
+    ).watch();
     const appState = inject(LynxAppState);
     effect(() => {
       if (appState.active()) untracked(() => void this.#refresh());

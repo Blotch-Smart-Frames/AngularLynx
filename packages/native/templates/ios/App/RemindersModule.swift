@@ -17,6 +17,9 @@ import UIKit
 ///   notes?, due?, allDay, priority, completed }` with `due` in milliseconds
 ///   since 1970.
 /// The last two answer `{ error, message }` instead when they can't read.
+/// - `watch` takes an id and options, and sends the runtime `DataWatches`'
+///   event after each change until `unwatch` takes the id. The runtime calls
+///   it only once the person has allowed access.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `permissions.reminders`: App Store Connect flags an app that links a
@@ -24,7 +27,7 @@ import UIKit
 /// one that makes it. LynxViewController registers the module by its
 /// Objective-C name only when it's there, hence the `@objc` name.
 @objc(AngularLynxRemindersModule)
-final class RemindersModule: NSObject, LynxModule {
+final class RemindersModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxReminders" }
 
   static var methodLookup: [String: String] {
@@ -33,6 +36,8 @@ final class RemindersModule: NSObject, LynxModule {
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
       "lists": NSStringFromSelector(#selector(lists(_:))),
       "reminders": NSStringFromSelector(#selector(reminders(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
@@ -44,15 +49,34 @@ final class RemindersModule: NSObject, LynxModule {
   /// access: a store made before can miss the lists.
   private lazy var store = EKEventStore()
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   /// Whether the app may read the reminders, as the runtime names it.
@@ -74,6 +98,15 @@ final class RemindersModule: NSObject, LynxModule {
     queue.async {
       self.ask { _ in callback(["permission": Self.status()]) }
     }
+  }
+
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    // EventKit posts this for the calendars too, and says no more.
+    watches.add(id, for: [.EKEventStoreChanged], keeping: EKEventStore())
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   @objc func lists(_ callback: @escaping LynxCallbackBlock) {

@@ -1,3 +1,5 @@
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
+
 /** What `LynxCalendar` calls, named as the shells name their module. */
 const MODULE = 'AngularLynxCalendar';
 
@@ -89,7 +91,7 @@ type Answer =
 
 type Done = (answer: Answer) => void;
 
-type FakeCalendarModule = {
+type FakeCalendarModule = FakeWatches & {
   /** Every event the app opened the editor with, in this test. */
   readonly sheetEvents: CalendarSheetEvent[];
   /** Answers given before the editor opened, for the next ones in turn. */
@@ -219,6 +221,7 @@ export const installCalendarModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeCalendarModule = {
+    ...fakeWatches(),
     sheetEvents: [],
     queued: [],
     open: undefined,
@@ -457,9 +460,12 @@ export const setCalendars = (calendars: readonly FakeCalendar[]): void => {
     } while (given.has(id));
     return id;
   };
-  fakeModule('setCalendars').module.calendarList = calendars.map(
-    (calendar) => ({ ...calendar, id: calendar.id ?? nextCalendarId() }),
-  );
+  const { module } = fakeModule('setCalendars');
+  module.calendarList = calendars.map((calendar) => ({
+    ...calendar,
+    id: calendar.id ?? nextCalendarId(),
+  }));
+  tellWatches(MODULE, module);
 };
 
 /**
@@ -507,6 +513,7 @@ export const setCalendarEvents = (
     ...(event.notes !== undefined && { notes: event.notes }),
     ...(event.calendarId !== undefined && { calendarId: event.calendarId }),
   }));
+  tellWatches(MODULE, module);
 };
 
 /**

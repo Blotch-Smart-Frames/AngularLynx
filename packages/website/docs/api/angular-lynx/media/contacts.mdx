@@ -146,6 +146,20 @@ requestPermission(): Promise<ContactsPermission>;
 
 Asks the person, if they haven't been asked, and resolves with `permission` after they answer. `getAll()` asks by itself: call this to ask at a moment of the app's choosing. Rejects with `busy` while Android shows another permission prompt.
 
+### `changes`
+
+An `Observable` that emits after a change to the address book, while the app is open:
+
+```typescript
+constructor() {
+  this.#contacts.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. Neither phone runs the app in the background for it, so read again as the app comes back too.
+
 ### `Contact`
 
 ```typescript

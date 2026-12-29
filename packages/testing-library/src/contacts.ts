@@ -4,6 +4,7 @@ import type {
   ContactSelection,
   ContactsPermission,
 } from '@blotch/angular-lynx';
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
 
 /** What `LynxContacts` calls, named as the shells name their modules. */
 const PICKER_MODULE = 'AngularLynxContactPicker';
@@ -65,6 +66,8 @@ export type FakeContactPickerInfo = {
 type Done = (answer: object) => void;
 
 type FakeContactsModules = {
+  /** Who hears about changes to the address book. */
+  readonly changes: FakeWatches;
   permissionState: FakeContactsPermission;
   readonly contacts: { contact: Contact; shared: boolean }[];
   ids: number;
@@ -146,6 +149,7 @@ export const installContactsModule = (threadGlobals: {
 }): void => {
   const state: FakeContactsModules = {
     permissionState: 'undetermined',
+    changes: fakeWatches(),
     contacts: [],
     ids: 0,
     open: undefined,
@@ -183,6 +187,8 @@ export const installContactsModule = (threadGlobals: {
     },
   };
   const contacts = {
+    watch: (id: number, options: unknown) => state.changes.watch(id, options),
+    unwatch: (id: number) => state.changes.unwatch(id),
     permission: (done: Done) => done({ permission: state.permissionState }),
     requestPermission: (done: Done) => {
       ask();
@@ -307,6 +313,7 @@ export const addContact = (
     ...(contact.birthday && { birthday: contact.birthday }),
   };
   state.contacts.push({ contact: added, shared: options.shared ?? false });
+  tellWatches(CONTACTS_MODULE, state.changes);
   return added;
 };
 

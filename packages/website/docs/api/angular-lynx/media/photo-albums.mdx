@@ -106,7 +106,7 @@ export class Albums {
 - **Load only what you show.** `photos()` lists many photos quickly, without their images. `load()` gets one image, which travels to Angular through the background thread, so ask for the size you draw it at.
 - **Leave screenshots out** of a slideshow with `photos.filter((photo) => !photo.screenshot)`.
 - **The person can share only some photos.** `permission()` is then `limited`: the library has only the ones they chose, and iOS leaves out their own albums and the shared ones.
-- **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a new photo.
+- **Read again when the app comes back.** The person takes photos in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a new photo. [`changes`](#changes) says when they change while it's open.
 
 ## API
 
@@ -116,6 +116,7 @@ export class Albums {
 @Injectable({ providedIn: 'root' })
 class LynxPhotoAlbums {
   readonly permission: Signal<PhotoAlbumsPermission>;
+  readonly changes: Observable<void>;
   requestPermission(): Promise<PhotoAlbumsPermission>;
   albums(): Promise<readonly PhotoAlbum[]>;
   photos(options?: GetPhotosOptions): Promise<readonly AlbumPhoto[]>;
@@ -138,6 +139,20 @@ Whether the app may read the person's photos. It's read as `LynxPhotoAlbums` is 
 ### `requestPermission()`
 
 Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read albums, it resolves `unsupported`.
+
+### `changes`
+
+An `Observable` that emits after a change to the person's photos or albums, while the app is open:
+
+```typescript
+constructor() {
+  this.photos.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. iOS saves a photo in steps, so one new photo can emit a few times. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
 
 ### `albums()`
 

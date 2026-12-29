@@ -9,6 +9,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -231,6 +233,40 @@ class TasksAccessTest {
 
         assertEquals("allowed", file.readText())
         assertEquals(listOf("access"), folder.root.list()!!.toList())
+    }
+
+    @Test
+    fun anAnswerAFullPhoneCannotKeepCountsUntilTheAppEnds() {
+        // Writing to it fails, as on a full phone.
+        val full = folder.root.resolve("missing/access")
+        fun access() = TasksAccess(google, full)
+
+        assertEquals("denied", access().request())
+        assertEquals("permission-denied", refusal { access().token() })
+        assertEquals("denied", access().permission())
+        assertEquals(1, google.asked)
+
+        google.person = { "token" }
+        assertEquals("granted", access().request())
+        google.failure = RemindersFailure("network", "Offline")
+        assertEquals("granted", access().permission())
+        assertFalse(full.exists())
+    }
+
+    @Test
+    fun aCallNeverFindsAnotherOnesAnswerHalfWritten() {
+        google.token = "token"
+        access().permission()
+        val offline = Google().apply { failure = RemindersFailure("network", "Offline") }
+        val isOver = AtomicBoolean()
+        // Each writes the answer again.
+        val writer = thread { while (!isOver.get()) access().permission() }
+        try {
+            repeat(5_000) { assertEquals("granted", TasksAccess(offline, file).permission()) }
+        } finally {
+            isOver.set(true)
+            writer.join()
+        }
     }
 
     @Test

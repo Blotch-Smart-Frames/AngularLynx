@@ -173,20 +173,23 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
 
     /** What the person last answered, or null when nobody has asked them. */
     private var allowed: Boolean?
-        get() = try {
-            when (file.readText()) {
-                ALLOWED -> true
-                REFUSED -> false
-                else -> null
+        get() = synchronized(TasksAccess) {
+            unwritten[file] ?: try {
+                when (file.readText()) {
+                    ALLOWED -> true
+                    REFUSED -> false
+                    else -> null
+                }
+            } catch (_: IOException) {
+                null
             }
-        } catch (_: IOException) {
-            null
         }
-        set(value) {
+        set(value) = synchronized(TasksAccess) {
             try {
                 file.writeText(if (value == true) ALLOWED else REFUSED)
+                unwritten.remove(file)
             } catch (_: IOException) {
-                // A full phone: the person is asked again another time.
+                unwritten[file] = value == true
             }
         }
 
@@ -203,6 +206,11 @@ internal class TasksAccess(private val google: GoogleAuthorization, private val 
         // How many times Google's screen has closed, which says whether it did
         // while Google was being asked.
         private var closed = 0
+
+        // The answers a full phone couldn't write, by the file they're for.
+        // They last until the app ends, and the person is asked again another
+        // time.
+        private val unwritten = HashMap<File, Boolean>()
     }
 }
 

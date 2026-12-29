@@ -273,6 +273,35 @@ const BACKGROUND_REFRESH_PROBES: Record<
 };
 
 /**
+ * What `syncedStorage` adds, which the variants build without for the same
+ * reason: the module and what registers or starts it, and on iOS the iCloud
+ * entitlement. Google's part on Android is with {@link REMINDERS_PROBES},
+ * which share it.
+ */
+const SYNCED_STORAGE_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [
+    { path: 'App/SyncedStorageModule.swift' },
+    { path: 'App/AppDelegate.swift', text: 'SyncedStorage' },
+    {
+      path: 'Config/App.entitlements',
+      text: 'com.apple.developer.ubiquity-kvstore-identifier',
+    },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/SyncedStorageModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/SyncedValues.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/DriveSync.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'SyncedStorage',
+    },
+  ],
+};
+
+/**
  * The purchases module, which the variants build without for the same
  * reason (issue #933): on Android, Play's Billing Library and MainActivity's
  * registration go too, and on iOS the scheme names no StoreKit
@@ -349,8 +378,9 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 /**
  * The module that reads the reminders, which the variants build without, as
  * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
- * `googleTasks`. On Android its Google Tasks reader and Google's
- * authorization library go too.
+ * `googleTasks`. On Android its Google Tasks reader goes too, and so does what
+ * it shares with the synced storage: Google's authorization library and the
+ * code that asks through it.
  */
 const REMINDERS_PROBES: Record<
   Platform,
@@ -621,7 +651,7 @@ export const compileFeatureVariants = async ({
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
-          // (unless the variant keeps the step counter), backgroundAudio,
+          // (unless the variant keeps the step counter), syncedStorage, backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
@@ -637,6 +667,7 @@ export const compileFeatureVariants = async ({
             backgroundAudio: false,
             backgroundLocation: false,
             backgroundRefresh: false,
+            syncedStorage: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
             // Its channels need permissions.notifications, which the
@@ -761,6 +792,19 @@ export const compileFeatureVariants = async ({
             );
           }
         }
+        for (const file of SYNCED_STORAGE_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          // A variant that needs no entitlement has no file of them.
+          if (
+            existsSync(left) &&
+            (file.text === undefined ||
+              readFileSync(left, 'utf8').includes(file.text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without syncedStorage.`,
+            );
+          }
+        }
         // The module, and on Android Play's Billing Library, which declares
         // the BILLING permission, and on iOS the scheme's StoreKit
         // configuration.
@@ -869,7 +913,7 @@ export const compileFeatureVariants = async ({
             (text === undefined || readFileSync(probe, 'utf8').includes(text))
           ) {
             failures.push(
-              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders and syncedStorage.`,
             );
           }
         }

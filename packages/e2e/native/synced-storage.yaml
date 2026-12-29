@@ -1,0 +1,95 @@
+# Layer 6, the app's own builds only: LynxSyncedStorage. The harness turns on
+# angular.json's `syncedStorage` (addSyncedStorage in src/scaffold.ts), which
+# keeps the module in both shells: iCloud's key-value store on iOS, with its
+# entitlement, and Google Drive on Android.
+#
+# CI's phones are signed in to nothing, so nothing reaches another phone, and
+# this checks what the app promises without one: a value is on this phone
+# after a restart, one there's no room for is refused and leaves the old one,
+# and opening the page asks the person nothing, or Google's screen would cover
+# it. The synced storage page (fixtures/synced-storage.ts) shows what the
+# storage held as it opened, and stores "kept". Without the module in the
+# shell, the "Synced:" line says "unavailable" instead.
+#
+# On Android the shell's unit tests (DriveSyncTest, SyncedValuesTest) sync two
+# phones through a stand-in for Google Drive. Nothing in CI checks Google's
+# screen, its real answers, or iCloud's.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open synced
+# A full-string regex: what the storage held depends on earlier runs.
+- extendedWaitUntil:
+    visible: 'Synced: (none|kept)'
+    timeout: 60000
+    label: 'The storage took a value (on failure the "Synced:" line in the screenshot says why not)'
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open synced
+- extendedWaitUntil:
+    visible: 'Synced: kept'
+    timeout: 60000
+    label: The value is still there after a restart
+# Whether iCloud's own store keeps a value in a Simulator nobody is signed in
+# on. Apple doesn't say, and either is fine: the shell keeps a copy of its own,
+# which the line above read. The log has the label of the one it was.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Module had: kept|Module had: empty'
+          timeout: 10000
+      - runFlow:
+          when:
+            visible: 'Module had: kept'
+          commands:
+            - assertVisible:
+                text: 'Module had: kept'
+                label: "iCloud's store kept the value in this Simulator"
+      - runFlow:
+          when:
+            visible: 'Module had: empty'
+          commands:
+            - assertVisible:
+                text: 'Module had: empty'
+                label: "iCloud's store lost the value in this Simulator, and the shell's own copy had it"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Module had: kept'
+          timeout: 10000
+          label: "The module's file kept the value"
+- tapOn: 'Full: tap'
+- extendedWaitUntil:
+    visible: 'Full: full, still kept'
+    timeout: 20000
+    label: 'A value without room is refused, and the old one stays (on failure the "Full:" line in the screenshot says what happened)'
+- tapOn: 'Sync: .*'
+# iOS doesn't say whether iCloud has the values. Android does, and doesn't ask
+# the person for a sync.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Sync: granted, unknown'
+          timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Sync: undetermined, permission-denied'
+          timeout: 20000
+- takeScreenshot: synced-storage
+- tapOn: Clear synced
+- extendedWaitUntil:
+    visible: 'Synced: none'
+    timeout: 20000
+    label: The value is gone once it's removed

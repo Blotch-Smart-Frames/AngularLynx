@@ -1258,6 +1258,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'synced-storage.yaml',
+    seconds: 40,
+    description:
+      'keeps a value with LynxSyncedStorage after a restart, refuses one without room, and asks the person nothing',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:

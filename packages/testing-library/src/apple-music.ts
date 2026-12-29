@@ -3,6 +3,7 @@ import type {
   MusicTrack,
   PlayedTrack,
 } from '@blotch/angular-lynx';
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
 
 /** What `LynxAppleMusic` calls, named as the shell names its module. */
 const MODULE = 'AngularLynxAppleMusic';
@@ -44,7 +45,7 @@ export type NowPlayingOptions = {
 
 type Done = (answer: Readonly<Record<string, unknown>>) => void;
 
-type FakeAppleMusicModule = {
+type FakeAppleMusicModule = FakeWatches & {
   /** Whether the app may read the music. */
   access: FakeAppleMusicPermission;
   /** What the Music app plays, if anything. */
@@ -125,6 +126,7 @@ export const installAppleMusicModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeAppleMusicModule = {
+    ...fakeWatches(),
     access: 'undetermined',
     now: undefined,
     played: [],
@@ -234,9 +236,9 @@ export const setNowPlaying = (
   track: FakeMusicTrack | null,
   { playing = true, position = 0 }: NowPlayingOptions = {},
 ): void => {
-  fakeModule('setNowPlaying').now = track
-    ? { track, playing, position }
-    : undefined;
+  const module = fakeModule('setNowPlaying');
+  module.now = track ? { track, playing, position } : undefined;
+  tellWatches(MODULE, module);
 };
 
 /**

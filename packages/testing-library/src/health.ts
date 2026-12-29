@@ -1,3 +1,5 @@
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
+
 /** What `LynxHealth` calls, named as the shell names its module. */
 const MODULE = 'AngularLynxHealth';
 
@@ -68,7 +70,7 @@ type Range = { readonly start: number; readonly end: number };
 
 type DataOptions = { readonly data: readonly string[] };
 
-type FakeHealthModule = {
+type FakeHealthModule = FakeWatches & {
   /** What the spec set, for all the data. */
   access: FakeHealthPermission;
   /** The data the app has asked about, or read, since. */
@@ -146,6 +148,18 @@ const within = <T extends { readonly start: Date; readonly end: Date }>(
     .sort((a, b) => a.start - b.start);
 
 /**
+ * Tells the app that the data of one kind changed. As HealthKit does, it
+ * leaves out a watch until the person has been asked about all it watches.
+ */
+const tell = (module: FakeHealthModule, changed: string): void =>
+  tellWatches(
+    MODULE,
+    module,
+    ({ data }) =>
+      data.includes(changed) && permissionFor(module, data) === 'asked',
+  );
+
+/**
  * Gives the environment's background thread an `AngularLynxHealth` module, as
  * the iOS apps `ng build --platform ios` makes with angular.json's
  * `permissions.health` have. `LynxHealth` reaches it through the background
@@ -160,6 +174,7 @@ export const installHealthModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeHealthModule = {
+    ...fakeWatches(),
     access: 'undetermined',
     asked: new Set(),
     locked: false,
@@ -292,7 +307,9 @@ export const setHealthReadings = (
   metric: FakeHealthMetric,
   readings: readonly FakeHealthReading[],
 ): void => {
-  fakeModule('setHealthReadings').readingsOf.set(metric, [...readings]);
+  const module = fakeModule('setHealthReadings');
+  module.readingsOf.set(metric, [...readings]);
+  tell(module, metric);
 };
 
 /**
@@ -311,7 +328,9 @@ export const setHealthReadings = (
  * ```
  */
 export const setSleepStages = (stages: readonly FakeSleepStage[]): void => {
-  fakeModule('setSleepStages').stages = [...stages];
+  const module = fakeModule('setSleepStages');
+  module.stages = [...stages];
+  tell(module, 'sleep');
 };
 
 /**
@@ -327,7 +346,9 @@ export const setSleepStages = (stages: readonly FakeSleepStage[]): void => {
  * ```
  */
 export const setActivityRings = (rings: readonly FakeActivityRings[]): void => {
-  fakeModule('setActivityRings').rings = [...rings];
+  const module = fakeModule('setActivityRings');
+  module.rings = [...rings];
+  tell(module, 'activityRings');
 };
 
 /**
@@ -347,5 +368,7 @@ export const setActivityRings = (rings: readonly FakeActivityRings[]): void => {
  * ```
  */
 export const setWorkouts = (workouts: readonly FakeWorkout[]): void => {
-  fakeModule('setWorkouts').workoutList = [...workouts];
+  const module = fakeModule('setWorkouts');
+  module.workoutList = [...workouts];
+  tell(module, 'workouts');
 };

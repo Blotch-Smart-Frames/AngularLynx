@@ -11,13 +11,14 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.provider.CalendarContract
+import com.lynx.jsbridge.LynxContextModule
 import com.lynx.jsbridge.LynxMethod
-import com.lynx.jsbridge.LynxModule
 import com.lynx.react.bridge.Callback
 import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
 import com.lynx.react.bridge.ReadableType
+import com.lynx.tasm.behavior.LynxContext
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -81,7 +82,7 @@ import java.util.TimeZone
  * The generator leaves this file and the lines in MainActivity that register
  * it out of an app whose angular.json doesn't set `calendar`.
  */
-class CalendarModule(context: Context, param: Any?) : LynxModule(context, param) {
+class CalendarModule(context: LynxContext, param: Any?) : LynxContextModule(context, param) {
     /** Opens the calendar app's editor from the activity. */
     interface Host {
         /**
@@ -151,6 +152,9 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
         closed = true
         handler.post {
             prompt.cancel(error(FAILED, "The page closed before the person answered."))
+            // angular-lynx:calendar-full
+            watches.clear()
+            // /angular-lynx:calendar-full
             thread.quitSafely()
         }
         super.destroy()
@@ -287,6 +291,26 @@ class CalendarModule(context: Context, param: Any?) : LynxModule(context, param)
     // /angular-lynx:calendar-access
 
     // angular-lynx:calendar-full
+    // Who hears about changes to the calendars and their events.
+    private val watches by lazy {
+        DataWatches("AngularLynxCalendar", CalendarContract.CONTENT_URI, mLynxContext, handler)
+    }
+
+    /**
+     * Sends the runtime [DataWatches]' event after each change to the calendars,
+     * until [unwatch] takes the id. The runtime calls it only once the person
+     * has allowed access.
+     */
+    @LynxMethod
+    fun watch(id: Double, options: ReadableMap?) {
+        handler.post { watches.add(id.toInt()) }
+    }
+
+    @LynxMethod
+    fun unwatch(id: Double) {
+        handler.post { watches.remove(id.toInt()) }
+    }
+
     /**
      * Reads the calendars the calendar app shows, which are those [events]
      * reads: `{ id, title, account?, color? }`.

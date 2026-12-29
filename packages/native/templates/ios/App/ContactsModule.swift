@@ -19,6 +19,9 @@ import Lynx
 ///   postalAddresses, birthday? }` with only the lists of `fields` filled, and
 ///   the birthday as `{ month, day, year? }`, sorted as the Contacts app sorts them; or
 ///   `{ error: "permission-denied" }`.
+/// - `watch` takes an id and options, and sends the runtime `DataWatches`'
+///   event after each change until `unwatch` takes the id. The runtime calls
+///   it only once the person has allowed access.
 ///
 /// App Store Connect flags an app whose code uses `CNContactStore` without
 /// `NSContactsUsageDescription` (ITMS-90683), which the generator writes only
@@ -26,7 +29,7 @@ import Lynx
 /// this file only then, and LynxViewController registers the class by its
 /// Objective-C name instead of naming it.
 @objc(AngularLynxContactsModule)
-final class ContactsModule: NSObject, LynxModule {
+final class ContactsModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxContacts" }
 
   static var methodLookup: [String: String] {
@@ -34,6 +37,8 @@ final class ContactsModule: NSObject, LynxModule {
       "permission": NSStringFromSelector(#selector(permission(_:))),
       "requestPermission": NSStringFromSelector(#selector(requestPermission(_:))),
       "getAll": NSStringFromSelector(#selector(getAll(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
@@ -41,15 +46,34 @@ final class ContactsModule: NSObject, LynxModule {
   /// runs here rather than on Lynx's JavaScript thread.
   private let queue = DispatchQueue(label: "dev.angularlynx.contacts", qos: .userInitiated)
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   @objc func permission(_ callback: @escaping LynxCallbackBlock) {
@@ -58,6 +82,14 @@ final class ContactsModule: NSObject, LynxModule {
 
   @objc func requestPermission(_ callback: @escaping LynxCallbackBlock) {
     ask { callback(["permission": $0]) }
+  }
+
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    watches.add(id, for: [.CNContactStoreDidChange], keeping: CNContactStore())
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   @objc func getAll(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {

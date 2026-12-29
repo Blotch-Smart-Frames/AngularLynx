@@ -95,7 +95,7 @@ export class Song {
 }
 ```
 
-- **Read again while the song is on screen,** such as every few seconds, and as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true.
+- **Read again after each of [`changes`](#changes),** which emits when another song starts or this one is paused, and as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true.
 - **A song may have no artwork.** iOS can lack it for one the person streams without having it in their library. Look it up in Apple's catalog with `track.storeId` then.
 - **`recentlyPlayed()` reads the person's library.** iOS keeps no date for a song they streamed without adding it.
 
@@ -107,6 +107,7 @@ export class Song {
 @Injectable({ providedIn: 'root' })
 class LynxAppleMusic {
   readonly permission: Signal<AppleMusicPermission>;
+  readonly changes: Observable<void>;
   requestPermission(): Promise<AppleMusicPermission>;
   nowPlaying(): Promise<NowPlaying | null>;
   recentlyPlayed(
@@ -133,6 +134,20 @@ Whether the app may read the person's music. It's read as `LynxAppleMusic` is ma
 ### `requestPermission()`
 
 Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read the music, it resolves `unsupported`.
+
+### `changes`
+
+An `Observable` that emits after another song starts, or one is paused or goes on, while the app is open:
+
+```typescript
+constructor() {
+  this.music.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
 
 ### `nowPlaying()`
 

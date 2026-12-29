@@ -1,5 +1,7 @@
 import { Injectable } from '@angular/core';
+import type { Observable } from 'rxjs';
 import { callOnBackground } from '../background-call';
+import { DataChanges } from '../personal-data/data-changes';
 import { pageWindow } from '../share/share';
 
 /**
@@ -515,6 +517,8 @@ const readPermission = async (
  */
 @Injectable({ providedIn: 'root' })
 export class LynxHealth {
+  readonly #changes = new DataChanges(HEALTH_MODULE);
+
   /**
    * Whether the person has been asked about all of `data`, without asking.
    * iOS doesn't say what they answered.
@@ -594,5 +598,20 @@ export class LynxHealth {
   async workouts(range: HealthRange): Promise<readonly Workout[]> {
     const answer = await read('workouts', toNative(range));
     return readAll(answer.workouts, workoutFromNative);
+  }
+
+  /**
+   * Emits after a change to any of `data`, once for several close together,
+   * so the app can read again. It doesn't say what changed. Today's rings are
+   * the only ones it watches.
+   *
+   * Subscribing never asks: it starts to emit once the person has been asked
+   * about all of `data`. iOS doesn't run the app in the background for this,
+   * so read again as the app comes back too. It never errors, and completes
+   * when the app is destroyed: subscribe with `takeUntilDestroyed()`.
+   */
+  changes(data: readonly HealthData[]): Observable<void> {
+    validateData(data);
+    return this.#changes.watch({ data: [...data] });
   }
 }

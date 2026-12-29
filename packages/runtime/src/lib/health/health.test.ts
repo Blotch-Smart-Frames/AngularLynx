@@ -29,6 +29,7 @@ const stubModule = (answers: Record<string, unknown> = {}) => {
     sleep: method('sleep'),
     activityRings: method('activityRings'),
     workouts: method('workouts'),
+    watch: vi.fn(),
   };
   vi.stubGlobal('NativeModules', { AngularLynxHealth: module });
   return module;
@@ -275,5 +276,17 @@ describe('LynxHealth.workouts', () => {
       { ...DAY, activity: 'other', duration: 86400 },
     ]);
     expect(module.workouts.mock.calls[0]![0]).toEqual(RANGE);
+  });
+});
+
+describe('LynxHealth.changes', () => {
+  it('watches the data it names, and refuses what it does not know', async () => {
+    const module = stubModule();
+    health().changes(['steps', 'workouts']).subscribe();
+    await vi.waitFor(() => expect(module.watch).toHaveBeenCalled());
+    expect(module.watch.mock.calls[0]![1]).toEqual({
+      data: ['steps', 'workouts'],
+    });
+    expect(() => health().changes(['mood' as never])).toThrow(TypeError);
   });
 });

@@ -4,6 +4,7 @@ import type {
   HomeAccessory,
   HomeState,
 } from '@blotch/angular-lynx';
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
 
 /** What `LynxAppleHome` calls, named as the shell names its module. */
 const MODULE = 'AngularLynxAppleHome';
@@ -45,7 +46,7 @@ export type FakeHomeState = WithoutName<HomeState>;
 
 type Done = (answer: Readonly<Record<string, unknown>>) => void;
 
-type FakeAppleHomeModule = {
+type FakeAppleHomeModule = FakeWatches & {
   /** Whether the app may read the home. */
   access: FakeAppleHomePermission;
   /** The person's homes. */
@@ -117,6 +118,7 @@ export const installAppleHomeModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeAppleHomeModule = {
+    ...fakeWatches(),
     access: 'undetermined',
     homeList: [HOME],
     accessoryList: [],
@@ -223,7 +225,9 @@ export const setAppleHomePermission = (
  * ```
  */
 export const setHomes = (homes: readonly FakeHome[]): void => {
-  fakeModule('setHomes').homeList = [...homes];
+  const module = fakeModule('setHomes');
+  module.homeList = [...homes];
+  tellWatches(MODULE, module);
 };
 
 /**
@@ -248,5 +252,7 @@ export const setHomes = (homes: readonly FakeHome[]): void => {
 export const setHomeAccessories = (
   accessories: readonly FakeHomeAccessory[],
 ): void => {
-  fakeModule('setHomeAccessories').accessoryList = [...accessories];
+  const module = fakeModule('setHomeAccessories');
+  module.accessoryList = [...accessories];
+  tellWatches(MODULE, module);
 };

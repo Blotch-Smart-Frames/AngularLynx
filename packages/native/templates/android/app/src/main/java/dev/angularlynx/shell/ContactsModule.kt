@@ -6,12 +6,13 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.provider.ContactsContract
+import com.lynx.jsbridge.LynxContextModule
 import com.lynx.jsbridge.LynxMethod
-import com.lynx.jsbridge.LynxModule
 import com.lynx.react.bridge.Callback
 import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import com.lynx.react.bridge.ReadableMap
+import com.lynx.tasm.behavior.LynxContext
 
 /**
  * The native module behind the runtime's `LynxContacts` reading the address
@@ -41,7 +42,7 @@ import com.lynx.react.bridge.ReadableMap
  * lines between `MainActivity.kt`'s `// angular-lynx:contacts` markers, from
  * the others.
  */
-class ContactsModule(context: Context, param: Any?) : LynxModule(context, param) {
+class ContactsModule(context: LynxContext, param: Any?) : LynxContextModule(context, param) {
     private val appContext: Context = context.applicationContext
 
     // Every field below is read and written on this one thread, which the
@@ -52,6 +53,11 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
 
     // The activity's permission prompt runs on the UI thread.
     private val main = Handler(Looper.getMainLooper())
+
+    // Who hears about changes to the address book.
+    private val watches by lazy {
+        DataWatches("AngularLynxContacts", ContactsContract.AUTHORITY_URI, mLynxContext, handler)
+    }
 
     // Whether the person refused when this module asked.
     private var refused = false
@@ -88,6 +94,7 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
         closed = true
         handler.post {
             prompt.cancel(Answer.CLOSED)
+            watches.clear()
             thread.quitSafely()
         }
         super.destroy()
@@ -109,6 +116,21 @@ class ContactsModule(context: Context, param: Any?) : LynxModule(context, param)
                 }
             }
         }
+    }
+
+    /**
+     * Sends the runtime [DataWatches]' event after each change to the contacts,
+     * until [unwatch] takes the id. The runtime calls it only once the person
+     * has allowed access.
+     */
+    @LynxMethod
+    fun watch(id: Double, options: ReadableMap?) {
+        handler.post { watches.add(id.toInt()) }
+    }
+
+    @LynxMethod
+    fun unwatch(id: Double) {
+        handler.post { watches.remove(id.toInt()) }
     }
 
     @LynxMethod

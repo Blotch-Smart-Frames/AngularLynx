@@ -3,6 +3,7 @@ import type {
   ReminderPriority,
   RemindersPermission,
 } from '@blotch/angular-lynx';
+import { fakeWatches, type FakeWatches, tellWatches } from './data-watches.js';
 
 /** What `LynxReminders` calls, named as the shell names its module. */
 const MODULE = 'AngularLynxReminders';
@@ -42,7 +43,7 @@ export type FakeReminder = {
 
 type Done = (answer: Readonly<Record<string, unknown>>) => void;
 
-type FakeRemindersModule = {
+type FakeRemindersModule = FakeWatches & {
   /** Whether the app may read the reminders. */
   access: FakeRemindersPermission;
   /** The person's lists. */
@@ -122,6 +123,7 @@ export const installRemindersModule = (threadGlobals: {
   NativeModules?: Record<string, unknown>;
 }): void => {
   const module: FakeRemindersModule = {
+    ...fakeWatches(),
     access: 'undetermined',
     reminderLists: DEFAULT_LISTS,
     held: [],
@@ -224,7 +226,9 @@ export const setRemindersPermission = (
  * ```
  */
 export const setReminderLists = (lists: readonly FakeReminderList[]): void => {
-  fakeModule('setReminderLists').reminderLists = withIds(lists, 'list');
+  const module = fakeModule('setReminderLists');
+  module.reminderLists = withIds(lists, 'list');
+  tellWatches(MODULE, module);
 };
 
 /**
@@ -247,5 +251,7 @@ export const setReminderLists = (lists: readonly FakeReminderList[]): void => {
  * ```
  */
 export const setReminders = (reminders: readonly FakeReminder[]): void => {
-  fakeModule('setReminders').held = [...reminders];
+  const module = fakeModule('setReminders');
+  module.held = [...reminders];
+  tellWatches(MODULE, module);
 };

@@ -44,7 +44,7 @@ import UIKit
 /// set `calendar`, and LynxViewController registers the module by its
 /// Objective-C name only when it's there, hence the `@objc` name.
 @objc(AngularLynxCalendarModule)
-final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
+final class CalendarModule: NSObject, LynxContextModule, EKEventEditViewDelegate,
   UIAdaptivePresentationControllerDelegate
 {
   static var name: String { "AngularLynxCalendar" }
@@ -60,6 +60,8 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
     // angular-lynx:calendar-full
     methods["calendars"] = NSStringFromSelector(#selector(calendars(_:)))
     methods["events"] = NSStringFromSelector(#selector(events(_:callback:)))
+    methods["watch"] = NSStringFromSelector(#selector(watch(_:options:)))
+    methods["unwatch"] = NSStringFromSelector(#selector(unwatch(_:)))
     // /angular-lynx:calendar-full
     return methods
   }
@@ -68,15 +70,34 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
   /// weakly, and Lynx keeps the module, so the module is the delegate.
   private var open: LynxCallbackBlock?
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   /// Opens the editor with `event`: `{ title, start, end, allDay, location?,
@@ -425,6 +446,17 @@ final class CalendarModule: NSObject, LynxModule, EKEventEditViewDelegate,
         read()
       }
     }
+  }
+
+  /// Sends the runtime `DataWatches`' event after each change to the
+  /// calendars, until `unwatch` takes the id.
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    // EventKit posts this for the reminders too, and says no more.
+    watches.add(id, for: [.EKEventStoreChanged], keeping: EKEventStore())
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   /// Answers `{ permission, calendars }`, each `{ id, title, account?,

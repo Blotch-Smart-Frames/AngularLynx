@@ -18,8 +18,11 @@ import UIKit
 /// - `artwork` takes `{ id, maxDimension, quality }`, and answers
 ///   `{ permission, base64?, width?, height? }`, a JPEG, without one for a
 ///   song the phone has none for.
-/// A track is `{ id, title, artist?, album?, duration, storeId? }`. The last
-/// three answer `{ error, message }` instead when they can't read.
+/// - `watch` takes an id and options, and sends the runtime `DataWatches`'
+///   event after each change until `unwatch` takes the id. The runtime calls
+///   it only once the person has allowed access.
+/// A track is `{ id, title, artist?, album?, duration, storeId? }`. `nowPlaying`,
+/// `recentlyPlayed` and `artwork` answer `{ error, message }` instead when they can't read.
 ///
 /// The generator leaves this file out of an app whose angular.json doesn't
 /// set `permissions.appleMusic`: iOS ends an app that reads the music without
@@ -27,7 +30,7 @@ import UIKit
 /// its Objective-C name only when it's there, hence the `@objc` name. The
 /// app's own audio is AudioPlayerModule's.
 @objc(AngularLynxAppleMusicModule)
-final class AppleMusicModule: NSObject, LynxModule {
+final class AppleMusicModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxAppleMusic" }
 
   static var methodLookup: [String: String] {
@@ -37,21 +40,42 @@ final class AppleMusicModule: NSObject, LynxModule {
       "nowPlaying": NSStringFromSelector(#selector(nowPlaying(_:))),
       "recentlyPlayed": NSStringFromSelector(#selector(recentlyPlayed(_:callback:))),
       "artwork": NSStringFromSelector(#selector(artwork(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
   /// Reading a large library, and making a JPEG, take a while.
   private let queue = DispatchQueue(label: "dev.angularlynx.apple-music", qos: .userInitiated)
 
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here. Registered without a param, the module
-  // ignores it.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   private static func status() -> String {
@@ -71,6 +95,30 @@ final class AppleMusicModule: NSObject, LynxModule {
     MPMediaLibrary.requestAuthorization { _ in
       callback(["permission": Self.status()])
     }
+  }
+
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    watches.add(id) { changed in
+      let player = MPMusicPlayerController.systemMusicPlayer
+      let observers = [
+        Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange,
+        .MPMusicPlayerControllerPlaybackStateDidChange,
+      ].map {
+        NotificationCenter.default.addObserver(forName: $0, object: player, queue: nil) { _ in
+          changed()
+        }
+      }
+      // The player posts them only between these two calls, which it counts.
+      player.beginGeneratingPlaybackNotifications()
+      return {
+        player.endGeneratingPlaybackNotifications()
+        observers.forEach(NotificationCenter.default.removeObserver)
+      }
+    }
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
   }
 
   @objc func nowPlaying(_ callback: @escaping LynxCallbackBlock) {

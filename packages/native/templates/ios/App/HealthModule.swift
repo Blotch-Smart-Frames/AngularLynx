@@ -34,7 +34,10 @@ import Lynx
 /// - `workouts` takes `{ start, end }`, asks if it needs to, and answers
 ///   `{ workouts }`: `{ start, end, activity, duration, energy?, distance?,
 ///   source }`, with the duration in seconds.
-/// Each answers `{ error, message }` instead when it can't: `unavailable`
+/// - `watch` takes an id and `{ data }`, and sends the runtime `DataWatches`'
+///   event after each change to any of it until `unwatch` takes the id. It
+///   waits until the person has been asked, and doesn't ask.
+/// The others answer `{ error, message }` instead when they can't: `unavailable`
 /// (a device without Health data), `locked` (iOS encrypts it while the phone
 /// is locked), `permission-denied` (the person closed the sheet without
 /// choosing) or `failed`.
@@ -45,7 +48,7 @@ import Lynx
 /// this file only then, and LynxViewController registers the class by its
 /// Objective-C name instead of naming it.
 @objc(AngularLynxHealthModule)
-final class HealthModule: NSObject, LynxModule {
+final class HealthModule: NSObject, LynxContextModule {
   static var name: String { "AngularLynxHealth" }
 
   static var methodLookup: [String: String] {
@@ -56,20 +59,45 @@ final class HealthModule: NSObject, LynxModule {
       "sleep": NSStringFromSelector(#selector(sleep(_:callback:))),
       "activityRings": NSStringFromSelector(#selector(activityRings(_:callback:))),
       "workouts": NSStringFromSelector(#selector(workouts(_:callback:))),
+      "watch": NSStringFromSelector(#selector(watch(_:options:))),
+      "unwatch": NSStringFromSelector(#selector(unwatch(_:))),
     ]
   }
 
   /// Apple says to keep one store for as long as the app reads.
   private let store = HKHealthStore()
 
+  /// The watches that wait for the person to be asked, on the main thread.
+  private var unasked: [() -> Void] = []
+
+  /// Who hears about changes to the data this module reads.
+  private let watches: DataWatches
+
+  // Swift can't import an optional initializer as optional, so all of Lynx's
+  // are required here. Registered without a param, the module ignores it.
   override init() {
+    watches = DataWatches(module: Self.name)
     super.init()
   }
 
-  // Swift can't import an optional initializer as optional, so Lynx's
-  // initWithParam: is required here.
   init(param: Any) {
+    watches = DataWatches(module: Self.name)
     super.init()
+  }
+
+  init(lynxContext context: LynxContext) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  init(lynxContext context: LynxContext, withParam param: Any) {
+    watches = DataWatches(module: Self.name, context: context)
+    super.init()
+  }
+
+  /// The LynxView is going.
+  func destroy() {
+    watches.removeAll()
   }
 
   @objc func permission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
@@ -269,6 +297,71 @@ final class HealthModule: NSObject, LynxModule {
     return answer
   }
 
+  @objc func watch(_ id: Double, options: [String: Any]) {
+    let types = Set((options["data"] as? [String] ?? []).compactMap(Self.type(named:)))
+    watches.add(id) { changed in
+      var queries: [HKQuery] = []
+      var stopped = false
+      self.whenAsked(about: types) { [weak self] in
+        guard let self, !stopped else { return }
+        queries = types.map { Self.observer(of: $0, changed) }
+        queries.forEach(self.store.execute)
+      }
+      return {
+        stopped = true
+        queries.forEach(self.store.stop)
+      }
+    }
+  }
+
+  @objc func unwatch(_ id: Double) {
+    watches.remove(id)
+  }
+
+  /// A query that calls `changed` each time the person's data of `type` does.
+  private static func observer(of type: HKObjectType, _ changed: @escaping () -> Void) -> HKQuery {
+    if let type = type as? HKSampleType {
+      // HealthKit calls it once as the query starts, with nothing changed.
+      var isStarted = false
+      return HKObserverQuery(sampleType: type, predicate: nil) { _, done, error in
+        if error == nil {
+          if isStarted { changed() }
+          isStarted = true
+        }
+        done()
+      }
+    }
+    // The rings aren't samples, and have a query of their own for changes.
+    // Today's are the ones that move.
+    let calendar = Calendar(identifier: .gregorian)
+    var today = calendar.dateComponents([.era, .year, .month, .day], from: Date())
+    today.calendar = calendar
+    let query = HKActivitySummaryQuery(
+      predicate: HKQuery.predicateForActivitySummary(with: today)) { _, _, _ in }
+    query.updateHandler = { _, _, error in
+      if error == nil { changed() }
+    }
+    return query
+  }
+
+  /// Calls `start` on the main thread once the person has been asked about
+  /// `types`, now or after a later request: HealthKit observes nothing they
+  /// haven't been asked about. It never asks.
+  private func whenAsked(about types: Set<HKObjectType>, _ start: @escaping () -> Void) {
+    guard !types.isEmpty, HKHealthStore.isHealthDataAvailable() else { return }
+    store.getRequestStatusForAuthorization(toShare: [], read: types) { status, _ in
+      DispatchQueue.main.async {
+        if status == .unnecessary {
+          start()
+        } else {
+          // Weak, as `start` is: `unasked` would keep the module, and its
+          // page, for good if the person is never asked.
+          self.unasked.append { [weak self] in self?.whenAsked(about: types, start) }
+        }
+      }
+    }
+  }
+
   /// Calls `done` once iOS has asked the person about `types`, which it does
   /// only for those they haven't answered about, or calls back with what
   /// stopped it.
@@ -288,6 +381,11 @@ final class HealthModule: NSObject, LynxModule {
         guard asked else {
           callback(Self.failure(for: error))
           return
+        }
+        DispatchQueue.main.async {
+          let waiting = self.unasked
+          self.unasked = []
+          waiting.forEach { $0() }
         }
         done()
       }

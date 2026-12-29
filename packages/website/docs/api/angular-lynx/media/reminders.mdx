@@ -90,7 +90,7 @@ export class Reminders {
 
 - **`permission` says what the app may do**, and reading it never asks. Show a way to Settings when it's `denied`: iOS won't ask again.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the reminders.
-- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a change.
+- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. iOS doesn't tell an app that isn't running about a change. [`changes`](#changes) says when they change while it's open.
 
 ## API
 
@@ -100,6 +100,7 @@ export class Reminders {
 @Injectable({ providedIn: 'root' })
 class LynxReminders {
   readonly permission: Signal<RemindersPermission>;
+  readonly changes: Observable<void>;
   requestPermission(): Promise<RemindersPermission>;
   lists(): Promise<readonly ReminderList[]>;
   reminders(options?: GetRemindersOptions): Promise<readonly Reminder[]>;
@@ -120,6 +121,20 @@ Whether the app may read the person's reminders. It's read as `LynxReminders` is
 ### `requestPermission()`
 
 Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read reminders, it resolves `unsupported`.
+
+### `changes`
+
+An `Observable` that emits after a change to the person's reminders or calendars, while the app is open:
+
+```typescript
+constructor() {
+  this.#reminders.changes
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Subscribing never asks for permission. It starts to emit once the app has it, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
 
 ### `lists()`
 

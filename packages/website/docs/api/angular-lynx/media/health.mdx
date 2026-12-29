@@ -74,7 +74,7 @@ export class Today {
 - **iOS never says that the person refused.** What they refused reads as data they don't have. Show the same for both, and say how to check: Settings, Privacy & Security, Health.
 - **Ask for everything together** with `requestPermission()`. Each read asks for its own data if nothing has, which shows a sheet for each.
 - **Nothing can be read while the phone is locked.** iOS encrypts Health data until the person unlocks it. The reads reject with `locked`, so keep what you last read.
-- **Read again when the app comes back,** as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true.
+- **Read again when the app comes back,** as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. [`changes()`](#changesdata) says when they change while it's open.
 
 ## API
 
@@ -89,6 +89,7 @@ class LynxHealth {
   sleep(range: HealthRange): Promise<readonly SleepStage[]>;
   activityRings(range: HealthRange): Promise<readonly ActivityRings[]>;
   workouts(range: HealthRange): Promise<readonly Workout[]>;
+  changes(data: readonly HealthData[]): Observable<void>;
 }
 ```
 
@@ -171,6 +172,21 @@ Reads the person's workouts that overlap a range, by when they start.
 | `energy`       | `number` | Kilocalories burned by moving. Left out when it wasn't recorded                                                                                  |
 | `distance`     | `number` | Meters. Left out when it wasn't recorded                                                                                                         |
 | `source`       | `string` | What recorded it. It can hold the person's name, such as "Sam's Apple Watch"                                                                     |
+
+### `changes(data)`
+
+An `Observable` that emits after a change to any of `data`, while the app is open:
+
+```typescript
+constructor() {
+  this.#health
+    .changes(['steps'])
+    .pipe(takeUntilDestroyed())
+    .subscribe(() => this.refresh());
+}
+```
+
+It emits once for several changes close together, and doesn't say what changed: read again. Of the Activity rings, it watches today's. Subscribing never asks: it starts to emit once the person has been asked about all of `data`, and completes when the app is destroyed. iOS doesn't run the app in the background for it, so read again as the app comes back too.
 
 ### `HealthError`
 

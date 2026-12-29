@@ -1,4 +1,5 @@
 import {
+  computed,
   effect,
   inject,
   Injectable,
@@ -6,8 +7,10 @@ import {
   signal,
   untracked,
 } from '@angular/core';
+import type { Observable } from 'rxjs';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
+import { DataChanges } from '../personal-data/data-changes';
 import { pageWindow } from '../share/share';
 
 /**
@@ -442,6 +445,19 @@ export class LynxContacts {
    */
   readonly permission: Signal<ContactsPermission> =
     this.#permission.asReadonly();
+  /**
+   * Emits after a change to the address book, once for several close
+   * together, so the app can read again. It doesn't say what changed.
+   *
+   * Subscribing never asks for permission: it starts to emit once the app has
+   * it. A phone doesn't run the app in the background for this, so read again
+   * as the app comes back too. It never errors, and completes when the app is
+   * destroyed: subscribe with `takeUntilDestroyed()`.
+   */
+  readonly changes: Observable<void> = new DataChanges(
+    CONTACTS_MODULE,
+    computed(() => ['granted', 'limited'].includes(this.#permission())),
+  ).watch();
 
   /**
    * How many requests and reads have asked the person, so a read of the

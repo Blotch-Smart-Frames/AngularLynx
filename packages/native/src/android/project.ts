@@ -158,6 +158,7 @@ export const androidGenerator: PlatformGenerator = {
       'push-notifications',
       pushNotificationsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'push-tap', pushTapEntries(app));
     manifest = replaceMarker(manifest, 'step-history', stepHistoryEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -554,9 +555,9 @@ export const androidGenerator: PlatformGenerator = {
     // As on iOS, push is only for an app that turns it on
     // (`pushNotifications`, whose manifest entries configure writes): the
     // module and its service, Firebase's library, and the lines in
-    // MainActivity and the notifications module that hand them the pushes
-    // and their taps (`// angular-lynx:push-notifications`). First, while
-    // the notifications module, which push needs, is still there.
+    // MainActivity, ShellApplication and the notifications module that hand
+    // them the pushes and their taps (`// angular-lynx:push-notifications`).
+    // First, while the notifications module, which push needs, is still there.
     if (!app.pushNotifications) {
       removeTemplateFiles(dir, [ANDROID_PUSH_SOURCE]);
       for (const file of ANDROID_PUSH_MARKED) {
@@ -886,6 +887,7 @@ export const ANDROID_PUSH_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   `${SHELL_SOURCES}/NotificationsModule.kt`,
   `${SHELL_SOURCES}/Notifications.kt`,
+  `${SHELL_SOURCES}/ShellApplication.kt`,
 ] as const;
 
 /** Firebase's settings from google-services.json, which Firebase reads. */
@@ -1627,6 +1629,23 @@ export const pushNotificationsEntries = (app: ResolvedApp): string =>
         '<meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />',
         `<meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="${escapeXml(app.notifications.channels[0]!.id)}" />`,
         '<meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_angular_lynx_notification" />',
+      ].join('\n')
+    : '';
+
+/**
+ * The intent filter that has a tap on a push Firebase showed start MainActivity
+ * by the name only the app can use (PrivateStart.kt): Firebase names what a tap
+ * starts by an action (`PushTap` in PushModule.kt), not by a component.
+ * Android starts an activity by an action only if its filter has the default
+ * category.
+ */
+export const pushTapEntries = (app: ResolvedApp): string =>
+  app.pushNotifications
+    ? [
+        '<intent-filter>',
+        '    <action android:name="dev.angularlynx.shell.PUSH_TAP" />',
+        '    <category android:name="android.intent.category.DEFAULT" />',
+        '</intent-filter>',
       ].join('\n')
     : '';
 

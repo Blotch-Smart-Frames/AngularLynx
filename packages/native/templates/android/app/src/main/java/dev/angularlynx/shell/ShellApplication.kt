@@ -46,6 +46,10 @@ class ShellApplication : Application() {
         // its loaders to the LynxView it builds.
         LynxEnv.inst().init(this, null, null, null)
 
+        // angular-lynx:push-notifications
+        PushModule.showsItsOwn()
+        // /angular-lynx:push-notifications
+
         // Android's own font families (`monospace`, `serif`...), which Lynx
         // doesn't find by itself (SystemFontFamilies.kt). Before the first
         // LynxView, so its first text finds them.

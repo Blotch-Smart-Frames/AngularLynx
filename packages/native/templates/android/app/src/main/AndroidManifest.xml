@@ -93,6 +93,18 @@
         </activity>
 
         <!--
+          MainActivity by a name that isn't exported, for a tap on something
+          of the app's own: a shortcut, a notification or a push
+          (PrivateStart.kt).
+        -->
+        <activity-alias
+            android:name=".PrivateStart"
+            android:exported="false"
+            android:targetActivity=".MainActivity">
+            <!-- angular-lynx:push-tap -->
+        </activity-alias>
+
+        <!--
           Where the shortcuts point: it hands the shortcut to MainActivity
           and finishes without drawing (ShortcutActivity.kt). Android starts
           a shortcut's activity in a cleared task, so it gets one of its own

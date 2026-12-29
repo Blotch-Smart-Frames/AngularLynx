@@ -466,6 +466,24 @@ class HealthReaderTest {
     }
 
     @Test
+    fun aRangeCanStartInTheHalfHourThatComesTwice() = test {
+        store.granted += STEPS
+        zone = ZoneId.of("Australia/Lord_Howe")
+        val read = mutableListOf<Pair<Instant, Instant>>()
+        store.amounts = { start, end ->
+            read += start to end
+            Amount(1.0)
+        }
+        // At 1:45, the second time, to 3:00. The clocks went back to 1:30 at
+        // 2:00.
+        val (start, end) = Instant.parse("2026-04-04T15:15:00Z") to Instant.parse("2026-04-04T16:30:00Z")
+        val answer = answer { reader.readings("steps", start.toEpochMilli(), end.toEpochMilli(), true, it) }
+        val two = Instant.parse("2026-04-04T15:30:00Z")
+        assertEquals(listOf(start to two, two to end), read)
+        assertEquals(2, answer.getArray("readings").size())
+    }
+
+    @Test
     fun theFirstAndLastDayCountOnlyTheRangeButAreWhole() = test {
         store.granted += STEPS
         val read = mutableListOf<Pair<Instant, Instant>>()

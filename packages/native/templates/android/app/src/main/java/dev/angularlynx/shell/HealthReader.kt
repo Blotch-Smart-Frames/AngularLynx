@@ -393,7 +393,9 @@ internal class HealthReader(
                 from.toLocalDate().plusDays(1).atStartOfDay(zone)
             }
             val (first, last) = from.toInstant() to to.toInstant()
-            buckets += Bucket(first, last, maxOf(first, start), minOf(last, end))
+            // Where the clocks go back by half an hour, the hour that a range
+            // starts in can be the second half of one that began before.
+            if (last > start) buckets += Bucket(first, last, maxOf(first, start), minOf(last, end))
             from = to
         }
         return buckets

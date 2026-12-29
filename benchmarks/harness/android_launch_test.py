@@ -5,6 +5,8 @@ mount's duration (python3 -m unittest discover -s benchmarks/harness -p
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -133,6 +135,39 @@ class MountMsTest(unittest.TestCase):
         self.assertEqual(android_launch.mount_ms(marks, "42"), "")
 
 
+class LateMarkTest(unittest.TestCase):
+    """The app's own fully drawn line, after the system's."""
+
+    def watcher(self, *marks):
+        watcher = android_launch.FullyDrawnWatcher.__new__(android_launch.FullyDrawnWatcher)
+        watcher.condition = threading.Condition()
+        watcher.marks = list(marks)
+        return watcher
+
+    def test_waits_for_a_started_screens_line(self):
+        watcher = self.watcher(("42", "MountStart", 1_200_000_000))
+
+        def arrive():
+            with watcher.condition:
+                watcher.marks.append(("42", None, 1_500_000_000))
+                watcher.condition.notify_all()
+
+        timer = threading.Timer(0.05, arrive)
+        timer.start()
+        self.assertEqual(watcher.mount_ms("42", (0, 0), time.monotonic() + 10), "300.0")
+        timer.join()
+
+    def test_gives_up_at_the_deadline(self):
+        watcher = self.watcher(("42", "MountStart", 1_200_000_000))
+        self.assertEqual(watcher.mount_ms("42", (0, 0), time.monotonic() + 0.05), "")
+
+    def test_does_not_wait_for_a_screen_without_a_start(self):
+        watcher = self.watcher(("42", None, 1_500_000_000))
+        started = time.monotonic()
+        self.assertEqual(watcher.mount_ms("42", (0, 0), started + 10), "")
+        self.assertLess(time.monotonic() - started, 5)
+
+
 class LaunchTest(unittest.TestCase):
     """How long launch() waits for an app that isn't fully drawn."""
 
@@ -143,7 +178,7 @@ class LaunchTest(unittest.TestCase):
         watcher = mock.Mock()
         watcher.mark.return_value = (0, 0)
         watcher.wait.return_value = None
-        watcher.shell_marks.return_value = []
+        watcher.mount_ms.return_value = ""
         with mock.patch.object(android_launch.time, "monotonic", return_value=100.0), mock.patch.object(
             android_launch.time, "sleep"
         ):
@@ -166,6 +201,20 @@ class RecordedLaunchesTest(unittest.TestCase):
             self.assertEqual(
                 android_launch.recorded_launches(path), {("angular-lynx", 1), ("flutter", 1), ("flutter", 2)}
             )
+
+    def test_a_row_cut_off_as_the_session_stopped_is_made_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "launch.csv")
+            with open(path, "w") as out:
+                out.write("timestamp,app,run\r\nt,angular-lynx,1\r\nt,flutter,1")
+            android_launch.drop_cut_row(path)
+            self.assertEqual(android_launch.recorded_launches(path), {("angular-lynx", 1)})
+            android_launch.drop_cut_row(path)
+            with open(path, newline="") as rows:
+                self.assertEqual(rows.read(), "timestamp,app,run\r\nt,angular-lynx,1\r\n")
+
+    def test_no_row_to_drop_before_the_first_session(self):
+        android_launch.drop_cut_row("/nonexistent/launch.csv")
 
     def test_none_before_the_first_session(self):
         self.assertEqual(android_launch.recorded_launches("/nonexistent/launch.csv"), set())

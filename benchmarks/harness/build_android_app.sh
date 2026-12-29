@@ -89,14 +89,24 @@ case "$app" in
     project=build/work/android
     ;;
   react-native | react-native-0.88) expo BENCH_BUNDLE_ID ;;
-  angular-native) expo BUNDLE_ID ;;
+  # Its config takes this one before BUNDLE_ID, which names the iOS app too.
+  angular-native) expo ANDROID_PACKAGE ;;
   nativescript-angular)
     # NativeScript compiles the Java in App_Resources/Android/src/main/java
     # into the app, so the probe goes there first (git-ignored).
     probe=App_Resources/Android/src/main/java/com/angularlynx/bench
     mkdir -p "$probe"
     cp "$here/probe/BenchProbe.java" "$probe/BenchProbe.java"
-    # --release takes a key to sign with; the debug key, as the others.
+    # --release takes a key to sign with; the debug key, as the others. Gradle
+    # makes that key the first time it signs a build with it, which this one
+    # doesn't ask it to, so a Mac that hasn't built an Android app has none.
+    # cspell:ignore genkeypair keypass keyalg keysize
+    if [ ! -f "$HOME/.android/debug.keystore" ]; then
+      mkdir -p "$HOME/.android"
+      "${JAVA_HOME:+$JAVA_HOME/bin/}keytool" -genkeypair -keystore "$HOME/.android/debug.keystore" \
+        -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+        -validity 10950 -dname "C=US, O=Android, CN=Android Debug" >"$log" 2>&1 || failed
+    fi
     BENCH_SCREEN="$screen" FIXTURE_ORIGIN="$origin" BUNDLE_ID="$app_id" \
       npx ns build android --release \
       --key-store-path "$HOME/.android/debug.keystore" --key-store-password android \

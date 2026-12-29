@@ -4,7 +4,7 @@
 # with the HealthKit entitlement, and declares Health Connect's permissions
 # for the data in the Android app.
 #
-# The contacts page's "Health" line (fixtures/contacts.ts) asks whether the
+# The health page's "Health" line (fixtures/health.ts) asks whether the
 # person was asked about their steps, sleep, rings and workouts.
 # "undetermined" proves that the shell registered the module by name
 # (LynxViewController.swift, MainActivity.kt), since without it the line shows
@@ -26,6 +26,7 @@ appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
+- tapOn: Open health
 - tapOn: 'Health: tap'
 - extendedWaitUntil:
     visible: 'Health: (undetermined|asked|unsupported|unavailable|locked|permission-denied|failed).*'

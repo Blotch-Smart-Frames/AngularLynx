@@ -1137,6 +1137,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'health.ts',
     'websocket.ts',
     'places.ts',
     'globals.ts',
@@ -1211,6 +1212,10 @@ export const routes: Routes = [
   {
     path: 'audio',
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
+  },
+  {
+    path: 'health',
+    loadComponent: () => import('./health').then((m) => m.HealthRoute),
   },
   {
     path: 'websocket',
@@ -2130,7 +2135,7 @@ const addAppleHome = (appDir: string) => {
  * Asks to read the person's health data (`permissions.health`), so both
  * builds keep the shells' module that reads it. The iOS app has the HealthKit
  * entitlement, and the Android app the permissions of Health Connect's for
- * the `data`. health.yaml's "Health" lines (fixtures/contacts.ts) check both.
+ * the `data`. health.yaml's "Health" lines (fixtures/health.ts) check both.
  * compile-features.ts builds the shells without it too, as most apps get
  * them, and with it but without `permissions.stepHistory`, which addMotion
  * gives this app: the two share Android's Health Connect code.

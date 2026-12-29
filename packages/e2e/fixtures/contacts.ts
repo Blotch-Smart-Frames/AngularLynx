@@ -10,22 +10,12 @@ import {
   LYNX_ELEMENTS,
   LynxCalendar,
   LynxContacts,
-  LynxHealth,
   LynxNativeModule,
   LynxPhotoAlbums,
   LynxReminders,
-  HealthError,
   PhotoAlbumsError,
   RemindersError,
 } from '@blotch/angular-lynx';
-
-/**
- * Why LynxHealth couldn't, for the page.
- */
-const healthProblem = (error: unknown): string =>
-  error instanceof HealthError
-    ? `${error.code}, ${error.message}`
-    : String(error);
 
 /**
  * LynxContacts (issue #925), which native/contacts.yaml checks. "Pick
@@ -44,8 +34,8 @@ const healthProblem = (error: unknown): string =>
  * edge. The "Contacts" line has a row of its own, so a long number or
  * address doesn't push the buttons off the screen.
  *
- * "Open audio", beside "Read contacts", opens audio.ts, a page of its own
- * for the same reason.
+ * "Open audio" and "Open health", beside "Read contacts", open audio.ts and
+ * health.ts, pages of their own for the same reason.
  *
  * "Cal events" (issue #975), which native/calendar-events.yaml checks, reads
  * the person's calendar with LynxCalendar.events(), which asks for full
@@ -85,13 +75,6 @@ const healthProblem = (error: unknown): string =>
  * permission starts `undetermined`, before the phone has answered, so
  * "module" shows what the native module itself answers: `missing` in a shell
  * without it.
- *
- * "Health", which native/health.yaml checks, shows what
- * LynxHealth.permission() resolves with, or the HealthError, which the app can
- * ask because the harness sets angular.json's `permissions.health`. It doesn't
- * ask the person. "Health data", which the flow taps only on Android, does:
- * it asks for the same data, and shows how much of each it read today and what
- * the person refused.
  */
 @Component({
   selector: 'app-contacts',
@@ -110,6 +93,9 @@ const healthProblem = (error: unknown): string =>
       <text flatten="false" (bindtap)="readAll()">Read contacts</text>
       <text flatten="false" style="margin-left: 16px;" routerLink="/audio"
         >Open audio</text
+      >
+      <text flatten="false" style="margin-left: 16px;" routerLink="/health"
+        >Open health</text
       >
     </view>
     <text flatten="false" style="margin-top: 8px;"
@@ -130,12 +116,6 @@ const healthProblem = (error: unknown): string =>
     <text style="margin-top: 8px;"
       >Home: {{ home.permission() }}, module {{ homeModule() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
-      >Health: {{ health() }}</text
-    >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="readHealth()"
-      >Health data: {{ healthData() }}</text
-    >
   `,
 })
 export class ContactsRoute {
@@ -150,10 +130,7 @@ export class ContactsRoute {
   readonly albums = signal('tap');
   readonly home = inject(LynxAppleHome);
   readonly homeModule = signal('…');
-  readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
-  readonly health = signal('tap');
-  readonly healthData = signal('tap');
 
   constructor() {
     const module = inject(LynxNativeModule).getNativeModule(
@@ -292,72 +269,6 @@ export class ContactsRoute {
       this.albums.set(
         `${this.#albums.permission()}, ${step}: ${error instanceof PhotoAlbumsError ? error.code : String(error)}`,
       );
-    }
-  }
-
-  async askHealth(): Promise<void> {
-    this.health.set('…');
-    this.health.set(
-      await this.#health
-        .permission(['steps', 'sleep', 'activityRings', 'workouts'])
-        .catch(healthProblem),
-    );
-  }
-
-  async readHealth(): Promise<void> {
-    this.healthData.set('…');
-    const data = [
-      'steps',
-      'sleep',
-      'heartRateVariability',
-      'workouts',
-    ] as const;
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-    const today = { start, end: new Date() };
-    let step = 'ask';
-    try {
-      const permission = await this.#health.requestPermission(data);
-      step = 'steps';
-      const steps = await this.#health.readings({ metric: 'steps', ...today });
-      step = 'variability';
-      const variability = await this.#health.readings({
-        metric: 'heartRateVariability',
-        every: 'hour',
-        ...today,
-      });
-      step = 'sleep';
-      const sleep = await this.#health.sleep(today);
-      step = 'workouts';
-      const workouts = await this.#health.workouts(today);
-      const refused = await this.#health.refused(data);
-      step = 'history';
-      const history = await this.#readHistory();
-      this.healthData.set(
-        `${permission}, read ${[steps, variability, sleep, workouts].map(({ length }) => length).join('/')}, refused ${refused?.length ?? 'unknown'}, history ${history}`,
-      );
-    } catch (error) {
-      this.healthData.set(`${step}: ${healthProblem(error)}`);
-    }
-  }
-
-  /**
-   * How many days back the phone lets the app read, by a read of more, and
-   * then of all it lets it.
-   */
-  async #readHistory(): Promise<string> {
-    const day = 24 * 60 * 60 * 1000;
-    const end = new Date();
-    const read = (start: Date) =>
-      this.#health.readings({ metric: 'steps', start, end });
-    try {
-      await read(new Date(end.getTime() - 3650 * day));
-      return 'all';
-    } catch (error) {
-      if (!(error instanceof HealthError && error.readableFrom)) throw error;
-      await read(error.readableFrom);
-      const back = end.getTime() - error.readableFrom.getTime();
-      return `${Math.round(back / day)} days`;
     }
   }
 

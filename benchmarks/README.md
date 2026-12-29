@@ -70,7 +70,7 @@ The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](re
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
-[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
 
 ## Running it
 
@@ -857,11 +857,9 @@ row. It reads the trace with Perfetto's `trace_processor_shell`
 downloads), and deletes it once read unless `--keep-traces` names a folder.
 There's no CPU column yet.
 
-[`results/android-pixel-9`](results/android-pixel-9) holds the session with
-all eight apps, and
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) an
-earlier one with the two Lynx apps, each with its README. Both are high-end
-phones, so neither says how the apps compare on a budget one.
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds
+the first phone's session, with its README. A Pixel 9 Pro Fold is a
+high-end phone; a budget one is still to be measured (#842).
 
 ## The main thread's JavaScript, without a device
 

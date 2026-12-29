@@ -1,7 +1,5 @@
 import {
   Accordion,
-  AndroidCharts,
-  AndroidScrollTable,
   BusyCharts,
   Comparison,
   FirstTapTable,
@@ -369,34 +367,47 @@ The release build for a phone, as it's installed and zipped into an [`.ipa`](/gu
 
 ### On an Android phone
 
-<Accordion heading="on-an-android-phone" title="Every app on a Pixel 9">
+<Accordion heading="on-an-android-phone" title="AngularLynx against ReactLynx on a Pixel 9 Pro Fold">
 
-All eight apps on a **Pixel 9**, a high-end phone (Google Tensor G4), on Android 17, with its screen at 60 Hz, the phone's default. They took turns, run by run, on 29 December 2026.
+AngularLynx against ReactLynx on a **Pixel 9 Pro Fold**, a high-end phone (Google Tensor G4):
 
-<AndroidCharts />
+- **Screen:** its outer 120 Hz display.
+- **Android:** 17 canary build ZP11.260918.007.
+- **When:** 28 November 2026, and the scrolling on 29 November.
+- **Builds:** release [`.apk`](/guide/glossary#apk)s, shrunk by [R8](/guide/glossary#r8).
 
-- **Flutter's and AngularLynx's first screens are complete soonest,** at 182 and 189 ms after launch, too close to tell apart. ReactLynx's follows at 205 ms, and the other five take 349 to 450 ms.
-- **AngularLynx uses the least memory:** 162 MB, against 171 MB for ReactLynx and 177 to 264 MB for the others.
+Both run in the same native shell: the Android [host app](/guide/glossary#host-app) that loads their bundles. So the gap between them is Angular's against React's, on the same Lynx 4.1.0.
 
-On the screens of many elements:
+The apps alternate run by run, as on the iPhone. In every run, the phone was charging at 100% and its [thermal status](/guide/glossary#thermal-status) (how hot Android says it is) was none.
 
-- **Flutter has the 5,000 views and images up first, and Ionic Angular the texts.** Neither makes a native view for each element: Flutter draws the screen itself, and Ionic's is a web page. Ionic's times may be 35 to 85 ms too short, so on images it's no quicker than AngularLynx.
-- **AngularLynx is ahead of ReactLynx on all three screens of 5,000.** ReactLynx's launches fall into two groups there. In the quicker group it says it's done about 90 ms before it draws the last of the screen. Its other launches took 387 ms for views, 616 ms for texts and 472 ms for images, against AngularLynx's 364, 498 and 414 ms.
-- **On screens of 1,500, they're level on texts and images,** and ReactLynx has the views up 24 ms sooner.
-- **ReactLynx shows something sooner.** It draws its first elements about 200 ms in, with the rest still to come. AngularLynx keeps its splash screen until the whole screen is ready.
-- **React Native, Angular Native and NativeScript Angular take longer than both** on every screen.
-- **Angular Native takes about 24 seconds to show 5,000 images,** too long for the chart. Android's own report has the app busy looking for each new view's label among all the others.
+These numbers aren't charted, and they don't compare with the iPhone's. It's another phone, another session and AngularLynx's master of a later day. A budget phone isn't measured yet. The CSVs and what they show are in [`results/android-pixel-9-pro-fold`](https://github.com/Blotch-Smart-Frames/AngularLynx/tree/master/benchmarks/results/android-pixel-9-pro-fold).
 
-Scrolling the list, ten swipes a run:
+Medians, from the launch's start unless the row says otherwise:
 
-<AndroidScrollTable />
+|                                                     | AngularLynx | ReactLynx |
+| --------------------------------------------------- | ----------: | --------: |
+| Pokédex first frame (20 launches)                   |    176.5 ms |  163.5 ms |
+| Pokédex fully drawn                                 |    199.5 ms |  231.0 ms |
+| Pokédex memory ([PSS](/guide/glossary#pss), 6 s in) |    130.1 MB |  130.1 MB |
+| 5,000 views fully drawn (10 launches)               |      500 ms |    444 ms |
+| 5,000 texts fully drawn                             |      753 ms |    704 ms |
+| 5,000 images fully drawn                            |      565 ms |    607 ms |
+| 5,000 views, from the screen's `MountStart`         |    303.2 ms |  344.2 ms |
+| 5,000 texts, from the screen's `MountStart`         |    557.5 ms |  596.5 ms |
+| 5,000 images, from the screen's `MountStart`        |    362.7 ms |  503.5 ms |
+| Scrolling, frames per second (10 runs)              |       116.4 |     116.9 |
+| Scrolling, hitch ratio                              |    0.0 ms/s |  0.0 ms/s |
+| Memory after scrolling (PSS)                        |    141.9 MB |  161.8 MB |
 
-- **AngularLynx and ReactLynx never had a frame late,** in 100 swipes each, and they use the least memory.
-- **Every app but Angular Native keeps up with the 60 Hz screen, or nearly.** That says little about how they'd compare at 120 Hz.
-- **React Native's late frames come in the same three swipes of each run,** the second, fifth and eighth.
-- **Angular Native runs at about 52 frames a second,** with late frames in every swipe.
-- **Flutter's hitch ratio is a lower bound.** Android can't say when each of its frames was due, so one counts as late only once two or more are missed.
-- **Two apps have nine runs instead of ten:** Angular Native and NativeScript Angular. The session was stopped before their last.
+- **AngularLynx's Pokédex is complete about 30 ms sooner,** though ReactLynx shows its first frame about 13 ms sooner. Memory is the same.
+- **Once a big screen starts, AngularLynx builds it no slower than ReactLynx** on this phone. It's about the same per view and per text, and about 30% less per image.
+- **From the launch, ReactLynx finishes views and texts sooner.** It starts its screen about 100 ms sooner after launch, and lets its splash screen go before the screen is complete.
+- **Both apps make frames at about 117 a second, from the drag until the list stops,** with next to no late frames. They're the apps' frames, timed as each app had them ready, not as the screen showed them.
+- **Neither app's rate drops as a fling slows.** On the iPhone every app's does, because ProMotion lowers the display's rate.
+- **The scroll test** is [`android_scroll.py`](https://github.com/Blotch-Smart-Frames/AngularLynx/blob/master/benchmarks/harness/android_scroll.py): Perfetto's frame timeline while `adb` swipes the list up eleven times, the first a warm-up.
+- **AngularLynx's fling stops short on about three swipes in ten,** about every 50 rows. It's as if it reached the end of the rows loaded so far before the next page came. ReactLynx's never did.
+  - The cause is the Pokédex's threshold item count, bound as an attribute. Android's list ignores it as a string.
+  - [#1063](https://github.com/Blotch-Smart-Frames/AngularLynx/pull/1063) hands it to Lynx as a number.
 
 </Accordion>
 
@@ -510,7 +521,7 @@ The apps load recorded PokeAPI responses and images from a server on the Mac, ov
 
 ### Limits
 
-- **One phone per platform so far:** an iPhone 14 Pro and a Pixel 9, both high-end. Neither says how the apps compare on a budget phone.
+- **One phone per platform so far:** an iPhone 14 Pro and a Pixel 9 Pro Fold, both high-end. The Android runs have only the two Lynx apps. The harness doesn't build the others for Android yet.
 - **Ionic Angular's memory is its app's process only.** WKWebView runs and draws the page in WebKit's own processes, which Activity Monitor counts apart from the app.
 - **AngularLynx isn't the same build in every session.** Each session measured AngularLynx's master of that day. So its numbers move between sessions (the versions are in the table above).
 - **Instruments' App Launch template samples the CPU** while it records, which slows every app a little. It's the same for every app, and it's how Apple measures a launch.

@@ -156,6 +156,9 @@ class PhotoStoreTest {
 
         assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Busy)?.code)
         assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Closed)?.code)
+        // Android closed it before the person answered. Without an error the
+        // module would take it for a refusal, and never ask again.
+        assertEquals("failed", photosPromptError(PermissionPrompt.Ended.Answered(emptyMap()))?.code)
     }
 
     private fun access(sdk: Int, vararg held: String) = photoAccess(sdk) { it in held }

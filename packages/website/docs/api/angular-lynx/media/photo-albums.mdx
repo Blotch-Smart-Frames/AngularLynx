@@ -287,12 +287,12 @@ Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or mor
 
 `albums()`, `photos()` and `load()` reject with it, as do `requestPermission()` and `changeSelection()` when the phone couldn't ask (`failed`). Its `code` is:
 
-| Code                | When                                                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unavailable`       | The host can't read albums, as for the `unsupported` permission                                                                                            |
-| `permission-denied` | The person refused                                                                                                                                         |
-| `not-found`         | `load()`'s photo is gone, or the person stopped sharing it with the app                                                                                    |
-| `failed`            | Anything else, such as a photo that's only in iCloud while the phone is offline, or another permission prompt that's open on Android. The message says why |
+| Code                | When                                                                                                                                                                                                      |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The host can't read albums, as for the `unsupported` permission                                                                                                                                           |
+| `permission-denied` | The person refused                                                                                                                                                                                        |
+| `not-found`         | `load()`'s photo is gone, or the person stopped sharing it with the app                                                                                                                                   |
+| `failed`            | Anything else, such as a photo that's only in iCloud while the phone is offline, or on Android another permission prompt that's open, or one that closed before the person answered. The message says why |
 
 ## Testing
 

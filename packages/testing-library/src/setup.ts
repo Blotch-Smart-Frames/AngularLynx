@@ -46,6 +46,7 @@ import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
+import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installStoreReviewModule } from './store-review.js';
 import { installPurchasesModule } from './purchases.js';
 import {
@@ -156,6 +157,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxShareTarget takes the shares receiveShare() sends (see
   // share-target.ts).
   installShareTargetModule(threadGlobals);
+  // LynxBackgroundRefresh's refreshes, which runBackgroundRefresh() runs (see
+  // background-refresh.ts).
+  installBackgroundRefreshModule(threadGlobals);
   // LynxBarcodeScanner reads the codes queueBarcodeScan() queues (see
   // barcode-scanner.ts).
   installBarcodeScannerModule(threadGlobals);

@@ -292,6 +292,18 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.inAppPurchases) {
       removeTemplateFiles(dir, [IOS_PURCHASES_SOURCE]);
     }
+    // Refreshes in the background are only for an app that turns them on
+    // (`backgroundRefresh`), with the background mode and the identifier they
+    // need (infoPlistEntries): the module, and AppDelegate's line that tells
+    // iOS what to run (`// angular-lynx:background-refresh`).
+    // LynxViewController registers the module by name.
+    if (!app.backgroundRefresh) {
+      removeTemplateFiles(dir, [IOS_BACKGROUND_REFRESH_SOURCE]);
+      removeMarkedLines(
+        path.join(dir, 'App/AppDelegate.swift'),
+        'background-refresh',
+      );
+    }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
     // the module, and AppDelegate's lines that make it hear the taps
@@ -535,6 +547,13 @@ export const IOS_REQUIRED_REASONS: readonly {
     category: 'UserDefaults',
     reasons: ['CA92.1'],
   },
+  // How often the app refreshes in the background, and when it's next due, in
+  // the app's own defaults.
+  {
+    file: 'App/BackgroundRefreshModule.swift',
+    category: 'UserDefaults',
+    reasons: ['CA92.1'],
+  },
   // The development build's dev server URL, kept in the app's own defaults
   // (compiled only under DEBUG).
   {
@@ -702,6 +721,13 @@ export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
  * `permissions.notifications` keeps.
  */
 export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
+
+/**
+ * The code behind `LynxBackgroundRefresh` and `provideBackgroundRefresh()`,
+ * which only `backgroundRefresh` keeps.
+ */
+export const IOS_BACKGROUND_REFRESH_SOURCE =
+  'App/BackgroundRefreshModule.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`
@@ -1725,11 +1751,20 @@ export const infoPlistEntries = (
   // its audio session records. AudioRecorderModule's pause as the app
   // leaves the screen is taken out then, so `backgroundAudio` alone doesn't
   // record on.
+  // The app refreshing in the background takes `fetch`, and the identifier of
+  // its task, which BackgroundRefreshModule registers and iOS checks. It
+  // starts with the app's own, so it's no other app's.
   const backgroundModes = [
     ...(app.backgroundAudio || app.backgroundRecording ? ['audio'] : []),
     ...(app.backgroundLocation ? ['location'] : []),
+    ...(app.backgroundRefresh ? ['fetch'] : []),
   ];
   if (backgroundModes.length > 0) array('UIBackgroundModes', backgroundModes);
+  if (app.backgroundRefresh) {
+    array('BGTaskSchedulerPermittedIdentifiers', [
+      '$(PRODUCT_BUNDLE_IDENTIFIER).background-refresh',
+    ]);
+  }
   // The mode alone can't tell AudioPlayerModule whether the app plays in the
   // background: `backgroundRecording` writes it too. So `backgroundAudio`
   // writes a key of the shell's own, which the player reads instead.

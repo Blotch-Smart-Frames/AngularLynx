@@ -1,6 +1,6 @@
 package dev.angularlynx.shell
 
-import android.app.Activity
+import android.content.Context
 import android.widget.FrameLayout
 import com.lynx.tasm.LynxViewBuilder
 
@@ -12,7 +12,7 @@ import com.lynx.tasm.LynxViewBuilder
  * keep the same functions, which MainActivity and the loaders call.
  */
 object DevServer {
-    fun bundleUrl(activity: Activity): String? = null
+    fun bundleUrl(context: Context): String? = null
 
     fun register(builder: LynxViewBuilder, reload: () -> Unit) = Unit
 

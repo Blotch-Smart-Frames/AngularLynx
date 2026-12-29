@@ -158,12 +158,14 @@ const runFlows = (
   {
     artifactsDir,
     logFile,
+    requestLog,
     port,
     keepRunning,
     shard,
   }: {
     artifactsDir: string;
     logFile: string;
+    requestLog: string;
     port: number;
     keepRunning: boolean;
     shard: Shard | undefined;
@@ -171,7 +173,14 @@ const runFlows = (
 ) =>
   platform === 'ios'
     ? runOnIosSimulator({ host, artifactsDir, logFile, keepRunning, shard })
-    : runOnAndroidEmulator({ host, port, artifactsDir, logFile, shard });
+    : runOnAndroidEmulator({
+        host,
+        port,
+        artifactsDir,
+        logFile,
+        requestLog,
+        shard,
+      });
 
 /**
  * Lynx Explorer opening the app's bundle from the local static server
@@ -371,6 +380,7 @@ export const runNative = async ({
       const options = {
         artifactsDir,
         logFile,
+        requestLog,
         port,
         // The next host reuses the booted simulator instead of booting it again.
         keepRunning: keepRunning || index < hosts.length - 1,

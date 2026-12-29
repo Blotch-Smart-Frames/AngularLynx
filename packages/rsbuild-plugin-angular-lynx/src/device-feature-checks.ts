@@ -181,6 +181,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'its permission is unsupported and start() rejects with unavailable',
   },
   {
+    service: 'LynxBackgroundRefresh',
+    needs: [toggle('backgroundRefresh')],
+    effect: 'its status is unsupported and no refresh runs',
+  },
+  {
     service: 'LynxBarcodeScanner',
     needs: [CAMERA],
     effect: 'scan() rejects with unavailable',

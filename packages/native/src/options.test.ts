@@ -38,6 +38,7 @@ describe('resolveAppOptions', () => {
       backgroundAudio: false,
       backgroundLocation: false,
       backgroundRecording: false,
+      backgroundRefresh: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
@@ -1369,6 +1370,18 @@ describe('resolveAppOptions', () => {
     expect(() =>
       resolveAppOptions({ backgroundLocation: true }, defaults),
     ).toThrow(/backgroundLocation needs permissions\.location too/);
+  });
+
+  it('refreshes in the background only when backgroundRefresh is true', () => {
+    const backgroundRefresh = (value: unknown) =>
+      resolveAppOptions({ backgroundRefresh: value } as never, defaults)
+        .backgroundRefresh;
+    expect(backgroundRefresh(undefined)).toBe(false);
+    expect(backgroundRefresh(false)).toBe(false);
+    expect(backgroundRefresh(true)).toBe(true);
+    expect(() => backgroundRefresh('true')).toThrow(
+      /backgroundRefresh .* is not valid/,
+    );
   });
 
   it('records on in the background only when backgroundRecording is true', () => {

@@ -243,6 +243,36 @@ const STORE_REVIEW_PROBES: Record<Platform, string> = {
 };
 
 /**
+ * What `backgroundRefresh` adds, which the variants build without for the
+ * same reason: the module and what registers it, on Android the job in the
+ * manifest, and on iOS the background mode. A file with a `text` stays, and
+ * goes without it.
+ */
+const BACKGROUND_REFRESH_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [
+    { path: 'App/BackgroundRefreshModule.swift' },
+    { path: 'App/AppDelegate.swift', text: 'BackgroundRefresh' },
+    { path: 'App/Info.plist', text: '<string>fetch</string>' },
+  ],
+  android: [
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/BackgroundRefreshModule.kt',
+    },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'BackgroundRefresh',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'BackgroundRefreshService',
+    },
+  ],
+};
+
+/**
  * The purchases module, which the variants build without for the same
  * reason (issue #933): on Android, Play's Billing Library and MainActivity's
  * registration go too, and on iOS the scheme names no StoreKit
@@ -584,6 +614,7 @@ export const compileFeatureVariants = async ({
             motion: stepCounter,
             backgroundAudio: false,
             backgroundLocation: false,
+            backgroundRefresh: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
             // Its channels need permissions.notifications, which the
@@ -695,6 +726,18 @@ export const compileFeatureVariants = async ({
           failures.push(
             `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
           );
+        }
+        for (const file of BACKGROUND_REFRESH_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without backgroundRefresh.`,
+            );
+          }
         }
         // The module, and on Android Play's Billing Library, which declares
         // the BILLING permission, and on iOS the scheme's StoreKit

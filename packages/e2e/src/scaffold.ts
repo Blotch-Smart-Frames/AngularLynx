@@ -205,6 +205,7 @@ export const scaffoldApp = async (
   addWifi(appDir);
   addMotion(appDir);
   addBackgroundAudio(appDir);
+  addBackgroundRefresh(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1144,6 +1145,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'stick-to-end.ts',
     'display-none.ts',
     'fonts.ts',
+    'refresh.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1245,6 +1247,10 @@ export const routes: Routes = [
   {
     path: 'fonts',
     loadComponent: () => import('./fonts').then((m) => m.FontsRoute),
+  },
+  {
+    path: 'refresh',
+    loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
   },
 ];
 `,
@@ -1669,6 +1675,48 @@ const addBackgroundAudio = (appDir: string) => {
   );
   options['backgroundAudio'] = true;
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `backgroundRefresh`, so the native builds keep the
+ * shells' background refresh, gives provideBackgroundRefresh() what
+ * fixtures/refresh.ts does in one, and has the app's own link open the refresh
+ * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
+ * and src/native/background-refresh.ts has Android run them.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addBackgroundRefresh = (appDir: string) => {
+  step('Layer 2: refresh in the background, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addBackgroundRefresh() in packages/e2e/src/scaffold.ts.",
+  );
+  options['backgroundRefresh'] = true;
+  options['deepLinkSchemes'] = ['angularlynx-e2e'];
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+
+  const configPath = path.join(appDir, 'src/app/app.config.ts');
+  const config = readFileSync(configPath, 'utf8').replace(
+    '    provideHttpClient(),\n',
+    '    provideHttpClient(),\n    provideBackgroundRefresh(refreshInBackground),\n',
+  );
+  check(
+    config.includes('provideBackgroundRefresh('),
+    "Couldn't add provideBackgroundRefresh() to src/app/app.config.ts; the config has changed shape since provideHttpClientInApp(). Update addBackgroundRefresh() in packages/e2e/src/scaffold.ts.",
+  );
+  writeFileSync(
+    configPath,
+    `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
+  );
 };
 
 /**

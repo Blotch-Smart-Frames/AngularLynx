@@ -35,6 +35,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // these lines.
     NotificationTapCenter.shared.install()
     // /angular-lynx:notifications
+    // angular-lynx:background-refresh
+    // Before launching ends, as iOS requires: a refresh may be why the app
+    // launches (BackgroundRefreshModule). Only an app whose angular.json sets
+    // backgroundRefresh has these lines.
+    BackgroundRefresh.shared.register()
+    // /angular-lynx:background-refresh
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)

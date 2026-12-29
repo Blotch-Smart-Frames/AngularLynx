@@ -14,6 +14,7 @@ import {
 import { HTTP_DATA } from '../static-server.ts';
 import { retryAdbForkFailure } from './adb.ts';
 import { watchAnrDialogs } from './anr-dialogs.ts';
+import { checkBackgroundRefresh } from './background-refresh.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
 import {
   flowsFor,
@@ -43,12 +44,15 @@ export const runOnAndroidEmulator = async ({
   port,
   artifactsDir,
   logFile,
+  requestLog,
   shard,
 }: {
   host: NativeHost;
   port: number;
   artifactsDir: string;
   logFile: string;
+  /** What the app asked the static server for. */
+  requestLog: string;
   /** Run only this part of the flows (see {@link Shard}). */
   shard?: Shard;
 }) => {
@@ -195,6 +199,25 @@ export const runOnAndroidEmulator = async ({
       if (failure) {
         failures.push(failure);
       }
+    }
+    // Once, on the first shard: it takes as long as two flows.
+    if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
+      // Maestro lost the emulator's in a run (see `recover`).
+      await reversePorts();
+      failures.push(
+        ...(await checkBackgroundRefresh({
+          adb,
+          tryAdb: (args) =>
+            runAllowFailure('adb', args, {
+              cwd: process.cwd(),
+              logFile,
+              echo: false,
+            }),
+          appId,
+          requestLog,
+          logcat: logcat.output,
+        })),
+      );
     }
     if (host.kind === 'shell') {
       failures.push(

@@ -692,6 +692,11 @@
       "default": false,
       "description": "Whether LynxAudioRecorder goes on recording with the app in the background and the phone locked, as a meeting or a long voice memo is recorded: iOS's audio background mode (UIBackgroundModes), and on Android a foreground service of the microphone type, whose notification shows while it records, with FOREGROUND_SERVICE and FOREGROUND_SERVICE_MICROPHONE. Needs permissions.microphone. false pauses a recording as the app leaves the screen. App Review rejects an app with the audio mode that has no use for it (guideline 2.5.4)."
     },
+    "backgroundRefresh": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the phone may run the app now and then while nobody has it open, for the function provideBackgroundRefresh() gives, once LynxBackgroundRefresh.start() has turned it on: iOS's fetch background mode (UIBackgroundModes) with a BGAppRefreshTask, and on Android a JobScheduler job with RECEIVE_BOOT_COMPLETED. The person sees no prompt. false leaves the native code out of both apps."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

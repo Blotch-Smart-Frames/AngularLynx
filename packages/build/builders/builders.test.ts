@@ -2528,6 +2528,7 @@ describe('unit-test builder', () => {
       'backgroundAudio',
       'backgroundLocation',
       'backgroundRecording',
+      'backgroundRefresh',
       'deepLinkSchemes',
       'appLinkDomains',
       'webCredentialDomains',

@@ -449,6 +449,10 @@ export default defineConfig({
               text: 'LynxAppState',
               link: '/api/angular-lynx/device/app-state',
             },
+            {
+              text: 'LynxBackgroundRefresh',
+              link: '/api/angular-lynx/device/background-refresh',
+            },
             { text: 'LynxNetwork', link: '/api/angular-lynx/device/network' },
             {
               text: 'LynxClipboard',

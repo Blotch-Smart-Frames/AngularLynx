@@ -160,6 +160,12 @@
         <!-- angular-lynx:background-recording -->
 
         <!--
+          angular.json's backgroundRefresh: the job Android runs now and then
+          for provideBackgroundRefresh() (BackgroundRefreshModule.kt).
+        -->
+        <!-- angular-lynx:background-refresh -->
+
+        <!--
           angular.json's permissions.locationAlways: the receiver that hears
           LynxGeolocation.watchRegion()'s areas
           (GeolocationRegionReceiver.kt).

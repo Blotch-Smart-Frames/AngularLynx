@@ -234,7 +234,7 @@ In the apps `ng build --platform` makes, an overlay covers the whole screen, und
 - **Move it with `invoke()`:** `moveCamera` (`{ latitude, longitude, zoom?, smooth? }`) and `fitCoordinates` (`{ coordinates, padding?, smooth? }`, which takes the markers as they are). Setting `[camera]` to the value it had doesn't bring back a map the person moved; `moveCamera` does.
 - **`show-location` never asks for the permission.** It needs `permissions.location`: call `LynxGeolocation.requestPermission()` yourself, and the dot shows once it's allowed.
 - **A drag on the map moves the map,** not the `<scroll-view>` or `<list>` it's in, and swipes back in a `<lynx-stack-outlet>` only from the screen's edge. `enable-gestures="false"` gives drags back to the page, and taps still arrive.
-- **A refused Google key looks like an empty grid,** and Google's library doesn't tell the app, so there's no event for it. Android's log says why.
+- **A refused Google key looks like an empty map with Google's logo,** where the markers and lines can be missing too. Google's library doesn't tell the app, so there's no event for it. Android's log says why.
 - **Keep the app's UI off the map's bottom edge.** Apple's and Google's names are there, with Apple's legal link, and both companies require them to stay visible. On iOS they need a map of at least 200 × 100.
 - **For directions, open the maps app** with `LynxLinking.openURL('https://www.google.com/maps/dir/?api=1&destination=51.5,-0.12')`, which needs neither `map` nor a key.
 - **In specs** the element is there with its attributes; `tapMapMarker(mapElement, 'soho')` from the testing library taps a marker.

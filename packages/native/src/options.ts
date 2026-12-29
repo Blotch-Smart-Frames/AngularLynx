@@ -1972,7 +1972,7 @@ const resolveMap = (value: unknown): MapOptions | undefined => {
 /**
  * The app with its Google Maps key read from the environment, for an Android
  * build of an app with `map`. A missing key fails here, before anything is
- * generated: Google's map without one is an empty grid on the phone, with the
+ * generated: Google's map without one is empty on the phone, with the
  * reason only in the device's log.
  */
 export const withMapKey = (

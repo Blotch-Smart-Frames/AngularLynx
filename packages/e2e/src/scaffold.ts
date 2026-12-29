@@ -1962,7 +1962,7 @@ const addGoogleSignIn = (appDir: string) => {
  * Turns on angular.json's `map`, so the native builds keep `<map-view>`, with
  * Google's Maps library on Android: only a build shows that they still compile
  * and link, and that the map opens in the app. The key is made up, so Google
- * sends nothing to draw. native/map.yaml opens the map page.
+ * draws an empty map, without its markers. native/map.yaml opens the map page.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addMap = (appDir: string) => {

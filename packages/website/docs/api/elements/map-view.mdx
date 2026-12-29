@@ -95,7 +95,7 @@ Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can
 
 **What it costs.** Google's page says that mobile use of the Maps SDK for Android is unlimited. It charges separately for maps with a [map ID](https://developers.google.com/maps/documentation/android-sdk/map-ids/mapid-over), which `<map-view>` never uses. Prices change, so check before you ship.
 
-**An empty grid with Google's logo and no streets** usually means Google refused the key. Android's log says why. Check first that the certificate that signed this build is on the key's list.
+**An empty map with Google's logo** usually means Google refused the key. There are no streets, and your markers and lines can be missing too. Android's log says why. Check first that the certificate that signed this build is on the key's list.
 
 **Your app can't tell that a key was refused.** Google's library doesn't say, so `<map-view>` has no event for it. Open the map once in a build signed as you'll ship it.
 

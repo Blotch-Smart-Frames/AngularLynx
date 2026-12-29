@@ -163,6 +163,9 @@ android {
     // The generator leaves these lines out of every app's project, with the
     // tests.
     // angular-lynx:unit-tests
+    // Android's own classes answer 0, null or false there, where they would
+    // throw: Google's Maps library hands a marker's tag on in a Binder.
+    testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.all { test ->
         test.testLogging {
             events("failed")

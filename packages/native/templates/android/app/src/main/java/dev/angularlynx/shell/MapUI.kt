@@ -28,9 +28,6 @@ import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.JointType
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.MapColorScheme
-import com.google.android.gms.maps.model.Marker
-import com.google.android.gms.maps.model.MarkerOptions
-import com.google.android.gms.maps.model.Polyline
 import com.google.android.gms.maps.model.PolylineOptions
 import com.google.android.gms.maps.model.RoundCap
 import com.lynx.react.bridge.Callback
@@ -98,11 +95,7 @@ class MapUI(
     private var idleDetail: Map<String, Any>? = null
     private var idleCamera: MapCamera? = null
 
-    private var markers = emptyMap<String, MapMarker>()
-    private val shownMarkers = HashMap<String, Pair<MapMarker, Marker>>()
-    private var lines = emptyList<MapLine>()
-    private var shownLines = emptyList<MapLine>()
-    private var polylines = emptyList<Polyline>()
+    private val overlays = MapOverlays(::lineOptions)
     private var colorScheme: String? = null
     private var gestures = true
     private var label: String? = null
@@ -125,12 +118,12 @@ class MapUI(
 
     @LynxProp(name = "markers")
     fun setMarkers(value: Dynamic?) {
-        markers = mapMarkers(value.list())
+        overlays.setMarkers(value)
     }
 
     @LynxProp(name = "lines")
     fun setLines(value: Dynamic?) {
-        lines = mapLines(value.list())
+        overlays.setLines(value)
     }
 
     @LynxProp(name = "color-scheme")
@@ -221,11 +214,14 @@ class MapUI(
         // as it is on MapKit's.
         map.setOnPoiClickListener { sendMapTap(it.latLng) }
         map.setOnCameraIdleListener { sendCamera(map) }
+        // Before update() asks for the location, which the phone shows in its
+        // status bar: the e2e flow takes that as a sign this has run.
+        overlays.map = map
         update()
         runWaiting()
     }
 
-    /** Draws what the attributes ask for and the map doesn't show yet. */
+    /** Makes the map as the attributes ask, apart from what [overlays] draws. */
     private fun update() {
         view.takesDrags = gestures
         val map = map ?: return
@@ -235,51 +231,18 @@ class MapUI(
         // angular-lynx:map-location
         updateLocation()
         // /angular-lynx:map-location
-        updateMarkers(map)
-        updateLines(map)
     }
 
-    private fun updateMarkers(map: GoogleMap) {
-        // One whose title changed goes too: Google's marker keeps the words
-        // TalkBack reads for good.
-        for ((id, shown) in shownMarkers.toMap()) {
-            val wanted = markers[id]
-            if (wanted?.title == shown.first.title && wanted != null) continue
-            shown.second.remove()
-            shownMarkers -= id
-        }
-        for ((id, wanted) in markers) {
-            val shown = shownMarkers[id]
-            if (shown?.first == wanted) continue
-            val marker = shown?.second?.also { it.position = wanted.at.latLng() }
-                ?: map.addMarker(
-                    MarkerOptions()
-                        .position(wanted.at.latLng())
-                        .title(wanted.title)
-                        .contentDescription(wanted.title),
-                )?.also { it.tag = id }
-                ?: continue
-            shownMarkers[id] = wanted to marker
-        }
-    }
-
-    private fun updateLines(map: GoogleMap) {
-        if (lines == shownLines) return
-        shownLines = lines
-        polylines.forEach { it.remove() }
+    private fun lineOptions(line: MapLine): PolylineOptions {
+        val color = line.color?.takeIf(ColorUtils::isValid) ?: LINE_COLOR
         val density = view.resources.displayMetrics.density
-        polylines = lines.map { line ->
-            val color = line.color?.takeIf(ColorUtils::isValid) ?: LINE_COLOR
-            map.addPolyline(
-                PolylineOptions()
-                    .addAll(line.points.map { it.latLng() })
-                    .color(ColorUtils.parse(color))
-                    .startCap(RoundCap())
-                    .endCap(RoundCap())
-                    .jointType(JointType.ROUND)
-                    .width((line.width * density).toFloat()),
-            )
-        }
+        return PolylineOptions()
+            .addAll(line.points.map { it.latLng() })
+            .color(ColorUtils.parse(color))
+            .startCap(RoundCap())
+            .endCap(RoundCap())
+            .jointType(JointType.ROUND)
+            .width((line.width * density).toFloat())
     }
 
     private fun mapColors(): Int = when (colorScheme) {
@@ -435,6 +398,7 @@ class MapUI(
         if (stage.isAtLeast(Lifecycle.State.CREATED)) mapView.onDestroy()
         stage = Lifecycle.State.DESTROYED
         map = null
+        overlays.map = null
     }
 
     companion object {
@@ -463,12 +427,9 @@ class MapUI(
             override fun createUI(context: LynxContext): LynxUI<*> = MapUI(context, activity)
         }
 
-        /** An attribute's object or list, or null for one of another type. */
+        /** An attribute's object, or null for one of another type. */
         private fun Dynamic?.fields(): Map<String, Any?>? =
             this?.takeIf { it.type == ReadableType.Map }?.asMap()?.asHashMap()
-
-        private fun Dynamic?.list(): List<Any?>? =
-            this?.takeIf { it.type == ReadableType.Array }?.asArray()?.asArrayList()
     }
 }
 
@@ -487,8 +448,6 @@ class MapFrame(context: Context) : FrameLayout(context) {
         return super.dispatchTouchEvent(event)
     }
 }
-
-private fun MapPoint.latLng() = LatLng(latitude, longitude)
 
 private fun MapCamera.position() =
     CameraPosition(center.latLng(), zoom.toFloat(), 0f, 0f)

@@ -1368,6 +1368,21 @@ describe('androidGenerator', () => {
       expect(kotlin).not.toContain('showInfoWindow');
     });
 
+    // MapOverlaysTest.kt checks that these get to Google's map from there. An
+    // element that left them out would look like one whose key Google refused.
+    it('hands the markers, the lines and the map to what draws them', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "markers"\)\n.*\n\s+overlays\.setMarkers\(value\)/,
+      );
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "lines"\)\n.*\n\s+overlays\.setLines\(value\)/,
+      );
+      const ready = /private fun ready\(([\s\S]*?)\n {4}\}/.exec(kotlin)?.[1];
+      expect(ready).toMatch(/\n {8}overlays\.map = map\n {8}update\(\)\n/);
+    });
+
     it('looks for the person only in an app with permissions.location', () => {
       const map = { androidApiKey: 'AIza-key' };
       generate({ map, permissions: { location: 'Shows shops near you' } });

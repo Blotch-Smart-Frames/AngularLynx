@@ -1,9 +1,9 @@
 /**
  * LynxReminders in rendered specs.
  *
- * There's no Reminders app in a spec, so the setup file gives the
- * environment a reminders module that setReminderLists(), setReminders() and
- * setRemindersPermission() fill. The answers go through the background
+ * There are no reminders in a spec, so the setup file gives the environment a
+ * reminders module that setReminderLists(), setReminders(),
+ * setRemindersPermission() and setRemindersError() fill. The answers go through the background
  * thread, as the shell's do.
  */
 
@@ -20,6 +20,7 @@ import {
   screen,
   setReminderLists,
   setReminders,
+  setRemindersError,
   setRemindersPermission,
   waitForUpdate,
 } from './index.js';
@@ -125,6 +126,21 @@ describe('the fake reminders', () => {
     setRemindersPermission('denied');
     await tap('Ask');
     expect(screen.getByText('Asked: denied')).toBeInTheDocument();
+  });
+
+  it('fail with what the spec says until it says otherwise, and keep the permission', async () => {
+    setReminders([{ title: 'Milk' }]);
+    setRemindersError('network');
+    await render(Today);
+    await tap('Load');
+    expect(screen.getByText('network')).toBeInTheDocument();
+    expect(screen.getByText('Permission: granted')).toBeInTheDocument();
+    setRemindersError('rate-limited');
+    await tap('Load reminders only');
+    expect(screen.getByText('rate-limited')).toBeInTheDocument();
+    setRemindersError(undefined);
+    await tap('Load');
+    expect(screen.getByText('Reminders/reminder-1/Milk')).toBeInTheDocument();
   });
 
   it('refuse a read of the reminders too, not only of the lists', async () => {

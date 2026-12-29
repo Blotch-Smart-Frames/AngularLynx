@@ -1244,10 +1244,9 @@ export const FLOWS: readonly Flow[] = [
     file: 'reminders.yaml',
     seconds: 20,
     description:
-      "reads the person's lists and reminders with LynxReminders, which the harness grants",
-    // Android has no reminders of the system's own, and Lynx Explorer has no
-    // module.
-    only: { platform: 'ios', host: 'shell' },
+      "asks LynxReminders' module whether it may read, and on iOS, where the harness grants it, reads the person's lists and reminders",
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
   },
   {
     file: 'first-page.yaml',

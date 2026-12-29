@@ -261,11 +261,19 @@ def is_motion(run):
 def like_scroll_bar_fade(slot, last):
     """Whether a swipe's run `last`, of its runs of frames, has the shape of
     the scroll bar's fade after the list came to rest."""
-    if last == 0:
+
+    def after_the_delay(i):
+        return (
+            0 < i < len(slot)
+            and SCROLL_BAR_DELAY_NS <= slot[i][0][1] - slot[i - 1][-1][1] < SCROLL_BAR_LATEST_NS
+        )
+
+    if not after_the_delay(last) or slot[last][-1][1] - slot[last][0][1] > SCROLL_BAR_FADE_NS:
         return False
-    waited = slot[last][0][1] - slot[last - 1][-1][1]
-    lasted = slot[last][-1][1] - slot[last][0][1]
-    return SCROLL_BAR_DELAY_NS <= waited < SCROLL_BAR_LATEST_NS and lasted <= SCROLL_BAR_FADE_NS
+    # The fade comes last. With another run where one would start, this one
+    # moved the list and that one is the fade, drawn in too few frames to be
+    # taken for a motion. A single frame is a stray, not a fade.
+    return not (after_the_delay(last + 1) and len(slot[last + 1]) > 1)
 
 
 def motions(frames, swipes):

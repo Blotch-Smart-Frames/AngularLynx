@@ -268,7 +268,9 @@ internal class HealthReader(
         if (data.isEmpty() && !isForOthers) data = missing.filter(isRefusedBefore).toSet()
         if (data.isEmpty() && !isForOthers) return@withLock
         val names = data + others
-        val now = show(names)
+        // The answer leaves out what the app had already: Android 14 and
+        // later answer only about what was asked for.
+        val now = granted + show(names)
         // The person hasn't seen the others when they allowed no data.
         val seen = if (wanted.any { it in now }) names else data
         asked.add(seen)
@@ -278,7 +280,7 @@ internal class HealthReader(
         check.trySend(Unit)
     }
 
-    /** Shows Health Connect's screen for [names], and gives the permissions the app has after it. */
+    /** Shows Health Connect's screen for [names], and gives those the person allowed. */
     private suspend fun show(names: Set<String>): Set<String> {
         val host = host ?: throw Refusal(PERMISSION_DENIED, NOT_ASKED)
         while (true) {

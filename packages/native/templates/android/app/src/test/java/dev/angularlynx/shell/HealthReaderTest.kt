@@ -333,6 +333,26 @@ class HealthReaderTest {
     }
 
     @Test
+    fun aHistoryRefusedByItselfIsNotAskedForAgain() = test {
+        store.granted += STEPS
+        store.asked(STEPS)
+        store.declared += HealthReader.HISTORY
+        store.known = setOf(HealthReader.HISTORY)
+        now = at("2026-06-30T12:00")
+        val read = mutableListOf<JavaOnlyMap>()
+        reader.readings("steps", millis("2026-01-01T00:00"), millis("2026-06-30T12:00"), false) { read += it }
+        runCurrent()
+        host.answer()
+        runCurrent()
+        assertEquals(at("2026-05-31T12:00"), from(read.single()))
+
+        // Android doesn't say that it would ask again: it was the second time.
+        assertEquals("asked", permission("steps"))
+        assertEquals(at("2026-05-31T12:00"), from(readSteps("2026-01-01T00:00")))
+        assertEquals(1, host.requests.size)
+    }
+
+    @Test
     fun whatIsNotThereToReadIsNotTooOld() = test {
         now = at("2026-06-30T12:00")
         // What the person refused reads as nothing, however old it is.
@@ -947,12 +967,15 @@ class HealthReaderTest {
             return true
         }
 
-        /** The person allows [names], and refuses the others. */
+        /**
+         * The person allows [names], and refuses the others. Android 14 and
+         * later report only what was asked for, and not what else the app has.
+         */
         fun answer(vararg names: String) {
             val done = checkNotNull(open) { "No request is open" }
             open = null
             store.granted += names
-            done(store.granted.toSet())
+            done(requests.last().filter { it in store.granted }.toSet())
         }
     }
 

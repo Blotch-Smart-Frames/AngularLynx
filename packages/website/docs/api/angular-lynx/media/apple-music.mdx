@@ -5,6 +5,7 @@ Reads **what the person is playing in Apple's Music app**, and what they played 
 Use it to show the song that's on, with its artwork.
 
 - **iOS only.** Android has no Music app of the system's own. There, `permission()` is `unsupported` and every read rejects with `unavailable`.
+- **For what's playing on both platforms,** use [`LynxNowPlaying`](/api/angular-lynx/media/now-playing). On Android it reads any app, such as YouTube Music or Spotify. Use `LynxAppleMusic` for what the person played last, which only iOS keeps.
 - **The Music app alone.** iOS doesn't tell an app what other apps play, such as Spotify, which has a web API of its own.
 - **It only reads.** It can't play, pause or skip. To play your app's own audio, use [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player).
 
@@ -23,7 +24,9 @@ What it adds:
 - **iOS:** the module that reads the Music app, with `NSAppleMusicUsageDescription`. It needs no Apple Music subscription and no developer token.
 - **Android:** nothing.
 
-Without it, the code that reads the music is left out of the app, since iOS ends an app that asks for it without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+An app with `permissions.nowPlaying`, for [`LynxNowPlaying`](/api/angular-lynx/media/now-playing#turn-it-on), has the module too.
+
+Without either, the code that reads the music is left out of the app, since iOS ends an app that asks for it without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
@@ -215,6 +218,7 @@ expect(screen.getByText('Claude Debussy')).toBeInTheDocument();
 
 ## Related
 
+- [`LynxNowPlaying`](/api/angular-lynx/media/now-playing): what's playing, on iOS and Android
 - [`LynxAudioPlayer`](/api/angular-lynx/hardware/audio-player): play the app's own audio
 - [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
 - [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

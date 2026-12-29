@@ -374,7 +374,7 @@ export const IOS_GRANTS = [
   'calendar',
   // contacts.yaml's getAll(), with full access, which "Share All" gives.
   'contacts',
-  // apple-music.yaml's songs.
+  // apple-music.yaml's songs, and what now-playing.yaml finds playing.
   'media-library',
   // photo-albums.yaml's albums and photos, with full access.
   'photos',

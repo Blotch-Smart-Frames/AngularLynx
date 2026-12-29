@@ -223,8 +223,27 @@ function setRemindersPermission(permission: FakeRemindersPermission): void;
 Sets whether the app may read the reminders, as if the person had answered the prompt or changed it in Settings.
 
 - **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
-- **`unsupported`** is a host that can't read reminders, such as Android: `lists()` and `reminders()` reject with `unavailable`.
+- **`unsupported`** is a host that can't read reminders, such as an Android phone without Google Play services: `lists()` and `reminders()` reject with `unavailable`.
 - **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setRemindersError()`
+
+```typescript
+function setRemindersError(code: FakeRemindersError | undefined): void;
+```
+
+Has `lists()` and `reminders()` reject with `code`, though the app may read, until you set `undefined`. Each test starts without one.
+
+- **`network`** and **`rate-limited`** are what an Android app finds when Google can't be reached, or was asked too often.
+- **`failed`** is anything else.
+
+```typescript
+setRemindersError('network');
+await render(Today);
+await waitForUpdate();
+
+expect(screen.getByText("You're offline.")).toBeInTheDocument();
+```
 
 ### `setReminderLists()`
 
@@ -303,6 +322,50 @@ function setPlayedTracks(tracks: readonly FakePlayedTrack[]): void;
 Fills the library with songs the person played, in place of the ones they had. Each test starts with none.
 
 Each is a track, as `setNowPlaying()` takes, with `lastPlayed`, a `Date`, and may have `playCount`, 1 without it.
+
+## Now playing
+
+Fakes the apps that play on the phone, for [`LynxNowPlaying`](/api/angular-lynx/media/now-playing). `LynxAppleMusic` has its own, [above](#music).
+
+### `setNowPlayingItem()`
+
+```typescript
+function setNowPlayingItem(item: FakeNowPlayingItem | null): void;
+```
+
+Has an app play `item`, or nothing with `null`. Each test starts with nothing playing.
+
+An item has a `title`, and may have `artist`, `album`, and `artwork`, what `artwork()`'s `Blob` holds. The rest has defaults:
+
+| Field      | Default                                              |
+| ---------- | ---------------------------------------------------- |
+| `id`       | The `title`                                          |
+| `playing`  | `true`                                               |
+| `position` | `0`                                                  |
+| `duration` | `180`                                                |
+| `app`      | `{ id: 'com.example.music', name: 'Example Music' }` |
+
+Set `duration` or `position` to `undefined` for an app that doesn't say, as for live radio:
+
+```typescript
+setNowPlayingItem({
+  title: 'News at Ten',
+  duration: undefined,
+  app: { id: 'com.example.radio' },
+});
+```
+
+### `setNowPlayingPermission()`
+
+```typescript
+function setNowPlayingPermission(permission: FakeNowPlayingPermission): void;
+```
+
+Sets whether the app may read what's playing, as if the person had answered iOS's prompt or changed Android's switch in Settings.
+
+- **Each test starts `undetermined`.** The reads reject with `permission-denied` until the app calls `requestPermission()`, which the person allows. To have them refuse, set `denied`.
+- **`unsupported`** is a host that can't read it: the reads reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
 
 ## Health
 
@@ -436,6 +499,8 @@ setHomeAccessories([
 | `FakeMusicTrack`             | What `setNowPlaying()` plays                                |
 | `NowPlayingOptions`          | `setNowPlaying()`'s `options`: `playing` and `position`     |
 | `FakePlayedTrack`            | One of the songs `setPlayedTracks()` takes                  |
+| `FakeNowPlayingItem`         | What `setNowPlayingItem()` plays                            |
+| `FakeNowPlayingPermission`   | What `setNowPlayingPermission()` takes                      |
 | `FakeHealthMetric`           | What `setHealthReadings()` takes readings of                |
 | `FakeHealthReading`          | One of the readings `setHealthReadings()` takes             |
 | `FakeSleepStage`             | One of the stages `setSleepStages()` takes                  |
@@ -454,5 +519,6 @@ setHomeAccessories([
 - [`LynxCalendar`](/api/angular-lynx/media/calendar)
 - [`LynxReminders`](/api/angular-lynx/media/reminders)
 - [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)
+- [`LynxNowPlaying`](/api/angular-lynx/media/now-playing)
 - [`LynxHealth`](/api/angular-lynx/media/health)
 - [`LynxAppleHome`](/api/angular-lynx/media/apple-home)

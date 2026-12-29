@@ -1,7 +1,6 @@
 import { Injectable, type Signal } from '@angular/core';
 import type { Observable } from 'rxjs';
-import { base64ToBytes } from '../network/base64';
-import { installBlob } from '../network/index';
+import { jpegFromNative, jpegOptions } from '../personal-data/jpeg';
 import {
   checkWhole,
   type DataFields,
@@ -13,8 +12,8 @@ import {
 
 /**
  * The native module of the iOS apps `ng build --platform ios` makes with
- * angular.json's `permissions.appleMusic` (`AppleMusicModule.swift` in
- * `packages/native/templates`).
+ * angular.json's `permissions.appleMusic` or `permissions.nowPlaying`
+ * (`AppleMusicModule.swift` in `packages/native/templates`).
  */
 const APPLE_MUSIC_MODULE = 'AngularLynxAppleMusic';
 
@@ -164,7 +163,8 @@ const playedFromNative = (played: DataFields): PlayedTrack | undefined => {
  * say. It only reads: it can't play, pause or skip.
  *
  * It sees the Music app alone. iOS doesn't tell an app what others play,
- * such as Spotify, whose own web API does. To play the app's own audio, use
+ * such as Spotify, whose own web API does. For what's playing on Android too,
+ * from any app, use `LynxNowPlaying`. To play the app's own audio, use
  * `LynxAudioPlayer`.
  *
  * It needs angular.json's `permissions.appleMusic`, with the reason iOS shows
@@ -276,26 +276,8 @@ export class LynxAppleMusic {
     id: string,
     options: MusicArtworkOptions = {},
   ): Promise<MusicArtwork | null> {
-    const { maxDimension = 600, quality = 0.85 } = options;
-    checkWhole('maxDimension', maxDimension, 1);
-    if (!(quality >= 0 && quality <= 1)) {
-      throw new RangeError(`quality has to be from 0 to 1, not ${quality}.`);
-    }
-    const answer = await this.#data.read('artwork', {
-      id,
-      maxDimension,
-      quality,
-    });
-    const base64 = text(answer['base64']);
-    if (base64 === undefined) return null;
-    // Not every app's main thread has a Blob (network/enable.ts), and an app
-    // that shows artwork needn't name it, so this brings it. It's only installed
-    // where it's missing.
-    installBlob(globalThis as unknown as Record<string, unknown>);
-    return {
-      blob: new Blob([base64ToBytes(base64)], { type: 'image/jpeg' }),
-      width: number(answer['width']),
-      height: number(answer['height']),
-    };
+    return jpegFromNative(
+      await this.#data.read('artwork', { id, ...jpegOptions(options, 600) }),
+    );
   }
 }

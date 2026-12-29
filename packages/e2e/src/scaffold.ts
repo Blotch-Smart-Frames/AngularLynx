@@ -193,6 +193,7 @@ export const scaffoldApp = async (
   addMicrophone(appDir);
   addContacts(appDir);
   addAppleMusic(appDir);
+  addNowPlaying(appDir);
   addPhotoAlbums(appDir);
   addReminders(appDir);
   addHealth(appDir);
@@ -1137,6 +1138,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'photo-albums.ts',
     'websocket.ts',
     'places.ts',
     'globals.ts',
@@ -1211,6 +1213,11 @@ export const routes: Routes = [
   {
     path: 'audio',
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
+  },
+  {
+    path: 'photo-albums',
+    loadComponent: () =>
+      import('./photo-albums').then((m) => m.PhotoAlbumsRoute),
   },
   {
     path: 'websocket',
@@ -2042,13 +2049,46 @@ const addAppleMusic = (appDir: string) => {
 };
 
 /**
- * Asks to read the person's photos (`permissions.photos`), so the iOS build
- * keeps the shell's module that reads albums, which photo-albums.yaml's
- * "Albums" line (fixtures/contacts.ts) runs. Android has none.
- * compile-features.ts builds the shells without it, as most apps get them.
+ * Asks to read what's playing (`permissions.nowPlaying`), so the Android build
+ * keeps the shell's module that reads the other apps' media sessions, with its
+ * notification listener, which now-playing.yaml's "Playing" line
+ * (fixtures/places.ts) runs. On iOS it's addAppleMusic()'s module under another
+ * name. compile-features.ts builds the shells without it, as most apps get
+ * them.
+ */
+const addNowPlaying = (appDir: string) => {
+  step(
+    "Layer 2: ask to read what's playing, so the native builds keep the module",
+  );
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addNowPlaying() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    nowPlaying: "Shows what's playing in the end-to-end tests",
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read the person's photos (`permissions.photos`, with the `android`
+ * that Android needs beside the reason), so both builds keep the shells'
+ * module that reads albums, which photo-albums.yaml's "Albums" line
+ * (fixtures/photo-albums.ts) runs. compile-features.ts builds the shells without
+ * it, as most apps get them.
  */
 const addPhotoAlbums = (appDir: string) => {
-  step('Layer 2: ask to read the photos, so the iOS build keeps the module');
+  step('Layer 2: ask to read the photos, so the native builds keep the module');
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2063,20 +2103,23 @@ const addPhotoAlbums = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addPhotoAlbums() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    photos: 'Lists your albums in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    photos: {
+      reason: 'Lists your albums in the end-to-end tests',
+      android: true,
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**
- * Asks to read the person's reminders (`permissions.reminders`), so the iOS
- * build keeps the shell's module that reads them, which reminders.yaml's
- * "Reminders" line (fixtures/contacts.ts) runs. Android has none.
+ * Asks to read the person's reminders (`permissions.reminders`), with
+ * `googleTasks`, so both builds keep the shells' module that reads them, which
+ * reminders.yaml's "Reminders" line (fixtures/contacts.ts) runs.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addReminders = (appDir: string) => {
-  step('Layer 2: ask to read the reminders, so the iOS build keeps the module');
+  step('Layer 2: ask to read the reminders, so both builds keep the module');
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -2091,8 +2134,11 @@ const addReminders = (appDir: string) => {
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addReminders() in packages/e2e/src/scaffold.ts.",
   );
   options['permissions'] = {
-    ...(options['permissions'] as Record<string, string> | undefined),
-    reminders: 'Shows what is due in the end-to-end tests',
+    ...(options['permissions'] as Record<string, unknown> | undefined),
+    reminders: {
+      reason: 'Shows what is due in the end-to-end tests',
+      googleTasks: true,
+    },
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

@@ -760,6 +760,10 @@ export class LynxBluetooth {
    * {@link scan} and {@link connect} ask by themselves. Call this first to
    * ask at a moment of the app's choosing, such as after a screen that says
    * what Bluetooth is for.
+   *
+   * On Android it rejects with a {@link BluetoothError} when nobody answered
+   * the prompt: `busy` while another one is open, and `failed` when it closed
+   * first. The {@link state} stays what it was: ask again.
    */
   async requestPermission(): Promise<BluetoothState> {
     const { state } = await callModule<{ state: string }>(

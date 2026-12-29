@@ -1,7 +1,6 @@
 import {
   Accordion,
   AndroidCharts,
-  AndroidMountTable,
   AndroidScrollTable,
   BusyCharts,
   Comparison,
@@ -376,13 +375,28 @@ All eight apps on a **Pixel 9**, a high-end phone (Google Tensor G4), on Android
 
 <AndroidCharts />
 
-The same screens from when each starts to render, which leaves out the app's launch before it:
+- **Flutter's and AngularLynx's first screens are complete soonest,** at 182 and 189 ms after launch, too close to tell apart. ReactLynx's follows at 205 ms, and the other five take 349 to 450 ms.
+- **AngularLynx uses the least memory:** 162 MB, against 171 MB for ReactLynx and 177 to 264 MB for the others.
 
-<AndroidMountTable />
+On the screens of many elements:
+
+- **Flutter has the 5,000 views and images up first, and Ionic Angular the texts.** Neither makes a native view for each element: Flutter draws the screen itself, and Ionic's is a web page. Ionic's times may be 35 to 85 ms too short, so on images it's no quicker than AngularLynx.
+- **AngularLynx is ahead of ReactLynx on all three screens of 5,000.** ReactLynx's launches fall into two groups there. In the quicker group it says it's done about 90 ms before it draws the last of the screen. Its other launches took 387 ms for views, 616 ms for texts and 472 ms for images, against AngularLynx's 364, 498 and 414 ms.
+- **On screens of 1,500, they're level on texts and images,** and ReactLynx has the views up 24 ms sooner.
+- **ReactLynx shows something sooner.** It draws its first elements about 200 ms in, with the rest still to come. AngularLynx keeps its splash screen until the whole screen is ready.
+- **React Native, Angular Native and NativeScript Angular take longer than both** on every screen.
+- **Angular Native takes about 24 seconds to show 5,000 images,** too long for the chart. Android's own report has the app busy looking for each new view's label among all the others.
 
 Scrolling the list, ten swipes a run:
 
 <AndroidScrollTable />
+
+- **AngularLynx and ReactLynx never had a frame late,** in 100 swipes each, and they use the least memory.
+- **Every app but Angular Native keeps up with the 60 Hz screen, or nearly.** That says little about how they'd compare at 120 Hz.
+- **React Native's late frames come in the same three swipes of each run,** the second, fifth and eighth.
+- **Angular Native runs at about 52 frames a second,** with late frames in every swipe.
+- **Flutter's hitch ratio is a lower bound.** Android can't say when each of its frames was due, so one counts as late only once two or more are missed.
+- **Two apps have nine runs instead of ten:** Angular Native and NativeScript Angular. The session was stopped before their last.
 
 </Accordion>
 

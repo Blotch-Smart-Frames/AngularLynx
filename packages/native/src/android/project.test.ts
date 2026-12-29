@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { resolveAppOptions } from '../options.ts';
+import { type PermissionOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
@@ -26,11 +26,14 @@ import {
   ANDROID_PURCHASES_MARKED,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
+  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
   ANDROID_SHARE_TARGET_SOURCE,
   ANDROID_TRACKING_SOURCE,
   ANDROID_NFC_SOURCE,
+  ANDROID_NOW_PLAYING_SOURCES,
   ANDROID_IMAGE_PICKER_CAMERA_MARKED,
   ANDROID_AUDIO_RECORDER_SOURCE,
   ANDROID_CONTACTS_SOURCE,
@@ -50,6 +53,7 @@ import {
   googleServicesXml,
   pushNotificationsEntries,
   biometricsStringsXml,
+  ANDROID_PHOTO_ALBUMS_SOURCES,
   ANDROID_PHOTO_LIBRARY_SOURCES,
   deepLinkEntries,
   findAndroidSdk,
@@ -65,6 +69,7 @@ import {
   locationRegionEntries,
   notificationChannelsXml,
   notificationsEntries,
+  nowPlayingStringsXml,
   ANDROID_LOCATION_REGION_RECEIVER_SOURCE,
   ANDROID_BACKGROUND_REFRESH_SOURCE,
   ANDROID_LOCATION_SERVICE_SOURCES,
@@ -317,10 +322,46 @@ describe('usesPermissions', () => {
 });
 
 describe('permissionEntries and the photo library', () => {
-  it('declares nothing for photos', () => {
-    // Google Play rejects READ_MEDIA_IMAGES without a core need: the Photo
-    // Picker needs no permission.
-    expect(permissionEntries(app({ permissions: { photos: 'x' } }))).toBe('');
+  it('declares nothing for the reason to read photos alone', () => {
+    // Google Play reviews an app that declares READ_MEDIA_IMAGES, so an app
+    // that reads the photos only on iOS never does.
+    for (const photos of [
+      'x',
+      { reason: 'x' },
+      { reason: 'x', android: false },
+    ]) {
+      expect(permissionEntries(app({ permissions: { photos } }))).toBe('');
+    }
+  });
+
+  it("declares each Android version's photo permission with photos.android, and never the videos' or where a photo was taken", () => {
+    const entries = permissionEntries(
+      app({ permissions: { photos: { reason: 'x', android: true } } }),
+    );
+
+    expect(entries).toBe(
+      [
+        '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+        '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />',
+        '<uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />',
+      ].join('\n'),
+    );
+  });
+
+  it('keeps the storage permission up to Android 12 in an app that saves photos too', () => {
+    const entries = permissionEntries(
+      app({
+        permissions: {
+          savePhotos: 'y',
+          photos: { reason: 'x', android: true },
+        },
+      }),
+    );
+
+    expect(entries).toContain(
+      '<uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />',
+    );
+    expect(entries.match(/READ_EXTERNAL_STORAGE/g)).toHaveLength(1);
   });
 
   it('declares the storage permissions for savePhotos, up to Android 9 only', () => {
@@ -1209,6 +1250,82 @@ describe('androidGenerator', () => {
     expect(readFileSync(buildFile, 'utf8')).not.toContain('health');
   });
 
+  it('keeps the now-playing module and its notification listener only in an app with permissions.nowPlaying', () => {
+    const activity = path.join(
+      dir,
+      'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+    );
+    const generate = (permissions: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app({ permissions });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return readFileSync(
+        path.join(dir, 'app/src/main/AndroidManifest.xml'),
+        'utf8',
+      );
+    };
+
+    const manifest = generate({ nowPlaying: "Shows what's on" });
+    for (const file of ANDROID_NOW_PLAYING_SOURCES) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(readFileSync(activity, 'utf8')).toContain(
+      'registerModule(NowPlayingModule.NAME',
+    );
+    // The person reads the reason beside the switch in Settings.
+    expect(manifest).toContain(
+      'android:label="@string/angular_lynx_now_playing_reason"',
+    );
+    expect(
+      readFileSync(
+        path.join(dir, 'app/src/main/res/values/now_playing.xml'),
+        'utf8',
+      ),
+    ).toBe(nowPlayingStringsXml("Shows what's on"));
+    expect(nowPlayingStringsXml("Shows what's on")).toContain(
+      `<string name="angular_lynx_now_playing_reason" formatted="false">Shows what\\'s on</string>`,
+    );
+    // Only the system may start the listener, and it gives it no kind of
+    // notification.
+    expect(manifest).toMatch(
+      /android:name="\.NowPlayingListenerService"\s+android:exported="false"/,
+    );
+    expect(manifest).toContain(
+      'android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"',
+    );
+    expect(manifest).toMatch(
+      /default_autobind_listenerservice"\s+android:value="false"/,
+    );
+    expect(manifest).toMatch(
+      /disabled_filter_types"\s+android:value="conversations\|alerting\|ongoing\|silent"/,
+    );
+    // So the app can name the one that's playing.
+    expect(manifest).toContain(
+      '<action android:name="android.media.browse.MediaBrowserService" />',
+    );
+
+    // Notification access never comes with the Music app's permission, which
+    // apps had before there was a listener.
+    for (const permissions of [{}, { appleMusic: 'Shows your song' }]) {
+      const plain = generate(permissions);
+      for (const file of ANDROID_NOW_PLAYING_SOURCES) {
+        expect(existsSync(path.join(dir, file))).toBe(false);
+      }
+      expect(readFileSync(activity, 'utf8')).not.toMatch(
+        /NowPlaying|angular-lynx:now-playing/,
+      );
+      expect(plain).not.toContain('.NowPlayingListenerService"');
+      expect(plain).not.toContain('BIND_NOTIFICATION_LISTENER_SERVICE');
+      expect(plain).not.toContain('MediaBrowserService');
+    }
+  });
+
   it("keeps the barcode scanner's module and library only with the camera permission", () => {
     const module = path.join(dir, ANDROID_BARCODE_SCANNER_SOURCE);
     const buildFile = path.join(dir, 'app/build.gradle.kts');
@@ -1292,6 +1409,54 @@ describe('androidGenerator', () => {
     }
     expect(readFileSync(activity, 'utf8')).not.toContain('GoogleSignInModule');
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
+  });
+
+  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (reminders?: PermissionOptions['reminders']) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(reminders && { permissions: { reminders } });
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const reason = 'Shows what is due today';
+
+    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
+    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
+    expect(activity).toContain(
+      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+    );
+    expect(activity).toContain('googleConsent = GoogleConsent(this)');
+    expect(read('app/build.gradle.kts')).toContain(
+      'com.google.android.gms:play-services-auth:',
+    );
+    // Google asks the person itself, so Android has no permission to declare.
+    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+      /REMINDERS|TASKS|GET_ACCOUNTS/,
+    );
+
+    // The reason alone is what an app that only reads them on iOS has.
+    for (const reminders of [
+      reason,
+      { reason },
+      { reason, googleTasks: false },
+      undefined,
+    ]) {
+      expect(generate(reminders)).toEqual([false, false, false]);
+      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+        expect(read(file)).not.toMatch(
+          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+        );
+      }
+    }
   });
 
   it("keeps the purchases module, its registration and Play's Billing Library only in an app with inAppPurchases", () => {
@@ -2163,6 +2328,63 @@ describe('androidGenerator', () => {
     ).not.toContain('READ_CONTACTS');
   });
 
+  it('keeps the photo albums module, its registration and its permissions only in an app with permissions.photos.android', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        sources: ANDROID_PHOTO_ALBUMS_SOURCES.filter((file) =>
+          existsSync(path.join(dir, file)),
+        ),
+        // What the image picker shares with it.
+        shared: existsSync(
+          path.join(
+            dir,
+            'app/src/main/java/dev/angularlynx/shell/ScaledJpeg.kt',
+          ),
+        ),
+        activity: read(activity),
+        manifest: read('app/src/main/AndroidManifest.xml'),
+      };
+    };
+
+    const on = generate({
+      permissions: { photos: { reason: 'Shows your album', android: true } },
+    });
+    expect(on.sources).toEqual(ANDROID_PHOTO_ALBUMS_SOURCES);
+    expect(on.shared).toBe(true);
+    // With the activity's prompt, or it couldn't ask for the photos.
+    expect(on.activity).toContain(
+      'registerModule(PhotoAlbumsModule.NAME, PhotoAlbumsModule::class.java, permissionHost)',
+    );
+    expect(on.manifest).toContain('READ_MEDIA_IMAGES');
+    expect(on.manifest).not.toContain('READ_MEDIA_VIDEO');
+    expect(on.manifest).not.toContain('ACCESS_MEDIA_LOCATION');
+
+    // An app that set the reason for iOS alone has none of it.
+    for (const options of [
+      {},
+      { permissions: { photos: 'Shows your album' } },
+    ]) {
+      const off = generate(options);
+      expect(off.sources).toEqual([]);
+      expect(off.shared).toBe(true);
+      expect(off.activity).not.toContain('PhotoAlbumsModule');
+      expect(off.activity).not.toContain('angular-lynx:photo-albums');
+      expect(off.manifest).not.toContain('READ_MEDIA');
+      expect(off.manifest).not.toContain('READ_EXTERNAL_STORAGE');
+    }
+  });
+
   it('keeps the notifications module, its receivers, channels and icon only in an app with permissions.notifications', () => {
     const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
     const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
@@ -2892,6 +3114,9 @@ describe('androidGenerator.leaveOut', () => {
       savePhotos: 'Save',
       microphone: 'Records voice notes',
       contacts: 'Finds your friends',
+      nowPlaying: 'Shows your song',
+      photos: { reason: 'x', android: true },
+      reminders: { reason: 'Shows what is due today', googleTasks: true },
       location: 'Shows shops near you',
       notifications: 'Reminds you',
       motion: 'Counts your steps',

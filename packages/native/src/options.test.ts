@@ -24,6 +24,8 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      photosOnAndroid: false,
+      googleTasks: false,
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
@@ -218,6 +220,70 @@ describe('resolveAppOptions', () => {
         ).calendar,
       ).toBe(true);
     }
+  });
+
+  describe('permissions.reminders', () => {
+    const resolve = (reminders: unknown) =>
+      resolveAppOptions(
+        { permissions: { reminders } } as NativeAppOptions,
+        defaults,
+      );
+    const reason = 'Shows what is due today';
+
+    it('reads Google Tasks on Android only when googleTasks says so', () => {
+      for (const [reminders, googleTasks] of [
+        [reason, false],
+        [{ reason }, false],
+        [{ reason, googleTasks: undefined }, false],
+        [{ reason, googleTasks: false }, false],
+        [{ reason, googleTasks: true }, true],
+      ] as const) {
+        const app = resolve(reminders);
+        expect(app.permissions).toEqual({ reminders: reason });
+        expect(app.googleTasks).toBe(googleTasks);
+      }
+      const without = resolveAppOptions({}, defaults);
+      expect(without.permissions).toEqual({});
+      expect(without.googleTasks).toBe(false);
+    });
+
+    it('takes what Angular CLI fills in as left out', () => {
+      const app = resolve({ reason: undefined, googleTasks: undefined });
+      expect(app.permissions).toEqual({});
+      expect(app.googleTasks).toBe(false);
+      expect(resolve({ reason, required: undefined }).googleTasks).toBe(false);
+    });
+
+    it('needs the reason, which iOS shows, with googleTasks too', () => {
+      for (const reminders of [
+        '',
+        true,
+        { googleTasks: true },
+        { reason: ' ', googleTasks: true },
+      ]) {
+        expect(() => resolve(reminders)).toThrow(
+          new NativeConfigError(
+            'permissions.reminders needs the reason shown to the user, e.g. "Scan receipts".',
+          ),
+        );
+      }
+    });
+
+    it('rejects a googleTasks that is not a boolean, and options it has none of', () => {
+      expect(() => resolve({ reason, googleTasks: 'false' })).toThrow(
+        /permissions\.reminders\.googleTasks "false" is not valid/,
+      );
+      expect(() => resolve({ reason, googleTasks: {} })).toThrow(
+        /permissions\.reminders\.googleTasks \{\} is not valid/,
+      );
+      for (const required of [true, {}]) {
+        expect(() => resolve({ reason, required })).toThrow(
+          new NativeConfigError(
+            'Unknown permissions.reminders option "required". Supported: reason, googleTasks.',
+          ),
+        );
+      }
+    });
   });
 
   describe('notifications', () => {
@@ -612,6 +678,64 @@ describe('resolveAppOptions', () => {
       ),
     ).toThrow(
       'permissions.motion.required 1 is not valid. Use true to offer the app on Google Play only to devices with the hardware it needs, or false.',
+    );
+  });
+
+  it('reads the photos on Android only when permissions.photos.android asks for it', () => {
+    const resolve = (photos: unknown) => {
+      const { permissions, photosOnAndroid } = resolveAppOptions(
+        { permissions: { photos } } as NativeAppOptions,
+        defaults,
+      );
+      return { reason: permissions.photos, photosOnAndroid };
+    };
+
+    // The reason alone, as an app that only reads them on iOS has set it.
+    expect(resolve('Why')).toEqual({ reason: 'Why', photosOnAndroid: false });
+    expect(resolve({ reason: 'Why' })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', required: false })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', android: false })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', android: true })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: true,
+    });
+    // Angular CLI fills in what angular.json leaves out.
+    expect(
+      resolve({ reason: 'Why', android: undefined, other: undefined }),
+    ).toEqual({ reason: 'Why', photosOnAndroid: false });
+    expect(resolve({ reason: undefined, android: undefined })).toEqual({
+      reason: undefined,
+      photosOnAndroid: false,
+    });
+  });
+
+  it('rejects a permissions.photos without a reason, with an android that is not true or false, or with a key it does not know', () => {
+    const resolve = (photos: unknown) => () =>
+      resolveAppOptions(
+        { permissions: { photos } } as NativeAppOptions,
+        defaults,
+      );
+
+    expect(resolve({ android: true })).toThrow(
+      /permissions\.photos needs the reason/,
+    );
+    expect(resolve({ reason: 'Why', android: 'true' })).toThrow(
+      'permissions.photos.android "true" is not valid. Use true to read the phone\'s photos on Android too, which Google Play reviews, or false.',
+    );
+    expect(resolve({ reason: 'Why', android: {} })).toThrow(
+      'permissions.photos.android {} is not valid.',
+    );
+    expect(resolve({ reason: 'Why', Android: true })).toThrow(
+      "permissions.photos.Android isn't an option. Supported: reason, android.",
     );
   });
 

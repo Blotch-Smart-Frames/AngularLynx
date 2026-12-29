@@ -513,6 +513,7 @@ export type Permission =
   | 'calendarWriteOnly'
   | 'reminders'
   | 'appleMusic'
+  | 'nowPlaying'
   | 'health'
   | 'appleHome'
   | 'notifications'
@@ -538,16 +539,49 @@ export type PermissionOption =
   | { readonly reason: string; readonly required?: boolean };
 
 /**
+ * `permissions.photos` with more than its reason. The reason alone gives the
+ * iPhone app `LynxPhotoAlbums`, and `android` gives it to the Android app
+ * too. It's apart from the reason because of what it declares there: Google
+ * Play reviews every app that asks to read the photos, and only takes one
+ * whose main purpose needs them (its Photo and Video Permissions policy).
+ */
+export type PhotosOptions = Exclude<PermissionOption, string> & {
+  readonly android?: boolean;
+};
+
+/**
+ * `permissions.reminders` with where Android reads them from. Android has no
+ * reminders of the system's own, as iOS has, so its app reads Google Tasks,
+ * which takes Google's library and a Google Cloud project of the
+ * developer's. An app turns that on by name, rather than getting it with the
+ * reason it gives for iOS.
+ */
+export type RemindersOptions = {
+  /** Why the app reads the reminders, which iOS shows as it asks. */
+  readonly reason: string;
+  /**
+   * Whether the Android app reads the person's Google Tasks. Off by default,
+   * and `LynxReminders` is `unsupported` on Android without it. iOS reads
+   * Apple's Reminders either way.
+   */
+  readonly googleTasks?: boolean;
+};
+
+/**
  * {@link NativeAppOptions.permissions}: each permission's reason (see
- * {@link PermissionOption}), and `preciseLocation`'s reasons for asking iOS
- * for the precise location once (`LynxGeolocation.requestPermission({
+ * {@link PermissionOption}), `photos` with whether Android reads them too
+ * (see {@link PhotosOptions}), `reminders` with where Android reads them from
+ * (see {@link RemindersOptions}), and `preciseLocation`'s reasons for asking
+ * iOS for the precise location once (`LynxGeolocation.requestPermission({
  * precise })`). That's one reason, or one for each purpose the app asks for
  * it, by a key of the app's choosing, since iOS shows the reason for the
  * moment the app asks.
  */
 export type PermissionOptions = Partial<
-  Record<Permission, PermissionOption>
+  Record<Exclude<Permission, 'photos' | 'reminders'>, PermissionOption>
 > & {
+  readonly photos?: string | PhotosOptions;
+  readonly reminders?: string | RemindersOptions;
   readonly preciseLocation?: string | Readonly<Record<string, string>>;
 };
 
@@ -874,6 +908,16 @@ export type ResolvedApp = {
    */
   readonly requiredHardware: readonly Permission[];
   /**
+   * Whether the Android app reads the phone's photos too
+   * (`permissions.photos.android`).
+   */
+  readonly photosOnAndroid: boolean;
+  /**
+   * {@link RemindersOptions.googleTasks}: whether the Android app has the
+   * reminders module and Google's library.
+   */
+  readonly googleTasks: boolean;
+  /**
    * `permissions.preciseLocation`'s reasons by their purpose key (its one
    * reason under {@link DEFAULT_PRECISE_LOCATION_PURPOSE}), which iOS's
    * `NSLocationTemporaryUsageDescriptionDictionary` holds, or undefined
@@ -1029,6 +1073,7 @@ const PERMISSIONS: readonly Permission[] = [
   'calendarWriteOnly',
   'reminders',
   'appleMusic',
+  'nowPlaying',
   'health',
   'appleHome',
   'notifications',
@@ -1098,8 +1143,21 @@ export const resolveAppOptions = (
     );
   }
 
-  const { preciseLocation: rawPreciseLocation, ...rawPermissions } =
-    options.permissions ?? {};
+  const {
+    preciseLocation: rawPreciseLocation,
+    reminders: rawReminders,
+    ...otherPermissions
+  } = options.permissions ?? {};
+  // Read from the options as given: compact() drops an empty object, so a
+  // `googleTasks` of `{}` would read as left out rather than be rejected.
+  const googleTasks = resolveGoogleTasks(rawOptions.permissions?.reminders);
+  // Its reason is checked with the others'.
+  const rawPermissions: Record<string, PermissionOption | undefined> = {
+    ...otherPermissions,
+    ...(rawReminders !== undefined && {
+      reminders: isObject(rawReminders) ? rawReminders.reason : rawReminders,
+    }),
+  };
   const permissions: Partial<Record<Permission, string>> = {};
   const requiredHardware: Permission[] = [];
   for (const [name, option] of Object.entries(rawPermissions)) {
@@ -1109,10 +1167,9 @@ export const resolveAppOptions = (
       );
     }
     const permission = name as Permission;
-    const { reason, required } =
-      option !== null && typeof option === 'object'
-        ? option
-        : { reason: option, required: false };
+    const { reason, required } = isObject(option)
+      ? option
+      : { reason: option, required: false };
     if (typeof reason !== 'string' || !reason.trim()) {
       throw new NativeConfigError(
         `permissions.${permission} needs the reason shown to the user, e.g. "Scan receipts".`,
@@ -1139,6 +1196,12 @@ export const resolveAppOptions = (
     permissions[permission] = reason;
     if (required) requiredHardware.push(permission);
   }
+
+  // From the options as given: compact() drops an empty object, so an
+  // `android` of `{}` would read as left out rather than be rejected.
+  const photosOnAndroid = resolvePhotosOnAndroid(
+    rawOptions.permissions?.photos,
+  );
 
   // Checked here because the generators keep the module, or the Info.plist
   // keys, for any truthy value, so a string such as "false" would quietly
@@ -1467,6 +1530,8 @@ export const resolveAppOptions = (
     textScaling,
     permissions,
     requiredHardware,
+    photosOnAndroid,
+    googleTasks,
     preciseLocation,
     filePicker,
     fileSharing,
@@ -1800,6 +1865,37 @@ const resolvePushNotifications = (
 };
 
 /**
+ * Whether an option was given as an object rather than a plain value.
+ */
+const isObject = <T>(value: T): value is Extract<T, object> =>
+  typeof value === 'object' && value !== null;
+
+const REMINDERS_OPTIONS = ['reason', 'googleTasks'];
+
+/**
+ * Whether `permissions.reminders` has the Android app read Google Tasks,
+ * which takes the object form: the reason alone, as an app wrote it for iOS,
+ * leaves Android as it is.
+ */
+const resolveGoogleTasks = (value: unknown): boolean => {
+  // A reason, or nothing, which the other permissions' checks cover.
+  if (!isObject(value)) return false;
+  for (const [key, option] of Object.entries(value)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (option !== undefined && !REMINDERS_OPTIONS.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown permissions.reminders option "${key}". Supported: ${REMINDERS_OPTIONS.join(', ')}.`,
+      );
+    }
+  }
+  return resolveSwitch(
+    'permissions.reminders.googleTasks',
+    (value as RemindersOptions).googleTasks,
+    "to read the person's Google Tasks with LynxReminders on Android",
+  );
+};
+
+/**
  * A boolean option that's off by default, checked so that anything but
  * `true` or `false`, such as the string "false", is an error naming it.
  */
@@ -1815,6 +1911,33 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+/**
+ * Whether `permissions.photos` asks for the photos on Android too. A key it
+ * doesn't know is an error: one mistyped would leave the photos out of the
+ * Android app without a word. The reason is checked with the others.
+ */
+const resolvePhotosOnAndroid = (
+  photos: PermissionOptions['photos'],
+): boolean => {
+  if (typeof photos !== 'object') return false;
+  for (const [key, option] of Object.entries(photos)) {
+    // Angular CLI gives what angular.json leaves out as undefined.
+    if (
+      option !== undefined &&
+      !['reason', 'required', 'android'].includes(key)
+    ) {
+      throw new NativeConfigError(
+        `permissions.photos.${key} isn't an option. Supported: reason, android.`,
+      );
+    }
+  }
+  return resolveSwitch(
+    'permissions.photos.android',
+    photos.android,
+    "to read the phone's photos on Android too, which Google Play reviews",
+  );
 };
 
 /** What a Google OAuth client's ID looks like. */

@@ -112,13 +112,28 @@ const answerCookie = (request: IncomingMessage, response: ServerResponse) => {
 };
 
 /**
+ * Answers a request with 204 once the seconds in its `?seconds=<n>` have
+ * passed. Maestro has no command that waits without looking at the screen,
+ * so a flow that has to asks here with a script's `http.get()`, which holds
+ * the flow until the answer comes (native/contacts.yaml).
+ */
+const answerLater = (request: IncomingMessage, response: ServerResponse) => {
+  const seconds = new URL(
+    request.url ?? '/',
+    'http://localhost',
+  ).searchParams.get('seconds');
+  setTimeout(() => response.writeHead(204).end(), Number(seconds) * 1000);
+};
+
+/**
  * A minimal static file server for the render tests (Layer 3) and the native
  * tests (Layer 6). Routes are checked in order: `{ path, file }` serves one
  * file at exactly that URL path, `{ prefix, dir }` serves a directory, and
  * `{ echo }` answers requests to that path with their `Content-Type`
  * headers, `{ cookie }` sets a cookie and answers with the ones a request
- * sent (answerCookie), and `{ socket }` takes a WebSocket at that path,
- * which echoes its messages (echo-socket.ts).
+ * sent (answerCookie), `{ pause }` answers late (answerLater), and
+ * `{ socket }` takes a WebSocket at that path, which echoes its messages
+ * (echo-socket.ts).
  */
 export const serveStatic = (
   routes: readonly (
@@ -126,6 +141,7 @@ export const serveStatic = (
     | { prefix: string; dir: string }
     | { echo: string }
     | { cookie: string }
+    | { pause: string }
     | { socket: string }
   )[],
   {
@@ -167,6 +183,11 @@ export const serveStatic = (
     if (routes.some((route) => 'cookie' in route && route.cookie === urlPath)) {
       onRequest?.(`cookie ${request.method} ${request.url}`);
       answerCookie(request, response);
+      return;
+    }
+    if (routes.some((route) => 'pause' in route && route.pause === urlPath)) {
+      onRequest?.(`pause ${request.method} ${request.url}`);
+      answerLater(request, response);
       return;
     }
     const file = resolveFile(urlPath);
@@ -250,6 +271,8 @@ export const HTTP_DATA = {
     { echo: '/e2e-echo' },
     // The socket page's cookie check (fixtures/websocket.ts).
     { cookie: '/e2e-cookie' },
+    // Where a flow waits without looking at the screen (native/contacts.yaml).
+    { pause: '/e2e-pause' },
     // The socket page's echo server (fixtures/websocket.ts,
     // native/websocket.yaml).
     { socket: '/e2e-socket' },

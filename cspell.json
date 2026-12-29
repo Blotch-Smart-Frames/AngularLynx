@@ -224,7 +224,11 @@
     "packages/website/docs/public/web-core",
     "tsconfig.spec.tsbuildinfo",
     "packages/dolan/src/utils/cn-config.ts",
-    "packages/ui/src/lib/utils/cn-config.ts"
+    "packages/ui/src/lib/utils/cn-config.ts",
+    "benchmarks/apps/*/android/gradlew",
+    "benchmarks/apps/*/android/gradlew.bat",
+    "benchmarks/apps/*/android/gradle/wrapper/gradle-wrapper.properties",
+    "benchmarks/apps/*/android/app/proguard-rules.pro"
   ],
   "words": [
     "accessibilityaction",

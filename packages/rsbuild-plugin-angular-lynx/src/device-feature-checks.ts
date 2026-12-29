@@ -104,6 +104,65 @@ const toggle = (key: string, add = `"${key}": true`): Setting => ({
   on: (options) => Boolean(options[key]),
 });
 
+/** `permissions.photos` as iOS needs it: the reason alone. */
+const PHOTOS_ON_IOS = permission('photos', 'Shows the album you choose');
+
+/** `permissions.photos`, with the `android` that Android needs beside a reason. */
+const PHOTOS: Setting = {
+  ...PHOTOS_ON_IOS,
+  add: '"permissions": { "photos": { "reason": "Shows the album you choose", "android": true } }',
+};
+
+/**
+ * Whether an app that has {@link PHOTOS} says if Android reads them too: one
+ * without it hears about it already. `false` is an answer. Google Play
+ * reviews an app that reads the photos, so one may well leave them out there.
+ */
+const PHOTOS_ANDROID: Setting = {
+  name: 'permissions.photos.android',
+  add: PHOTOS.add,
+  on: (options) => {
+    if (!PHOTOS.on(options)) return true;
+    const { photos } = options['permissions'] as BuildOptions;
+    return isRecord(photos) && photos['android'] !== undefined;
+  },
+};
+
+const PHOTOS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
+
+const PHOTOS_ANDROID_EFFECT = `${PHOTOS_EFFECT}. Google Play reviews an app that reads the photos, so "android": false leaves them out of the Android app, without this message`;
+
+/** `permissions.reminders` as iOS needs it: the reason alone. */
+const REMINDERS_ON_IOS = permission('reminders', 'Shows what is due today');
+
+/**
+ * `permissions.reminders`, with the `googleTasks` that Android needs beside
+ * a reason.
+ */
+const REMINDERS: Setting = {
+  ...REMINDERS_ON_IOS,
+  add: '"permissions": { "reminders": { "reason": "Shows what is due today", "googleTasks": true } }',
+};
+
+/**
+ * The `googleTasks` of an app that has {@link REMINDERS}: one without that
+ * hears about it already. `false` is an answer too, from an app that reads
+ * reminders on iOS alone.
+ */
+const GOOGLE_TASKS: Setting = {
+  name: 'permissions.reminders.googleTasks',
+  add: REMINDERS.add,
+  on: (options) => {
+    if (!REMINDERS.on(options)) return true;
+    const { reminders } = options['permissions'] as BuildOptions;
+    return isRecord(reminders) && reminders['googleTasks'] !== undefined;
+  },
+};
+
+const REMINDERS_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
+
 /**
  * One of `wifi`'s parts, each of which brings its own methods.
  */
@@ -147,8 +206,21 @@ type Rule = {
    * Health Connect keeps apart.
    */
   readonly platforms?: readonly App[];
+  /**
+   * A setting that turns it on in one app only, where `needs` does in each:
+   * iOS reads the Music app with the same code for two services, and Android
+   * for one of them.
+   */
+  readonly orIn?: Readonly<Partial<Record<App, Setting>>>;
   /** What the API does without its native code, as the API pages say. */
   readonly effect: string;
+  /**
+   * What to add, and the effect, when only the iOS app is affected and needs
+   * less than Android does. An iOS build that said to add Android's part too
+   * would have the Android app ask for a permission that Google Play reviews,
+   * or carry a library of Google's.
+   */
+  readonly iosAlone?: { readonly add: string; readonly effect: string };
 };
 
 /** A native app `ng build --platform` builds. */
@@ -166,6 +238,11 @@ const LOCATION_ALWAYS = permission(
 const CALENDAR = permission('calendar', 'Shows your free times');
 const MOTION = permission('motion', 'Counts your steps');
 const BIOMETRICS = permission('biometrics', 'Unlocks your account');
+const APPLE_MUSIC = permission('appleMusic', 'Shows the song you are playing');
+const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
+
+const NOW_PLAYING_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
 
 /**
  * Every device API an angular.json setting turns on, from the API pages'
@@ -334,24 +411,44 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
   },
   {
     service: 'LynxAppleMusic',
-    needs: [permission('appleMusic', 'Shows the song you are playing')],
+    needs: [APPLE_MUSIC],
     platforms: ['ios'],
+    orIn: { ios: NOW_PLAYING },
     effect:
       'its permission is unsupported and its reads reject with unavailable',
+  },
+  {
+    service: 'LynxNowPlaying',
+    needs: [NOW_PLAYING],
+    orIn: { ios: APPLE_MUSIC },
+    effect: NOW_PLAYING_EFFECT,
+    // nowPlaying would also have the Android app ask to see what other apps
+    // play, which takes notification access.
+    iosAlone: { add: APPLE_MUSIC.add, effect: NOW_PLAYING_EFFECT },
   },
   {
     service: 'LynxPhotoAlbums',
-    needs: [permission('photos', 'Shows the album you choose')],
-    platforms: ['ios'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    needs: [PHOTOS],
+    effect: PHOTOS_ANDROID_EFFECT,
+    iosAlone: { add: PHOTOS_ON_IOS.add, effect: PHOTOS_EFFECT },
+  },
+  {
+    service: 'LynxPhotoAlbums',
+    needs: [PHOTOS_ANDROID],
+    platforms: ['android'],
+    effect: PHOTOS_ANDROID_EFFECT,
   },
   {
     service: 'LynxReminders',
-    needs: [permission('reminders', 'Shows what is due today')],
-    platforms: ['ios'],
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    needs: [REMINDERS],
+    effect: REMINDERS_EFFECT,
+    iosAlone: { add: REMINDERS_ON_IOS.add, effect: REMINDERS_EFFECT },
+  },
+  {
+    service: 'LynxReminders',
+    needs: [GOOGLE_TASKS],
+    platforms: ['android'],
+    effect: `${REMINDERS_EFFECT}, which "googleTasks": false says is meant`,
   },
   {
     service: 'LynxSecureStorage',
@@ -969,8 +1066,8 @@ export const deviceFeatureCheckMessages = (
   const options = (compactOptions(buildOptions) ?? {}) as BuildOptions;
   return usage.flatMap((use) => {
     const rule = DEVICE_FEATURE_RULES[use.rule]!;
-    const affected = (rule.platforms ?? BOTH_APPS).filter((app) =>
-      apps.includes(app),
+    const affected = (rule.platforms ?? BOTH_APPS).filter(
+      (app) => apps.includes(app) && !rule.orIn?.[app]?.on(options),
     );
     if (affected.length === 0) return [];
     if (rule.needs.some((setting) => setting.on(options))) return [];
@@ -981,10 +1078,17 @@ export const deviceFeatureCheckMessages = (
       names.length > FILES_NAMED
         ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
         : names.join(', ');
-    const missing = either(rule.needs.map((setting) => setting.name));
-    const fix = either(rule.needs.map((setting) => setting.add));
+    // For one app alone, also the setting that would do in that app only.
+    const alone = affected.length === 1 ? rule.orIn?.[affected[0]!] : undefined;
+    const missing = either(
+      [...rule.needs, ...(alone ? [alone] : [])].map((setting) => setting.name),
+    );
+    const iosAlone = affected.includes('android') ? undefined : rule.iosAlone;
+    const fix =
+      iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));
+    const effect = iosAlone?.effect ?? rule.effect;
     return [
-      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${rule.effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
+      `${use.label} is used in ${files}, but angular.json's build options have no ${missing}, so ${leaveOut(affected)} its native code: ${effect}. To fix it, add ${fix} to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
     ];
   });
 };

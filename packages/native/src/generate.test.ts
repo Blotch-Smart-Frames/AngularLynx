@@ -346,6 +346,27 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the now-playing module back once the app sets permissions.nowPlaying, and drops it once it stops', () => {
+    for (const [platform, source] of [
+      ['ios', 'App/AppleMusicModule.swift'],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell/NowPlayingModule.kt',
+      ],
+    ] as const) {
+      const file = path.join(workDir, platform, source);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(
+        prepare(platform, { permissions: { nowPlaying: 'Shows your song' } })
+          .regenerated,
+      ).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the photo albums module back once the app sets permissions.photos, and drops it once it stops', () => {
     const file = path.join(workDir, 'ios', 'App/PhotoAlbumsModule.swift');
     expect(prepare('ios').regenerated).toBe(true);
@@ -369,6 +390,25 @@ describe('prepareProject', () => {
     ).toBe(true);
     expect(existsSync(file)).toBe(true);
     expect(prepare('ios').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it("brings Android's reminders module back once the app sets googleTasks, and drops it once it stops", () => {
+    const file = path.join(
+      workDir,
+      'android',
+      'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt',
+    );
+    const reason = 'Shows what is due';
+    expect(prepare('android').regenerated).toBe(true);
+    expect(existsSync(file)).toBe(false);
+    expect(
+      prepare('android', {
+        permissions: { reminders: { reason, googleTasks: true } },
+      }).regenerated,
+    ).toBe(true);
+    expect(existsSync(file)).toBe(true);
+    prepare('android', { permissions: { reminders: reason } });
     expect(existsSync(file)).toBe(false);
   });
 

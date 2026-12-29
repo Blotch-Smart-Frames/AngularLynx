@@ -29,7 +29,6 @@ import styles from './index.module.scss';
 export {
   AndroidBusyTapTable,
   AndroidCharts,
-  AndroidMountTable,
   AndroidScrollTable,
   AndroidTapTable,
 } from './android';

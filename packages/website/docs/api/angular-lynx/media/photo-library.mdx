@@ -138,15 +138,15 @@ type PhotoLibraryErrorCode =
   'permission-denied' | 'unsupported-type' | 'unavailable' | 'failed';
 ```
 
-| `code`              | When                                                                                                                                                                                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `permission-denied` | The person didn't let the app add to the library, now or before. If `addPermission` is `denied`, only Settings can change it                                                                                                                                     |
-| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format                                                                                                                                             |
-| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                                                                                                                                                            |
-| `failed`            | The file couldn't be written to the library, such as when the phone is out of space. On Android 7 to 9, also a storage prompt that couldn't show: another permission prompt was open (try again once it closes), or the page was closing. The message says which |
+| `code`              | When                                                                                                                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `permission-denied` | The person didn't let the app add to the library, now or before. If `addPermission` is `denied`, only Settings can change it                                                                                                                                   |
+| `unsupported-type`  | The file isn't an image or a video, by its Blob's type or its name's extension, or the library can't read its format                                                                                                                                           |
+| `unavailable`       | The host has no photo library: no `permissions.savePhotos`, or not a `--platform` app                                                                                                                                                                          |
+| `failed`            | The file couldn't be written to the library, such as when the phone is out of space. On Android 7 to 9, also a storage prompt nobody answered: it closed first, another permission prompt was open, or the page was closing. The message says which. Try again |
 
 ## Reading the library
 
 `permissions.photos` (`NSPhotoLibraryUsageDescription`) is for reading the library, with [`LynxPhotoAlbums`](/api/angular-lynx/media/photo-albums). Neither `LynxPhotoLibrary` nor `LynxImagePicker`, whose pickers need no permission, needs it.
 
-It's iOS only. Android declares nothing for it, since Google Play rejects an app that declares `READ_MEDIA_IMAGES` without a core need for the whole library.
+The reason alone is for iOS. Android needs `"android": true` beside it, since Google Play reviews an app that reads the photos: see [Before you turn on Android](/api/angular-lynx/media/photo-albums#before-you-turn-on-android).

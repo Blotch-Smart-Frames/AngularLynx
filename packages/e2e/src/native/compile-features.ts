@@ -348,10 +348,25 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 
 /**
  * The module that reads the reminders, which the variants build without, as
- * most apps are: the E2E app sets angular.json's `permissions.reminders`.
- * iOS's alone.
+ * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
+ * `googleTasks`. On Android its Google Tasks reader and Google's
+ * authorization library go too.
  */
-const REMINDERS_PROBE = 'App/RemindersModule.swift';
+const REMINDERS_PROBES: Record<
+  Platform,
+  readonly { readonly file: string; readonly text?: string }[]
+> = {
+  ios: [{ file: 'App/RemindersModule.swift' }],
+  android: [
+    { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    {
+      file: 'app/build.gradle.kts',
+      text: 'com.google.android.gms:play-services-auth',
+    },
+  ],
+};
 
 /**
  * The module that reads the Music app, which the variants build without, as
@@ -361,11 +376,44 @@ const REMINDERS_PROBE = 'App/RemindersModule.swift';
 const APPLE_MUSIC_PROBE = 'App/AppleMusicModule.swift';
 
 /**
- * The module that reads the photo albums, which the variants build without,
- * as most apps are: the E2E app sets angular.json's `permissions.photos`.
- * iOS's alone.
+ * What reads what's playing, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.nowPlaying`. On iOS it's
+ * APPLE_MUSIC_PROBE's module under another name. On Android the notification
+ * listener goes from the manifest too, which every app would otherwise ask
+ * the person to turn on. A file with a `text` stays, and goes without it.
  */
-const PHOTO_ALBUMS_PROBE = 'App/PhotoAlbumsModule.swift';
+const NOW_PLAYING_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [{ path: APPLE_MUSIC_PROBE }],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingArtwork.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/PlayingSession.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'NowPlaying',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'BIND_NOTIFICATION_LISTENER_SERVICE',
+    },
+  ],
+};
+
+/**
+ * The module that reads the photo albums, which the variants build without,
+ * as most apps are: the E2E app sets angular.json's `permissions.photos`,
+ * with the `android` that brings Android's.
+ */
+const PHOTO_ALBUMS_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/PhotoAlbumsModule.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/PhotoAlbumsModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PhotoStore.kt',
+  ],
+};
 
 /**
  * The module that reads the Health data, which the variants build without, as
@@ -544,7 +592,7 @@ export const compileFeatureVariants = async ({
     const project = Object.values(readAngularJson(appDir).projects)[0]!;
     const appPermissions =
       (project.architect.build.options['permissions'] as
-        | Record<string, string>
+        | Record<string, unknown>
         | undefined) ?? {};
     // The folder the builder resolves nativePlugins from, as buildFromBundle
     // gives it.
@@ -598,7 +646,8 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
+          // microphone, contacts, reminders, photos, appleMusic, nowPlaying,
+          // health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -634,6 +683,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'reminders' &&
                   permission !== 'photos' &&
                   permission !== 'appleMusic' &&
+                  permission !== 'nowPlaying' &&
                   permission !== 'health' &&
                   permission !== 'appleHome' &&
                   permission !== 'notifications' &&
@@ -840,20 +890,40 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${CONTACTS_PROBES[platform]}, though the variant builds without permissions.contacts.`,
           );
         }
-        if (existsSync(path.join(projectDir, REMINDERS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${REMINDERS_PROBE}, though the variant builds without permissions.reminders.`,
-          );
+        for (const { file, text } of REMINDERS_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          if (
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_MUSIC_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${APPLE_MUSIC_PROBE}, though the variant builds without permissions.appleMusic.`,
           );
         }
-        if (existsSync(path.join(projectDir, PHOTO_ALBUMS_PROBE))) {
-          failures.push(
-            `${name}: the generated project still has ${PHOTO_ALBUMS_PROBE}, though the variant builds without permissions.photos.`,
-          );
+        for (const file of NOW_PLAYING_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without permissions.nowPlaying.`,
+            );
+          }
+        }
+        for (const probe of PHOTO_ALBUMS_PROBES[platform]) {
+          if (existsSync(path.join(projectDir, probe))) {
+            failures.push(
+              `${name}: the generated project still has ${probe}, though the variant builds without permissions.photos.`,
+            );
+          }
         }
         if (existsSync(path.join(projectDir, APPLE_HOME_PROBE))) {
           failures.push(

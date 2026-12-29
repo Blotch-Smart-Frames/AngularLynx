@@ -95,12 +95,12 @@ export const PERMISSION_MAP: Record<
     ios: ['NSLocationAlwaysAndWhenInUseUsageDescription'],
     android: ['android.permission.ACCESS_BACKGROUND_LOCATION'],
   },
-  // Reading the photo library, for LynxPhotoAlbums, on iOS only, whose
-  // photo albums module is only in apps that ask for this. LynxImagePicker
-  // doesn't need it: PHPicker and Android's Photo Picker need no permission.
-  // Android declares nothing for it, since Google Play rejects an app that
-  // declares READ_MEDIA_IMAGES without a core need for the whole library
-  // (its Photo and Video Permissions policy).
+  // Reading the photo library, for LynxPhotoAlbums, whose photo albums module
+  // is only in apps that ask for this. LynxImagePicker doesn't need it:
+  // PHPicker and Android's Photo Picker need no permission. Android declares
+  // nothing for the reason alone: Google Play reviews an app that declares
+  // READ_MEDIA_IMAGES (its Photo and Video Permissions policy), so
+  // `photos.android` asks for PHOTOS_ANDROID_PERMISSIONS instead.
   photos: {
     ios: ['NSPhotoLibraryUsageDescription'],
     android: [],
@@ -163,9 +163,11 @@ export const PERMISSION_MAP: Record<
   },
   // Reading the person's reminders with LynxReminders. iOS 17 asks with the
   // full-access reason, the only access reminders have, and earlier versions
-  // with NSRemindersUsageDescription, which gets the same reason. Android has
-  // no reminders of the system's own, so it declares nothing. The iOS shell's
-  // reminders module is only in apps that ask for this.
+  // with NSRemindersUsageDescription, which gets the same reason. The iOS
+  // shell's reminders module is only in apps that ask for this. Android has
+  // no reminders of the system's own, and so no permission: its module reads
+  // Google Tasks, which Google asks the person about on a screen of its own,
+  // and is only in apps that set `googleTasks`.
   reminders: {
     ios: [
       'NSRemindersFullAccessUsageDescription',
@@ -175,8 +177,20 @@ export const PERMISSION_MAP: Record<
   },
   // Reading what the person plays in Apple's Music app with LynxAppleMusic.
   // Android has no Music app of the system's own, so it declares nothing. The
-  // iOS shell's Apple Music module is only in apps that ask for this.
+  // iOS shell's Apple Music module is only in apps that ask for this or
+  // `nowPlaying`.
   appleMusic: {
+    ios: ['NSAppleMusicUsageDescription'],
+    android: [],
+  },
+  // Reading what's playing with LynxNowPlaying. On iOS that's the Music app
+  // alone, through the same module as `appleMusic`, so an app with either has
+  // both. Android has no permission to declare: the person turns on the app's
+  // notification access in Settings, for the listener in the manifest
+  // (nowPlayingEntries in android/project.ts), where they see this reason.
+  // `appleMusic` doesn't bring it, since notification access is far more to
+  // ask for than the Music app: an app gets it only by naming it here.
+  nowPlaying: {
     ios: ['NSAppleMusicUsageDescription'],
     android: [],
   },
@@ -313,3 +327,18 @@ export const PERMISSION_MAP: Record<
     android: ['android.permission.health.READ_STEPS'],
   },
 };
+
+/**
+ * What `permissions.photos.android` declares, to read the phone's photos:
+ * Android 12 and earlier have one permission for every file in shared
+ * storage, Android 13 one for the images alone, and Android 14 lets the
+ * person choose which images, which an app hears about by declaring the
+ * third. The app declares neither the videos' permission, since
+ * LynxPhotoAlbums reads none, nor ACCESS_MEDIA_LOCATION, so Android keeps
+ * where each photo was taken from it.
+ */
+export const PHOTOS_ANDROID_PERMISSIONS: readonly AndroidPermission[] = [
+  { name: 'android.permission.READ_EXTERNAL_STORAGE', maxSdkVersion: 32 },
+  'android.permission.READ_MEDIA_IMAGES',
+  'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
+];

@@ -791,7 +791,7 @@ adb -s <serial> shell settings put global stay_on_while_plugged_in 7
 # The Pokédex, then the screens of many elements at 1,500 and 5,000
 # (--phone), as on the iPhone. Name an --app for every app of the session,
 # and every rival with commas between them.
-python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
+python3 harness/android_launch.py --device <serial> --runs 20 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
   --out results/android-<phone>/launch-<date>-react-lynx.csv
@@ -817,9 +817,14 @@ All eight apps build for Android: `build_android_app.sh` says what each
 needs. Ionic's page runs in a WebView renderer, a process of its own, which
 `memory_mb` adds to the app's (`webview_mb` is its part).
 
-`--max-load 0` turns the wait for a quiet Mac off: the apps run on the
-phone's own cores, and the Mac only serves the fixtures. Its load average
-is still recorded with every run.
+`--max-load 0` turns the wait for a quiet Mac off for the screens of many
+elements: the apps run on the phone's own cores, and the Mac only serves the
+fixtures. Its load average is still recorded with every run. The Pokédex's
+launches wait for data from the Mac, so keep the wait on for those: in a
+session at a load of 21 to 74, on 18 cores, the busier half of the launches
+took AngularLynx 7% longer than the other half, and ReactLynx 9%.
+`--resume` carries on a session that was stopped, with only the launches its
+CSV doesn't have yet.
 
 `android_scroll.py` is the Android counterpart of `ios_scroll.py`. Each run
 starts the app, waits for its list, and records SurfaceFlinger's frame

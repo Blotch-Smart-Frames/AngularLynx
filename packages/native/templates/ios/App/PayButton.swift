@@ -4,9 +4,12 @@ import UIKit
 
 /// `<pay-button>`: Apple Pay's own button (`PKPaymentButton`), which Apple
 /// requires apps to use: it draws the logo and the title in the system's
-/// language. The app taps it to call `LynxPay.pay()`: Lynx's `bindtap` reaches
-/// the element as on any other, and the button shows its own highlight while
-/// it's pressed.
+/// language. The app hears `bindtap` to call `LynxPay.pay()`, once for each
+/// press:
+/// - A touch is Lynx's, as on any element, and the button shows its own
+///   highlight meanwhile.
+/// - VoiceOver and Switch Control press the button itself (PressableButton),
+///   which sends the `tap`.
 ///
 /// - `type`: `plain` (the logo alone), or `buy`, `book`, `checkout`, `donate`,
 ///   `order` or `subscribe`, for the words beside it.
@@ -27,7 +30,7 @@ final class PayButton: LynxUI<UIView> {
   private var cornerRadius: CGFloat?
   /// The button needs making again: a new element, or a new type or style.
   private var stale = true
-  private var button: PKPaymentButton?
+  private var button: PressableButton?
 
   /// The attributes, as Lynx finds a Swift element's: an Objective-C one
   /// declares them with LYNX_PROP_SETTER.
@@ -89,7 +92,8 @@ final class PayButton: LynxUI<UIView> {
     let container = view()
     stale = false
     button?.removeFromSuperview()
-    let button = PKPaymentButton(paymentButtonType: type, paymentButtonStyle: style)
+    let button = PressableButton(paymentButtonType: type, paymentButtonStyle: style)
+    button.press = { [weak self] in self?.sendTap() ?? false }
     if let cornerRadius {
       button.cornerRadius = cornerRadius
     }
@@ -98,5 +102,36 @@ final class PayButton: LynxUI<UIView> {
     button.autoresizingMask = [.flexibleWidth, .flexibleHeight]
     container.addSubview(button)
     self.button = button
+  }
+
+  /// Sends the element the `tap` a touch in its middle would. Returns whether
+  /// there was a page to send it to.
+  private func sendTap() -> Bool {
+    guard let context, let emitter = context.eventEmitter else { return false }
+    let container = view()
+    let middle = CGPoint(x: container.bounds.midX, y: container.bounds.midY)
+    emitter.dispatchTouchEvent(
+      LynxTouchEvent(
+        name: LynxEventTap,
+        targetTag: sign,
+        clientPoint: container.convert(middle, to: nil),
+        pagePoint: container.convert(middle, to: context.rootView),
+        viewPoint: middle))
+    return true
+  }
+}
+
+/// Apple's button, which answers a press from VoiceOver or Switch Control.
+///
+/// UIKit asks a view to act on such a press, and touches it only if it says it
+/// hasn't. Apple doesn't say which its button does, and if it acts, with
+/// nothing listening to it but Lynx, the app hears nothing. So this one always
+/// acts, and there's no touch for Lynx to send a second `tap` for.
+private final class PressableButton: PKPaymentButton {
+  /// Returns whether it acted on the press.
+  var press: (() -> Bool)?
+
+  override func accessibilityActivate() -> Bool {
+    press?() ?? super.accessibilityActivate()
   }
 }

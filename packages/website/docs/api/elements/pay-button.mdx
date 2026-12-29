@@ -4,7 +4,7 @@ The button that starts a payment with [`LynxPay`](/api/angular-lynx/accounts/pay
 
 Both companies require their own logo, words and colors, and check them. So use this rather than drawing one.
 
-- **Its words are in the phone's language.**
+- **Its words are in the phone's language,** for a screen reader too, so it needs no `aria-label`.
 - **Lynx has no such element.** This one is AngularLynx's.
 
 ## Usage
@@ -61,7 +61,7 @@ Both companies let only approved non-profits use `donate`.
 
 ## Events
 
-`bindtap`, as on any element. Call [`LynxPay.pay()`](/api/angular-lynx/accounts/pay#payrequest-charge) from it.
+`bindtap`, as on any element, once for each press: a touch, or a press from a screen reader. Call [`LynxPay.pay()`](/api/angular-lynx/accounts/pay#payrequest-charge) from it.
 
 ## Methods
 

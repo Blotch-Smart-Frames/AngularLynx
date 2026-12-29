@@ -1,6 +1,9 @@
 package dev.angularlynx.shell
 
+import android.annotation.SuppressLint
 import android.content.Context
+import android.view.MotionEvent
+import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.FrameLayout
 import com.google.android.gms.wallet.button.ButtonConstants.ButtonTheme
@@ -13,14 +16,19 @@ import com.lynx.tasm.behavior.Behavior
 import com.lynx.tasm.behavior.LynxContext
 import com.lynx.tasm.behavior.LynxProp
 import com.lynx.tasm.behavior.ui.LynxUI
+import com.lynx.tasm.event.LynxTouchEvent
 import kotlin.math.roundToInt
 
 /**
  * `<pay-button>`: Google Pay's own button (`PayButton`), which Google requires
  * apps to use: it draws the logo, the title in the phone's language, and the
- * person's own card when Google shows one. The app taps it to call
- * `LynxPay.pay()`: Lynx's `bindtap` reaches the element as on any other, since
- * LynxView sees each touch before the views in it.
+ * person's own card when Google shows one. The app hears `bindtap` to call
+ * `LynxPay.pay()`, once for each press:
+ * - A touch is Lynx's, as on any element: LynxView sees it before the views in
+ *   it, and [PayButtonFrame] keeps it from Google's button.
+ * - TalkBack, Switch Access and a keyboard press Google's button itself, with a
+ *   click and no touch. Lynx answers those only for its own views, so
+ *   [sendTap] does here.
  *
  * - `type`: `plain` (the logo alone), or `buy`, `book`, `checkout`, `donate`,
  *   `order` or `subscribe`, for the words beside it.
@@ -41,7 +49,7 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
     /** The button needs making again: a new element, or a changed option. */
     private var stale = true
 
-    override fun createView(context: Context): FrameLayout = FrameLayout(context)
+    override fun createView(context: Context): FrameLayout = PayButtonFrame(context)
 
     @LynxProp(name = "type")
     fun setType(value: String?) {
@@ -97,8 +105,24 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
         }
         view.removeAllViews()
         view.addView(
-            PayButton(view.context).apply { initialize(options.build()) },
+            PayButton(view.context).apply {
+                initialize(options.build())
+                setOnClickListener { sendTap() }
+            },
             FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT),
+        )
+    }
+
+    /**
+     * Sends the element the `tap` a touch in its middle would, as Lynx's own
+     * views do for TalkBack.
+     */
+    private fun sendTap() {
+        val inWindow = IntArray(2).also(view::getLocationInWindow)
+        val middle = LynxTouchEvent.Point(view.width / 2f, view.height / 2f)
+        val onPage = LynxTouchEvent.Point(inWindow[0] + middle.x, inWindow[1] + middle.y)
+        lynxContext.eventEmitter.sendTouchEvent(
+            LynxTouchEvent(sign, LynxTouchEvent.EVENT_TAP, onPage, onPage, middle),
         )
     }
 
@@ -109,3 +133,29 @@ class PayButtonUI(context: LynxContext) : LynxUI<FrameLayout>(context) {
         }
     }
 }
+
+/**
+ * Holds Google's button, and takes the touches on it, so the button's own click
+ * only ever comes from a press without one. It would follow a touch too, which
+ * Lynx has already sent as a `tap`: the app would hear one press twice, and
+ * start two payments.
+ *
+ * Google's button shows a press as it takes the touch, so this shows it there.
+ */
+internal class PayButtonFrame(context: Context) : FrameLayout(context) {
+    override fun onInterceptTouchEvent(event: MotionEvent) = true
+
+    // Nothing is clicked here: a press without a touch goes to Google's button.
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        // PayButton draws its button in a view inside itself.
+        (getChildAt(0) as? ViewGroup)?.getChildAt(0)?.isPressed =
+            isPressing(event.actionMasked, event.x, event.y, width, height)
+        return true
+    }
+}
+
+/** Whether a touch presses a button of this size: a finger is down, and still on it. */
+internal fun isPressing(action: Int, x: Float, y: Float, width: Int, height: Int): Boolean =
+    (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) &&
+        x >= 0 && x < width && y >= 0 && y < height

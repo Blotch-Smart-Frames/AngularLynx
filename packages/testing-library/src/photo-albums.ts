@@ -265,8 +265,9 @@ export const installPhotoAlbumsModule = (threadGlobals: {
       done({
         permission: this.access,
         base64: toBase64(photo.content ?? id),
-        width: Math.round(width * scale),
-        height: Math.round(height * scale),
+        // At least a pixel, as the shell draws a long, thin photo.
+        width: Math.max(1, Math.round(width * scale)),
+        height: Math.max(1, Math.round(height * scale)),
       });
     },
   };

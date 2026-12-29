@@ -196,6 +196,7 @@ describe('LynxPhotoAlbums in specs', () => {
         photos: [
           { id: 'bytes', width: 10, height: 20, content: Uint8Array.of(1, 2) },
           { id: 'icloud', content: '' },
+          { id: 'panorama', width: 4000, height: 1000 },
         ],
       },
     ]);
@@ -211,6 +212,10 @@ describe('LynxPhotoAlbums in specs', () => {
       width: 10,
       height: 20,
     });
+    // At least a pixel each way, as iOS draws it.
+    await expect(
+      albums.load('panorama', { maxDimension: 1 }),
+    ).resolves.toMatchObject({ width: 1, height: 1 });
     await expect(albums.load('icloud')).rejects.toMatchObject({
       code: 'failed',
     });

@@ -63,7 +63,9 @@ Both companies let only approved non-profits use `donate`.
 
 `bindtap`, as on any element, once for each press: a touch, a press from a screen reader, or Enter on a keyboard connected to an Android phone. Call [`LynxPay.pay()`](/api/angular-lynx/accounts/pay#payrequest-charge) from it.
 
-`user-interaction-enabled="false"`, on the button or an element around it, turns it off: no press sends a tap. It looks the same, so say why near it, or leave the button out.
+`user-interaction-enabled="false"`, on the button or an element around it, turns it off: no press sends a tap. It looks the same, and should: [Apple asks](https://developer.apple.com/design/human-interface-guidelines/apple-pay) apps not to hide the button or make it look unavailable, and [Google](https://developers.google.com/pay/api/android/guides/brand-guidelines) not to change its colors. So leave it on while something's missing, such as a size, and say what's missing after the press.
+
+It needn't be off during a payment: until one ends, `pay()` rejects a second with [`busy`](/api/angular-lynx/accounts/pay#payerror).
 
 ## Methods
 

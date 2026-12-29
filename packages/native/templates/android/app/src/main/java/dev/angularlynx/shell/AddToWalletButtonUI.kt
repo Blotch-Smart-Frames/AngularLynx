@@ -14,16 +14,22 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.focused
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.requestFocus
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.findViewTreeLifecycleOwner
@@ -132,13 +138,21 @@ class WalletButtonFrame(context: Context, private val onPress: () -> Unit) : Fra
         }
         val fits = maxWidth >= ButtonType.Add.width &&
             oneLine + ROUND_ENDS <= ButtonType.Add.width
+        val focus = remember { FocusRequester() }
+        var hasFocus by remember { mutableStateOf(false) }
         Box(
             Modifier
                 .wrapContentSize(unbounded = true)
-                // Google's says neither what it is nor what it's called.
+                .focusRequester(focus)
+                .onFocusChanged { hasFocus = it.hasFocus }
+                // Google's says neither what it is nor what it's called. What
+                // it does say goes with it, so this also says whether a
+                // keyboard is on it, for a screen reader to follow.
                 .clearAndSetSemantics {
                     contentDescription = label
                     role = Role.Button
+                    focused = hasFocus
+                    requestFocus { focus.requestFocus() }
                     onClick {
                         onPress()
                         true

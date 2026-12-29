@@ -36,9 +36,11 @@ import {
  * access, saves an event without the editor with saveEvent(), and reads
  * again to find it by the id saveEvent() resolved with: the app has both
  * because the harness sets angular.json's `permissions.calendar` and
- * `calendarWriteOnly`. It shows the permission, how many events the first
- * read found, and `saved+found`, or the CalendarError's code where a call
- * failed. It's here rather than beside the storage page's "Calendar" for the
+ * `calendarWriteOnly`. It then reads only the calendar the event is in, as
+ * calendars() lists it, and no calendar at all. It shows the permission, how
+ * many events the first read found, `saved+found`, and `calendar chosen`
+ * when the first of those reads found the event and the second found
+ * nothing, or the CalendarError's code where a call failed. It's here rather than beside the storage page's "Calendar" for the
  * same reason as the contacts: there it was past the bottom of CI's Android
  * screen, and the line has a row of its own, as an error's code makes it
  * wrap.
@@ -140,11 +142,27 @@ export class ContactsRoute {
       });
       step = 'read again';
       const after = await this.#calendar.events({ start, end });
-      const found = after.some(
+      const saved = after.find(
         (event) => event.id === id && event.title === 'E2E saved',
       );
+      step = 'calendars';
+      const calendars = await this.#calendar.calendars();
+      const its = calendars.find(
+        (calendar) => calendar.id === saved?.calendarId,
+      );
+      // From its own calendar alone, which finds it, and from none, which
+      // must not.
+      step = 'read by calendar';
+      const chosen = await this.#calendar.events({
+        start,
+        end,
+        calendars: its ? [its.id] : [],
+      });
+      const none = await this.#calendar.events({ start, end, calendars: [] });
+      const chose =
+        none.length === 0 && chosen.some((event) => event.id === id);
       this.calendarEvents.set(
-        `${this.#calendar.permission()}, read ${before.length}, saved+${found ? 'found' : 'missing'}`,
+        `${this.#calendar.permission()}, read ${before.length}, saved+${saved ? 'found' : 'missing'}, calendar ${chose ? 'chosen' : 'not chosen'}`,
       );
     } catch (error) {
       this.calendarEvents.set(

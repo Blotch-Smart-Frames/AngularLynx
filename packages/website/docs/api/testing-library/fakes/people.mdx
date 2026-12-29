@@ -88,7 +88,7 @@ Sets what the person answered.
 
 ## Calendar
 
-Fakes the event editor [`LynxCalendar.addEvent()`](/api/angular-lynx/media/calendar) opens, and the person's calendar its `events()` and `saveEvent()` reach. Until a spec answers the editor, it stays open.
+Fakes the event editor [`LynxCalendar.addEvent()`](/api/angular-lynx/media/calendar) opens, and the person's calendar its `calendars()`, `events()` and `saveEvent()` reach. Until a spec answers the editor, it stays open.
 
 ### `calendarEvents()`
 
@@ -152,6 +152,16 @@ Sets what the app may do with the calendar, as if the person had answered the pr
 - **`unsupported`** is an app without either calendar permission: `events()` and `saveEvent()` reject with `unavailable`.
 - **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
 
+### `setCalendars()`
+
+```typescript
+function setCalendars(calendars: readonly FakeCalendar[]): void;
+```
+
+Gives the person `calendars`, in place of the ones they had, for `calendars()`. Each test starts with one, "Calendar", whose id is `calendar-1`.
+
+Each has a `title`, and may have `id`, `account` and `color`. One without an `id` gets one: `calendar-1` for the first, and so on. An event in a calendar that isn't among them isn't read, as when the person removes a calendar.
+
 ### `setCalendarEvents()`
 
 ```typescript
@@ -160,7 +170,7 @@ function setCalendarEvents(events: readonly FakeCalendarEvent[]): void;
 
 Fills the person's calendar with `events`, in place of what it held. `events()` resolves with those that overlap its range. Each test starts with none.
 
-Each has `title`, `start` and `end`, and may have `id`, `allDay`, `location` and `notes`. One without an `id` gets one: `event-1` for the first, and so on.
+Each has `title`, `start` and `end`, and may have `id`, `allDay`, `location`, `notes` and `calendarId`. One without an `id` gets one: `event-1` for the first, and so on. One without a `calendarId` is in the first calendar.
 
 ```typescript
 // Tomorrow, which FreeSlots reads.
@@ -259,6 +269,7 @@ expect(screen.queryByText('Call the bank')).toBeNull();
 | `CalendarSheetAnswer`        | What `answerCalendarSheet()` takes                          |
 | `CalendarSheetFailure`       | The codes `failCalendarSheet()` takes                       |
 | `FakeCalendarPermission`     | What `setCalendarPermission()` takes                        |
+| `FakeCalendar`               | One of the calendars `setCalendars()` takes                 |
 | `FakeCalendarEvent`          | One of the events `setCalendarEvents()` takes               |
 | `FakeSavedCalendarEvent`     | One of `savedCalendarEvents()`                              |
 | `FakeRemindersPermission`    | What `setRemindersPermission()` takes                       |

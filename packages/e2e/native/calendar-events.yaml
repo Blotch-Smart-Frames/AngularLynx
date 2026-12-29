@@ -4,7 +4,8 @@
 # all of the calendar module's access code in the shells. The contacts page's
 # "Cal events" line (fixtures/contacts.ts) reads tomorrow's events with events(), which asks for full
 # access, saves "E2E saved" without the editor with saveEvent(), and reads
-# again to find it by the id saveEvent() resolved with. The Simulator has a
+# again to find it by the id saveEvent() resolved with, then once more from
+# only the calendar it's in, as calendars() lists it. The Simulator has a
 # calendar of its own; on Android the harness adds a local one to the
 # emulator, which has none (addSampleCalendar in src/native/android.ts), and
 # revokes the app's calendar permissions so the prompt shows. On iOS it grants
@@ -40,6 +41,6 @@ appId: ${APP_ID}
     timeout: 20000
     label: Wait for the reads and the save to answer
 - assertVisible:
-    text: 'Cal events: full, read \d+, saved\+found'
-    label: 'events() read the calendar, and saveEvent() saved an event the next read found (on failure the "Cal events:" line in the screenshot says which call failed, and why)'
+    text: 'Cal events: full, read \d+, saved\+found, calendar chosen'
+    label: 'events() read the calendar, saveEvent() saved an event the next read found, and events() found it by its calendar alone (on failure the "Cal events:" line in the screenshot says which call failed, and why)'
 - takeScreenshot: calendar-events

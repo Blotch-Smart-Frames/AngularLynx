@@ -128,12 +128,14 @@ export {
   failCalendarSheet,
   savedCalendarEvents,
   setCalendarEvents,
+  setCalendars,
   setCalendarPermission,
 } from './calendar.js';
 export type {
   CalendarSheetAnswer,
   CalendarSheetEvent,
   CalendarSheetFailure,
+  FakeCalendar,
   FakeCalendarEvent,
   FakeCalendarPermission,
   FakeSavedCalendarEvent,

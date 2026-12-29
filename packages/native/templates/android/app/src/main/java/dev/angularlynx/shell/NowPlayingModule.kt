@@ -177,14 +177,19 @@ class NowPlayingModule(context: LynxContext, param: Any?) : LynxContextModule(co
         val side = options.getInt("maxDimension")
         val quality = options.getDouble("quality")
         handler.post {
-            val metadata = try {
-                controllers().firstOrNull { read(it)?.id == id }?.metadata
+            val playing = try {
+                controllers().firstOrNull { read(it)?.id == id }
             } catch (_: SecurityException) {
                 return@post callback.invoke(noAccess())
             }
+            val metadata = playing?.metadata
             try {
                 artworkLoader.execute {
-                    val jpeg = metadata?.let { NowPlayingArtwork.read(appContext, it, side, quality) }
+                    val jpeg = if (playing != null && metadata != null) {
+                        NowPlayingArtwork.read(appContext, playing.packageName, metadata, side, quality)
+                    } else {
+                        null
+                    }
                     callback.invoke(
                         JavaOnlyMap().apply {
                             putString("permission", GRANTED)

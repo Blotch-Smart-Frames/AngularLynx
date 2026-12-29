@@ -214,7 +214,10 @@ Gets the artwork of what's playing, by its `id`, as `{ blob, width, height }`, a
 
 Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or more, or `quality` isn't from 0 to 1.
 
-Some Android apps give the artwork's address rather than the image. The app then downloads it, so it can take a moment.
+Some Android apps give the artwork's address rather than the image:
+
+- **On the web,** your app downloads it, so it can take a moment. It sends none of your app's cookies.
+- **On the phone,** your app opens it only when it belongs to the app that's playing, or every app can open it. For anything else, such as one of your app's own files or a contact's photo, `artwork()` resolves with `null`. So another app can't have yours show an image only yours can reach.
 
 ### `NowPlayingItem`
 

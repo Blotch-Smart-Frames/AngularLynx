@@ -152,6 +152,11 @@ const groups: { title: string; features: Feature[] }[] = [
       },
       { label: 'Storage', link: '/guide/persistent-storage', size: 'small' },
       {
+        label: 'Achievements',
+        link: '/api/angular-lynx/accounts/games',
+        size: 'medium',
+      },
+      {
         label: 'Weather',
         link: '/api/angular-lynx/device/weather',
         size: 'medium',
@@ -224,11 +229,6 @@ const groups: { title: string; features: Feature[] }[] = [
       {
         label: 'Google Sign-In',
         link: '/api/angular-lynx/accounts/google-sign-in',
-        size: 'medium',
-      },
-      {
-        label: 'Achievements',
-        link: '/api/angular-lynx/accounts/games',
         size: 'medium',
       },
     ],

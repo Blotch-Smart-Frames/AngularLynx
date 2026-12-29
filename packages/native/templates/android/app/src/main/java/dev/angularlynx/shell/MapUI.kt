@@ -211,10 +211,9 @@ class MapUI(
         map.uiSettings.isIndoorLevelPickerEnabled = false
         label?.let(map::setContentDescription)
         map.setOnMarkerClickListener { marker ->
-            marker.showInfoWindow()
             (marker.tag as? String)?.let { send("markertap", mapOf("id" to it)) }
-            // Google's map would move the marker to its middle otherwise,
-            // which MapKit's doesn't.
+            // Google's map would otherwise open a bubble with the title and
+            // move the marker to its middle. The element does neither on iOS.
             true
         }
         map.setOnMapClickListener(::sendMapTap)

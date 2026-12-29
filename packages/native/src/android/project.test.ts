@@ -1354,6 +1354,20 @@ describe('androidGenerator', () => {
       expect(read('angular-lynx.properties')).not.toContain('mapApiKey');
     });
 
+    it("opens nothing of Google's own on a marker tap, as on iOS", () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const onMarkerTap =
+        /setOnMarkerClickListener \{ marker ->\n([\s\S]*?)\n {8}\}/.exec(
+          kotlin,
+        )?.[1];
+      expect(onMarkerTap).toContain('send("markertap"');
+      // Any other answer has Google's map open its bubble with the title and
+      // move the marker to the middle.
+      expect(onMarkerTap).toMatch(/\n {12}true$/);
+      expect(kotlin).not.toContain('showInfoWindow');
+    });
+
     it('looks for the person only in an app with permissions.location', () => {
       const map = { androidApiKey: 'AIza-key' };
       generate({ map, permissions: { location: 'Shows shops near you' } });

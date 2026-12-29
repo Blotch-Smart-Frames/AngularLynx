@@ -7,6 +7,7 @@ import com.google.android.gms.common.api.Status
 import com.google.android.gms.common.api.UnsupportedApiCallException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,6 +59,14 @@ class TasksAccessTest {
 
     /** The access as an app that starts now has it. */
     private fun access() = TasksAccess(google, file)
+
+    private fun waitFor(thread: Thread, state: Thread.State) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (thread.state != state) {
+            assertTrue("The thread is ${thread.state}, not $state", System.nanoTime() < end)
+            Thread.sleep(1)
+        }
+    }
 
     private fun refusal(read: () -> Unit) = assertThrows(RemindersFailure::class.java) { read() }.code
 
@@ -180,6 +189,37 @@ class TasksAccessTest {
 
             assertTrue(call(access) in listOf("granted", "token"))
             assertEquals("granted", access.permission())
+            assertEquals(1, google.asked)
+        }
+    }
+
+    @Test
+    fun anAnswerThatComesAsACallActsOnWhatGoogleSaidIsNotUndone() {
+        google.person = { "token" }
+        for (call in listOf<(TasksAccess) -> String>({ it.permission() }, { it.request() }, { it.token() })) {
+            google.token = null
+            file.delete()
+            google.asked = 0
+            // The call has Google's answer, that nobody has allowed it.
+            val said = CountDownLatch(1)
+            val goOn = CountDownLatch(1)
+            google.meanwhile = {
+                said.countDown()
+                goOn.await()
+            }
+            val answer = FutureTask { call(access()) }
+            val caller = Thread(answer).apply { start() }
+            assertTrue(said.await(5, TimeUnit.SECONDS))
+
+            // Before it can act on it, the person allows it on another page.
+            synchronized(TasksAccess) {
+                goOn.countDown()
+                waitFor(caller, Thread.State.BLOCKED)
+                assertEquals("granted", access().request())
+            }
+
+            assertTrue(answer.get(5, TimeUnit.SECONDS) in listOf("granted", "token"))
+            assertEquals("allowed", file.readText())
             assertEquals(1, google.asked)
         }
     }

@@ -225,6 +225,31 @@ class ScrollBarFadeTest(unittest.TestCase):
         (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
         self.assertEqual(motion, drawn)
 
+    def three_swipes(self, *swipes):
+        """The motions of a run of three swipes, four seconds apart, each
+        drawn as swipe() draws it."""
+        drawn = [
+            [(expected + i * 4000 * self.MS, actual + i * 4000 * self.MS) for expected, actual in self.swipe(*runs)]
+            for i, runs in enumerate(swipes)
+        ]
+        fingers = [(i * 4000 * self.MS, (i * 4000 + 150) * self.MS) for i in range(len(swipes))]
+        return drawn, android_scroll.motions([frame for swipe in drawn for frame in swipe], fingers)
+
+    def test_a_stall_like_a_fade_counts_in_an_app_without_a_scroll_bar(self):
+        # The same wait and frames as a fade, but after one swipe alone.
+        drawn, found = self.three_swipes([(31, 84)], [(31, 40), (1100, 17)], [(31, 84)])
+        self.assertEqual(found, drawn)
+
+    def test_a_longer_stall_counts_in_an_app_with_a_scroll_bar(self):
+        faded = [(31, 84), (1820, 17)]
+        drawn, found = self.three_swipes(faded, [(31, 40), (1300, 17)], faded)
+        self.assertEqual(found, [drawn[0][:84], drawn[1], drawn[2][:84]])
+
+    def test_a_stray_frame_after_the_fade_does_not_hide_it(self):
+        drawn = self.swipe((31, 84), (1820, 17), (2600, 1))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn[:84])
+
     def test_a_shorter_stall_stays_in_the_swipe(self):
         # Android waits 300 ms before it fades the bar.
         drawn = self.swipe((31, 40), (960, 17))

@@ -841,7 +841,8 @@ system's touch down for the app's window to the next swipe's, so a stall
 inside a swipe stays in it. Android's own scroll views (React Native's,
 Angular Native's and NativeScript's lists) fade their scroll bar out 300 ms
 after the list stops, about 16 more frames, which are left out: counted, they
-made a stall of every swipe's end. A run whose swipes and motions don't pair up
+made a stall of every swipe's end. They're only left out when most of a run's
+swipes end that way, so a stall in an app without a scroll bar always counts. A run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its
 duration (`scroll_ms`), frames per second over it (`fps`), frames per
 second over the 400 ms from its first frame (`fast_fps`, while the list

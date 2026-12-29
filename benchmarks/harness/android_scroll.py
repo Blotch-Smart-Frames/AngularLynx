@@ -33,7 +33,10 @@ buffers SurfaceFlinger counts as they reach it (`BufferTX - <layer>`): when
 the app had each ready, as above, but not when it was meant for. So a frame
 of its is only seen as late when two or more vsyncs passed without one, or
 at a swipe's start (hitches, below), and its frame rates compare with the
-others' where its hitches are a lower bound.
+others' where its hitches are a lower bound. A buffer replaced by a newer one
+before SurfaceFlinger took it would count as a frame too, where the timeline
+leaves a dropped frame out. In the Flutter trace looked at, none ever waited
+behind another (the counter never passed 1), so none was.
 
 Each swipe is bounded by its finger: InputDispatcher, in system_server,
 traces each touch event it sends the app's window
@@ -186,12 +189,15 @@ FAST_WINDOW_NS = 400_000_000
 # them at 60 Hz, 360-410 ms after the list's last in React Native, Angular
 # Native and NativeScript on a Pixel 9. The list is still by then, so they
 # aren't its motion: counted, each swipe had a 383 ms stall and 49 frames per
-# second for the 60 it moved at. A run of frames is taken for the fade when
-# it's a swipe's last, starts at least the delay after the frame before it,
+# second for the 60 it moved at. A swipe's last motion has the shape of a fade
+# when it starts between the delay and 200 ms past it after the frame before,
 # and lasts no longer than the fade and three frames at 60 Hz. A list that
-# really stood still that long, and then moved for less than that, would be
-# taken for one too.
+# stood still and went on for a moment can have that shape too, so it's only
+# taken for the fade when most of the run's swipes end that way: the bar fades
+# after every one, in an app that has one. In an app without (the Lynx apps,
+# Ionic, Flutter), such a stall counts.
 SCROLL_BAR_DELAY_NS = 300_000_000
+SCROLL_BAR_LATEST_NS = 500_000_000
 SCROLL_BAR_FADE_NS = 300_000_000
 # The app has its first frame of a swipe ready this soon after the finger
 # lands (15-39 ms in both apps on a Pixel 9 Pro Fold), or the wait past it is
@@ -252,36 +258,41 @@ def is_motion(run):
     return run[-1][1] - run[0][1] >= MIN_MOTION_NS and len(run) >= MIN_MOTION_FRAMES
 
 
-def without_scroll_bar_fade(frames):
-    """A swipe's frames, sorted by when they were ready, without the ones that
-    only faded the scroll bar out after the list came to rest."""
-    rested = next(
-        (i for i in range(len(frames) - 1, 0, -1) if frames[i][1] - frames[i - 1][1] >= SCROLL_BAR_DELAY_NS), None
-    )
-    if rested is None or frames[-1][1] - frames[rested][1] > SCROLL_BAR_FADE_NS:
-        return frames
-    return frames[:rested]
+def like_scroll_bar_fade(slot, last):
+    """Whether a swipe's run `last`, of its runs of frames, has the shape of
+    the scroll bar's fade after the list came to rest."""
+    if last == 0:
+        return False
+    waited = slot[last][0][1] - slot[last - 1][-1][1]
+    lasted = slot[last][-1][1] - slot[last][0][1]
+    return SCROLL_BAR_DELAY_NS <= waited < SCROLL_BAR_LATEST_NS and lasted <= SCROLL_BAR_FADE_NS
 
 
 def motions(frames, swipes):
     """Each swipe's motion: its frames, (expected_ns, actual_ns) pairs, from
     its finger down to the end of the last run of frames in its slot that is
     a motion (is_motion), so a stall inside a swipe stays in it, but not the
-    scroll bar's fade after it. Raises
+    scroll bar's fade after it, in an app that shows one. Raises
     SwipeMismatch when a swipe drew no motion or the list moved before the
     first one."""
     ordered = sorted(frames, key=lambda f: f[1])
     downs = [down for down, _ in swipes]
     if any(is_motion(run) for run in runs([f for f in ordered if f[1] < downs[0]])):
         raise SwipeMismatch("the list moved before the first swipe")
-    found = []
+    slots = []
     for i, down in enumerate(downs):
         end = downs[i + 1] if i + 1 < len(downs) else float("inf")
-        slot = runs(without_scroll_bar_fade([f for f in ordered if down <= f[1] < end]))
-        last = max((j for j, run in enumerate(slot) if is_motion(run)), default=None)
-        if last is None:
+        slot = runs([f for f in ordered if down <= f[1] < end])
+        slots.append((slot, [j for j, run in enumerate(slot) if is_motion(run)]))
+    fades = [bool(moved) and like_scroll_bar_fade(slot, moved[-1]) for slot, moved in slots]
+    shows_bar = sum(fades) * 2 > len(slots)
+    found = []
+    for i, ((slot, moved), fade) in enumerate(zip(slots, fades)):
+        if fade and shows_bar:
+            moved = moved[:-1]
+        if not moved:
             raise SwipeMismatch(f"swipe {i + 1} of {len(downs)} drew no motion")
-        found.append([frame for run in slot[: last + 1] for frame in run])
+        found.append([frame for run in slot[: moved[-1] + 1] for frame in run])
     return found
 
 

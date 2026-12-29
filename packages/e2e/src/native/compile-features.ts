@@ -242,16 +242,41 @@ const STORE_REVIEW_PROBES: Record<Platform, string> = {
   android: 'app/src/main/java/dev/angularlynx/shell/StoreReviewModule.kt',
 };
 
+/** A file that's to be gone, or with a `text`, one that's to go without it. */
+type Probe = { readonly path: string; readonly text?: string };
+
+/**
+ * What `watchApp` adds, which the variants build without for the same reason:
+ * the module and what starts it, what both it and `backgroundRefresh` run the
+ * page with, and on Android the service, the capability and Google's library.
+ */
+const WATCH_APP_PROBES: Record<Platform, readonly Probe[]> = {
+  ios: [
+    { path: 'App/WatchAppModule.swift' },
+    { path: 'App/BackgroundPage.swift' },
+    { path: 'App/AppDelegate.swift', text: 'WatchApp' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/WatchAppModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/WatchLink.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/BackgroundPage.kt' },
+    { path: 'app/src/main/res/values/wear.xml' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'WatchApp',
+    },
+    { path: 'app/src/main/AndroidManifest.xml', text: 'WatchAppService' },
+    { path: 'app/build.gradle.kts', text: 'play-services-wearable' },
+  ],
+};
+
 /**
  * What `backgroundRefresh` adds, which the variants build without for the
  * same reason: the module and what registers it, on Android the job in the
  * manifest, and on iOS the background mode. A file with a `text` stays, and
  * goes without it.
  */
-const BACKGROUND_REFRESH_PROBES: Record<
-  Platform,
-  readonly { readonly path: string; readonly text?: string }[]
-> = {
+const BACKGROUND_REFRESH_PROBES: Record<Platform, readonly Probe[]> = {
   ios: [
     { path: 'App/BackgroundRefreshModule.swift' },
     { path: 'App/AppDelegate.swift', text: 'BackgroundRefresh' },
@@ -621,7 +646,7 @@ export const compileFeatureVariants = async ({
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
           // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
-          // backgroundLocation, backgroundRecording, locationAlways and
+          // backgroundLocation, backgroundRecording, watchApp, locationAlways and
           // preciseLocation, which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
           // the variant leaves out (location among them). The plugin is
@@ -636,6 +661,7 @@ export const compileFeatureVariants = async ({
             backgroundAudio: false,
             backgroundLocation: false,
             backgroundRefresh: false,
+            watchApp: false,
             // Off with the microphone, which it needs.
             backgroundRecording: false,
             // Its channels need permissions.notifications, which the
@@ -757,6 +783,18 @@ export const compileFeatureVariants = async ({
           ) {
             failures.push(
               `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without backgroundRefresh.`,
+            );
+          }
+        }
+        for (const file of WATCH_APP_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without watchApp.`,
             );
           }
         }

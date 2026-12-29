@@ -258,6 +258,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'nothing runs its function',
   },
   {
+    service: 'LynxWatchApp',
+    needs: [toggle('watchApp')],
+    effect: 'its status is unavailable and every call rejects with unavailable',
+  },
+  {
     service: 'LynxBarcodeScanner',
     needs: [CAMERA],
     effect: 'scan() rejects with unavailable',

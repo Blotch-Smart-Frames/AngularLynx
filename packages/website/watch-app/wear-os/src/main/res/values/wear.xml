@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- How the phone finds this app. Without it, its status stays no-app. -->
+<resources>
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>angular_lynx_watch</item>
+    </string-array>
+</resources>

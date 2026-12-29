@@ -47,6 +47,7 @@ import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
+import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
 import { installPurchasesModule } from './purchases.js';
 import {
@@ -160,6 +161,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxBackgroundRefresh's refreshes, which runBackgroundRefresh() runs (see
   // background-refresh.ts).
   installBackgroundRefreshModule(threadGlobals);
+  // LynxWatchApp talks to the watch the functions of watch-app.ts stand in
+  // for.
+  installWatchAppModule(threadGlobals);
   // LynxBarcodeScanner reads the codes queueBarcodeScan() queues (see
   // barcode-scanner.ts).
   installBarcodeScannerModule(threadGlobals);

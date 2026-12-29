@@ -34,7 +34,9 @@ import {
   IOS_CRYPTO_SOURCE,
   IOS_WEBSOCKET_SOURCE,
   IOS_CANVAS_SOURCES,
+  IOS_BACKGROUND_PAGE_SOURCE,
   IOS_BACKGROUND_REFRESH_SOURCE,
+  IOS_WATCH_APP_SOURCE,
   IOS_STORE_REVIEW_SOURCE,
   IOS_PURCHASES_SOURCE,
   IOS_SCHEME,
@@ -1019,6 +1021,50 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
     ).toContain('NSClassFromString("AngularLynxBackgroundRefreshModule")');
+  });
+
+  it('keeps what talks to the watch, and the line that starts it, only in an app with watchApp', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return {
+        module: existsSync(path.join(dir, IOS_WATCH_APP_SOURCE)),
+        page: existsSync(path.join(dir, IOS_BACKGROUND_PAGE_SOURCE)),
+        delegate: readFileSync(path.join(dir, 'App/AppDelegate.swift'), 'utf8'),
+      };
+    };
+    const on = generate({ watchApp: true });
+    expect(on.module).toBe(true);
+    expect(on.page).toBe(true);
+    // Before the app has launched, since what the watch sent may be why it
+    // does, and iOS hands it only to a delegate that's there.
+    const [before, ...after] = on.delegate.split('WatchApp.shared.start()');
+    expect(after).toHaveLength(1);
+    expect(before).not.toContain('return true');
+    expect(after[0]).toContain('return true');
+    const off = generate({});
+    expect(off.module).toBe(false);
+    expect(off.page).toBe(false);
+    expect(off.delegate).not.toContain('WatchApp');
+    // The refreshes run the page off the screen too.
+    expect(generate({ backgroundRefresh: true }).page).toBe(true);
+    // LynxViewController registers it by the name the module gives itself.
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_WATCH_APP_SOURCE),
+        'utf8',
+      ),
+    ).toContain('@objc(AngularLynxWatchAppModule)');
+    expect(
+      readFileSync(path.join(dir, 'App/LynxViewController.swift'), 'utf8'),
+    ).toContain('NSClassFromString("AngularLynxWatchAppModule")');
   });
 
   it('keeps the purchases module only in an app with inAppPurchases', () => {

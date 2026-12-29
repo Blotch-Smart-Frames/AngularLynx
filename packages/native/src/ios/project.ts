@@ -304,6 +304,18 @@ export const iosGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // Talking to the watch is only for an app with a watch app of its own
+    // (`watchApp`): the module, and AppDelegate's line that starts the session
+    // (`// angular-lynx:watch-app`). LynxViewController registers the module
+    // by name.
+    if (!app.watchApp) {
+      removeTemplateFiles(dir, [IOS_WATCH_APP_SOURCE]);
+      removeMarkedLines(path.join(dir, 'App/AppDelegate.swift'), 'watch-app');
+    }
+    // What both run the page with while it's off the screen.
+    if (!app.backgroundRefresh && !app.watchApp) {
+      removeTemplateFiles(dir, [IOS_BACKGROUND_PAGE_SOURCE]);
+    }
     // Notifications are only for an app that asks for the permission
     // (`permissions.notifications`), as on Android, where it's declared:
     // the module, and AppDelegate's lines that make it hear the taps
@@ -728,6 +740,15 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxWatchApp`, which only `watchApp` keeps. */
+export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
+
+/**
+ * What runs the app's page while it's off the screen, which
+ * `backgroundRefresh` and `watchApp` each keep.
+ */
+export const IOS_BACKGROUND_PAGE_SOURCE = 'App/BackgroundPage.swift';
 
 /**
  * The module behind `LynxPushNotifications`, which only `pushNotifications`

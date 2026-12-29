@@ -721,6 +721,11 @@
       "default": false,
       "description": "Whether the phone may run the app now and then while nobody has it open, for the function provideBackgroundRefresh() gives, once LynxBackgroundRefresh.start() has turned it on: iOS's fetch background mode (UIBackgroundModes) with a BGAppRefreshTask, and on Android a JobScheduler job with RECEIVE_BOOT_COMPLETED. The person sees no prompt. false leaves the native code out of both apps."
     },
+    "watchApp": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app talks to its own watch app with LynxWatchApp: WatchConnectivity on iOS, and on Android the Wear OS Data Layer, with Google's play-services-wearable library. You write the watch app in Swift or Kotlin. The person sees no prompt. false leaves the native code out of both apps."
+    },
     "deepLinkSchemes": {
       "type": "array",
       "items": {

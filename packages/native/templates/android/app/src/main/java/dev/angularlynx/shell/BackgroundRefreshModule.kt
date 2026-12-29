@@ -76,18 +76,14 @@ internal object BackgroundRefresh {
         "AngularLynxNotifications" to "NotificationsModule",
         "AngularLynxPedometer" to "PedometerModule",
         "AngularLynxReminders" to "RemindersModule",
+        "AngularLynxWatchApp" to "WatchAppModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
     )
 
-    /** The activity's page, and whether the person can see it. */
-    class Page(val lynxView: LynxView, val isOnScreen: () -> Boolean)
-
-    var page: Page? = null
-
     /** A refresh Android has asked for, until it ends. */
     private class Run(val id: Int, val interval: Long, val ended: () -> Unit) {
-        /** The app's own page, which Lynx had paused. */
-        var resumed: Page? = null
+        /** Whether it runs in the app's own page ([BackgroundPage]). */
+        var usesPage = false
 
         /** The app without a screen, when it wasn't running. */
         var headless: LynxView? = null
@@ -162,19 +158,14 @@ internal object BackgroundRefresh {
         run?.let { finish(context, it.id) }
         val started = Run(++lastId, interval, ended)
         run = started
-        val open = page
-        if (open == null) {
+        val page = BackgroundPage.use()
+        if (page == null) {
             // The runtime takes the refresh as it starts.
             started.headless = headless(context.applicationContext)
             return true
         }
-        // Lynx paused the app's timers when it left the screen, and Angular
-        // draws, and runs its effects, from one.
-        if (!open.isOnScreen()) {
-            open.lynxView.onEnterForeground()
-            started.resumed = open
-        }
-        open.lynxView.sendGlobalEvent(EVENT, JavaOnlyArray())
+        started.usesPage = true
+        page.sendGlobalEvent(EVENT, JavaOnlyArray())
         return true
     }
 
@@ -189,9 +180,7 @@ internal object BackgroundRefresh {
     fun finish(context: Context, id: Int? = null) {
         val over = run?.takeIf { id == null || it.id == id } ?: return
         run = null
-        // Paused again, as Lynx had it, unless the person opened the app, or
-        // closed it, meanwhile.
-        over.resumed?.let { if (it === page && !it.isOnScreen()) it.lynxView.onEnterBackground() }
+        if (over.usesPage) BackgroundPage.leave()
         over.headless?.destroy()
         over.ended()
         // Only for another interval than it began with. An app calls start()

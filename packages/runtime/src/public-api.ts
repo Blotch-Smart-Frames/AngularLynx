@@ -437,6 +437,16 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWatchApp, WatchAppError } from './lib/watch-app';
+export type {
+  WatchAnswer,
+  WatchAppErrorCode,
+  WatchAppStatus,
+  WatchJson,
+  WatchMessage,
+  WatchMessageHandler,
+  WatchValue,
+} from './lib/watch-app';
 export { LynxPurchases, PurchaseError } from './lib/purchases';
 export type {
   FinishPurchaseOptions,

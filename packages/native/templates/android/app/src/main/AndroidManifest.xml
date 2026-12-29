@@ -166,6 +166,12 @@
         <!-- angular-lynx:background-refresh -->
 
         <!--
+          angular.json's watchApp: the service Google Play services calls with
+          what the watch app asks (WatchAppModule.kt).
+        -->
+        <!-- angular-lynx:watch-app -->
+
+        <!--
           angular.json's permissions.locationAlways: the receiver that hears
           LynxGeolocation.watchRegion()'s areas
           (GeolocationRegionReceiver.kt).

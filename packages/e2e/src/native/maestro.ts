@@ -1258,6 +1258,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'watch-app.yaml',
+    seconds: 18,
+    description:
+      'says with LynxWatchApp that no watch app is there, and refuses to send to it',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:

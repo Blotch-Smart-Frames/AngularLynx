@@ -674,6 +674,9 @@ export const uses = ${name};`,
       expect(messages(health)[0]).toContain(fix);
     }
     expect(messages({ reason: 'Steps', data: ['steps'] })).toEqual([]);
+    // Android has no rings. The app says that they're all it reads, so it's
+    // missing nothing, and more data would be more than it uses.
+    expect(messages({ reason: 'Rings', data: ['activityRings'] })).toEqual([]);
   });
 
   it('says nothing about the apps the build options no longer decide', () => {

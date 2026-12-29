@@ -112,7 +112,9 @@ const HEALTH: Setting = {
 
 /**
  * The `data` of an app that has {@link HEALTH}: one without that hears about
- * it already.
+ * it already. Any `data` will do, also when Android has none of it, such as
+ * the Activity rings: an app that reads only that has said so, and has no
+ * other data to add that would end the message.
  */
 const HEALTH_DATA: Setting = {
   name: 'permissions.health.data',

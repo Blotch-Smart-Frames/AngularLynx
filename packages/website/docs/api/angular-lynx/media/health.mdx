@@ -27,7 +27,7 @@ Add `permissions.health` to the `build` target's options in angular.json:
 | `history`    | `boolean`      | Asks to read data from [more than 30 days](#data-from-before-the-app) before the person first allowed the app, on Android                                        |
 | `background` | `boolean`      | Asks to read while the app is in the background on Android, such as in a [background refresh](/api/angular-lynx/device/background-refresh#read-the-persons-data) |
 
-**Name only the data you use.** Google Play asks why the app needs each one.
+**Name only the data you use.** Google Play asks why the app needs each one. If that's only what [Android doesn't have](#what-differs), name it all the same, such as `"data": ["activityRings"]`: the Android app gets no health code, and the build doesn't warn that `data` is missing.
 
 A plain reason, `"health": "Shows your steps"`, is enough for an app that's only on iOS. On Android it adds nothing, and `permission()` resolves `unsupported`.
 

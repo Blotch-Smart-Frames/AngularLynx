@@ -155,7 +155,7 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 - **It checks the methods that need a setting of their own,** such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
 - **It checks the apps angular.json decides:** the one `ng build --platform` builds or `ng serve --platform` opens, or both without it. It leaves out an [ejected](#ejected-apps) app, which keeps the features it was ejected with.
 - **For `LynxWeather` on Android it looks for `provideWeatherToken()`,** which does there what `weather` does on iOS.
-- **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.stepHistory` for `stepsBetween()` on Android.
+- **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.health.data` for `LynxHealth` on Android.
 - **It finds a method call on a service you get with `inject()`:** in a field, a variable, or `inject(LynxWifi).join()`. It doesn't see a call on a constructor parameter, on a field or variable your code also sets to something else, or one whose options are in a variable.
 - **It reads your own code,** not packages'.
 - **Make it fail the build** with `"deviceFeatureChecks": "error"`, such as in CI. Code that never runs in the iOS or Android app can turn it off with `"off"`.

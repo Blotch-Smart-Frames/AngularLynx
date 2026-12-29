@@ -122,10 +122,13 @@ internal data class JpegSize(val sample: Int, val width: Int, val height: Int)
 
 /**
  * How to make a JPEG of an image [stored] at that size, no larger than
- * [maxDimension] on its longest side. It's decoded at the smallest
- * power-of-two reduction that still covers the JPEG, so a 12-megapixel photo
- * is never held in memory at full size when it's scaled down. A long, thin
- * image keeps at least a pixel each way: Android can't draw one without.
+ * [maxDimension] on its longest side. It's decoded at the greatest
+ * power-of-two reduction that still covers the JPEG, which is what
+ * BitmapFactory can do as it reads. So an image is held in memory at less
+ * than twice the JPEG's size each way, and in full when it isn't at least
+ * twice [maxDimension] long: a 12-megapixel photo, 4032 pixels long, is at
+ * 2048, and at half its size from 2016 down. A long, thin image keeps at
+ * least a pixel each way: Android can't draw one without.
  */
 internal fun jpegSize(stored: PixelSize, maxDimension: Int?): JpegSize {
     val longest = max(stored.width, stored.height)

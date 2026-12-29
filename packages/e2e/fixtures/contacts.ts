@@ -12,10 +12,8 @@ import {
   LynxContacts,
   LynxHealth,
   LynxNativeModule,
-  LynxPhotoAlbums,
   LynxReminders,
   HealthError,
-  PhotoAlbumsError,
   RemindersError,
 } from '@blotch/angular-lynx';
 
@@ -65,14 +63,6 @@ import {
  * `permissions.appleMusic`. It shows the permission and what each found, or
  * the AppleMusicError's code where a call failed.
  *
- * "Albums", which native/photo-albums.yaml checks, reads the person's
- * albums, then the library's photos, and loads the newest at 64 pixels with
- * LynxPhotoAlbums, which the app can because the harness sets angular.json's
- * `permissions.photos`. It then loads an id that is another app's address on
- * Android, which has to be no photo. It shows the permission, the size it
- * loaded and what the other id gave, or the PhotoAlbumsError's code where a
- * call failed.
- *
  * "Home", which native/apple-home.yaml checks on iOS, shows
  * LynxAppleHome.permission(), which the app has because the harness sets
  * angular.json's `permissions.appleHome`. It doesn't ask the person. The
@@ -116,9 +106,6 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readMusic()"
       >Music: {{ music() }}</text
     >
-    <text flatten="false" style="margin-top: 8px;" (bindtap)="readAlbums()"
-      >Albums: {{ albums() }}</text
-    >
     <text style="margin-top: 8px;"
       >Home: {{ home.permission() }}, module {{ homeModule() }}</text
     >
@@ -135,8 +122,6 @@ export class ContactsRoute {
   readonly #reminders = inject(LynxReminders);
   readonly #music = inject(LynxAppleMusic);
   readonly music = signal('tap');
-  readonly #albums = inject(LynxPhotoAlbums);
-  readonly albums = signal('tap');
   readonly home = inject(LynxAppleHome);
   readonly homeModule = signal('…');
   readonly #health = inject(LynxHealth);
@@ -259,33 +244,6 @@ export class ContactsRoute {
     } catch (error) {
       this.music.set(
         `${this.#music.permission()}, ${step}: ${error instanceof AppleMusicError ? error.code : String(error)}`,
-      );
-    }
-  }
-
-  async readAlbums(): Promise<void> {
-    this.albums.set('…');
-    let step = 'albums';
-    try {
-      const [library] = await this.#albums.albums();
-      step = 'photos';
-      const [newest] = await this.#albums.photos({ album: library?.id });
-      step = 'load';
-      const loaded =
-        newest && (await this.#albums.load(newest.id, { maxDimension: 64 }));
-      const other = await this.#albums
-        .load('content://com.android.contacts/contacts/1')
-        .then(
-          () => 'loaded',
-          (error: unknown) =>
-            error instanceof PhotoAlbumsError ? error.code : String(error),
-        );
-      this.albums.set(
-        `${this.#albums.permission()}, ${library?.kind === 'recents' ? 'library first' : 'no library'}, ${loaded ? `loaded ${loaded.width}x${loaded.height}` : 'no photos'}, other id ${other}`,
-      );
-    } catch (error) {
-      this.albums.set(
-        `${this.#albums.permission()}, ${step}: ${error instanceof PhotoAlbumsError ? error.code : String(error)}`,
       );
     }
   }

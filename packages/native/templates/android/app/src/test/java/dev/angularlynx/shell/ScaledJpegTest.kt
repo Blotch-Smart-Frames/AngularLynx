@@ -22,6 +22,16 @@ class ScaledJpegTest {
     }
 
     @Test
+    fun decodesAPhotoInFullUntilItsTwiceTheJpeg() {
+        // The most common photo, at the runtime's default size for load().
+        val photo = PixelSize(4032, 3024)
+
+        assertEquals(1, jpegSize(photo, 2048).sample)
+        assertEquals(1, jpegSize(photo, 2017).sample)
+        assertEquals(2, jpegSize(photo, 2016).sample)
+    }
+
+    @Test
     fun neverEnlargesAnImage() {
         assertEquals(JpegSize(1, 640, 480), jpegSize(PixelSize(640, 480), 2048))
         assertEquals(JpegSize(1, 640, 480), jpegSize(PixelSize(640, 480), null))

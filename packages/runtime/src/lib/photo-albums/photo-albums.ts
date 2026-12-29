@@ -372,7 +372,7 @@ export class LynxPhotoAlbums {
    * larger than `maxDimension`. One that's only in iCloud is downloaded
    * first, which can take a while. The JPEG doesn't say where or when the
    * photo was taken. A small `maxDimension` spares memory on Android, which
-   * decodes a large photo at a reduced size for it.
+   * decodes a photo in full unless it's at least twice that long.
    *
    * Rejects with a {@link PhotoAlbumsError}: `not-found` for a photo that's
    * gone, and `failed` for one that can't be read or downloaded, besides

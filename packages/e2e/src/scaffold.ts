@@ -1137,6 +1137,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'overlays.ts',
     'contacts.ts',
     'audio.ts',
+    'photo-albums.ts',
     'websocket.ts',
     'places.ts',
     'globals.ts',
@@ -1211,6 +1212,11 @@ export const routes: Routes = [
   {
     path: 'audio',
     loadComponent: () => import('./audio').then((m) => m.AudioRoute),
+  },
+  {
+    path: 'photo-albums',
+    loadComponent: () =>
+      import('./photo-albums').then((m) => m.PhotoAlbumsRoute),
   },
   {
     path: 'websocket',
@@ -2045,7 +2051,7 @@ const addAppleMusic = (appDir: string) => {
  * Asks to read the person's photos (`permissions.photos`, with the `android`
  * that Android needs beside the reason), so both builds keep the shells'
  * module that reads albums, which photo-albums.yaml's "Albums" line
- * (fixtures/contacts.ts) runs. compile-features.ts builds the shells without
+ * (fixtures/photo-albums.ts) runs. compile-features.ts builds the shells without
  * it, as most apps get them.
  */
 const addPhotoAlbums = (appDir: string) => {

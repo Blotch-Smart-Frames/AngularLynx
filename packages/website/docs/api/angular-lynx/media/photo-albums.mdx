@@ -253,7 +253,7 @@ Rejects with a `RangeError` when `limit` or `skip` isn't a whole number, or `lim
 
 Gets a photo's image, upright and with the person's edits. A photo that's only in iCloud is downloaded first, which can take a while. Asks for permission first.
 
-On Android a small `maxDimension` saves memory too: a large photo is decoded at a reduced size, not in full.
+On Android a small `maxDimension` saves memory too. A photo is decoded at a reduced size only when it's at least twice as long as `maxDimension`, and in full otherwise. A 12-megapixel photo is 4032 pixels long, so it's decoded in full at the default 2048, which takes about 50 MB for a moment, and at half its size or less from 2016 down.
 
 | Option         | Type     | Default | Description                                                              |
 | -------------- | -------- | ------- | ------------------------------------------------------------------------ |

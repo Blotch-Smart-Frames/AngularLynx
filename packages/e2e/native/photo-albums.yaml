@@ -5,7 +5,7 @@
 # src/native/ios.ts), so iOS shows no prompt. Android shows its own, and the
 # flow allows every photo.
 #
-# The contacts page's "Albums" line (fixtures/contacts.ts) reads the albums,
+# The albums page's "Albums" line (fixtures/photo-albums.ts) reads the albums,
 # lists the library's photos and loads the newest. There's always one: the
 # harness adds a photo to the library before it runs the flows
 # (ensureLibraryPhoto in src/native/library-photo.ts on iOS, and runOnAndroidEmulator
@@ -18,6 +18,8 @@ appId: ${APP_ID}
 ---
 - runFlow: open-app.yaml
 - tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open albums
 - tapOn: 'Albums: tap'
 # Android 14 and later offer "Allow all" beside the photos the person picks,
 # and earlier ones "Allow" alone. A text matches only in full.

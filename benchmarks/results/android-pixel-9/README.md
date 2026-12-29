@@ -255,7 +255,7 @@ starting:
 | AngularLynx                      | 322                     | 142         | 3              |
 | ReactLynx                        | 321                     | 162         | 2              |
 | ReactLynx (main-thread handlers) | 316                     | 170         | 2              |
-| React Native 0.81                | 673                     | 440         | 7              |
+| React Native 0.81                | 672                     | 440         | 7              |
 
 - **The Lynx apps answer their first tap at about the same time,** 320 ms in,
   and React Native after about twice as long. The taps come 50 ms apart, so

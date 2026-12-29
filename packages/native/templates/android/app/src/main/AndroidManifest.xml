@@ -206,6 +206,12 @@
           (MapUI.kt), which app/build.gradle.kts fills in.
         -->
         <!-- angular-lynx:map -->
+
+        <!--
+          angular.json's pay: tells Google Play services the app uses Google
+          Pay (PayModule.kt), which Google says it will come to require.
+        -->
+        <!-- angular-lynx:pay -->
     </application>
 
 </manifest>

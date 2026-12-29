@@ -119,6 +119,24 @@ export type {
   FakePurchase,
   FakePurchaseOutcome,
 } from './purchases.js';
+export { payRequests, setPayAvailability, setPayOutcome } from './pay.js';
+export type {
+  FakePayAddress,
+  FakePayAvailability,
+  FakePayment,
+  FakePayOutcome,
+  FakePayRequest,
+} from './pay.js';
+export {
+  offeredWalletPasses,
+  setWallet,
+  setWalletPassOutcome,
+} from './wallet-passes.js';
+export type {
+  FakeWallet,
+  FakeWalletPassOffer,
+  FakeWalletPassOutcome,
+} from './wallet-passes.js';
 export {
   FAKE_ADVERTISING_ID,
   setAdvertisingId,

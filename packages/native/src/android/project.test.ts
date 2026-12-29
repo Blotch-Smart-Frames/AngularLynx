@@ -26,6 +26,12 @@ import {
   ANDROID_MAP_MARKED,
   ANDROID_MAP_SOURCES,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_PAY_SOURCES,
+  ANDROID_PAY_MARKED,
+  PAY_CONFIG,
+  ANDROID_WALLET_PASSES_MARKED,
+  ANDROID_WALLET_PASSES_SOURCES,
+  ANDROID_TAKES_TOUCHES_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
   ANDROID_GOOGLE_TASKS_MARKED,
@@ -1457,6 +1463,122 @@ describe('androidGenerator', () => {
     });
   });
 
+  it("keeps the payment module, its button, its settings and Google Pay's library only in an app with pay", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const files = [...ANDROID_PAY_SOURCES, PAY_CONFIG];
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+    };
+
+    // Android reads only its own half: an app built for it alone needs no
+    // Apple merchant ID.
+    const tokenization = { gateway: 'example', gatewayMerchantId: 'shop-1' };
+    generate({
+      pay: {
+        merchantName: "Salt & Son's",
+        country: 'GB',
+        android: { environment: 'test', tokenization },
+      },
+    });
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(JSON.parse(read(PAY_CONFIG))).toEqual({
+      environment: 'test',
+      merchantName: "Salt & Son's",
+      country: 'GB',
+      networks: ['amex', 'mastercard', 'visa'],
+      tokenization,
+    });
+    expect(read(activity)).toContain('registerModule(PayModule.NAME');
+    expect(read(activity)).toContain('PayButtonUI.behavior()');
+    expect(read('app/build.gradle.kts')).toContain('play-services-wallet:');
+    expect(read(manifest)).toMatch(
+      /<meta-data\s+android:name="com\.google\.android\.gms\.wallet\.api\.enabled"\s+android:value="true" \/>/,
+    );
+
+    generate({});
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    for (const file of ANDROID_PAY_MARKED) {
+      expect(read(file)).not.toContain('angular-lynx:pay');
+    }
+    expect(read(activity)).not.toMatch(/Pay(Sheet|Module|ButtonUI)/);
+    expect(read('app/build.gradle.kts')).not.toContain('wallet');
+    expect(read(manifest)).not.toContain('wallet');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would still pay.
+  it("sends the pay button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+      },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, ANDROID_TAKES_TOUCHES_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
+  });
+
+  it('refuses to build for Android with pay but no Google Pay settings', () => {
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          pay: { country: 'GB', ios: { merchantId: 'merchant.com.example' } },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /^pay needs android to build for Android: .* e\.g\. "android": \{ "environment": "test", "tokenization": \{/,
+    );
+  });
+
   it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
     const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
     const generate = (reminders?: PermissionOptions['reminders']) => {
@@ -1740,6 +1862,78 @@ describe('androidGenerator', () => {
     expect(kept).not.toContain('CalendarModule');
     expect(kept).not.toContain('angular-lynx:calendar');
     expect(kept).toContain('// angular-lynx:canvas');
+  });
+
+  it("keeps the wallet passes module, its button and Google's libraries only in an app with walletPasses", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      return ANDROID_WALLET_PASSES_SOURCES.map((file) =>
+        existsSync(path.join(dir, file)),
+      );
+    };
+    const [activity, gradle, rootGradle] = ANDROID_WALLET_PASSES_MARKED;
+
+    expect(generate({ walletPasses: true })).toEqual([true, true]);
+    expect(read(activity)).toContain('registerModule(WalletPassesModule.NAME');
+    expect(read(activity)).toContain('AddToWalletButtonUI.behavior()');
+    // Google's sheet answers here and nowhere else, so without the line no
+    // add() would ever end.
+    expect(read(activity)).toContain('passSheet.onResult(');
+    expect(read(gradle)).toContain('play-services-pay');
+    // Google's button is a Compose one, which only the compiler plugin can
+    // call. Its version is in the root build file.
+    expect(read(gradle)).toContain('id("org.jetbrains.kotlin.plugin.compose")');
+    expect(read(rootGradle)).toMatch(
+      /id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "[\d.]+" apply false/,
+    );
+    // Google Play would leave out the languages filed under another's code.
+    expect(read(gradle)).toContain('enableSplit = false');
+
+    expect(generate({})).toEqual([false, false]);
+    expect(read(activity)).not.toMatch(
+      /angular-lynx:wallet-passes|WalletPasses|passSheet|AddToWallet/,
+    );
+    expect(read(gradle)).not.toMatch(
+      /angular-lynx:wallet-passes|play-services-pay|compose|enableSplit/,
+    );
+    expect(read(rootGradle)).not.toMatch(/angular-lynx:wallet-passes|compose/);
+    expect(read(activity)).toContain('// angular-lynx:canvas');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would open the wallet.
+  it("sends the wallet button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/AddToWalletButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // WalletButtonFrame asks for some languages by the wrong codes this version
+  // files its pictures under. A later one has them right (Google's repository
+  // does), and the wrong codes would then show the button in English.
+  it("has the version of Google's button whose languages WalletButtonFrame knows", () => {
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'android/app/build.gradle.kts'),
+        'utf8',
+      ),
+      "Check PICTURE_LANGUAGES in AddToWalletButtonUI.kt against the new version's drawable folders, then change the version here.",
+    ).toContain('compose-wallet-button:0.1.0-beta01"');
   });
 
   it("keeps only the calendar access code, and declares the calendar's permissions, an app's permissions ask for", () => {
@@ -3172,8 +3366,13 @@ describe('androidGenerator.leaveOut', () => {
     storeReview: true,
     inAppPurchases: true,
     map: { androidApiKey: 'AIza-key' },
+    pay: {
+      country: 'GB',
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
+    walletPasses: true,
     shareTarget: { mimeTypes: ['text/plain'] },
     wifi: { join: true },
     motion: true,

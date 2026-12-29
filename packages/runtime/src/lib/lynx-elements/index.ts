@@ -49,6 +49,7 @@
  *   and their `$event` types come from types/element-events.ts.
  */
 export { LynxElementBase } from './base';
+export { LynxAddToWalletButton } from './add-to-wallet-button';
 export { LynxAppleSignInButton } from './apple-sign-in-button';
 export { LynxBlurView } from './blur-view';
 export { LynxCoverView } from './cover-view';
@@ -78,6 +79,7 @@ export {
 } from './map-view';
 export { LynxBlock, LynxFor, LynxIf } from './misc';
 export { LynxOverlay } from './overlay';
+export { LynxPayButton } from './pay-button';
 export { LynxRefresh, LynxRefreshHeader } from './refresh';
 export {
   LynxScrollCoordinator,
@@ -99,6 +101,7 @@ export { LynxAccessibilityTraits } from '../accessibility/accessibility-traits';
 export { LynxListFor } from '../list-for/list-for';
 
 import { LynxInputValueAccessor, LynxTextareaValueAccessor } from '../forms';
+import { LynxAddToWalletButton } from './add-to-wallet-button';
 import { LynxAppleSignInButton } from './apple-sign-in-button';
 import { LynxBlurView } from './blur-view';
 import { LynxCoverView } from './cover-view';
@@ -109,6 +112,7 @@ import { LynxList, LynxListItem } from './list';
 import { LynxMapView } from './map-view';
 import { LynxBlock, LynxFor, LynxIf } from './misc';
 import { LynxOverlay } from './overlay';
+import { LynxPayButton } from './pay-button';
 import { LynxRefresh, LynxRefreshHeader } from './refresh';
 import {
   LynxScrollCoordinator,
@@ -172,6 +176,8 @@ export const LYNX_ELEMENTS = [
   LynxCoverView,
   LynxTitleBarView,
   LynxAppleSignInButton,
+  LynxPayButton,
+  LynxAddToWalletButton,
   LynxMapView,
   // Activates on top of Angular's RouterLinkActive, like the CVA directives
   // on form attributes above: marks the active link `selected` for screen

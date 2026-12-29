@@ -48,7 +48,12 @@ import { installShortcutsModule } from './shortcuts.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installStoreReviewModule } from './store-review.js';
+import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
+import {
+  answerAddToWalletButtonOnMainThread,
+  installWalletPassesModule,
+} from './wallet-passes.js';
 import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
@@ -147,6 +152,11 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <pay-button> the platform's, while the fake payment sheet is there
+  // (see pay.ts).
+  answerPayButtonOnMainThread(threadGlobals);
+  // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
+  answerAddToWalletButtonOnMainThread(threadGlobals);
   // <map-view> is the map's, as in an app with angular.json's map (see
   // map-view.ts).
   answerMapOnMainThread(threadGlobals);
@@ -173,6 +183,12 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
+  // steer and payRequests() lists (see pay.ts).
+  installPayModule(threadGlobals);
+  // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
+  // steer and offeredWalletPasses() lists (see wallet-passes.ts).
+  installWalletPassesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);

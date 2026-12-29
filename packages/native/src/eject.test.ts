@@ -214,6 +214,24 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the wallet passes module and its button only when the app sets walletPasses', () => {
+    for (const [platform, files] of [
+      ['ios', ['App/WalletPassesModule.swift', 'App/AddToWalletButton.swift']],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/WalletPassesModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const offering = render(platform, undefined, { walletPasses: true });
+      expect(files.map((file) => without.has(file))).toEqual([false, false]);
+      expect(files.map((file) => offering.has(file))).toEqual([true, true]);
+    }
+  });
+
   it('has the share target module, and on iOS the Share Extension, only when the app sets shareTarget', () => {
     const shareTarget = { mimeTypes: ['image/*'] };
     for (const [platform, module] of [
@@ -396,6 +414,46 @@ describe('renderEjectedProject', () => {
     expect(signingIn.get('Config/App.entitlements')?.toString()).toContain(
       '<key>com.apple.developer.applesignin</key>',
     );
+  });
+
+  // An ejected project without pay takes no payments, and its iOS app signs
+  // for none.
+  it('has the payment module and its button only when the app sets pay', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example' },
+      },
+    } as const;
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/PayModule.swift',
+          'App/PayButton.swift',
+          'Config/App.entitlements',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/PayModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/PayButtonUI.kt`,
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const paying = render(platform, undefined, { pay });
+      expect(files.map((file) => without.has(file))).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      expect(files.map((file) => paying.has(file))).toEqual([true, true, true]);
+    }
   });
 
   // As with storeReview: an ejected project without motion has no module to

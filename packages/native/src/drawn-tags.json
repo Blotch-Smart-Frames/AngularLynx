@@ -1,6 +1,7 @@
 {
   "a": "text",
   "abbr": "text",
+  "add-to-wallet-button": "add-to-wallet-button",
   "address": "view",
   "apple-sign-in-button": "apple-sign-in-button",
   "article": "view",
@@ -59,6 +60,7 @@
   "overlay": "overlay",
   "p": "text",
   "page": "page",
+  "pay-button": "pay-button",
   "q": "text",
   "raw-text": "raw-text",
   "refresh": "refresh",

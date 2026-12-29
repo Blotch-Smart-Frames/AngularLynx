@@ -408,6 +408,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     }
     // /angular-lynx:calendar
 
+    // angular-lynx:pay
+    // Google Pay's sheet (PaySheet in PayModule.kt), registered as the
+    // activity is created, as the image picker's launcher is. Only an app
+    // whose angular.json sets pay keeps these lines, the module and the
+    // button (@blotch/angular-lynx-native's android/project.ts).
+    private val paySheet = PaySheet(this)
+    // /angular-lynx:pay
+
     // angular-lynx:google-tasks
     // Google's screen, where the person lets the app read their Google Tasks
     // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
@@ -416,6 +424,23 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // and the module (@blotch/angular-lynx-native's android/project.ts).
     private val googleConsent = GoogleConsent(this)
     // /angular-lynx:google-tasks
+
+    // angular-lynx:wallet-passes
+    // Google Wallet's sheet (PassSheet in WalletPassesModule.kt). Only an app
+    // whose angular.json sets walletPasses keeps these lines, the module and
+    // the button (@blotch/angular-lynx-native's android/project.ts).
+    private val passSheet = PassSheet(this)
+
+    // Google's library opens the sheet itself, and answers here: it takes no
+    // launcher, as the image picker's activities do. Every other result goes
+    // on to the launchers.
+    @Deprecated("Activity's own, which AndroidX's launchers replace.")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        passSheet.onResult(requestCode, resultCode, data)
+    }
+    // /angular-lynx:wallet-passes
 
     // angular-lynx:share-target
     // Tells the runtime's LynxShareTarget a share is waiting (see onCreate).
@@ -671,12 +696,26 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // module, these lines and Play's Billing Library.
             registerModule(PurchasesModule.NAME, PurchasesModule::class.java, this@MainActivity)
             // /angular-lynx:in-app-purchases
+            // angular-lynx:pay
+            // Google Pay behind LynxPay (PayModule.kt), whose sheet opens over
+            // this activity. An app whose angular.json doesn't set pay is
+            // built without the module, its button (below), these lines and
+            // Google Pay's library.
+            registerModule(PayModule.NAME, PayModule::class.java, paySheet)
+            // /angular-lynx:pay
             // angular-lynx:calendar
             // The calendar app's editor behind LynxCalendar (CalendarModule.kt),
             // which this activity opens. An app whose angular.json doesn't set
             // calendar is built without the module and these lines.
             registerModule(CalendarModule.NAME, CalendarModule::class.java, calendarHost)
             // /angular-lynx:calendar
+            // angular-lynx:wallet-passes
+            // Google Wallet behind LynxWalletPasses (WalletPassesModule.kt),
+            // whose sheet opens over this activity. An app whose angular.json
+            // doesn't set walletPasses is built without the module, its button
+            // (below), these lines and Google's libraries.
+            registerModule(WalletPassesModule.NAME, WalletPassesModule::class.java, passSheet)
+            // /angular-lynx:wallet-passes
             // angular-lynx:tracking
             // The advertising ID's opt-out behind LynxTracking
             // (TrackingModule.kt). An app whose angular.json doesn't set
@@ -840,6 +879,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // Without the canvas, XElementBehaviors' own <video> plays.
             addBehavior(VideoUI.behavior())
             // /angular-lynx:canvas
+            // angular-lynx:pay
+            // Google Pay's button, <pay-button> (PayButtonUI.kt).
+            addBehavior(PayButtonUI.behavior())
+            // /angular-lynx:pay
+            // angular-lynx:wallet-passes
+            // Google's button, <add-to-wallet-button> (AddToWalletButtonUI.kt).
+            addBehavior(AddToWalletButtonUI.behavior())
+            // /angular-lynx:wallet-passes
             // Live reload, in the debug build: it renders the bundle again
             // after every edit.
             // A new app starts from the phone's color scheme, as the runtime

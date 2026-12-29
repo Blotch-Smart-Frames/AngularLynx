@@ -22,7 +22,9 @@ import {
   type Orientation,
   type ResolvedApp,
   type ResolvedNotificationChannel,
+  type ResolvedPay,
   NativeConfigError,
+  PAY_ANDROID_EXAMPLE,
   shortcutIdentifier,
 } from '../options.ts';
 import {
@@ -85,11 +87,13 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the map element, Google's Maps library and its key
- * only in one with `map`, the reminders module and Google's
+ * with `inAppPurchases`, the payment module, its button and Google Pay's
+ * library only in one with `pay`, the Google sign-in module and Credential
+ * Manager only in one with `googleSignIn`, the map element, Google's Maps
+ * library and its key only in one with `map`, the reminders module and Google's
  * authorization library only in one with `permissions.reminders.googleTasks`,
- * the calendar module only in one with `calendar`, the
+ * the calendar module only in one with `calendar`, the wallet passes module,
+ * its button and Google's libraries for them only in one with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
  * `permissions.notifications`, the push module, Firebase Cloud Messaging and
  * the values it reads from `google-services.json` only in one with
@@ -163,6 +167,7 @@ export const androidGenerator: PlatformGenerator = {
       webCredentialsEntries(app),
     );
     manifest = replaceMarker(manifest, 'map', mapEntries(app));
+    manifest = replaceMarker(manifest, 'pay', payEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -257,6 +262,20 @@ export const androidGenerator: PlatformGenerator = {
       writeFileSync(
         path.join(dir, GOOGLE_SIGN_IN_STRINGS),
         googleSignInStringsXml(app.googleSignIn.webClientId),
+      );
+    }
+
+    // What PayModule and PayButtonUI put in each Google Pay request. leaveOut
+    // deletes the file, with both, without `pay`.
+    if (app.pay) {
+      if (!app.pay.android) {
+        throw new NativeConfigError(
+          `pay needs android to build for Android: Google Pay's environment, and how Google encrypts the card for the app's payment provider. Add it to pay, e.g. ${PAY_ANDROID_EXAMPLE}.`,
+        );
+      }
+      writeFileSync(
+        path.join(dir, PAY_CONFIG),
+        payConfigJson(app.pay, app.pay.android),
       );
     }
 
@@ -420,6 +439,15 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'in-app-purchases');
       }
     }
+    // As on iOS, an app that takes no payments (`pay`) leaves out the module
+    // and the button, the lines that register them and Google Pay's library
+    // (`// angular-lynx:pay`).
+    if (!app.pay) {
+      removeTemplateFiles(dir, [...ANDROID_PAY_SOURCES, PAY_CONFIG]);
+      for (const file of ANDROID_PAY_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'pay');
+      }
+    }
     // An app that doesn't add events to the calendar (angular.json's
     // `calendar`) leaves out the module and MainActivity's lines that open
     // the calendar app's editor for it (`// angular-lynx:calendar`).
@@ -437,6 +465,21 @@ export const androidGenerator: PlatformGenerator = {
         app.permissions,
         { writeOnlyMarkers: false },
       );
+    }
+    // An app that offers no passes for the wallet (angular.json's
+    // `walletPasses`) leaves out the module and the button, the lines that
+    // register them and hand the module Google's answers, and Google's
+    // libraries (`// angular-lynx:wallet-passes`).
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, ANDROID_WALLET_PASSES_SOURCES);
+      for (const file of ANDROID_WALLET_PASSES_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'wallet-passes');
+      }
+    }
+    // Both of those buttons send a tap of their own, so either keeps the
+    // check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [ANDROID_TAKES_TOUCHES_SOURCE]);
     }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
@@ -734,6 +777,33 @@ export const ANDROID_WIFI_SOURCE = `${SHELL_SOURCES}/WifiModule.kt`;
 export const ANDROID_CALENDAR_SOURCE = `${SHELL_SOURCES}/CalendarModule.kt`;
 
 /**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_SOURCES = [
+  `${SHELL_SOURCES}/WalletPassesModule.kt`,
+  `${SHELL_SOURCES}/AddToWalletButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:wallet-passes` markers
+ * register the module and the button, hand the module what Google's sheet
+ * answers, and pull in Google's libraries and the Compose compiler its button
+ * needs, which only `walletPasses` keeps.
+ */
+export const ANDROID_WALLET_PASSES_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+  'build.gradle.kts',
+] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const ANDROID_TAKES_TOUCHES_SOURCE = `${SHELL_SOURCES}/TakesTouches.kt`;
+
+/**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
  * keeps.
  */
@@ -972,6 +1042,32 @@ export const ANDROID_PURCHASES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
+
+/**
+ * The module behind `LynxPay`, the requests it makes Google Pay, and the
+ * `<pay-button>` element, which only `pay` keeps.
+ */
+export const ANDROID_PAY_SOURCES = [
+  `${SHELL_SOURCES}/PayModule.kt`,
+  `${SHELL_SOURCES}/PayRequests.kt`,
+  `${SHELL_SOURCES}/PayButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:pay` markers register the
+ * payment module and button, open Google Pay's sheet, and pull in its
+ * library, which only `pay` keeps.
+ */
+export const ANDROID_PAY_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/**
+ * res/raw/angular_lynx_pay.json, angular.json's `pay` for the module and the
+ * button. A raw file, so nothing in it needs a string resource's escaping.
+ */
+export const PAY_CONFIG = 'app/src/main/res/raw/angular_lynx_pay.json';
 
 const ANDROID_STORE_REVIEW_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
@@ -1400,6 +1496,21 @@ export const mapEntries = (app: ResolvedApp): string =>
     : '';
 
 /**
+ * The manifest's entry for `pay`. Google's reference (WalletConstants) calls
+ * it the sign that the app uses Google Pay, which a later version of Google
+ * Play services will require, so an app released without it would stop taking
+ * payments on phones that have updated.
+ */
+export const payEntries = (app: ResolvedApp): string =>
+  app.pay
+    ? [
+        '<meta-data',
+        '    android:name="com.google.android.gms.wallet.api.enabled"',
+        '    android:value="true" />',
+      ].join('\n')
+    : '';
+
+/**
  * res/values/web_credentials.xml: `asset_statements`, the app's Digital
  * Asset Links statements, granting each site's sign-ins
  * (`delegate_permission/common.get_login_creds` to its `web` target). The
@@ -1726,6 +1837,17 @@ export const googleSignInStringsXml = (webClientId: string): string =>
     '</resources>',
     '',
   ].join('\n');
+
+/** {@link PAY_CONFIG}: what PayRequests.kt fills Google Pay's requests with. */
+export const payConfigJson = (
+  { merchantName, country, networks }: ResolvedPay,
+  { environment, tokenization }: NonNullable<ResolvedPay['android']>,
+): string =>
+  `${JSON.stringify(
+    { environment, merchantName, country, networks, tokenization },
+    null,
+    2,
+  )}\n`;
 
 /** res/values/share_target.xml: the types the app takes, for ShareTargetModule. */
 export const shareTargetStringsXml = (mimeTypes: readonly string[]): string =>

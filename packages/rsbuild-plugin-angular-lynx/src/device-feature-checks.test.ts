@@ -542,6 +542,32 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  it('names pay for LynxPay, unless the app sets it', () => {
+    const uses = [usage('LynxPay')];
+    expect(deviceFeatureCheckMessages(uses, { pay: false }, '/app')).toEqual([
+      expect.stringMatching(
+        /LynxPay is used in .* have no\s+pay, .*availability\(\) is unsupported and pay\(\) rejects with unavailable.*"pay": \{ "country": "GB"/s,
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { pay: { country: 'GB' } }, '/app'),
+    ).toEqual([]);
+  });
+
+  it('names walletPasses for LynxWalletPasses, unless the app sets it', () => {
+    const uses = [usage('LynxWalletPasses')];
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: false }, '/app'),
+    ).toEqual([
+      expect.stringMatching(
+        /LynxWalletPasses is used in .*canAdd\(\) is false and add\(\) rejects with unavailable.*"walletPasses": true/s,
+      ),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { walletPasses: true }, '/app'),
+    ).toEqual([]);
+  });
+
   it("reads what Angular CLI fills in for options angular.json doesn't set as left out", () => {
     // The schema declares `reason` and `required` for the permissions that
     // take an object, and Angular CLI gives each such option one with both

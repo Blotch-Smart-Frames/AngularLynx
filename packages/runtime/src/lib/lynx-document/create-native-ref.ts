@@ -3,6 +3,7 @@ import type { ElementRef } from '../types/lynx';
 // The barrel re-exports createListElement/createPageElement, which import
 // LynxElement — routing through it would form a cycle (LynxElement imports this
 // module). The individual creators below import only PAPI globals and types.
+import { createAddToWalletButtonElement } from './element-creators/create-add-to-wallet-button-element';
 import { createBlockElement } from './element-creators/create-block-element';
 import { createBlurViewElement } from './element-creators/create-blur-view-element';
 import { createCanvasElement } from './element-creators/create-canvas-element';
@@ -18,6 +19,7 @@ import { createInputElement } from './element-creators/create-input-element';
 import { createListItemElement } from './element-creators/create-list-item-element';
 import { createMapViewElement } from './element-creators/create-map-view-element';
 import { createOverlayElement } from './element-creators/create-overlay-element';
+import { createPayButtonElement } from './element-creators/create-pay-button-element';
 import { createRawTextElement } from './element-creators/create-raw-text-element';
 import {
   createRefreshElement,
@@ -141,6 +143,10 @@ export const createNativeRefByTag = (
         appleSignInButton(true)?.create(pageId) ??
         createDefaultElement(tag, pageId)
       );
+    case 'pay-button':
+      return createPayButtonElement(pageId);
+    case 'add-to-wallet-button':
+      return createAddToWalletButtonElement(pageId);
     case 'comment':
       return createCommentElement(pageId);
     // Unknown tags become views rather than passing straight through to

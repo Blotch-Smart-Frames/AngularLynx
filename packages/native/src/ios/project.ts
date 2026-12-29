@@ -22,6 +22,7 @@ import {
   APP_NAME_PLACEHOLDER,
   NativeConfigError,
   type Orientation,
+  PAY_IOS_EXAMPLE,
   type ResolvedApp,
   reversedGoogleClientId,
   shortcutIdentifier,
@@ -65,13 +66,15 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `camera` permission, the Bluetooth module only in an app with the
  * `bluetooth` permission, the store review module only in an app with
  * `storeReview`, the calendar module only in one with `calendar`, the
+ * wallet passes module and its button only in one with `walletPasses`, the
  * notifications module only in one with `permissions.notifications`, the
  * push module and the code that registers with APNs only in one with
  * `pushNotifications`, the Sign in with Apple module only in one with `signInWithApple`, the
  * map element only in one with `map`, the
  * Google sign-in module and Google's SDK only in one with `googleSignIn`, the
  * purchases module only in one with `inAppPurchases` (whose StoreKit
- * configuration file the scheme's Run applies), the
+ * configuration file the scheme's Run applies), the payment module and its
+ * button only in one with `pay`, the
  * tracking module only in one with `permissions.tracking`, the NFC module
  * only in one with `permissions.nfc`, the audio recorder's module only in one
  * with `permissions.microphone` (which pauses as the app leaves the screen
@@ -273,6 +276,12 @@ export const iosGenerator: PlatformGenerator = {
         { writeOnlyMarkers: true },
       );
     }
+    // Nor does an app that offers no passes for the wallet (`walletPasses`)
+    // ship the code for them, or link PassKit for it. LynxViewController
+    // registers the module, and XElementRegistry the button, by name.
+    if (!app.walletPasses) {
+      removeTemplateFiles(dir, IOS_WALLET_PASSES_SOURCES);
+    }
     // Push only for an app that turns it on (`pushNotifications`), with the
     // entitlement it needs (see IOS_ENTITLEMENTS): the module, AppDelegate's
     // lines that hand it the device token, and the notifications module's
@@ -331,6 +340,18 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, IOS_MAP_SOURCES);
     } else if (!app.permissions.location) {
       removeMarkedLines(path.join(dir, IOS_MAP_SOURCES[0]), 'map-location');
+    }
+    // Apple Pay goes with its entitlement (see IOS_ENTITLEMENTS), which only
+    // `pay` writes: App Review asks about PassKit code an app gives no
+    // reason for. LynxViewController registers the module, and
+    // XElementRegistry the button, by name.
+    if (!app.pay) {
+      removeTemplateFiles(dir, IOS_PAY_SOURCES);
+    }
+    // Apple Pay's button and Apple Wallet's both send a tap of their own, so
+    // either keeps the check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [IOS_TAKES_TOUCH_SOURCE]);
     }
     // Google's sign-in goes with its SDK, which only `googleSignIn` adds
     // (withShellPackages): the module imports it, so an app without the
@@ -727,6 +748,15 @@ export const withStoreKitConfig = (scheme: string, file: string): string => {
 export const IOS_CALENDAR_SOURCE = 'App/CalendarModule.swift';
 
 /**
+ * The module behind `LynxWalletPasses` and the `<add-to-wallet-button>`
+ * element, which only `walletPasses` keeps.
+ */
+export const IOS_WALLET_PASSES_SOURCES = [
+  'App/WalletPassesModule.swift',
+  'App/AddToWalletButton.swift',
+] as const;
+
+/**
  * The module behind `LynxNotifications`, which only
  * `permissions.notifications` keeps.
  */
@@ -823,6 +853,21 @@ export const IOS_MAP_SOURCES = [
   'App/MapData.swift',
   'App/MapModule.swift',
 ] as const;
+
+/**
+ * The module behind `LynxPay` and the `<pay-button>` element, which only
+ * `pay` keeps.
+ */
+export const IOS_PAY_SOURCES = [
+  'App/PayModule.swift',
+  'App/PayButton.swift',
+] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const IOS_TAKES_TOUCH_SOURCE = 'App/TakesTouch.swift';
 
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
@@ -1426,6 +1471,16 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // PassKit shows no sheet for a merchant ID the app isn't signed with,
+    // behind LynxPay.
+    option: 'pay',
+    capability: 'Apple Pay Payment Processing',
+    entitlements: (app): Entitlements =>
+      app.pay?.ios
+        ? { 'com.apple.developer.in-app-payments': [app.pay.ios.merchantId] }
+        : {},
+  },
+  {
     // The container the Share Extension leaves each share in for the app
     // (ShareTargetModule). The extension has the same group in its own
     // entitlements (shareExtensionEntitlementsPlist).
@@ -1811,6 +1866,33 @@ export const infoPlistEntries = (
       `<string>${escapeXml(googleSignIn.iosClientId)}</string>`,
       '<key>GIDServerClientID</key>',
       `<string>${escapeXml(googleSignIn.webClientId)}</string>`,
+    );
+  }
+
+  // What PayModule puts in each payment request: Apple encrypts the card for
+  // the merchant ID, and shows the person the name.
+  const pay = app.pay;
+  if (pay) {
+    if (!pay.ios) {
+      throw new NativeConfigError(
+        `pay needs ios.merchantId to build for iOS: the merchant ID made in Apple's developer account, which Apple Pay encrypts each card for. Add it to pay, e.g. ${PAY_IOS_EXAMPLE}.`,
+      );
+    }
+    const text = (key: string, value: string) => [
+      `\t<key>${key}</key>`,
+      `\t<string>${escapeXml(value)}</string>`,
+    ];
+    lines.push(
+      '<key>AngularLynxPay</key>',
+      '<dict>',
+      ...text('merchantId', pay.ios.merchantId),
+      ...text('merchantName', pay.merchantName),
+      ...text('country', pay.country),
+      '\t<key>networks</key>',
+      '\t<array>',
+      ...pay.networks.map((network) => `\t\t<string>${network}</string>`),
+      '\t</array>',
+      '</dict>',
     );
   }
 

@@ -266,6 +266,9 @@ dependencies {
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    // What WidgetContent reads with is part of Android, whose classes do
+    // nothing in a JVM test.
+    testImplementation("org.json:json:20261213")
     // /angular-lynx:unit-tests
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.

@@ -235,6 +235,35 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  it('has the widgets, and what draws them, only when the app lists some', () => {
+    const widgets = [{ id: 'walk', name: 'Walk', sizes: ['small'] }] as const;
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/WidgetsModule.swift',
+          'WidgetKitExtension/WidgetProvider.swift',
+          'WidgetKitExtension/ProtectedWidgetKitExtensionBundle.swift',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/WidgetsModule.kt`,
+          'app/src/main/res/layout/angular_lynx_widget.xml',
+          'app/src/main/res/xml/angular_lynx_app_widget_walk.xml',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const project = render(platform, undefined, { widgets });
+      for (const file of files) {
+        expect(without.has(file), file).toBe(false);
+        expect(project.has(file), file).toBe(true);
+      }
+    }
+  });
+
   it('has the geolocation module only when the app asks for location', () => {
     for (const [platform, module] of [
       ['ios', 'App/GeolocationModule.swift'],

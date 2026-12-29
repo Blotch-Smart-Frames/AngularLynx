@@ -223,7 +223,7 @@ export const runOnAndroidEmulator = async ({
         failures.push(failure);
       }
     }
-    // Once, on the first shard: together they take as long as seven flows.
+    // Once, on the first shard: together they take as long as eight flows.
     if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
       // Maestro lost the emulator's in a run (see `recover`).
       await reversePorts();

@@ -76,6 +76,7 @@ internal object BackgroundRefresh {
         "AngularLynxNotifications" to "NotificationsModule",
         "AngularLynxPedometer" to "PedometerModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
+        "AngularLynxWidgets" to "WidgetsModule",
     )
 
     /** The activity's page, and whether the person can see it. */

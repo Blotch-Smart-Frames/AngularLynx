@@ -32,6 +32,18 @@ final class ShortcutCenter {
     if let route {
       shortcut["route"] = route
     }
+    add(shortcut)
+  }
+
+  // angular-lynx:widgets
+  /// Called for a tap on a widget with a route while the app is open. It has
+  /// no `id`: nobody ran a shortcut, so the runtime only goes to the route.
+  func open(route: String) {
+    add(["route": route])
+  }
+  // /angular-lynx:widgets
+
+  private func add(_ shortcut: [String: String]) {
     lock.lock()
     waiting.append(shortcut)
     lock.unlock()

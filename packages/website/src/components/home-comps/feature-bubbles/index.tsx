@@ -94,6 +94,11 @@ const features: { label: string; link: string; size: Size }[] = [
     link: '/api/angular-lynx/media/apple-music',
     size: 'small',
   },
+  {
+    label: 'Home Screen widgets',
+    link: '/api/angular-lynx/device/widgets',
+    size: 'large',
+  },
   { label: 'NFC', link: '/api/angular-lynx/hardware/nfc', size: 'medium' },
   {
     label: 'Audio',

@@ -1267,6 +1267,18 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'widgets.yaml',
+    // A guess near background-refresh.yaml's, which opens a page as deep, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'fills a Home Screen widget with LynxWidgets, reads which are placed, and names a mistake',
+    // Only the app's own builds have the widgets module, and only with
+    // angular.json's `widgets`, which the harness sets. Lynx Explorer rejects
+    // with unavailable.
+    only: { host: 'shell' },
+  },
+  {
     file: 'apple-home.yaml',
     seconds: 12,
     description:

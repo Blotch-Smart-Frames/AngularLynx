@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The place of a block in a column that is only as large as its content. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/angular_lynx_widget_parts"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content" />

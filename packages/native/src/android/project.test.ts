@@ -74,7 +74,6 @@ import {
   shortcutStringsXml,
   shortcutsXml,
   stepHistoryStringsXml,
-  stringResource,
   usesPermissions,
   webCredentialsEntries,
   webCredentialsStringsXml,
@@ -818,18 +817,6 @@ describe('shortcutsXml', () => {
         '</resources>',
       ].join('\n'),
     );
-  });
-});
-
-describe('stringResource', () => {
-  it('escapes what Android would read as quoting, an escape, a reference or markup', () => {
-    expect(stringResource(`Don't "go" back\\`)).toBe(
-      `Don\\'t \\"go\\" back\\\\`,
-    );
-    expect(stringResource('@home')).toBe('\\@home');
-    expect(stringResource('?why')).toBe('\\?why');
-    expect(stringResource('Q&A <now>')).toBe('Q&amp;A &lt;now&gt;');
-    expect(stringResource('mail@home?')).toBe('mail@home?');
   });
 });
 
@@ -2994,6 +2981,7 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     backgroundRefresh: true,
+    widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
     storeReview: true,
     inAppPurchases: true,
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },

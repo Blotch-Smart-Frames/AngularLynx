@@ -204,6 +204,12 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // the initialURL global prop (see LinkingModule).
     private var initialURL: String? = null
 
+    // angular-lynx:widgets
+    // The route of the widget that started the app, sent as the initialRoute
+    // global prop (see WidgetsModule).
+    private var initialRoute: String? = null
+    // /angular-lynx:widgets
+
     // The Photo Picker (see ImagePickerModule), and who to tell what was
     // picked. An activity registers for results as it's created, before it
     // starts, so a result that arrives after Android recreated it still
@@ -542,6 +548,16 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         ) {
             initialURL = intent.dataString
         }
+        // angular-lynx:widgets
+        // The same for a widget with a route that started the app
+        // (WidgetsModule.kt), which isn't a link but a tap on something of
+        // the app's own.
+        if (PrivateStart.sent(intent)) {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+                initialRoute = Widgets.route(intent)
+            }
+        }
+        // /angular-lynx:widgets
 
         // The bundle in the app's assets, or in the debug build `ng serve
         // --platform android` runs, the dev server's (DevServer.kt).
@@ -604,6 +620,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular.json's backgroundAudio and so AudioPlaybackService. It
             // needs no permission, so every app has it.
             registerModule(AudioPlayerModule.NAME, AudioPlayerModule::class.java, this@MainActivity)
+            // The Home Screen widgets behind LynxWidgets (WidgetsModule.kt).
+            // Only an app with widgets keeps these lines and the module.
+            // angular-lynx:widgets
+            registerModule(WidgetsModule.NAME, WidgetsModule::class.java, null)
+            // /angular-lynx:widgets
             // The document picker behind LynxFilePicker (FilePickerModule.kt),
             // which this activity launches. Only an app with filePicker keeps
             // these lines and the module.
@@ -1018,6 +1039,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             if (ShortcutsModule.run(intent)) {
                 lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
             }
+            // angular-lynx:widgets
+            // The router goes to a widget's route as it does to a shortcut's.
+            Widgets.route(intent)?.let {
+                ShortcutsModule.open(it)
+                lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
+            }
+            // /angular-lynx:widgets
             // angular-lynx:notifications
             if (NotificationsModule.tapped(intent)) {
                 lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
@@ -1242,6 +1270,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // The link that started the app, which the router starts at. In
         // every update, since each sends the whole set.
         initialURL?.let { props["initialURL"] = it }
+        // angular-lynx:widgets
+        // The widget's route that started it, which the router starts at.
+        initialRoute?.let { props["initialRoute"] = it }
+        // /angular-lynx:widgets
         return props
     }
 

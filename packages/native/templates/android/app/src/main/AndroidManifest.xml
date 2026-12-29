@@ -93,7 +93,7 @@
 
         <!--
           MainActivity by a name that isn't exported, for a tap on something
-          of the app's own: a shortcut, a notification or a push
+          of the app's own: a shortcut, a notification, a push or a widget
           (PrivateStart.kt).
         -->
         <activity-alias
@@ -176,6 +176,12 @@
           for provideBackgroundRefresh() (BackgroundRefreshModule.kt).
         -->
         <!-- angular-lynx:background-refresh -->
+
+        <!--
+          angular.json's widgets: a receiver for each, which hears that the
+          person added, stretched or removed it (WidgetsModule.kt).
+        -->
+        <!-- angular-lynx:widgets -->
 
         <!--
           angular.json's permissions.locationAlways: the receiver that hears

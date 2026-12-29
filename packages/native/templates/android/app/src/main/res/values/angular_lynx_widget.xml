@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The colors of a widget whose app gives it none, and its corners. -->
+    <color name="angular_lynx_widget_background">#FFFFFFFF</color>
+    <color name="angular_lynx_widget_text">#FF000000</color>
+    <color name="angular_lynx_widget_progress">#FF1A73E8</color>
+    <dimen name="angular_lynx_widget_radius">16dp</dimen>
+</resources>

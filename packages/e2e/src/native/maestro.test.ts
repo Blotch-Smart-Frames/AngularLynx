@@ -87,6 +87,7 @@ describe('FLOWS', () => {
       ['ShortcutsModule.kt', 'EXTRA_ID', 'open-counter'],
       ['ShortcutsModule.kt', 'EXTRA_ROUTE', '/opened?by=launch'],
       ['PushModule.kt', 'MESSAGE_ID', 'launch'],
+      ['WidgetsModule.kt', 'EXTRA_ROUTE', '/opened?by=launch'],
     ] as const) {
       const module = readFileSync(path.join(shell, file), 'utf8');
       const extra = new RegExp(`${name} = "([\\w.]+)"`).exec(module)![1];

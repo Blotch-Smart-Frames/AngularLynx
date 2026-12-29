@@ -262,6 +262,12 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     {
       config.register(backgroundRefresh)
     }
+    // The Home Screen's widgets behind LynxWidgets (WidgetsModule), by name
+    // too: the generator leaves its source, and the extensions that draw them,
+    // out of an app whose angular.json lists no widgets.
+    if let widgets = NSClassFromString("AngularLynxWidgetsModule") as? LynxModule.Type {
+      config.register(widgets)
+    }
     // The Music app behind LynxAppleMusic (AppleMusicModule), by name too: the
     // generator leaves its source out of an app whose angular.json doesn't
     // set permissions.appleMusic, since iOS ends an app that reads the music
@@ -685,6 +691,13 @@ final class LynxViewController: UIViewController, LynxViewLifecycle {
     if let url = LinkCenter.shared.initialURL {
       props["initialURL"] = url
     }
+    // angular-lynx:widgets
+    // The route of the widget whose tap started the app, which the router
+    // starts at instead.
+    if let route = WidgetTap.initialRoute {
+      props["initialRoute"] = route
+    }
+    // /angular-lynx:widgets
     // Without useBoolLiterals, Lynx turns a Bool into 1 or 0.
     return LynxTemplateData(dictionary: props, useBoolLiterals: true)
   }

@@ -400,6 +400,41 @@ To have the person pick a photo, use `LynxImagePicker`, which needs no permissio
 
 Lynx pauses the app's timers once it leaves the screen, and the phone soon suspends or ends it, so a `setInterval()` doesn't keep anything up to date. Set `"backgroundRefresh": true` in the `build` target's options, give the app its function in the app's own providers (not a route's) with `provideBackgroundRefresh(() => inject(Forecast).update())`, and turn the refreshes on with `await inject(LynxBackgroundRefresh).start({ every: 60 })` (about how many minutes apart, a whole number from 15, or a `RangeError`; `stop()` turns them off). The function runs in an injection context, and the refresh ends when its promise settles: iOS gives it up to about half a minute. Call `start()` each time the app opens too, but only while the person wants the refreshes (keep their choice in `LynxLocalStorage`, or it undoes a `stop()`), since Android drops the job when the person force-stops the app; the same `every` leaves the wait under way as it is. `status` is a signal: `available`, `denied` (Background App Refresh off on iOS, battery use restricted on Android) or `unsupported` (no `backgroundRefresh` in angular.json, Lynx Explorer, the web preview). The phone decides when a refresh runs, so refresh as the app opens as well, and send a push for what has to arrive on time; iOS runs none after the person closes the app in the app switcher, until they open it again. When the app isn't running, the phone starts it with no screen: its providers and app initializers run, no component is made and no route opens, and on Android only the services that need no activity are there (storage, HTTP, sockets, the calendar, contacts, the location, notifications, the step counter; not native plugins). Ask for permissions while the app is open, never in a refresh, get the location's for all the time (`permissions.locationAlways`, `requestPermission({ always: true })`) if a refresh reads it, and expect `LynxHealth` to reject with `locked` while the phone is locked. In specs, `await runBackgroundRefresh()` runs the function and resolves with whether it succeeded, `backgroundRefreshMinutes()` says what the app asked for (`undefined` while off), and `setBackgroundRefreshStatus(status)` sets the status before `render()`. On a phone, `adb shell cmd jobscheduler run -f <appId> -16716` runs one on Android.
 
+### Put something on the Home Screen with `LynxWidgets`
+
+A Home Screen widget can't hold an Angular component: neither phone runs the app's code in one. Describe what it shows, and the phone keeps and draws it while the app is closed. List the widgets in the `build` target's options: `"widgets": [{ "id": "walk", "name": "Today's walk", "sizes": ["small", "medium"] }]` (`small`, `medium`, `large`; up to 10; `description` is optional). iOS needs `ios.teamId` with a paid team (App Groups), and a bundle ID for each of the one or two extensions the build adds; the Simulator needs neither. Without `widgets`, and in Lynx Explorer and the web preview, every call rejects with a `WidgetError` whose `code` is `unavailable`.
+
+```typescript
+// readonly #widgets = inject(LynxWidgets);
+const midnight = new Date();
+midnight.setHours(24, 0, 0, 0);
+await this.#widgets.show(
+  'walk',
+  {
+    route: '/walks/today',
+    background: { light: '#ffffff', dark: '#1c1c1e' },
+    content: {
+      type: 'column',
+      justify: 'between',
+      children: [
+        { type: 'text', text: '6,204', fontSize: 32, fontWeight: 'bold' },
+        { type: 'progress', value: 0.62, color: '#16a34a', label: 'Steps' },
+      ],
+    },
+  },
+  { later: [{ at: midnight, content: { type: 'text', text: 'A new day' } }] },
+);
+```
+
+- **Blocks:** `column` and `row` (`children`, `spacing`, `padding`, `align`, `justify`, `route`), `text` (`text`, `fontSize`, `fontWeight`, `color`, `align`, `maxLines`), `image` (`source`, a `Blob` or an imported file, never a web address; `width` and `height`, or `fill: true`; `tint`, `label`) and `progress` (`value` from 0 to 1, `color`, `label`). `fill: true` takes the space a column or row has left. No CSS, no other blocks, and no `background` on a column or row. `sizes: { small: … }` replaces `content` in one size.
+- **Limits:** 50 blocks a size, 4 deep, 500 characters a text, 8 images a size, 10 MB an image, and 24 views in `later`, 5 minutes apart. One over is a `RangeError`, in production too, and an unknown field a `TypeError`: shorten what a server sends before you show it.
+- **Colors** are hex, or `rgb()`/`rgba()` with commas; `{ light, dark }` follows the phone.
+- **Keep it current:** `show()` whenever the data changes, from `provideBackgroundRefresh()` while the app is closed, and with `later` for what's known now, such as a count that starts again at midnight.
+- **A tap** goes to `route` through `provideRouter()`. A `small` widget has one tap target, so a column's or row's `route` does nothing there.
+- **Nothing private on a locked phone:** the content is hidden while the phone is locked unless the widget has `"showWhenLocked": true` in angular.json. Call `clear()` as the person signs out.
+- **Never change an `id` or `showWhenLocked` after a release:** it can remove the widgets people have placed.
+- **Give text a `maxLines`,** and a long text in a row `fill: true`: iOS shortens text that doesn't fit, and Android cuts it off or pushes what's beside it out.
+
 ### Read what the Music app plays with `LynxAppleMusic`
 
 On iOS only, add `"permissions": { "appleMusic": "<reason>" }` to the `build` target's options and inject `LynxAppleMusic` in a field: no subscription or developer token needed. `await this.#music.nowPlaying()` reads the song that's playing or paused (`{ track: { id, title, artist?, album?, duration, storeId? }, playing, position }`, in seconds) or `null`, `await this.#music.recentlyPlayed({ limit: 25 })` the songs in the person's library they played last (with `lastPlayed` and `playCount`), and `await this.#music.artwork(id, { maxDimension: 600, quality: 0.85 })` a JPEG (`{ blob, width, height }`) or `null`, which can be for a song streamed without being in the library: look `storeId` up in Apple's catalog then. The options are the defaults, and can be left out. It sees Apple's Music app alone, not Spotify, and can't play or pause: `LynxAudioPlayer` plays the app's own audio. Each read asks the first time; `permission()` is `granted`, `denied`, `undetermined` or `unsupported` (Android, Lynx Explorer, the web preview, an app without the permission), where they reject with an `AppleMusicError` whose `code` is `unavailable`; the others are `permission-denied` and `failed`. Under the testing library, `setNowPlaying()`, `setPlayedTracks()` and `setAppleMusicPermission()` steer it.

@@ -41,6 +41,16 @@ import {
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
+import { type AppExtension, withAppExtensions } from './app-extensions.ts';
+import { swiftString } from './swift-string.ts';
+import {
+  leaveOutWidgets,
+  widgetExtensions,
+  widgetGroup,
+  widgetGroupPlistEntries,
+  widgetIdsPlistEntries,
+  writeWidgetExtensions,
+} from './widgets.ts';
 
 const ORIENTATIONS: Record<Orientation, readonly string[]> = {
   portrait: ['UIInterfaceOrientationPortrait'],
@@ -85,7 +95,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.appleHome`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
- * its module only in one with `shareTarget`, and the Wi-Fi module only in
+ * its module only in one with `shareTarget`, the widgets' module and the
+ * extensions that draw them only in one with `widgets`, and the Wi-Fi module only in
  * one with `wifi`, with only the parts it turns on.
  */
 /** LynxBarcodeScanner's module, which needs the `camera` permission. */
@@ -159,15 +170,23 @@ export const iosGenerator: PlatformGenerator = {
       );
     }
 
-    // The Share Extension, with its own target, Info.plist and entitlements.
-    // The app's half (App Groups, the share scheme and ShareTargetModule) is
-    // in the entitlements and Info.plist written above.
-    if (app.shareTarget) {
+    // The extensions, each with its own target, Info.plist and entitlements.
+    const extensions = [
+      ...(app.shareTarget ? [shareExtension(app)] : []),
+      ...widgetExtensions(app),
+    ];
+    if (extensions.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
       writeFileSync(
         projectFile,
-        withShareExtension(readFileSync(projectFile, 'utf8'), app),
+        withAppExtensions(readFileSync(projectFile, 'utf8'), extensions),
       );
+    }
+
+    // The Share Extension's own files. The app's half (App Groups, the share
+    // scheme and ShareTargetModule) is in the entitlements and Info.plist
+    // written above.
+    if (app.shareTarget) {
       const extensionPlist = path.join(
         dir,
         IOS_SHARE_EXTENSION_DIR,
@@ -200,6 +219,9 @@ export const iosGenerator: PlatformGenerator = {
         path.join(dir, 'App/Assets.xcassets/AppIcon.appiconset/AppIcon.png'),
       );
     }
+
+    // With the icon, which a widget shows until the app fills it.
+    writeWidgetExtensions(dir, app);
 
     writeIosSplash(dir, app, projectRoot);
 
@@ -341,6 +363,11 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.shareTarget) {
       removeTemplateFiles(dir, [IOS_SHARE_TARGET_SOURCE]);
       rmSync(path.join(dir, IOS_SHARE_EXTENSION_DIR), { recursive: true });
+    }
+    // Nor do the widgets' module and the extensions that draw them, which
+    // only an app that lists `widgets` has.
+    if (app.widgets.length === 0) {
+      leaveOutWidgets(dir);
     }
     // Core NFC goes with its usage description and entitlement, which only
     // `permissions.nfc` writes: an app without them would be ended, or
@@ -1420,6 +1447,17 @@ export const IOS_ENTITLEMENTS: readonly {
         : {},
   },
   {
+    // Where the app leaves what its widgets show (WidgetStore). The
+    // extensions that draw them have it too (widgetEntitlementsPlist). It's
+    // the Share Extension's group in an app with both.
+    option: 'widgets',
+    capability: 'App Groups',
+    entitlements: (app): Entitlements =>
+      app.widgets.length > 0
+        ? { 'com.apple.security.application-groups': [widgetGroup(app)] }
+        : {},
+  },
+  {
     // Core NFC's NFCNDEFReaderSession, behind LynxNfc. TAG is the only
     // format an app for iOS 13 and later may declare: it covers NDEF
     // sessions too, and Xcode rejects the older NDEF value.
@@ -1815,6 +1853,11 @@ export const infoPlistEntries = (
       `<string>${escapeXml(shareScheme(app))}</string>`,
     );
   }
+  // For WidgetsModule. A tap on a widget opens the app with a link of a
+  // scheme that isn't here: iOS gives it to the widget's own app.
+  if (app.widgets.length > 0) {
+    lines.push(...widgetGroupPlistEntries(app), ...widgetIdsPlistEntries(app));
+  }
   if (schemes.length > 0) {
     lines.push(
       '<key>CFBundleURLTypes</key>',
@@ -1832,12 +1875,6 @@ export const infoPlistEntries = (
   }
   return lines.join('\n');
 };
-
-/**
- * Text as the inside of a Swift string literal.
- */
-const swiftString = (text: string): string =>
-  text.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 
 /**
  * A shortcut's phrase as a Swift string literal, with the app's name as the
@@ -1931,7 +1968,7 @@ export const IOS_SHARE_TARGET_SOURCE = 'App/ShareTargetModule.swift';
 /**
  * The Share Extension's folder: the extension's code and its Info.plist,
  * which only `shareTarget` keeps, with the target the generator adds to the
- * project for it ({@link withShareExtension}).
+ * project for it ({@link shareExtension}).
  */
 export const IOS_SHARE_EXTENSION_DIR = 'ShareExtension';
 
@@ -2085,274 +2122,17 @@ export const shareExtensionEntitlementsPlist = (app: ResolvedApp): string =>
     '',
   ].join('\n');
 
-/**
- * The IDs of what {@link withShareExtension} adds to the project. Any 24 hex
- * digits do, as long as they're not the template's: fixed ones keep the
- * project the same from one build to the next, which Xcode's incremental
- * build state relies on.
- */
-const SHARE_IDS = {
-  target: '9D15F9546F164C486D749216',
-  product: '57C1796F1E1D5E76E66D6B1C',
-  embedFile: '7F7C1C4CBB392ABDC1101D98',
-  embedPhase: '7AAA86580D6ADC71A7F9AEF7',
-  exceptions: '5CCA31789B464279D620DE7A',
-  group: 'B63CC0C639B6A1AFBB041D9A',
-  frameworks: '37E44BB912BEB62673EF446D',
-  resources: '845DC63496E277892316007B',
-  sources: 'CF43D7AA4D8685F579119344',
-  proxy: '9C2EA95DB61269E81E8FEF29',
-  dependency: 'BF032A8D37EBD074ECB8FB5F',
-  debug: 'B32A48D083991B263D7C3F38',
-  release: '200485B5D20BCAA13A707402',
-  configurations: '9BE5D382CCC82CC4917AEC6A',
-} as const;
-
-/** The template's own objects that the extension's are tied to. */
+/** The template's own objects that what's added to the project is tied to. */
 const TEMPLATE_IDS = {
-  project: '0C772889932C3A1BA02CADB1',
   appTarget: 'FAC36A2364C8DD5EE47C8F83',
-  xcconfig: '33520879069FA35A78AACE2A',
   frameworksPhase: '5AA9C02D0658383168B86040',
   embedFrameworksPhase: '60782C70CAE3611E1ABED20A',
 } as const;
 
-/**
- * The project with the Share Extension's target added: built from the
- * synchronized ShareExtension/ folder, embedded in the app (Embed Foundation
- * Extensions), and built before it. The target reads App.xcconfig, as the
- * app's does, for the version, the team and the display name, and has
- * settings of its own for its bundle ID (the app's, then `.ShareExtension`,
- * as Apple requires), its Info.plist and its entitlements. It links none of
- * Lynx's frameworks: it can't run Lynx.
- *
- * Xcode's project format has no includes, so the target's objects are
- * written into the sections they belong to, and each list that names them
- * (the project's targets, the app's build phases and dependencies, the
- * groups) gets a line after a line of the template's it must find once.
- */
-export const withShareExtension = (
-  project: string,
-  app: ResolvedApp,
-): string => {
-  const ids = SHARE_IDS;
-  const lines = project.split('\n');
-  /**
-   * Inserts `added` after the one line that is `after`, trimmed.
-   */
-  const insertAfter = (after: string, added: readonly string[]) => {
-    const found = lines.flatMap((line, index) =>
-      line.trim() === after ? [index] : [],
-    );
-    if (found.length !== 1) {
-      throw new Error(
-        `The project template has ${found.length} lines "${after}", where the Share Extension's target needs one.`,
-      );
-    }
-    const indent = /^\s*/.exec(lines[found[0]!]!)![0];
-    lines.splice(found[0]! + 1, 0, ...added.map((line) => `${indent}${line}`));
-  };
-  /**
-   * Inserts a section of its own after the section `after` ends.
-   */
-  const section = (after: string, name: string, objects: readonly string[]) => {
-    const end = lines.findIndex(
-      (line) => line === `/* End ${after} section */`,
-    );
-    if (end === -1) {
-      throw new Error(`The project template has no ${after} section.`);
-    }
-    lines.splice(
-      end + 1,
-      0,
-      '',
-      `/* Begin ${name} section */`,
-      ...objects,
-      `/* End ${name} section */`,
-    );
-  };
-  /**
-   * Adds objects at the end of a section the template has.
-   */
-  const intoSection = (name: string, objects: readonly string[]) => {
-    const end = lines.findIndex(
-      (line) => line.trim() === `/* End ${name} section */`,
-    );
-    if (end === -1) {
-      throw new Error(`The project template has no ${name} section.`);
-    }
-    lines.splice(end, 0, ...objects);
-  };
-  const settings = (configuration: 'Debug' | 'Release') => [
-    `\t\t${ids[configuration === 'Debug' ? 'debug' : 'release']} /* ${configuration} */ = {`,
-    '\t\t\tisa = XCBuildConfiguration;',
-    `\t\t\tbaseConfigurationReference = ${TEMPLATE_IDS.xcconfig} /* Config/App.xcconfig */;`,
-    '\t\t\tbuildSettings = {',
-    '\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;',
-    `\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${SHARE_EXTENSION_ENTITLEMENTS};`,
-    '\t\t\t\tCODE_SIGN_STYLE = Automatic;',
-    '\t\t\t\tGENERATE_INFOPLIST_FILE = NO;',
-    `\t\t\t\tINFOPLIST_FILE = ${IOS_SHARE_EXTENSION_DIR}/Info.plist;`,
-    '\t\t\t\tLD_RUNPATH_SEARCH_PATHS = (',
-    '\t\t\t\t\t"$(inherited)",',
-    '\t\t\t\t\t"@executable_path/Frameworks",',
-    '\t\t\t\t\t"@executable_path/../../Frameworks",',
-    '\t\t\t\t);',
-    `\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = "${app.id}.ShareExtension";`,
-    '\t\t\t\tPRODUCT_NAME = ShareExtension;',
-    '\t\t\t\tSKIP_INSTALL = YES;',
-    '\t\t\t\tTARGETED_DEVICE_FAMILY = 1;',
-    '\t\t\t};',
-    `\t\t\tname = ${configuration};`,
-    '\t\t};',
-  ];
-
-  intoSection('PBXBuildFile', [
-    `\t\t${ids.embedFile} /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = ${ids.product} /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };`,
-  ]);
-  section('PBXBuildFile', 'PBXContainerItemProxy', [
-    `\t\t${ids.proxy} /* PBXContainerItemProxy */ = {`,
-    '\t\t\tisa = PBXContainerItemProxy;',
-    `\t\t\tcontainerPortal = ${TEMPLATE_IDS.project} /* Project object */;`,
-    '\t\t\tproxyType = 1;',
-    `\t\t\tremoteGlobalIDString = ${ids.target};`,
-    '\t\t\tremoteInfo = ShareExtension;',
-    '\t\t};',
-  ]);
-  intoSection('PBXCopyFilesBuildPhase', [
-    `\t\t${ids.embedPhase} /* Embed Foundation Extensions */ = {`,
-    '\t\t\tisa = PBXCopyFilesBuildPhase;',
-    '\t\t\tbuildActionMask = 2147483647;',
-    '\t\t\tdstPath = "";',
-    '\t\t\tdstSubfolderSpec = 13;',
-    '\t\t\tfiles = (',
-    `\t\t\t\t${ids.embedFile} /* ShareExtension.appex in Embed Foundation Extensions */,`,
-    '\t\t\t);',
-    '\t\t\tname = "Embed Foundation Extensions";',
-    '\t\t\trunOnlyForDeploymentPostprocessing = 0;',
-    '\t\t};',
-  ]);
-  intoSection('PBXFileReference', [
-    `\t\t${ids.product} /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };`,
-  ]);
-  intoSection('PBXFileSystemSynchronizedBuildFileExceptionSet', [
-    `\t\t${ids.exceptions} /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {`,
-    '\t\t\tisa = PBXFileSystemSynchronizedBuildFileExceptionSet;',
-    '\t\t\tmembershipExceptions = (',
-    '\t\t\t\tInfo.plist,',
-    '\t\t\t);',
-    `\t\t\ttarget = ${ids.target} /* ShareExtension */;`,
-    '\t\t};',
-  ]);
-  intoSection('PBXFileSystemSynchronizedRootGroup', [
-    `\t\t${ids.group} /* ShareExtension */ = {`,
-    '\t\t\tisa = PBXFileSystemSynchronizedRootGroup;',
-    '\t\t\texceptions = (',
-    `\t\t\t\t${ids.exceptions} /* PBXFileSystemSynchronizedBuildFileExceptionSet */,`,
-    '\t\t\t);',
-    `\t\t\tpath = ${IOS_SHARE_EXTENSION_DIR};`,
-    '\t\t\tsourceTree = "<group>";',
-    '\t\t};',
-  ]);
-  const phase = (id: string, isa: string, name: string) => [
-    `\t\t${id} /* ${name} */ = {`,
-    `\t\t\tisa = ${isa};`,
-    '\t\t\tbuildActionMask = 2147483647;',
-    '\t\t\tfiles = (',
-    '\t\t\t);',
-    '\t\t\trunOnlyForDeploymentPostprocessing = 0;',
-    '\t\t};',
-  ];
-  intoSection(
-    'PBXFrameworksBuildPhase',
-    phase(ids.frameworks, 'PBXFrameworksBuildPhase', 'Frameworks'),
-  );
-  intoSection('PBXNativeTarget', [
-    `\t\t${ids.target} /* ShareExtension */ = {`,
-    '\t\t\tisa = PBXNativeTarget;',
-    `\t\t\tbuildConfigurationList = ${ids.configurations} /* Build configuration list for PBXNativeTarget "ShareExtension" */;`,
-    '\t\t\tbuildPhases = (',
-    `\t\t\t\t${ids.sources} /* Sources */,`,
-    `\t\t\t\t${ids.frameworks} /* Frameworks */,`,
-    `\t\t\t\t${ids.resources} /* Resources */,`,
-    '\t\t\t);',
-    '\t\t\tbuildRules = (',
-    '\t\t\t);',
-    '\t\t\tdependencies = (',
-    '\t\t\t);',
-    '\t\t\tfileSystemSynchronizedGroups = (',
-    `\t\t\t\t${ids.group} /* ShareExtension */,`,
-    '\t\t\t);',
-    '\t\t\tname = ShareExtension;',
-    '\t\t\tproductName = ShareExtension;',
-    `\t\t\tproductReference = ${ids.product} /* ShareExtension.appex */;`,
-    '\t\t\tproductType = "com.apple.product-type.app-extension";',
-    '\t\t};',
-  ]);
-  intoSection(
-    'PBXResourcesBuildPhase',
-    phase(ids.resources, 'PBXResourcesBuildPhase', 'Resources'),
-  );
-  intoSection(
-    'PBXSourcesBuildPhase',
-    phase(ids.sources, 'PBXSourcesBuildPhase', 'Sources'),
-  );
-  section('PBXSourcesBuildPhase', 'PBXTargetDependency', [
-    `\t\t${ids.dependency} /* PBXTargetDependency */ = {`,
-    '\t\t\tisa = PBXTargetDependency;',
-    `\t\t\ttarget = ${ids.target} /* ShareExtension */;`,
-    `\t\t\ttargetProxy = ${ids.proxy} /* PBXContainerItemProxy */;`,
-    '\t\t};',
-  ]);
-  intoSection('XCBuildConfiguration', [
-    ...settings('Debug'),
-    ...settings('Release'),
-  ]);
-  intoSection('XCConfigurationList', [
-    `\t\t${ids.configurations} /* Build configuration list for PBXNativeTarget "ShareExtension" */ = {`,
-    '\t\t\tisa = XCConfigurationList;',
-    '\t\t\tbuildConfigurations = (',
-    `\t\t\t\t${ids.debug} /* Debug */,`,
-    `\t\t\t\t${ids.release} /* Release */,`,
-    '\t\t\t);',
-    '\t\t\tdefaultConfigurationIsVisible = 0;',
-    '\t\t\tdefaultConfigurationName = Release;',
-    '\t\t};',
-  ]);
-
-  // The lists that name the new objects.
-  insertAfter('D84EC48E5D673EC745AF0F7D /* LynxBundle */,', [
-    `${ids.group} /* ShareExtension */,`,
-  ]);
-  insertAfter('15B4BAB9D017652EC88BA5A1 /* App.app */,', [
-    `${ids.product} /* ShareExtension.appex */,`,
-  ]);
-  // The app embeds the extension after its frameworks, and builds it first.
-  insertAfter('60782C70CAE3611E1ABED20A /* Embed Frameworks */,', [
-    `${ids.embedPhase} /* Embed Foundation Extensions */,`,
-  ]);
-  const appTarget = lines.findIndex((line) =>
-    line.trim().startsWith(`${TEMPLATE_IDS.appTarget} /* App */ = {`),
-  );
-  const dependencies = lines.findIndex(
-    (line, index) => index > appTarget && line.trim() === 'dependencies = (',
-  );
-  if (appTarget === -1 || dependencies === -1) {
-    throw new Error("The project template's App target has no dependencies.");
-  }
-  const indent = /^\s*/.exec(lines[dependencies]!)![0];
-  lines.splice(
-    dependencies + 1,
-    0,
-    `${indent}\t${ids.dependency} /* PBXTargetDependency */,`,
-  );
-  insertAfter(`${TEMPLATE_IDS.appTarget} /* App */,`, [
-    `${ids.target} /* ShareExtension */,`,
-  ]);
-  insertAfter('TargetAttributes = {', [
-    `\t${ids.target} = {`,
-    '\t\tCreatedOnToolsVersion = 27.0;',
-    '\t};',
-  ]);
-  return lines.join('\n');
-};
+/** The Share Extension's target. */
+export const shareExtension = (app: ResolvedApp): AppExtension => ({
+  name: 'ShareExtension',
+  bundleId: `${app.id}.ShareExtension`,
+  dir: IOS_SHARE_EXTENSION_DIR,
+  entitlements: SHARE_EXTENSION_ENTITLEMENTS,
+});

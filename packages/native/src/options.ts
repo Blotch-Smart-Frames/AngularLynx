@@ -269,6 +269,17 @@ export type NativeAppOptions = {
    */
   readonly shortcuts?: readonly AppShortcut[];
   /**
+   * The app's Home Screen widgets (see {@link WidgetOptions}), which it fills
+   * with the runtime's `LynxWidgets`: WidgetKit widgets on iOS, in an app
+   * extension the build adds, and app widgets on Android. Neither phone runs
+   * the app's code in a widget, so a widget shows what the app last gave it.
+   *
+   * Without any, neither app has the extension, the receivers or the module.
+   * On iOS the app and its extensions share an App Group, which a free
+   * Personal Team can't sign.
+   */
+  readonly widgets?: readonly WidgetOptions[];
+  /**
    * A 1024×1024 PNG without transparency, relative to the project root. iOS
    * uses it as it is. Android gets it resized for each screen density, round
    * for the launchers that want a round icon, and as an adaptive icon (see
@@ -496,6 +507,58 @@ export type ResolvedShortcut = {
   readonly phrases: readonly string[];
   readonly route?: string;
   readonly symbol?: string;
+};
+
+/**
+ * How large a widget is: `small` is a square, `medium` as tall and twice as
+ * wide, and `large` as wide as that and twice as tall. On Android, 2 × 2,
+ * 4 × 2 and 4 × 4 cells of the Home Screen, which are taller than wide.
+ */
+export type WidgetSize = 'small' | 'medium' | 'large';
+
+/** The sizes, from the smallest. */
+export const WIDGET_SIZES: readonly WidgetSize[] = ['small', 'medium', 'large'];
+
+/** One of the app's Home Screen widgets. */
+export type WidgetOptions = {
+  /**
+   * What the app's code knows the widget by: `LynxWidgets.show(id, …)`.
+   * Letters, digits, hyphens and underscores, starting with a letter. Keep it
+   * once the app is released: the phone keeps the widgets people have placed
+   * under it.
+   */
+  readonly id: string;
+  /**
+   * The widget's name in the phone's list of widgets, such as "Today's walk",
+   * and on the widget until the app fills it.
+   */
+  readonly name: string;
+  /** What the phone's list of widgets says under the name. */
+  readonly description?: string;
+  /**
+   * The sizes the person can choose. iOS lists each, and Android adds the
+   * widget at the first and lets the person stretch it to the others.
+   */
+  readonly sizes: readonly WidgetSize[];
+  /**
+   * Whether the widget still shows what's in it while the phone is locked.
+   * Off by default, since anyone holding the phone could read it.
+   *
+   * iOS hides a whole app extension or nothing, so the widgets with it and
+   * those without are in an extension each. Changing it after a release
+   * moves the widget to the other one, which can remove it from people's
+   * Home Screens.
+   */
+  readonly showWhenLocked?: boolean;
+};
+
+/** A {@link WidgetOptions}, checked, with its default. */
+export type ResolvedWidget = {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly sizes: readonly WidgetSize[];
+  readonly showWhenLocked: boolean;
 };
 
 /** Where a shortcut's phrase names the app. */
@@ -945,6 +1008,7 @@ export type ResolvedApp = {
   /** {@link NativeAppOptions.trackingDomains} in lowercase, each once. */
   readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
+  readonly widgets: readonly ResolvedWidget[];
   readonly icon?: string;
   /**
    * Each platform's splash: the shared `splash` with the platform's own
@@ -979,6 +1043,11 @@ const APP_ID = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/;
 /** Up to three period-separated integers, as App Store Connect requires. */
 const VERSION = /^\d+(\.\d+){0,2}$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+/**
+ * The scheme a tap on an iOS widget has (`WidgetLink` in the shell's
+ * WidgetContent.swift). It's the widget's own, so Info.plist never lists it.
+ */
+export const WIDGET_SCHEME = 'angularlynx-widget';
 /**
  * A host name of two labels or more, optionally after `*.` for its
  * subdomains, as both the `applinks:` entitlement and an intent filter's
@@ -1024,6 +1093,8 @@ const SF_SYMBOL = /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*$/;
  * about four, the first ones listed.
  */
 const MAX_SHORTCUTS = 10;
+/** The most widgets SwiftUI's WidgetBundle takes in one list. */
+const MAX_WIDGETS = 10;
 /**
  * Whether the text has a line break or another control character, which
  * neither a Swift string literal nor an Android string resource takes as it
@@ -1405,6 +1476,18 @@ export const resolveAppOptions = (
 
   const textScaling = resolveTextScaling(options.textScaling);
   const shortcuts = resolveShortcuts(options.shortcuts ?? []);
+  // Read from the options as given: compact() drops an empty object, so a
+  // `widgets` or a `showWhenLocked` of `{}` would read as left out.
+  const widgets = resolveWidgets(rawOptions.widgets);
+  // The scheme of a widget's tap stays the widget's own.
+  const widgetScheme = deepLinkSchemes.find(
+    (scheme) => scheme.toLowerCase() === WIDGET_SCHEME,
+  );
+  if (widgets.length > 0 && widgetScheme !== undefined) {
+    throw new NativeConfigError(
+      `deepLinkSchemes can't have "${widgetScheme}" in an app with widgets: iOS opens the app with it when the person taps one, and only a widget may use it. Choose another scheme.`,
+    );
+  }
 
   const android = options.android ?? {};
   if (android.adaptiveIcon) {
@@ -1516,6 +1599,7 @@ export const resolveAppOptions = (
     canOpenURLSchemes,
     trackingDomains,
     shortcuts,
+    widgets,
     icon: options.icon,
     splash: resolvePlatformSplashes(
       options.splash ?? {},
@@ -2046,6 +2130,85 @@ const resolveTextScaling = (
  * neither of which takes a hyphen: `show-photos` → `show_photos`.
  */
 export const shortcutIdentifier = (id: string): string => id.replace(/-/g, '_');
+
+const WIDGET_EXAMPLE =
+  '{ "id": "walk", "name": "Today\'s walk", "sizes": ["small", "medium"] }';
+
+/**
+ * Checks `widgets`, here rather than in Xcode or Gradle, whose errors would be
+ * about the code and resources made from it.
+ */
+const resolveWidgets = (value: unknown): readonly ResolvedWidget[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `widgets must list the app's widgets, e.g. [${WIDGET_EXAMPLE}].`,
+    );
+  }
+  if (value.length > MAX_WIDGETS) {
+    throw new NativeConfigError(
+      `widgets lists ${value.length}. An app can have no more than ${MAX_WIDGETS}.`,
+    );
+  }
+  const identifiers = new Set<string>();
+  return (value as unknown[]).map((entry, index) => {
+    const widget = (entry ?? {}) as Partial<
+      Record<keyof WidgetOptions, unknown>
+    >;
+    const { id, sizes, showWhenLocked } = widget;
+    if (typeof id !== 'string' || !SHORTCUT_ID.test(id)) {
+      throw new NativeConfigError(
+        `widgets[${index}].id "${String(id)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "walk".`,
+      );
+    }
+    // As for the shortcuts: Swift, Kotlin and Android's resources are named
+    // after the ID.
+    const identifier = shortcutIdentifier(id).toLowerCase();
+    if (identifiers.has(identifier)) {
+      throw new NativeConfigError(
+        `widgets has two entries with the id "${id}". Each needs its own (a hyphen and an underscore count as the same, and so do capitals).`,
+      );
+    }
+    identifiers.add(identifier);
+
+    const name = typeof widget.name === 'string' ? widget.name.trim() : '';
+    if (!name || hasControlCharacter(name)) {
+      throw new NativeConfigError(
+        `widgets "${id}" needs a name on one line, which the phone lists it under, e.g. "Today's walk".`,
+      );
+    }
+    const { description } = widget;
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || hasControlCharacter(description))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has a description that isn't text on one line.`,
+      );
+    }
+    if (
+      !Array.isArray(sizes) ||
+      sizes.length === 0 ||
+      new Set(sizes).size !== sizes.length ||
+      sizes.some((size) => !WIDGET_SIZES.includes(size as WidgetSize))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has the sizes ${JSON.stringify(sizes)}. List one or more of ${WIDGET_SIZES.join(', ')}, each once, e.g. ["small", "medium"].`,
+      );
+    }
+    return {
+      id,
+      name,
+      ...(description?.trim() && { description: description.trim() }),
+      sizes: sizes as WidgetSize[],
+      showWhenLocked: resolveSwitch(
+        `widgets "${id}" showWhenLocked`,
+        showWhenLocked,
+        "to show what's in the widget while the phone is locked",
+      ),
+    };
+  });
+};
 
 /**
  * Checks each shortcut and gives it its default phrase. What's wrong is

@@ -206,6 +206,7 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addWidgets(appDir);
   step('Layer 2: compile a prebuilt library');
   await addPrebuiltLibrary(appDir, pm, exec);
 
@@ -1148,6 +1149,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'fonts.ts',
     'refresh.ts',
     'opened.ts',
+    'widgets.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1262,6 +1264,10 @@ export const routes: Routes = [
   {
     path: 'opened',
     loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
+  },
+  {
+    path: 'widgets',
+    loadComponent: () => import('./widgets').then((m) => m.WidgetsRoute),
   },
 ];
 `,
@@ -1960,6 +1966,46 @@ const addGoogleSignIn = (appDir: string) => {
     webClientId: '000000000000-e2e-web.apps.googleusercontent.com',
     iosClientId: '000000000000-e2e-ios.apps.googleusercontent.com',
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Gives the app two Home Screen widgets, one of which shows what it holds
+ * while the phone is locked, so the iOS build has both of the WidgetKit
+ * extensions and the Android one a receiver for each: only a build shows that
+ * they compile, that iOS's are embedded beside the Share Extension and sign
+ * with the App Group and no team on the Simulator. widgets.yaml fills one.
+ * compile-features.ts builds the shells without any, as most apps get them.
+ */
+const addWidgets = (appDir: string) => {
+  step('Layer 2: add Home Screen widgets, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWidgets() in packages/e2e/src/scaffold.ts.",
+  );
+  options['widgets'] = [
+    {
+      id: 'walk',
+      name: "Today's walk",
+      description: 'Your steps so far',
+      sizes: ['small', 'medium', 'large'],
+    },
+    {
+      id: 'weather',
+      name: 'Weather',
+      sizes: ['medium'],
+      showWhenLocked: true,
+    },
+  ];
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

@@ -1,0 +1,38 @@
+# Layer 6, the app's own builds only: LynxWidgets. The harness puts two widgets
+# in angular.json's `widgets` (addWidgets in src/scaffold.ts), which keeps the
+# module in the shells, with iOS's two WidgetKit extensions and Android's
+# receivers. Without the module each line of the page (fixtures/widgets.ts)
+# says "unavailable".
+#
+# "Placed: none" is the phone's own answer: WidgetKit's on iOS, which knows the
+# extensions the app was installed with, and AppWidgetManager's on Android.
+# "saved" means the shell checked the view, decoded its image and saved both
+# where the widget reads them, which on iOS is the App Group. The mistakes are
+# the shells' to find: the runtime can't know what angular.json lists.
+#
+# It puts no widget on the Home Screen, which takes a person's hand on both
+# platforms, so nothing here sees one drawn or taps one. Unit tests check the
+# drawing, and on Android src/native/private-taps.ts sends the app what a tap
+# does.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open widgets
+- extendedWaitUntil:
+    visible: 'Placed: none'
+    timeout: 20000
+    label: 'The phone said that no widget is placed (on failure the "Placed:" line in the screenshot says what it answered)'
+- tapOn: 'Widget: tap'
+- extendedWaitUntil:
+    visible: 'Widget: saved, cleared'
+    timeout: 20000
+    label: 'The phone saved a widget with an image, and emptied it (on failure the "Widget:" line says why not)'
+- tapOn: 'Mistakes: tap'
+- extendedWaitUntil:
+    visible: 'Mistakes: unknown-widget, invalid-image'
+    timeout: 20000
+    label: The shell named both mistakes
+- takeScreenshot: widgets

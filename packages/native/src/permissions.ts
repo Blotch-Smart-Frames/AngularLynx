@@ -180,6 +180,14 @@ export const PERMISSION_MAP: Record<
     ios: ['NSAppleMusicUsageDescription'],
     android: [],
   },
+  // Reading the accessories in the person's Home app with LynxAppleHome.
+  // Android has no home of the system's own, so it declares nothing. The iOS
+  // shell's home module, and the HomeKit entitlement (IOS_ENTITLEMENTS), are
+  // only in apps that ask for this.
+  appleHome: {
+    ios: ['NSHomeKitUsageDescription'],
+    android: [],
+  },
   // Reading the person's Health data with LynxHealth, which iOS shows the
   // first reason for. It never writes any, but App Store Connect has refused
   // apps that only read without the second: HealthKit has one call to ask for

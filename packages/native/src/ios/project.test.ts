@@ -50,6 +50,7 @@ import {
   IOS_AUDIO_RECORDER_SOURCE,
   IOS_CONTACTS_SOURCE,
   IOS_HEALTH_SOURCE,
+  IOS_APPLE_HOME_SOURCE,
   IOS_APPLE_MUSIC_SOURCE,
   IOS_PHOTO_ALBUMS_SOURCE,
   IOS_REMINDERS_SOURCE,
@@ -210,6 +211,13 @@ describe('entitlements', () => {
     expect(iosEntitlements(app({}))).toEqual({});
   });
 
+  it("adds HomeKit's entitlement with permissions.appleHome", () => {
+    expect(
+      iosEntitlements(app({ permissions: { appleHome: 'Shows your rooms' } })),
+    ).toEqual({ 'com.apple.developer.homekit': true });
+    expect(iosEntitlements(app({}))).toEqual({});
+  });
+
   it("adds each of wifi's parts' entitlement, only for the parts it turns on", () => {
     const permissions = { location: 'Find your Wi-Fi network' };
     expect(iosEntitlements(app({ wifi: { join: true } }))).toEqual({
@@ -271,6 +279,7 @@ describe('entitlements', () => {
       ['shareTarget', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
+      ['permissions.appleHome', 'HomeKit'],
       ['wifi.join', 'Hotspot Configuration'],
       ['wifi.readCurrentNetwork', 'Access WiFi Information'],
     ]);
@@ -1607,6 +1616,49 @@ describe('iosGenerator', () => {
     expect(
       readFileSync(
         path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_MUSIC_SOURCE),
+        'utf8',
+      ),
+    ).toContain(`@objc(${name})`);
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', 'App/LynxViewController.swift'),
+        'utf8',
+      ),
+    ).toContain(`NSClassFromString("${name}")`);
+  });
+
+  it('keeps the home module only in an app with permissions.appleHome', () => {
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'ios'), dir, { recursive: true });
+      const resolved = app(options);
+      iosGenerator.configure(dir, resolved, dir);
+      iosGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const plist = readFileSync(path.join(dir, 'App/Info.plist'), 'utf8');
+      return {
+        module: existsSync(path.join(dir, IOS_APPLE_HOME_SOURCE)),
+        reason:
+          /<key>NSHomeKitUsageDescription<\/key>\s*<string>(.*?)<\/string>/.exec(
+            plist,
+          )?.[1],
+      };
+    };
+    expect(
+      generate({ permissions: { appleHome: 'Shows your rooms' } }),
+    ).toEqual({
+      module: true,
+      reason: 'Shows your rooms',
+    });
+    expect(generate({})).toEqual({ module: false, reason: undefined });
+    // LynxViewController finds the module by this name when it's there.
+    const name = 'AngularLynxAppleHomeModule';
+    expect(
+      readFileSync(
+        path.join(TEMPLATES_DIR, 'ios', IOS_APPLE_HOME_SOURCE),
         'utf8',
       ),
     ).toContain(`@objc(${name})`);

@@ -570,6 +570,15 @@ describe('deviceFeatureCheckMessages', () => {
     expect(
       deviceFeatureCheckMessages([usage('LynxAppleSignIn')], {}, '/app')[0],
     ).toContain('so the iOS app leaves out its native code');
+    const [appleHome] = deviceFeatureCheckMessages(
+      [usage('LynxAppleHome')],
+      {},
+      '/app',
+    );
+    expect(appleHome).toContain('so the iOS app leaves out its native code');
+    expect(appleHome).toContain(
+      '"permissions": { "appleHome": "Shows the temperature of your rooms" }',
+    );
     const [appleMusic] = deviceFeatureCheckMessages(
       [usage('LynxAppleMusic')],
       {},

@@ -503,6 +503,7 @@ export type Permission =
   | 'reminders'
   | 'appleMusic'
   | 'health'
+  | 'appleHome'
   | 'notifications'
   | 'localNetwork'
   | 'biometrics'
@@ -1017,6 +1018,7 @@ const PERMISSIONS: readonly Permission[] = [
   'reminders',
   'appleMusic',
   'health',
+  'appleHome',
   'notifications',
   'localNetwork',
   'biometrics',

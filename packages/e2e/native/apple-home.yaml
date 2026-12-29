@@ -1,0 +1,19 @@
+# Layer 6, iOS's own build only: LynxAppleHome. The harness asks for
+# angular.json's `permissions.appleHome` (addAppleHome in src/scaffold.ts),
+# which keeps the module that reads the Home app in the shell and signs the app
+# with the HomeKit entitlement. The contacts page's "Home" line
+# (fixtures/contacts.ts) shows the permission, read as the app started.
+# "undetermined" proves that the shell registered the module by name
+# (LynxViewController.swift), since without it the line shows "unsupported",
+# and that reading the permission doesn't ask: iOS's prompt would cover the
+# line. It doesn't ask the person, since simctl can't grant the home and a
+# Simulator has no accessories to read.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- extendedWaitUntil:
+    visible: 'Home: undetermined'
+    timeout: 20000
+    label: 'The module said the person has not been asked (on failure the "Home:" line in the screenshot says what it answered)'
+- takeScreenshot: apple-home

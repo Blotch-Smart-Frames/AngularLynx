@@ -81,7 +81,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.reminders`, the photo albums module only in one with
  * `permissions.photos`, the Apple Music module only in one with
  * `permissions.appleMusic`, the health module only in one with
- * `permissions.health`, the motion module only in one with `motion`
+ * `permissions.health`, the home module only in one with
+ * `permissions.appleHome`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`),
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, and the Wi-Fi module only in
@@ -385,6 +386,11 @@ export const iosGenerator: PlatformGenerator = {
     if (!app.permissions.health) {
       removeTemplateFiles(dir, [IOS_HEALTH_SOURCE]);
     }
+    // And HomeKit with its usage description and entitlement, which only
+    // `permissions.appleHome` writes.
+    if (!app.permissions.appleHome) {
+      removeTemplateFiles(dir, [IOS_APPLE_HOME_SOURCE]);
+    }
     // Core Location goes with its usage description, which only
     // `permissions.location` writes: App Store Connect flags an app whose
     // code uses Core Location without NSLocationWhenInUseUsageDescription
@@ -542,6 +548,13 @@ export const IOS_REQUIRED_REASONS: readonly {
   // leaves out; the manifest gives CA92.1 for LocalStorageModule anyway.
   {
     file: 'App/GeolocationModule.swift',
+    category: 'UserDefaults',
+    reasons: ['CA92.1'],
+  },
+  // Whether the app has asked to read the home, a flag in the app's own
+  // defaults, since HomeKit can't say without asking.
+  {
+    file: 'App/AppleHomeModule.swift',
     category: 'UserDefaults',
     reasons: ['CA92.1'],
   },
@@ -791,6 +804,9 @@ export const IOS_APPLE_MUSIC_SOURCE = 'App/AppleMusicModule.swift';
 
 /** The module behind `LynxHealth`, which only `permissions.health` keeps. */
 export const IOS_HEALTH_SOURCE = 'App/HealthModule.swift';
+
+/** The module behind `LynxAppleHome`, which only `permissions.appleHome` keeps. */
+export const IOS_APPLE_HOME_SOURCE = 'App/AppleHomeModule.swift';
 
 /** The module behind `LynxNfc`, which only `permissions.nfc` keeps. */
 export const IOS_NFC_SOURCE = 'App/NfcModule.swift';
@@ -1395,6 +1411,13 @@ export const IOS_ENTITLEMENTS: readonly {
     capability: 'HealthKit',
     entitlements: (app): Entitlements =>
       app.permissions.health ? { 'com.apple.developer.healthkit': true } : {},
+  },
+  {
+    // HomeKit gives no homes without it, behind LynxAppleHome.
+    option: 'permissions.appleHome',
+    capability: 'HomeKit',
+    entitlements: (app): Entitlements =>
+      app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
   },
   {
     // NEHotspotConfigurationManager's apply fails without it, behind

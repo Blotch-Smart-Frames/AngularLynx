@@ -1,6 +1,6 @@
-# Contact, calendar, reminder, music and Health fakes
+# Contact, calendar, reminder, music, Health and home fakes
 
-Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music and the Health app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
+Pick a contact, fill the address book, answer the calendar's event editor, or fill the calendar, the reminders, the music, the Health app and the Home app in a unit test. `import { answerContactPicker, addContact, answerCalendarSheet, setCalendarEvents, setReminders } from '@blotch/angular-lynx-testing-library';`
 
 ## Contacts
 
@@ -363,6 +363,54 @@ function setHealthLocked(locked: boolean): void;
 
 Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each test starts unlocked.
 
+## Home
+
+Fakes the Home app [`LynxAppleHome`](/api/angular-lynx/media/apple-home) reads.
+
+### `setAppleHomePermission()`
+
+```typescript
+function setAppleHomePermission(permission: FakeAppleHomePermission): void;
+```
+
+Sets whether the app may read the home, as if the person had answered the prompt or changed it in Settings.
+
+- **Each test starts `undetermined`,** where the person allows an app that asks. To have them refuse, set `denied`.
+- **`unsupported`** is a host that can't read the home, such as Android: the reads reject with `unavailable`.
+- **Set it before rendering.** `permission` reads it at startup, and each time the app comes back.
+
+### `setHomes()`
+
+```typescript
+function setHomes(homes: readonly FakeHome[]): void;
+```
+
+Gives the person these homes, in place of the ones they had. Each test starts with one, called Home.
+
+Each has a `name`, and may have an `id`, its name without it, and `rooms`, the ones its accessories are in without it.
+
+### `setHomeAccessories()`
+
+```typescript
+function setHomeAccessories(accessories: readonly FakeHomeAccessory[]): void;
+```
+
+Fills the homes with these accessories, in place of the ones they had. Each test starts with none.
+
+Each has a `name`, and may have:
+
+- **`states`**, what it says of itself, each a `kind` and a `value`.
+- **`homeId`**, the home it's in, the first one without it, and `room`.
+- **`reachable: false`**, for one the phone can't reach. It then answers no states.
+- **`id`**, its name without it.
+
+```typescript
+setHomeAccessories([
+  { name: 'Front door', states: [{ kind: 'lock', value: 'locked' }] },
+  { name: 'Lamp', room: 'Hall', reachable: false },
+]);
+```
+
 ## Types
 
 | Type                         | Description                                                 |
@@ -392,6 +440,10 @@ Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each t
 | `FakeActivityRings`          | One of the days `setActivityRings()` takes                  |
 | `FakeWorkout`                | One of the workouts `setWorkouts()` takes                   |
 | `FakeHealthPermission`       | What `setHealthPermission()` takes                          |
+| `FakeAppleHomePermission`    | What `setAppleHomePermission()` takes                       |
+| `FakeHome`                   | One of the homes `setHomes()` takes                         |
+| `FakeHomeAccessory`          | One of the accessories `setHomeAccessories()` takes         |
+| `FakeHomeState`              | One of a `FakeHomeAccessory`'s `states`                     |
 
 ## Related
 
@@ -401,3 +453,4 @@ Locks the phone, or unlocks it. The reads reject with `locked` meanwhile. Each t
 - [`LynxReminders`](/api/angular-lynx/media/reminders)
 - [`LynxAppleMusic`](/api/angular-lynx/media/apple-music)
 - [`LynxHealth`](/api/angular-lynx/media/health)
+- [`LynxAppleHome`](/api/angular-lynx/media/apple-home)

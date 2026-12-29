@@ -467,6 +467,17 @@ export type {
   SleepStageName,
   Workout,
 } from './lib/health';
+export { AppleHomeError, LynxAppleHome } from './lib/apple-home';
+export type {
+  AppleHome,
+  AppleHomeErrorCode,
+  AppleHomePermission,
+  HomeAccessoriesOptions,
+  HomeAccessory,
+  HomeState,
+  HomeStateKind,
+  HomeStates,
+} from './lib/apple-home';
 export { AppleMusicError, LynxAppleMusic } from './lib/apple-music';
 export type {
   AppleMusicErrorCode,

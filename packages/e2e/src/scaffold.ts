@@ -196,6 +196,7 @@ export const scaffoldApp = async (
   addPhotoAlbums(appDir);
   addReminders(appDir);
   addHealth(appDir);
+  addAppleHome(appDir);
   addNotifications(appDir);
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
@@ -2044,6 +2045,35 @@ const addReminders = (appDir: string) => {
   options['permissions'] = {
     ...(options['permissions'] as Record<string, string> | undefined),
     reminders: 'Shows what is due in the end-to-end tests',
+  };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Asks to read the person's home (`permissions.appleHome`), so the iOS build
+ * keeps the shell's module that reads it and has the HomeKit entitlement,
+ * which apple-home.yaml's "Home" line (fixtures/contacts.ts) checks. Android
+ * has none. compile-features.ts builds the shells without it, as most apps
+ * get them.
+ */
+const addAppleHome = (appDir: string) => {
+  step('Layer 2: ask to read the home, so the iOS build keeps the module');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addAppleHome() in packages/e2e/src/scaffold.ts.",
+  );
+  options['permissions'] = {
+    ...(options['permissions'] as Record<string, string> | undefined),
+    appleHome: 'Shows your rooms in the end-to-end tests',
   };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

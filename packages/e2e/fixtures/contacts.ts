@@ -2,6 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import {
   AppleMusicError,
+  LynxAppleHome,
   LynxAppleMusic,
   CalendarError,
   ContactsError,
@@ -69,6 +70,10 @@ import {
  * `permissions.photos`. It shows the permission and the size it loaded, or
  * the PhotoAlbumsError's code where a call failed.
  *
+ * "Home", which native/apple-home.yaml checks on iOS, shows
+ * LynxAppleHome.permission(), which the app has because the harness sets
+ * angular.json's `permissions.appleHome`. It doesn't ask the person.
+ *
  * "Health", which native/health.yaml checks on iOS, shows what
  * LynxHealth.permission() resolves with, or the HealthError, which the app can
  * ask because the harness sets angular.json's `permissions.health`. It doesn't
@@ -108,6 +113,7 @@ import {
     <text flatten="false" style="margin-top: 8px;" (bindtap)="readAlbums()"
       >Albums: {{ albums() }}</text
     >
+    <text style="margin-top: 8px;">Home: {{ home.permission() }}</text>
     <text flatten="false" style="margin-top: 8px;" (bindtap)="askHealth()"
       >Health: {{ health() }}</text
     >
@@ -123,6 +129,7 @@ export class ContactsRoute {
   readonly music = signal('tap');
   readonly #albums = inject(LynxPhotoAlbums);
   readonly albums = signal('tap');
+  readonly home = inject(LynxAppleHome);
   readonly #health = inject(LynxHealth);
   readonly reminders = signal('tap');
   readonly health = signal('tap');

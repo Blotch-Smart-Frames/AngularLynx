@@ -67,17 +67,18 @@ export class LynxGestureDetector implements OnChanges, OnDestroy {
 
   constructor() {
     // Force the element onto its own native layer. Lynx "flattens" a view that
-    // has no event listeners and no non-flatten attributes into its parent's
-    // layer for performance, and a flattened view cannot receive its own
-    // gestures. Unlike adding a DOM event listener, registering a gesture
-    // detector does NOT auto-mark the element non-flatten, so we set it
+    // has no attribute or style that needs a layer into its parent's layer for
+    // performance, and a flattened view cannot receive its own gestures. A
+    // gesture detector does NOT mark the element non-flatten, and neither does
+    // an event listener (only one for `attach` or `detach` does), so we set it
     // explicitly — mirroring React Lynx's processGesture. `flatten` is an
     // Android-only concept (a no-op on iOS), but it's required for gestures to
     // fire on Android.
     //
     // It's set here, when the element is created, rather than when a gesture
-    // is bound: Android decides whether an element gets a View of its own when
-    // it first draws it, and turning flatten off afterwards doesn't give it one.
+    // is bound: turning flatten off on an element Android already flattened
+    // does give it a View of its own, but Lynx builds that View without the
+    // gestures registered before it, or in the same update.
     // ngOnChanges came too late for a routed component's elements and for a
     // gesture bound after the first render (`[lynxGesture]="on ? pan : []"`),
     // and those gestures never fired on Android (issue #56).

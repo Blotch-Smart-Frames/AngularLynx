@@ -56,9 +56,9 @@ When it does fire, native calls the main-thread global `runWorklet(callbackObjec
 
 Related native fact: `has-react-gesture` (which React Lynx sets alongside the detector) is **React-only bookkeeping** — the native core never reads it, so the Angular directive omits it.
 
-Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten (unlike adding a DOM event listener, which does). A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
+Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten, and neither does an event listener, except one for `attach` or `detach`. A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
 
-It has to be set **before Android first draws the element**: turning `flatten` off afterwards doesn't give an already-flattened element a View of its own. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
+It has to be set **in an update before the one that registers the gesture**. Turning `flatten` off later does give an already-flattened element a View of its own, but Lynx 4.3.0 (`LynxUIOwner.updateProperties` and `newUpdateFlatten`) first puts the update's gesture detectors on the old element, then builds the new one from its attributes, listeners, layout and children, and leaves the detectors behind. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
 
 - a gesture bound after the first render (`[lynxGesture]="on() ? pan : []"`): the element's `onUpdate` never ran, and the same element with a static `flatten="false"` worked;
 - every gesture in a routed component (a lazy route's page), while the same component rendered directly in the root worked.

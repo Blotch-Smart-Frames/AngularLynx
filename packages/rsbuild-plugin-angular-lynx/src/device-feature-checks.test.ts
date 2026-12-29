@@ -585,7 +585,11 @@ export const uses = ${name};`,
   });
 
   it('knows a setting that turns the native code on in one app only', () => {
-    const messages = (service: string, ...permissions: string[]) =>
+    const messages = (
+      service: string,
+      permissions: readonly string[] = [],
+      apps?: readonly App[],
+    ) =>
       deviceFeatureCheckMessages(
         [usage(service)],
         {
@@ -594,20 +598,43 @@ export const uses = ${name};`,
           ),
         },
         '/app',
+        apps,
       );
     const fix =
       'add "permissions": { "nowPlaying": "Shows the song you are playing" } to';
     const [neither] = messages('LynxNowPlaying');
-    expect(neither).toContain('so the iOS and Android apps leave out');
+    expect(neither).toContain(
+      'no permissions.nowPlaying, so the iOS and Android apps leave out',
+    );
     expect(neither).toContain(fix);
     // iOS reads the Music app with the same code for either service. Android
     // needs notification access, which only nowPlaying asks for.
-    const [onlyMusic, ...more] = messages('LynxNowPlaying', 'appleMusic');
+    const [onlyMusic, ...more] = messages('LynxNowPlaying', ['appleMusic']);
     expect(onlyMusic).toContain('so the Android app leaves out');
     expect(onlyMusic).toContain(fix);
     expect(more).toEqual([]);
-    expect(messages('LynxNowPlaying', 'nowPlaying')).toEqual([]);
-    expect(messages('LynxAppleMusic', 'nowPlaying')).toEqual([]);
+    expect(messages('LynxNowPlaying', ['nowPlaying'])).toEqual([]);
+    expect(messages('LynxAppleMusic', ['nowPlaying'])).toEqual([]);
+
+    // An iOS build needs either, and following its message mustn't put the
+    // notification listener in the Android app.
+    for (const [service, missing] of [
+      ['LynxNowPlaying', 'permissions.nowPlaying or permissions.appleMusic'],
+      ['LynxAppleMusic', 'permissions.appleMusic or permissions.nowPlaying'],
+    ] as const) {
+      const [onIos] = messages(service, [], ['ios']);
+      expect(onIos).toContain(`have no ${missing}, so the iOS app leaves out`);
+      expect(onIos).toContain(
+        'add "permissions": { "appleMusic": "Shows the song you are playing" } to',
+      );
+      expect(onIos).not.toContain('"nowPlaying"');
+    }
+    expect(messages('LynxNowPlaying', ['appleMusic'], ['ios'])).toEqual([]);
+    const [onAndroid] = messages('LynxNowPlaying', ['appleMusic'], ['android']);
+    expect(onAndroid).toContain(
+      'no permissions.nowPlaying, so the Android app leaves out',
+    );
+    expect(onAndroid).toContain(fix);
   });
 
   it('names the one app a setting changes', () => {

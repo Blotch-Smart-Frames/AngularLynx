@@ -210,6 +210,9 @@ const BIOMETRICS = permission('biometrics', 'Unlocks your account');
 const APPLE_MUSIC = permission('appleMusic', 'Shows the song you are playing');
 const NOW_PLAYING = permission('nowPlaying', 'Shows the song you are playing');
 
+const NOW_PLAYING_EFFECT =
+  'its permission is unsupported and its reads reject with unavailable';
+
 /**
  * Every device API an angular.json setting turns on, from the API pages'
  * "Turn it on" sections and the device features guide. A service some of
@@ -387,8 +390,10 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxNowPlaying',
     needs: [NOW_PLAYING],
     orIn: { ios: APPLE_MUSIC },
-    effect:
-      'its permission is unsupported and its reads reject with unavailable',
+    effect: NOW_PLAYING_EFFECT,
+    // nowPlaying would also have the Android app ask to see what other apps
+    // play, which takes notification access.
+    iosAlone: { add: APPLE_MUSIC.add, effect: NOW_PLAYING_EFFECT },
   },
   {
     service: 'LynxPhotoAlbums',
@@ -1037,7 +1042,11 @@ export const deviceFeatureCheckMessages = (
       names.length > FILES_NAMED
         ? `${names.slice(0, FILES_NAMED).join(', ')} and ${names.length - FILES_NAMED} more`
         : names.join(', ');
-    const missing = either(rule.needs.map((setting) => setting.name));
+    // For one app alone, also the setting that would do in that app only.
+    const alone = affected.length === 1 ? rule.orIn?.[affected[0]!] : undefined;
+    const missing = either(
+      [...rule.needs, ...(alone ? [alone] : [])].map((setting) => setting.name),
+    );
     const iosAlone = affected.includes('android') ? undefined : rule.iosAlone;
     const fix =
       iosAlone?.add ?? either(rule.needs.map((setting) => setting.add));

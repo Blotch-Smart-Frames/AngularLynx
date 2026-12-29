@@ -376,6 +376,33 @@ const REMINDERS_PROBES: Record<
 const APPLE_MUSIC_PROBE = 'App/AppleMusicModule.swift';
 
 /**
+ * What reads what's playing, which the variants build without, as most apps
+ * are: the E2E app sets angular.json's `permissions.nowPlaying`. On iOS it's
+ * APPLE_MUSIC_PROBE's module under another name. On Android the notification
+ * listener goes from the manifest too, which every app would otherwise ask
+ * the person to turn on. A file with a `text` stays, and goes without it.
+ */
+const NOW_PLAYING_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [{ path: APPLE_MUSIC_PROBE }],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/NowPlayingArtwork.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/PlayingSession.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'NowPlaying',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'BIND_NOTIFICATION_LISTENER_SERVICE',
+    },
+  ],
+};
+
+/**
  * The module that reads the photo albums, which the variants build without,
  * as most apps are: the E2E app sets angular.json's `permissions.photos`,
  * with the `android` that brings Android's.
@@ -619,7 +646,8 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
+          // microphone, contacts, reminders, photos, appleMusic, nowPlaying,
+          // health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -655,6 +683,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'reminders' &&
                   permission !== 'photos' &&
                   permission !== 'appleMusic' &&
+                  permission !== 'nowPlaying' &&
                   permission !== 'health' &&
                   permission !== 'appleHome' &&
                   permission !== 'notifications' &&
@@ -876,6 +905,18 @@ export const compileFeatureVariants = async ({
           failures.push(
             `${name}: the generated project still has ${APPLE_MUSIC_PROBE}, though the variant builds without permissions.appleMusic.`,
           );
+        }
+        for (const file of NOW_PLAYING_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          if (
+            file.text === undefined
+              ? existsSync(left)
+              : readFileSync(left, 'utf8').includes(file.text)
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without permissions.nowPlaying.`,
+            );
+          }
         }
         for (const probe of PHOTO_ALBUMS_PROBES[platform]) {
           if (existsSync(path.join(projectDir, probe))) {

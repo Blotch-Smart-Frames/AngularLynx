@@ -766,6 +766,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // without the module and these lines.
             registerModule(ContactsModule.NAME, ContactsModule::class.java, permissionHost)
             // /angular-lynx:contacts
+            // angular-lynx:now-playing
+            // What the other apps play, behind LynxNowPlaying
+            // (NowPlayingModule.kt), which opens Settings from this activity
+            // and sees the person come back to it. An app whose angular.json
+            // doesn't set permissions.nowPlaying is built without the module
+            // and these lines.
+            registerModule(NowPlayingModule.NAME, NowPlayingModule::class.java, this@MainActivity)
+            // /angular-lynx:now-playing
             // angular-lynx:google-tasks
             // The person's Google Tasks behind LynxReminders
             // (RemindersModule.kt), which Google asks them for over this

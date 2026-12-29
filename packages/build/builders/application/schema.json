@@ -429,7 +429,11 @@
         },
         "appleMusic": {
           "type": "string",
-          "description": "Why the app reads the person's music, on iOS only, for LynxAppleMusic: what Apple's Music app is playing and what they played last. iOS shows it when the app asks (NSAppleMusicUsageDescription). Without it, the app has no module that reads it. Android declares nothing."
+          "description": "Why the app reads the person's music, on iOS only, for LynxAppleMusic: what Apple's Music app is playing and what they played last. iOS shows it when the app asks (NSAppleMusicUsageDescription). LynxNowPlaying works on iOS with it too. Without it or nowPlaying, the app has no module that reads it. Android declares nothing."
+        },
+        "nowPlaying": {
+          "type": "string",
+          "description": "Why the app reads what's playing with LynxNowPlaying. iOS shows it when the app asks (NSAppleMusicUsageDescription; appleMusic's reason, if both are set), and reads only Apple's Music app. Android reads every app that plays, through the app's notification access, which the person turns on in Settings, where they see this reason: it declares a notification listener, which gets no notifications. Without it, the Android app has no listener and no module that reads what's playing, also with appleMusic."
         },
         "appleHome": {
           "type": "string",

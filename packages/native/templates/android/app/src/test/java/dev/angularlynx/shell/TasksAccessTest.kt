@@ -156,13 +156,17 @@ class TasksAccessTest {
             answered.await()
             "token"
         }
-        val threads = Executors.newFixedThreadPool(3)
+        val workers = mutableListOf<Thread>()
+        val threads = Executors.newFixedThreadPool(3) { work -> Thread(work).also { workers += it } }
         try {
             val first = threads.submit<String> { access.token() }
             assertTrue(opened.await(5, TimeUnit.SECONDS))
             assertTrue(access.isAsking)
             val second = threads.submit<String> { access.token() }
             val third = threads.submit<String> { access.request() }
+            // Both wait for the person. A call that only starts once they've
+            // answered shares nothing, and passes too.
+            for (worker in workers.drop(1)) waitFor(worker, Thread.State.WAITING)
             // While Google asks them, they haven't refused.
             assertEquals("undetermined", access.permission())
             answered.countDown()

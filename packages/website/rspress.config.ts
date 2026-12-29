@@ -457,6 +457,7 @@ export default defineConfig({
               text: 'LynxBackgroundRefresh',
               link: '/api/angular-lynx/device/background-refresh',
             },
+            { text: 'LynxWidgets', link: '/api/angular-lynx/device/widgets' },
             {
               text: 'LynxWatchApp',
               link: '/api/angular-lynx/device/watch-app',

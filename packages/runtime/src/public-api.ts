@@ -448,6 +448,21 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWidgets, WidgetError } from './lib/widgets';
+export type {
+  LaterWidgetView,
+  PlacedWidget,
+  WidgetBlock,
+  WidgetColor,
+  WidgetColumn,
+  WidgetErrorCode,
+  WidgetImage,
+  WidgetProgress,
+  WidgetRow,
+  WidgetSize,
+  WidgetText,
+  WidgetView,
+} from './lib/widgets';
 export { LynxWatchApp, WatchAppError } from './lib/watch-app';
 export type {
   WatchAnswer,

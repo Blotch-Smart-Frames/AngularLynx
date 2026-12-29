@@ -1145,6 +1145,44 @@
         }
       }
     },
+    "widgets": {
+      "type": "array",
+      "description": "The app's Home Screen widgets, which it fills with LynxWidgets: WidgetKit widgets on iOS, in an app extension the build adds, and app widgets on Android. Up to 10. On iOS the app and its extensions share an App Group, which a free Personal Team can't sign.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "name", "sizes"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What the app's code knows the widget by, in LynxWidgets.show(id, view), e.g. \"walk\". Letters, digits, hyphens and underscores, starting with a letter. Keep it once the app is released: the phone keeps the widgets people have placed under it."
+          },
+          "name": {
+            "type": "string",
+            "description": "The widget's name in the phone's list of widgets, e.g. \"Today's walk\", and on the widget until the app fills it."
+          },
+          "description": {
+            "type": "string",
+            "description": "What the phone's list of widgets says under the name, e.g. \"See how far you have walked today.\""
+          },
+          "sizes": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": ["small", "medium", "large"]
+            },
+            "description": "The sizes the person can choose: small is a square, medium is as tall and twice as wide, and large is as wide as that and twice as tall. Android adds the widget at the first, and lets the person stretch it to the others."
+          },
+          "showWhenLocked": {
+            "type": "boolean",
+            "default": false,
+            "description": "Whether the widget still shows what's in it while the phone is locked, where anyone holding the phone can read it. Changing it after a release can remove the widget from people's Home Screens on iOS."
+          }
+        }
+      }
+    },
     "ios": {
       "type": "object",
       "additionalProperties": false,

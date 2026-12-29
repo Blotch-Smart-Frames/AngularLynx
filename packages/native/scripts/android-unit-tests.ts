@@ -48,6 +48,7 @@ androidGenerator.configure(
   resolveAppOptions(
     {
       motion: true,
+      widgets: [{ id: 'walk', name: 'Walk', sizes: ['small', 'large'] }],
       permissions: {
         motion: 'Counts your steps',
         stepHistory: 'Shows the steps you took',

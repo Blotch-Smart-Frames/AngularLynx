@@ -200,6 +200,13 @@ const wifiPart = (part: string): Setting => ({
   on: (options) => isRecord(options['wifi']) && options['wifi'][part] === true,
 });
 
+/** The Home Screen's widgets. An empty list has none, as no list does. */
+const WIDGETS: Setting = {
+  name: 'widgets',
+  add: '"widgets": [{ "id": "today", "name": "Today", "sizes": ["small"] }]',
+  on: ({ widgets }) => Array.isArray(widgets) && widgets.length > 0,
+};
+
 /**
  * An object literal property a call's argument must have for a rule to
  * apply: `pick({ source: 'camera' })`. `true` matches `true`, a string the
@@ -617,6 +624,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     methods: ['currentNetwork'],
     needs: [wifiPart('readCurrentNetwork')],
     effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxWidgets',
+    needs: [WIDGETS],
+    effect: 'every call rejects with unavailable',
   },
 ];
 

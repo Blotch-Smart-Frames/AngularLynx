@@ -101,6 +101,13 @@ export type {
 } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
+export {
+  setPlacedWidgets,
+  setWidgetError,
+  shownWidget,
+  tapWidget,
+} from './widgets.js';
+export type { ShownWidget, ShownWidgetView } from './widgets.js';
 export { receiveShare } from './share-target.js';
 export {
   backgroundRefreshMinutes,

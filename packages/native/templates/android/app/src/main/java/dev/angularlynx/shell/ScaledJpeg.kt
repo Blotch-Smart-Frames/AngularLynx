@@ -77,7 +77,8 @@ internal class ScaledJpeg private constructor(val bytes: ByteArray, val width: I
             }
         }
 
-        private fun orientation(open: () -> InputStream?): Int =
+        /** The image's orientation tag, or that it's upright. */
+        fun orientation(open: () -> InputStream?): Int =
             try {
                 open()?.use {
                     ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
@@ -87,7 +88,7 @@ internal class ScaledJpeg private constructor(val bytes: ByteArray, val width: I
             } ?: ExifInterface.ORIENTATION_NORMAL
 
         /** The orientations stored a quarter turn from upright. */
-        private val ON_ITS_SIDE = setOf(
+        val ON_ITS_SIDE = setOf(
             ExifInterface.ORIENTATION_TRANSPOSE,
             ExifInterface.ORIENTATION_ROTATE_90,
             ExifInterface.ORIENTATION_TRANSVERSE,
@@ -95,7 +96,7 @@ internal class ScaledJpeg private constructor(val bytes: ByteArray, val width: I
         )
 
         /** Turns [matrix] the way the camera's [orientation] tag says the image is stored. */
-        private fun orient(matrix: Matrix, orientation: Int) {
+        fun orient(matrix: Matrix, orientation: Int) {
             when (orientation) {
                 ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
                 ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)

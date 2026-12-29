@@ -80,6 +80,7 @@ internal object BackgroundRefresh {
         "AngularLynxReminders" to "RemindersModule",
         "AngularLynxWatchApp" to "WatchAppModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
+        "AngularLynxWidgets" to "WidgetsModule",
     )
 
     /** A refresh Android has asked for, until it ends. */

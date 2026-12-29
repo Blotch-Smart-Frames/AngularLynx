@@ -66,7 +66,9 @@ import {
  * MainActivity's lines for it out, and `canvas-2d` as one that does, which
  * keeps them. The same goes for `WebSocket` and the `AngularLynxWebSocket`
  * module. Both are built without `weather`, which leaves the iOS shell's
- * WeatherKit module and its entitlement out.
+ * WeatherKit module and its entitlement out. Neither has `widgets`, which
+ * leaves out the Home Screen's widgets: the iOS shell's two WidgetKit
+ * extensions with their App Group, Android's receivers and the module in both.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -382,6 +384,32 @@ const BACKGROUND_REFRESH_PROBES: Record<Platform, readonly Probe[]> = {
       path: 'app/src/main/AndroidManifest.xml',
       text: 'BackgroundRefreshService',
     },
+  ],
+};
+
+/**
+ * What `widgets` adds, which the variants build without for the same reason:
+ * the module, on iOS the extensions, their App Group and what reads the route
+ * of a tapped widget, and on Android the receivers and the name a tap starts
+ * the app by.
+ */
+const WIDGETS_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
+  ios: [
+    { path: 'App/WidgetsModule.swift' },
+    { path: 'WidgetKitExtension' },
+    { path: 'App/AppDelegate.swift', text: 'Widget' },
+    { path: 'App/LynxViewController.swift', text: 'WidgetTap' },
+    { path: 'App/Info.plist', text: 'AngularLynxWidget' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'WidgetKit' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/WidgetsModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/AngularLynxWidgets.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'WidgetsModule::class',
+    },
+    { path: 'app/src/main/AndroidManifest.xml', text: 'APPWIDGET' },
   ],
 };
 
@@ -874,6 +902,7 @@ export const compileFeatureVariants = async ({
             backgroundAudio: false,
             backgroundLocation: false,
             backgroundRefresh: false,
+            widgets: [],
             watchApp: false,
             weather: false,
             // Off with the microphone, which it needs.
@@ -994,16 +1023,21 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
           );
         }
-        for (const file of BACKGROUND_REFRESH_PROBES[platform]) {
-          const left = path.join(projectDir, file.path);
-          if (
-            file.text === undefined
-              ? existsSync(left)
-              : readFileSync(left, 'utf8').includes(file.text)
-          ) {
-            failures.push(
-              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without backgroundRefresh.`,
-            );
+        for (const [option, probes] of [
+          ['backgroundRefresh', BACKGROUND_REFRESH_PROBES],
+          ['widgets', WIDGETS_PROBES],
+        ] as const) {
+          for (const file of probes[platform]) {
+            const left = path.join(projectDir, file.path);
+            if (
+              file.text === undefined
+                ? existsSync(left)
+                : readFileSync(left, 'utf8').includes(file.text)
+            ) {
+              failures.push(
+                `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without ${option}.`,
+              );
+            }
           }
         }
         for (const { path: file, text } of GAMES_PROBES[platform]) {

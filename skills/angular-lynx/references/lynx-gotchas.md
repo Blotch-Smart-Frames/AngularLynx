@@ -520,6 +520,41 @@ It takes a paid membership of the Apple Developer Program, on Android too:
 
 Apple requires its name and a link wherever its weather is shown: put `<lynx-weather-attribution [forecast]="forecast" />` (import `LynxWeatherAttribution`) next to it, with a translated `label`. `forecast()` rejects with a `WeatherError`, whose `code` is `unavailable` (not set up here, or the web preview, which Apple's web API turns away), `refused` (Apple turned the App ID or the token down, or, as developers report, the month's calls are used up), `network` or `failed`, or with the token function's own error. Under the testing library, `setWeather()` steers it.
 
+### Put something on the Home Screen with `LynxWidgets`
+
+A Home Screen widget can't hold an Angular component: neither phone runs the app's code in one. Describe what it shows, and the phone keeps and draws it while the app is closed. List the widgets in the `build` target's options: `"widgets": [{ "id": "walk", "name": "Today's walk", "sizes": ["small", "medium"] }]` (`small`, `medium`, `large`; up to 10; `description` is optional). iOS needs `ios.teamId` with a paid team (App Groups), and a bundle ID for each of the one or two extensions the build adds; the Simulator needs neither. Without `widgets`, and in Lynx Explorer and the web preview, every call rejects with a `WidgetError` whose `code` is `unavailable`.
+
+```typescript
+// readonly #widgets = inject(LynxWidgets);
+const midnight = new Date();
+midnight.setHours(24, 0, 0, 0);
+await this.#widgets.show(
+  'walk',
+  {
+    route: '/walks/today',
+    background: { light: '#ffffff', dark: '#1c1c1e' },
+    content: {
+      type: 'column',
+      justify: 'between',
+      children: [
+        { type: 'text', text: '6,204', fontSize: 32, fontWeight: 'bold' },
+        { type: 'progress', value: 0.62, color: '#16a34a', label: 'Steps' },
+      ],
+    },
+  },
+  { later: [{ at: midnight, content: { type: 'text', text: 'A new day' } }] },
+);
+```
+
+- **Blocks:** `column` and `row` (`children`, `spacing`, `padding`, `align`, `justify`, `route`), `text` (`text`, `fontSize`, `fontWeight`, `color`, `align`, `maxLines`), `image` (`source`, a `Blob` or an imported file, never a web address; `width` and `height`, or `fill: true`; `tint`, `label`) and `progress` (`value` from 0 to 1, `color`, `label`). `fill: true` takes the space a column or row has left. No CSS, no other blocks, and no `background` on a column or row. `sizes: { small: … }` replaces `content` in one size.
+- **Limits:** 50 blocks a size, 4 deep, 500 characters a text, 8 images a size, 10 MB an image, and 24 views in `later`, 5 minutes apart. One over is a `RangeError`, in production too, and an unknown field a `TypeError`: shorten what a server sends before you show it.
+- **Colors** are hex, or `rgb()`/`rgba()` with commas; `{ light, dark }` follows the phone.
+- **Keep it current:** `show()` whenever the data changes, from `provideBackgroundRefresh()` while the app is closed, and with `later` for what's known now, such as a count that starts again at midnight.
+- **A tap** goes to `route` through `provideRouter()`. A `small` widget has one tap target, so a column's or row's `route` does nothing there.
+- **Nothing private on a locked phone:** the content is hidden while the phone is locked unless the widget has `"showWhenLocked": true` in angular.json. Call `clear()` as the person signs out.
+- **Never change an `id` or `showWhenLocked` after a release:** it can remove the widgets people have placed.
+- **Give text a `maxLines`,** and a long text in a row `fill: true`: iOS shortens text that doesn't fit, and Android cuts it off or pushes what's beside it out.
+
 ### Read what the Music app plays with `LynxAppleMusic`
 
 On iOS only, add `"permissions": { "appleMusic": "<reason>" }` to the `build` target's options and inject `LynxAppleMusic` in a field: no subscription or developer token needed. `await this.#music.nowPlaying()` reads the song that's playing or paused (`{ track: { id, title, artist?, album?, duration, storeId? }, playing, position }`, in seconds) or `null`, `await this.#music.recentlyPlayed({ limit: 25 })` the songs in the person's library they played last (with `lastPlayed` and `playCount`), and `await this.#music.artwork(id, { maxDimension: 600, quality: 0.85 })` a JPEG (`{ blob, width, height }`) or `null`, which can be for a song streamed without being in the library: look `storeId` up in Apple's catalog then. The options are the defaults, and can be left out. It sees Apple's Music app alone, not Spotify, and can't play or pause: `LynxAudioPlayer` plays the app's own audio. For what's playing on Android too, use `LynxNowPlaying` (below). Each read asks the first time; `permission()` is `granted`, `denied`, `undetermined` or `unsupported` (Android, Lynx Explorer, the web preview, an app without the permission), where they reject with an `AppleMusicError` whose `code` is `unavailable`; the others are `permission-denied` and `failed`. Under the testing library, `setNowPlaying()`, `setPlayedTracks()` and `setAppleMusicPermission()` steer it.

@@ -77,7 +77,7 @@ import {
   shareExtensionPlistEntries,
   shareGroup,
   shareScheme,
-  withShareExtension,
+  shareExtension,
   withSwiftPackages,
   withoutFrameworks,
   checkResolvedPackages,
@@ -87,6 +87,7 @@ import {
   withEmbeddedProducts,
   xcconfig,
 } from './project.ts';
+import { withAppExtensions } from './app-extensions.ts';
 
 const app = (options = {}) =>
   resolveAppOptions(options, { projectName: 'my-app' });
@@ -303,6 +304,7 @@ describe('entitlements', () => {
       ['pay', 'Apple Pay Payment Processing'],
       ['games', 'Game Center'],
       ['shareTarget', 'App Groups'],
+      ['widgets', 'App Groups'],
       ['permissions.nfc', 'NFC Tag Reading'],
       ['permissions.health', 'HealthKit'],
       ['permissions.appleHome', 'HomeKit'],
@@ -3610,7 +3612,7 @@ describe('the Share Extension', () => {
       path.join(TEMPLATES_DIR, 'ios/App.xcodeproj/project.pbxproj'),
       'utf8',
     );
-    const project = withShareExtension(template, sharing());
+    const project = withAppExtensions(template, [shareExtension(sharing())]);
     expect(project).toContain(
       'productType = "com.apple.product-type.app-extension";',
     );
@@ -3641,7 +3643,7 @@ describe('the Share Extension', () => {
 
   it('refuses a template it no longer fits, rather than writing half a target', () => {
     expect(() =>
-      withShareExtension('// !$*UTF8*$!\n{\n}\n', sharing()),
+      withAppExtensions('// !$*UTF8*$!\n{\n}\n', [shareExtension(sharing())]),
     ).toThrow(/no PBXBuildFile section/);
   });
 

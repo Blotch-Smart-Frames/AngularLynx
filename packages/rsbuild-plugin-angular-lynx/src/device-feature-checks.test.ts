@@ -542,6 +542,21 @@ export const uses = ${name};`,
     ).toEqual([]);
   });
 
+  it('asks for widgets until the list has one', () => {
+    const messages = (widgets?: readonly object[]) =>
+      deviceFeatureCheckMessages([usage('LynxWidgets')], { widgets }, '/app');
+    const missing = [
+      expect.stringContaining(
+        'To fix it, add "widgets": [{ "id": "today", "name": "Today", "sizes": ["small"] }] to',
+      ),
+    ];
+    expect(messages()).toEqual(missing);
+    expect(messages([])).toEqual(missing);
+    expect(
+      messages([{ id: 'today', name: 'Today', sizes: ['small'] }]),
+    ).toEqual([]);
+  });
+
   it('names pay for LynxPay, unless the app sets it', () => {
     const uses = [usage('LynxPay')];
     expect(deviceFeatureCheckMessages(uses, { pay: false }, '/app')).toEqual([

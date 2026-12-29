@@ -26,6 +26,8 @@ type Tap = {
   readonly carries: (route: string) => Record<string, string>;
   /** Its intent's action, when it has one. */
   readonly action?: string;
+  /** The scheme of its intent's address, whose rest is the route. */
+  readonly scheme?: string;
 };
 
 /** The taps on something of the app's own, as the shell makes them. */
@@ -54,6 +56,13 @@ export const TAPS: readonly Tap[] = [
     starts: (appId) => ['-p', appId],
     carries: (route) => ({ 'google.message_id': 'e2e', route }),
     action: PUSH_ACTION,
+  },
+  {
+    // No test can put a widget on the Home Screen.
+    name: 'widget',
+    starts: (appId) => ['-n', `${appId}/${PRIVATE_NAME}`],
+    carries: (route) => ({ angularLynxWidgetRoute: route }),
+    scheme: 'angularlynx-widget',
   },
 ];
 
@@ -119,11 +128,12 @@ export const checkPrivateTaps = async ({
     return true;
   };
   const start = async (
-    { carries, action }: Tap,
+    { carries, action, scheme }: Tap,
     target: string[],
     by: string,
     as: string[] = AS_ROOT,
   ) => {
+    const route = `/opened?by=${by}`;
     const { output } = await tryAdb([
       'shell',
       ...as,
@@ -131,7 +141,8 @@ export const checkPrivateTaps = async ({
       'start',
       ...target,
       ...(action === undefined ? [] : ['-a', action]),
-      ...extras(carries(`/opened?by=${by}`)),
+      ...(scheme === undefined ? [] : ['-d', `'${scheme}:${route}'`]),
+      ...extras(carries(route)),
     ]);
     return output.trim();
   };

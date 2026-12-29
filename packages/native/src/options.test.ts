@@ -7,6 +7,7 @@ import {
   type NativeAppOptions,
   NativeConfigError,
   type NativePluginOptions,
+  WIDGET_SCHEME,
   compact,
   resolveAppOptions,
   reversedGoogleClientId,
@@ -56,6 +57,7 @@ describe('resolveAppOptions', () => {
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
       trackingDomains: [],
       shortcuts: [],
+      widgets: [],
       icon: undefined,
       splash: {
         ios: { light: {}, dark: {} },
@@ -1486,6 +1488,123 @@ describe('resolveAppOptions', () => {
         symbol: 'photo.on.rectangle',
       },
     ]);
+  });
+
+  describe('widgets', () => {
+    const widget = { id: 'walk', name: "Today's walk", sizes: ['small'] };
+    const widgets = (value: unknown) =>
+      resolveAppOptions({ widgets: value } as never, defaults).widgets;
+
+    it("are hidden while the phone is locked unless they're set not to be", () => {
+      expect(
+        widgets([
+          { ...widget, name: ' Walk ', description: ' How far you walked ' },
+          {
+            id: 'weather',
+            name: 'Weather',
+            description: '  ',
+            sizes: ['large', 'small'],
+            showWhenLocked: true,
+          },
+        ]),
+      ).toEqual([
+        {
+          id: 'walk',
+          name: 'Walk',
+          description: 'How far you walked',
+          sizes: ['small'],
+          showWhenLocked: false,
+        },
+        {
+          id: 'weather',
+          name: 'Weather',
+          sizes: ['large', 'small'],
+          showWhenLocked: true,
+        },
+      ]);
+    });
+
+    it("refuse the scheme of a widget's tap as one of the app's own", () => {
+      const widgets = [{ id: 'walk', name: 'Walk', sizes: ['small'] as const }];
+      const resolve = (deepLinkSchemes: string[], app: object) =>
+        resolveAppOptions({ deepLinkSchemes, ...app }, defaults);
+      expect(() => resolve(['notes', WIDGET_SCHEME], { widgets })).toThrow(
+        /deepLinkSchemes can't have "angularlynx-widget"/,
+      );
+      // iOS doesn't tell capitals apart.
+      expect(() => resolve(['AngularLynx-Widget'], { widgets })).toThrow(
+        /deepLinkSchemes can't have "AngularLynx-Widget"/,
+      );
+      expect(resolve(['notes'], { widgets }).deepLinkSchemes).toEqual([
+        'notes',
+      ]);
+      // Without widgets nothing listens for it.
+      expect(resolve([WIDGET_SCHEME], {}).deepLinkSchemes).toEqual([
+        WIDGET_SCHEME,
+      ]);
+    });
+
+    it('take what Angular CLI fills in for what angular.json leaves out', () => {
+      expect(widgets(undefined)).toEqual([]);
+      expect(
+        widgets([
+          { ...widget, description: undefined, showWhenLocked: undefined },
+        ]),
+      ).toEqual([{ ...widget, showWhenLocked: false }]);
+    });
+
+    it('are at most ten', () => {
+      const many = Array.from({ length: 11 }, (_, index) => ({
+        ...widget,
+        id: `walk${index}`,
+      }));
+      expect(() => widgets(many)).toThrow(
+        'widgets lists 11. An app can have no more than 10.',
+      );
+      expect(widgets(many.slice(1))).toHaveLength(10);
+    });
+
+    it.each([
+      ['a list', widget, /^widgets must list the app's widgets/],
+      ['more than {}', {}, /^widgets must list the app's widgets/],
+      ['more than null', null, /^widgets must list the app's widgets/],
+      ['an ID without a space', [{ ...widget, id: 'my walk' }], /"my walk"/],
+      ['an ID', [{}], /^widgets\[0\]\.id "undefined" is not valid/],
+      [
+        'an ID of its own',
+        [
+          { ...widget, id: 'my-walk' },
+          { ...widget, id: 'My_Walk' },
+        ],
+        /two entries with the id "My_Walk"/,
+      ],
+      ['a name', [{ ...widget, name: ' ' }], /"walk" needs a name/],
+      ['one line of name', [{ ...widget, name: 'a\nb' }], /needs a name/],
+      ['text as its name', [{ ...widget, name: 4 }], /needs a name/],
+      [
+        'one line of description',
+        [{ ...widget, description: 'a\nb' }],
+        /a description that isn't text on one line/,
+      ],
+      ['text', [{ ...widget, description: 4 }], /a description that isn't/],
+      ['sizes', [{ ...widget, sizes: undefined }], /has the sizes undefined/],
+      ['a size', [{ ...widget, sizes: [] }], /has the sizes \[\]/],
+      ['each size once', [{ ...widget, sizes: ['small', 'small'] }], /once/],
+      ['sizes there are', [{ ...widget, sizes: ['tiny'] }], /\["tiny"\]/],
+      [
+        'a switch',
+        [{ ...widget, showWhenLocked: 'false' }],
+        /widgets "walk" showWhenLocked "false" is not valid/,
+      ],
+      [
+        'a switch that is not {}',
+        [{ ...widget, showWhenLocked: {} }],
+        /widgets "walk" showWhenLocked {} is not valid/,
+      ],
+      ['more than {} for text', [{ ...widget, description: {} }], /isn't text/],
+    ])('need %s', (_what, value, message) => {
+      expect(() => widgets(value)).toThrow(message);
+    });
   });
 
   it('rejects more shortcuts than iOS takes', () => {

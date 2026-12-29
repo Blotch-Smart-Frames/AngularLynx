@@ -2542,6 +2542,7 @@ describe('unit-test builder', () => {
       'trackingDomains',
       'nativePlugins',
       'shortcuts',
+      'widgets',
       'ios',
       'android',
     ]);

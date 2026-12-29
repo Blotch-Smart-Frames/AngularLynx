@@ -51,6 +51,8 @@ import {
 import { writeAndroidSplash } from '../splash.ts';
 import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
+import { stringResource } from './string-resource.ts';
+import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
 const RESOURCES = 'app/src/main/res';
@@ -118,6 +120,7 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * module, its service and Google's wearable library only in one with
  * `watchApp`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
+ * The widgets' module, receivers and layouts are only in one with `widgets`.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -153,6 +156,7 @@ export const androidGenerator: PlatformGenerator = {
       'background-refresh',
       backgroundRefreshEntries(app),
     );
+    manifest = replaceMarker(manifest, 'widgets', widgetEntries(app));
     manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -313,6 +317,8 @@ export const androidGenerator: PlatformGenerator = {
         webCredentialsStringsXml(app.webCredentialDomains),
       );
     }
+
+    writeWidgets(dir, app);
 
     // The types ShareTargetModule checks each shared file against.
     if (app.shareTarget) {
@@ -684,6 +690,10 @@ export const androidGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // As on iOS, only an app that lists `widgets` has their code: the module,
+    // their receivers, which configure declares, and layouts, and the lines
+    // that take a tap's route to the router (`// angular-lynx:widgets`).
+    if (app.widgets.length === 0) leaveOutWidgets(dir);
     // As on iOS, only an app with `watchApp` talks to a watch: the module and
     // its service, which the manifest names, the capability the watch app
     // finds this one by, Google's library, and MainActivity's lines
@@ -2273,22 +2283,6 @@ export const shortcutsXml = (app: ResolvedApp): string =>
     '</shortcuts>',
     '',
   ].join('\n');
-
-/**
- * Text as an Android string resource. Besides XML's own characters, a
- * resource reads `'` and `"` as quoting, a backslash as an escape, and a
- * leading `@` or `?` as a reference to another resource. A `<string>` that
- * holds it also needs `formatted="false"`: the resource compiler reads two `%` as format
- * specifiers and fails the build on text such as "50% of your goal and 100%
- * of yesterday's", and the shells show these strings without formatting.
- */
-export const stringResource = (text: string): string =>
-  text
-    .replace(/[\\'"]/g, '\\$&')
-    .replace(/^[@?]/, '\\$&')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 
 /**
  * res/values/shortcuts.xml: each shortcut's title, which a shortcut can only

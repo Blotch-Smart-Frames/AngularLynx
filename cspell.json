@@ -251,6 +251,7 @@
     "Formatable",
     "geolocation",
     "healthkit",
+    "homekit",
     "ITMS",
     "NFCNDEF",
     "NTAG",

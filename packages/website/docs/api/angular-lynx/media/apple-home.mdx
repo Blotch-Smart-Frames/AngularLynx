@@ -1,0 +1,203 @@
+# LynxAppleHome
+
+Reads **the accessories in the person's Home app**, with their permission: the temperature of a room, whether a door is locked, whether a light is on. `import { LynxAppleHome } from '@blotch/angular-lynx';`
+
+- **iOS only.** Android has no home of the system's own to read. There, `permission()` is `unsupported` and every read rejects with `unavailable`.
+- **Only while the app is open.** iOS doesn't let an app read the home in the background.
+- **It only reads.** It can't turn a light on or unlock a door.
+
+## Turn it on
+
+Add `permissions.appleHome` to the `build` target's options in angular.json, with the [reason](/guide/native-apps/permissions) iOS shows when it asks:
+
+```json title="angular.json"
+"options": {
+  "permissions": { "appleHome": "Shows the temperature of your rooms" }
+}
+```
+
+What it adds:
+
+- **iOS:** the module that reads the home, the HomeKit [entitlement](/guide/glossary#entitlement), and `NSHomeKitUsageDescription`.
+- **Android:** nothing.
+
+Without it, the code that reads the home is left out of the app, since iOS ends an app that asks for it without the reason. `permission()` is then `unsupported`, and every read rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+List the temperature of each room:
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import {
+  AppleHomeError,
+  type HomeAccessory,
+  LYNX_ELEMENTS,
+  LynxAppleHome,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-rooms',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    @if (home.permission() === 'denied') {
+      <text>Allow Home in Settings to see your rooms here.</text>
+    }
+    <view (click)="refresh()"><text>Show my rooms</text></view>
+    @for (accessory of accessories(); track accessory.id) {
+      @for (state of accessory.states; track $index) {
+        <text>{{ accessory.room ?? accessory.name }}: {{ state.value }}°C</text>
+      }
+    }
+  `,
+})
+export class Rooms {
+  readonly home = inject(LynxAppleHome);
+  readonly accessories = signal<readonly HomeAccessory[]>([]);
+
+  async refresh() {
+    try {
+      // Asks the person the first time.
+      this.accessories.set(
+        await this.home.accessories({ states: ['temperature'] }),
+      );
+    } catch (error) {
+      // A refusal shows in permission(), which the template reads.
+      if (
+        !(error instanceof AppleHomeError) ||
+        error.code !== 'permission-denied'
+      ) {
+        throw error;
+      }
+    }
+  }
+}
+```
+
+- **Ask only for what you show.** Each state is a question to the accessory over the person's network. `states: ['temperature']` answers sooner than everything.
+- **Some accessories don't answer.** One that's asleep or unplugged can take long, so `accessories()` gives them ten seconds to answer, then resolves without the states it's missing. The ten seconds start once the person has answered and the home has loaded.
+- **To let the person choose,** list the accessories with `states: []`, which asks them nothing, and keep the `id` of the one they pick.
+
+## API
+
+### `LynxAppleHome`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxAppleHome {
+  readonly permission: Signal<AppleHomePermission>;
+  requestPermission(): Promise<AppleHomePermission>;
+  homes(): Promise<readonly AppleHome[]>;
+  accessories(
+    options?: HomeAccessoriesOptions,
+  ): Promise<readonly HomeAccessory[]>;
+}
+```
+
+### `permission`
+
+Whether the app may read the person's home. It's read as `LynxAppleHome` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
+
+| Value          | Meaning                                                                                                                                    |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `granted`      | The app may read it                                                                                                                        |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                      |
+| `undetermined` | They haven't been asked                                                                                                                    |
+| `unsupported`  | The host can't read it: Android, an app without `permissions.appleHome`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+
+### `requestPermission()`
+
+Asks the person, if they haven't been asked, and resolves with `permission` after. iOS asks only once: after that it resolves with the answer they gave. Where the host can't read the home, it resolves `unsupported`.
+
+### `homes()`
+
+Reads the person's homes, their own and the ones they share, as `{ id, name, rooms }`. `rooms` are the names of the rooms. Asks for permission first.
+
+### `accessories(options)`
+
+Reads the accessories, asking each what it says of itself now. Asks for permission first.
+
+| Option   | Type              | Default    | Description                                    |
+| -------- | ----------------- | ---------- | ---------------------------------------------- |
+| `home`   | `string`          | Every home | The `id` of the home whose accessories to read |
+| `states` | `HomeStateKind[]` | Every kind | What to ask them. `[]` asks nothing            |
+
+### `HomeAccessory`
+
+| Field       | Type          | Description                                                 |
+| ----------- | ------------- | ----------------------------------------------------------- |
+| `id`        | `string`      | Its id, the same on each read                               |
+| `name`      | `string`      | Its name                                                    |
+| `homeId`    | `string`      | The `id` of its home                                        |
+| `room`      | `string`      | The room it's in. Left out of one that's in none            |
+| `reachable` | `boolean`     | Whether the phone can reach it now                          |
+| `states`    | `HomeState[]` | What it says of itself. Empty for one the phone can't reach |
+
+### `HomeState`
+
+`{ kind, name, value }`. `name` is the part of the accessory that says it, such as one outlet of a power strip. The `kind` tells the type of `value`:
+
+| Kind                              | Value                                                      | Description                                                  |
+| --------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------------ |
+| `temperature`                     | `number`                                                   | The temperature it measures, in °C                           |
+| `targetTemperature`               | `number`                                                   | The temperature it's set to reach, in °C                     |
+| `heating`                         | `off`, `heat`, `cool`                                      | What a thermostat is doing                                   |
+| `humidity`                        | `number`                                                   | The relative humidity, in percent                            |
+| `light`                           | `number`                                                   | The light it measures, in lux                                |
+| `airQuality`                      | `unknown`, `excellent`, `good`, `fair`, `inferior`, `poor` | The quality of the air                                       |
+| `carbonDioxide`                   | `number`                                                   | Carbon dioxide, in parts per million                         |
+| `carbonMonoxide`, `smoke`, `leak` | `boolean`                                                  | Whether it finds any. For carbon monoxide, more than is safe |
+| `motion`                          | `boolean`                                                  | Whether it sees something move                               |
+| `occupied`                        | `boolean`                                                  | Whether somebody is there                                    |
+| `open`                            | `boolean`                                                  | Whether the door or window a contact sensor is on is open    |
+| `door`                            | `open`, `closed`, `opening`, `closing`, `stopped`          | A door that opens by itself, such as a garage's              |
+| `lock`                            | `unlocked`, `locked`, `jammed`, `unknown`                  | A lock                                                       |
+| `position`                        | `number`                                                   | How far a blind, a window or a door is open, in percent      |
+| `on`                              | `boolean`                                                  | Whether a light, an outlet, a fan or another appliance is on |
+| `brightness`                      | `number`                                                   | How bright a light is, in percent                            |
+| `battery`                         | `number`                                                   | The charge left, in percent                                  |
+
+### `AppleHomeError`
+
+The reads reject with it. Its `code` is:
+
+| Code                | When                                                              |
+| ------------------- | ----------------------------------------------------------------- |
+| `unavailable`       | The host can't read the home, as for the `unsupported` permission |
+| `permission-denied` | The person refused                                                |
+| `failed`            | Anything else. The message says why                               |
+
+## Testing
+
+[`setHomeAccessories()`](/api/testing-library/fakes/people#sethomeaccessories), [`setHomes()`](/api/testing-library/fakes/people#sethomes) and [`setAppleHomePermission()`](/api/testing-library/fakes/people#setapplehomepermission) set up the person's home:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setHomeAccessories,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setHomeAccessories([
+  {
+    name: 'Thermostat',
+    room: 'Hall',
+    states: [{ kind: 'temperature', value: 20.5 }],
+  },
+]);
+await render(Rooms);
+fireEvent.tap(screen.getByText('Show my rooms'));
+await waitForUpdate();
+
+expect(screen.getByText('Hall: 20.5°C')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxAppState`](/api/angular-lynx/device/app-state): read again as the app comes back
+- [`LynxBluetooth`](/api/angular-lynx/hardware/bluetooth): talk to a device of your own
+- [Turn on device features](/guide/native-apps/device-features): the other opt-in build options

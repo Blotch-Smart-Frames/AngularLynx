@@ -345,6 +345,13 @@ const PHOTO_ALBUMS_PROBE = 'App/PhotoAlbumsModule.swift';
 const HEALTH_PROBE = 'App/HealthModule.swift';
 
 /**
+ * The module that reads the Home app, which the variants build without, as
+ * most apps are: the E2E app sets angular.json's `permissions.appleHome`.
+ * iOS's alone.
+ */
+const APPLE_HOME_PROBE = 'App/AppleHomeModule.swift';
+
+/**
  * The notifications module, which the variants build without, as most apps
  * are: the E2E app sets angular.json's `permissions.notifications` (issue
  * #929). On Android its receivers and MainActivity's lines for it go too, and
@@ -561,7 +568,7 @@ export const compileFeatureVariants = async ({
           outputDir: path.join(variantDir, 'out'),
           log,
           // Without storeReview, calendar, signInWithApple, tracking, nfc,
-          // microphone, contacts, reminders, photos, appleMusic, health, notifications, stepHistory, motion
+          // microphone, contacts, reminders, photos, appleMusic, health, appleHome, notifications, stepHistory, motion
           // (unless the variant keeps the step counter), backgroundAudio,
           // backgroundLocation, backgroundRecording, locationAlways and
           // preciseLocation, which the E2E app sets
@@ -597,6 +604,7 @@ export const compileFeatureVariants = async ({
                   permission !== 'photos' &&
                   permission !== 'appleMusic' &&
                   permission !== 'health' &&
+                  permission !== 'appleHome' &&
                   permission !== 'notifications' &&
                   // It needs `motion`, which only `stepCounter` keeps.
                   (stepCounter || permission !== 'motion') &&
@@ -802,6 +810,11 @@ export const compileFeatureVariants = async ({
         if (existsSync(path.join(projectDir, PHOTO_ALBUMS_PROBE))) {
           failures.push(
             `${name}: the generated project still has ${PHOTO_ALBUMS_PROBE}, though the variant builds without permissions.photos.`,
+          );
+        }
+        if (existsSync(path.join(projectDir, APPLE_HOME_PROBE))) {
+          failures.push(
+            `${name}: the generated project still has ${APPLE_HOME_PROBE}, though the variant builds without permissions.appleHome.`,
           );
         }
         if (existsSync(path.join(projectDir, HEALTH_PROBE))) {

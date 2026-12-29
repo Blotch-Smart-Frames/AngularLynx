@@ -1249,6 +1249,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'apple-home.yaml',
+    seconds: 12,
+    description:
+      'reads with LynxAppleHome whether the person was asked for their home, without asking',
+    // Android's shell has no module, nor has Lynx Explorer.
+    only: { platform: 'ios', host: 'shell' },
+  },
+  {
     file: 'health.yaml',
     seconds: 16,
     description:

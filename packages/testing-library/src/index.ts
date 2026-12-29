@@ -157,6 +157,17 @@ export type {
   FakeWorkout,
 } from './health.js';
 export {
+  setAppleHomePermission,
+  setHomeAccessories,
+  setHomes,
+} from './apple-home.js';
+export type {
+  FakeAppleHomePermission,
+  FakeHome,
+  FakeHomeAccessory,
+  FakeHomeState,
+} from './apple-home.js';
+export {
   setAppleMusicPermission,
   setNowPlaying,
   setPlayedTracks,

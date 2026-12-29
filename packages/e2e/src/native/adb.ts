@@ -39,3 +39,26 @@ export const retryAdbForkFailure = async (
     await delay(waitMs);
   }
 };
+
+/**
+ * The permissions the app's own build asks for to read the photos on an
+ * emulator whose `ro.build.version.sdk` is `sdk`, as PhotoStore.kt does.
+ * `pm revoke` fails for any other, which that Android doesn't have or the
+ * app doesn't declare for it. Ignoring those failures would hide a real one,
+ * and an app that kept its access never shows the prompt.
+ */
+export const photoPermissions = (sdk: string): string[] => {
+  const version = Number(sdk.trim() || NaN);
+  if (!Number.isInteger(version)) {
+    throw new Error(
+      `The emulator's ro.build.version.sdk is ${JSON.stringify(sdk)}, not a number.`,
+    );
+  }
+  if (version < 33) return ['android.permission.READ_EXTERNAL_STORAGE'];
+  return [
+    'android.permission.READ_MEDIA_IMAGES',
+    ...(version < 34
+      ? []
+      : ['android.permission.READ_MEDIA_VISUAL_USER_SELECTED']),
+  ];
+};

@@ -25,6 +25,7 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      photosOnAndroid: false,
       preciseLocation: undefined,
       filePicker: false,
       fileSharing: false,
@@ -702,6 +703,64 @@ describe('resolveAppOptions', () => {
       ),
     ).toThrow(
       'permissions.motion.required 1 is not valid. Use true to offer the app on Google Play only to devices with the hardware it needs, or false.',
+    );
+  });
+
+  it('reads the photos on Android only when permissions.photos.android asks for it', () => {
+    const resolve = (photos: unknown) => {
+      const { permissions, photosOnAndroid } = resolveAppOptions(
+        { permissions: { photos } } as NativeAppOptions,
+        defaults,
+      );
+      return { reason: permissions.photos, photosOnAndroid };
+    };
+
+    // The reason alone, as an app that only reads them on iOS has set it.
+    expect(resolve('Why')).toEqual({ reason: 'Why', photosOnAndroid: false });
+    expect(resolve({ reason: 'Why' })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', required: false })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', android: false })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: false,
+    });
+    expect(resolve({ reason: 'Why', android: true })).toEqual({
+      reason: 'Why',
+      photosOnAndroid: true,
+    });
+    // Angular CLI fills in what angular.json leaves out.
+    expect(
+      resolve({ reason: 'Why', android: undefined, other: undefined }),
+    ).toEqual({ reason: 'Why', photosOnAndroid: false });
+    expect(resolve({ reason: undefined, android: undefined })).toEqual({
+      reason: undefined,
+      photosOnAndroid: false,
+    });
+  });
+
+  it('rejects a permissions.photos without a reason, with an android that is not true or false, or with a key it does not know', () => {
+    const resolve = (photos: unknown) => () =>
+      resolveAppOptions(
+        { permissions: { photos } } as NativeAppOptions,
+        defaults,
+      );
+
+    expect(resolve({ android: true })).toThrow(
+      /permissions\.photos needs the reason/,
+    );
+    expect(resolve({ reason: 'Why', android: 'true' })).toThrow(
+      'permissions.photos.android "true" is not valid. Use true to read the phone\'s photos on Android too, which Google Play reviews, or false.',
+    );
+    expect(resolve({ reason: 'Why', android: {} })).toThrow(
+      'permissions.photos.android {} is not valid.',
+    );
+    expect(resolve({ reason: 'Why', Android: true })).toThrow(
+      "permissions.photos.Android isn't an option. Supported: reason, android.",
     );
   });
 

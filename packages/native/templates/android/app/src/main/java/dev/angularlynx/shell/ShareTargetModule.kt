@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Parcelable
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
@@ -17,7 +18,6 @@ import com.lynx.react.bridge.Callback
 import com.lynx.react.bridge.JavaOnlyArray
 import com.lynx.react.bridge.JavaOnlyMap
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.Executors
 
@@ -106,7 +106,6 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
             val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT) ?: intent.getStringExtra(Intent.EXTRA_TITLE)
             val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             val streams = streams(intent)
-            val resolver = context.applicationContext.contentResolver
             // Reading a large photo takes a moment: off the main thread. The
             // grant to read the URIs lasts as long as the activity, which
             // this outlives only if the person leaves at once.
@@ -124,35 +123,15 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
                 }
                 val files = JavaOnlyArray()
                 var remaining = MAX_BYTES
-                for (uri in streams) {
-                    if (!isAnotherApps(context, uri)) {
-                        Log.w(TAG, "Left out $uri: only a content: address of another app's is taken")
-                        continue
-                    }
-                    val type = resolver.getType(uri) ?: typeFromName(uri) ?: "application/octet-stream"
-                    if (!accepts(accepted, type)) continue
-                    val bytes = try {
-                        resolver.openInputStream(uri)?.use { readAtMost(it, remaining) }
-                    } catch (error: IOException) {
-                        Log.w(TAG, "Couldn't read $uri", error)
-                        null
-                    } catch (error: SecurityException) {
-                        Log.w(TAG, "Not allowed to read $uri", error)
-                        null
-                    } ?: continue
-                    if (bytes.size > remaining) {
-                        Log.w(TAG, "Left out $uri: the share is over ${MAX_BYTES / 1024 / 1024} MiB")
-                        continue
-                    }
-                    remaining -= bytes.size
+                val given = SharedFiles.given(
+                    streams,
+                    leftOut = { uri, error -> Log.w(TAG, "Left out $uri: its app can't give it", error) },
+                ) { uri ->
+                    readFile(context, uri, accepted, remaining)?.also { remaining -= it.size }
+                }
+                for (file in given) {
                     files.pushMap(
-                        JavaOnlyMap.from(
-                            mapOf(
-                                "base64" to Base64.encodeToString(bytes, Base64.NO_WRAP),
-                                "name" to (displayName(context, uri) ?: uri.lastPathSegment ?: "file"),
-                                "type" to type,
-                            ),
-                        ),
+                        JavaOnlyMap.from(mapOf("base64" to file.base64, "name" to file.name, "type" to file.type)),
                     )
                 }
                 // Nothing the app takes, such as text for an app that takes
@@ -167,6 +146,35 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
             return true
         }
 
+        /** A shared file as [take] hands it over, and its [size] in bytes. */
+        private class SharedFile(val base64: String, val name: String, val type: String, val size: Int)
+
+        /**
+         * The file at [uri], or null for one the app doesn't take: not
+         * another app's, of a type that isn't in [accepted], or larger than
+         * [limit]. Every call here to the provider at [uri] may throw anything.
+         */
+        private fun readFile(context: Context, uri: Uri, accepted: List<String>, limit: Long): SharedFile? {
+            if (!isAnotherApps(context, uri)) {
+                Log.w(TAG, "Left out $uri: only a content: address of another app's is taken")
+                return null
+            }
+            val resolver = context.applicationContext.contentResolver
+            val type = resolver.getType(uri) ?: typeFromName(uri) ?: "application/octet-stream"
+            if (!accepts(accepted, type)) return null
+            val bytes = resolver.openInputStream(uri)?.use { readAtMost(it, limit) } ?: return null
+            if (bytes.size > limit) {
+                Log.w(TAG, "Left out $uri: the share is over ${MAX_BYTES / 1024 / 1024} MiB")
+                return null
+            }
+            return SharedFile(
+                base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                name = displayName(context, uri) ?: uri.lastPathSegment ?: "file",
+                type = type,
+                size = bytes.size,
+            )
+        }
+
         private fun takeWaiting(): List<JavaOnlyMap> =
             synchronized(waiting) {
                 val taken = waiting.toList()
@@ -174,22 +182,28 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
                 taken
             }
 
-        /** The files a share carries: one for ACTION_SEND, a list for ACTION_SEND_MULTIPLE. */
+        /**
+         * The addresses of the files a share carries: one for ACTION_SEND, a
+         * list for ACTION_SEND_MULTIPLE. Whatever else is in their place is
+         * left out.
+         */
         @Suppress("DEPRECATION")
         private fun streams(intent: Intent): List<Uri> {
-            if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-                return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val streams: List<Parcelable?>? = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)
                 } else {
-                    intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                } ?: emptyList()
-            }
-            val uri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                    intent.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
+                }
             } else {
-                intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                val stream = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM)
+                }
+                listOf(stream)
             }
-            return listOfNotNull(uri)
+            return streams.orEmpty().filterIsInstance<Uri>()
         }
 
         private fun isAnotherApps(context: Context, uri: Uri): Boolean =
@@ -215,7 +229,10 @@ class ShareTargetModule(context: Context, param: Any?) : LynxModule(context, par
                 MimeTypeMap.getSingleton().getMimeTypeFromExtension(it.lowercase())
             }
 
-        /** The file's name, such as `photo.jpg`, as its provider gives it. */
+        /**
+         * The file's name, such as `photo.jpg`, as its provider gives it, or
+         * null when it can't: the file is worth having without it.
+         */
         private fun displayName(context: Context, uri: Uri): String? =
             try {
                 context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -267,4 +284,25 @@ internal object SharedAddress {
         scheme == ContentResolver.SCHEME_CONTENT &&
             authority != null &&
             appOf(authority.substringAfterLast('@')) != thisApp
+}
+
+/** The files of a share that their apps can give. */
+internal object SharedFiles {
+    /**
+     * What [read] makes of each of [addresses], in their order, without those
+     * it gives null for. [read] calls another app, which may throw anything:
+     * that file is left out, [leftOut] hears why, and the rest are still read.
+     */
+    fun <Address, File : Any> given(
+        addresses: List<Address>,
+        leftOut: (Address, Exception) -> Unit,
+        read: (Address) -> File?,
+    ): List<File> = addresses.mapNotNull { address ->
+        try {
+            read(address)
+        } catch (error: Exception) {
+            leftOut(address, error)
+            null
+        }
+    }
 }

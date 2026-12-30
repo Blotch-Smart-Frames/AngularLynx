@@ -4,8 +4,9 @@ import XElement
 /// Registers XElement's elements: `<input>`, `<textarea>`, `<overlay>`,
 /// `<svg>`, `<blur-view>`, `<viewpager>`, `<refresh>`, the
 /// `<scroll-coordinator>` family, `<webview>` and `<video>`, and the shell's
-/// own `<canvas>`, `<apple-sign-in-button>` and `<add-to-wallet-button>`. Lynx's core
-/// doesn't include them, and a tag nothing is registered for renders nothing.
+/// own `<canvas>`, `<apple-sign-in-button>`, `<pay-button>`,
+/// `<add-to-wallet-button>` and `<map-view>`. Lynx's core doesn't include
+/// them, and a tag nothing is registered for renders nothing.
 ///
 /// Lynx Explorer gets these registrations from XElement's `Behavior` subspec,
 /// but that subspec also links Markdown, an element the runtime doesn't
@@ -50,10 +51,20 @@ enum XElementRegistry {
     if let appleSignInButton = NSClassFromString("AngularLynxAppleSignInButton") {
       LynxComponentRegistry.registerUI(appleSignInButton, withName: "apple-sign-in-button")
     }
+    // Apple Pay's button (PayButton), which only an app with angular.json's
+    // pay keeps, so by name.
+    if let payButton = NSClassFromString("AngularLynxPayButton") {
+      LynxComponentRegistry.registerUI(payButton, withName: "pay-button")
+    }
     // Apple Wallet's button (AddToWalletButton), which only an app with
     // angular.json's walletPasses keeps, so by name.
     if let addToWalletButton = NSClassFromString("AngularLynxAddToWalletButton") {
       LynxComponentRegistry.registerUI(addToWalletButton, withName: "add-to-wallet-button")
+    }
+    // Apple's map (MapView), which only an app with angular.json's map keeps,
+    // so by name.
+    if let map = NSClassFromString("AngularLynxMapView") {
+      LynxComponentRegistry.registerUI(map, withName: "map-view")
     }
     // The shell's own <canvas> (AngularLynxWebGL.h): Lynx has none.
     if let canvas = NSClassFromString("AngularLynxCanvas") {

@@ -134,8 +134,62 @@ In CI, store the key files and passwords as the CI service's secrets, and expose
 2. Upload `my-app.aab` to a release. Start on the **internal testing** track. New apps must be uploaded as `.aab` files.
 3. When testing is done, promote the release to production.
 
+## What the stores ask about some features
+
+Some features need an approval, an account or a key before a release. **Start early:** Google's review of a permission can take [several weeks](https://support.google.com/googleplay/android-developer/answer/9214102), and your update waits for it. Test tracks count too.
+
+**Every app fills in three forms,** even one with none of the features below:
+
+- **[Data safety](https://support.google.com/googleplay/android-developer/answer/10787469)**, in Play Console: what the app collects and shares.
+- **[Health apps](https://support.google.com/googleplay/android-developer/answer/14738291)**, in Play Console: the app's health features, or that it has none.
+- **[App Privacy](https://developer.apple.com/app-store/app-privacy-details/)**, in App Store Connect: what the app collects.
+
+Think of everything that leaves the phone: to your own server, and to a service the app asks for you, such as [Apple's weather](/api/angular-lynx/device/weather#what-to-tell-people).
+
+For the rest, read only the lines about settings your app has. Without a setting, AngularLynx leaves its permissions and code out, and there's nothing to declare.
+
+### Google has to approve these
+
+- **Health data** ([`permissions.health`](/api/angular-lynx/media/health#before-you-publish) with `data`, or [`permissions.stepHistory`](/api/angular-lynx/hardware/motion#turn-it-on)): explain in the Health apps form what each kind of data is for, and add a privacy policy. Only [some uses](https://support.google.com/googleplay/android-developer/answer/12991134) are approved, such as fitness. [Google's steps](https://developer.android.com/health-and-fitness/health-connect/publish)
+- **Photo albums** ([`permissions.photos`](/api/angular-lynx/media/photo-albums#before-you-turn-on-android) with `android: true`): declare why the system's photo picker isn't enough. [Google's rule](https://support.google.com/googleplay/android-developer/answer/16935362)
+- **Location all the time** ([`permissions.locationAlways`](/api/angular-lynx/hardware/geolocation#turn-it-on)): declare one feature that needs it. Add a short video of that feature, with the message your app shows before it asks. [Google's steps](https://support.google.com/googleplay/android-developer/answer/9799150)
+- **Work in the background** ([`backgroundAudio`](/api/angular-lynx/hardware/audio-player#play-in-the-background), [`backgroundRecording`](/api/angular-lynx/hardware/audio-recorder#record-in-the-background) or [`backgroundLocation`](/api/angular-lynx/hardware/geolocation#follow-the-phone-in-the-background)): declare each one's foreground service, with a video of the person starting it. [Google's steps](https://support.google.com/googleplay/android-developer/answer/13392821)
+- **Google Tasks** ([`permissions.reminders`](/api/angular-lynx/media/reminders#set-up-google-cloud) with `googleTasks`): Google Cloud says which check your app needs. Google [estimates](https://support.google.com/cloud/answer/13463817) 10 business days for a sensitive scope and 6 weeks for a restricted one. Until it's done, people see a warning, and [only 100 new users](https://support.google.com/cloud/answer/7454865) can allow the app.
+- **Google Pay** ([`pay`](/api/angular-lynx/accounts/pay#set-up-google-pay)): ask for production access, with screenshots of your test checkout. [Google's steps](https://developers.google.com/pay-wallet/products/payments/pay-api/android/guides/deploy/production-access)
+- **Google Wallet** ([`walletPasses`](/api/angular-lynx/accounts/wallet-passes#google-wallet)): ask for publishing access for your issuer account. Complete its business profile and make a passes class first. Until then, only your testers can add passes. [Google's steps](https://developers.google.com/wallet/generic/test-and-go-live/request-publishing-access)
+
+### Set these up with Google yourself
+
+- **Synced storage** ([`syncedStorage`](/api/angular-lynx/synced-storage#set-up-google-cloud)): publish the Google Cloud project. Until then only your test users can allow it, [up to 100, for 7 days at a time](https://support.google.com/cloud/answer/15549945). Its scope, `drive.appdata`, is [non-sensitive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth), so Google [doesn't have to verify](https://support.google.com/cloud/answer/13463073) the app for that alone.
+- **Games** ([`games`](/api/angular-lynx/accounts/games#turn-it-on)): publish the Play Games settings at least two hours before the game goes live. [Google's steps](https://developer.android.com/games/pgs/console/publish)
+- **The map** ([`map`](/api/elements/map-view#get-a-google-maps-key)): restrict the key to your app and to Maps SDK for Android. You pay for what others spend with an open one. [Google's advice](https://developers.google.com/maps/api-security-best-practices)
+
+### Set these up with Apple
+
+- **Health data** ([`permissions.health`](/api/angular-lynx/media/health#before-you-publish)): use it only for health or fitness, and make that clear in the app and its store listing. You need a privacy policy. Advertising with the data, or selling it, isn't allowed. [Apple's rules](https://developer.apple.com/documentation/healthkit/protecting-user-privacy)
+- **Weather** ([`weather`](/api/angular-lynx/device/weather#turn-it-on)): tick WeatherKit twice on the App ID, under Capabilities and under App Services. [Apple's steps](https://developer.apple.com/help/account/services/weatherkit/). Show [whose weather it is](https://developer.apple.com/weatherkit/) too.
+- **Apple Pay** ([`pay`](/api/angular-lynx/accounts/pay#set-up-apple-pay)): make a merchant ID and its payment processing certificate. The certificate expires every 25 months, so note the date. [Apple's steps](https://developer.apple.com/help/account/capabilities/configure-apple-pay/)
+- **Wallet passes** ([`walletPasses`](/api/angular-lynx/accounts/wallet-passes#apple-wallet)): make a Pass Type ID and its certificate, which sign your passes. [Apple's steps](https://developer.apple.com/help/account/capabilities/create-wallet-identifiers-and-certificates/)
+- **Games** ([`games`](/api/angular-lynx/accounts/games#turn-it-on)): send your first Game Center achievements and leaderboards to review with an app version. [Apple's steps](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-game-center-components/)
+- **In-app purchases** ([`inAppPurchases`](/api/angular-lynx/accounts/purchases)): sign the [Paid Apps Agreement](https://developer.apple.com/help/app-store-connect/manage-agreements/sign-and-update-agreements/). Then send the first product of each type to review with a new app version. [Apple's steps](https://developer.apple.com/help/app-store-connect/manage-submissions-to-app-review/submit-an-in-app-purchase/)
+
+App Review also reads your app against Apple's [guidelines](https://developer.apple.com/app-store/review/guidelines/):
+
+- **5.1.1:** the reason for each [permission](/guide/native-apps/permissions) says clearly what the app does with the data.
+- **2.5.4:** `backgroundAudio`, `backgroundRecording` and `backgroundLocation` are there for a feature that needs them.
+- **4.8:** a Google or Facebook login has one like [Sign in with Apple](/api/angular-lynx/accounts/apple-sign-in#when-app-review-asks-for-it) beside it.
+
+### Google's rules from January 27, 2027
+
+The first two are for apps that target **Android 17** or later. AngularLynx's Android app targets Android 16 for now.
+
+- **Contacts** ([`permissions.contacts`](/api/angular-lynx/media/contacts#before-you-publish-on-google-play)): declare why the system's contact picker isn't enough. Play Console asks for it already. [Google's rule](https://support.google.com/googleplay/android-developer/answer/16935362)
+- **Exact location** ([`permissions.location`](/api/angular-lynx/hardware/geolocation#turn-it-on)): declare why neither the approximate location nor Android's own location button is enough. [Google's rule](https://support.google.com/googleplay/android-developer/answer/16558241)
+- **Watching an area** is no longer an approved use of a foreground service. So don't do it with `backgroundLocation`: use [`watchRegion()`](/api/angular-lynx/hardware/geolocation#watchregionregion-onchange-config). [Google's deadlines](https://support.google.com/googleplay/android-developer/table/12921780)
+
 ## Before you ship
 
+- **Approvals and forms:** you've been through [what the stores ask about your app's features](#what-the-stores-ask-about-some-features), weeks before the date you want to ship.
 - **App ID:** you've replaced `ng add`'s `com.example.*` placeholder. The stores don't let you change it later.
 - **Build number:** it's higher than in your last upload.
 - **The built app works:** install `MyApp-simulator.app` or `my-app.apk` and try it. That's what your users get, not Lynx Explorer.

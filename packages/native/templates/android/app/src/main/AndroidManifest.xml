@@ -95,7 +95,7 @@
 
         <!--
           MainActivity by a name that isn't exported, for a tap on something
-          of the app's own: a shortcut, a notification or a push
+          of the app's own: a shortcut, a notification, a push or a widget
           (PrivateStart.kt).
         -->
         <activity-alias
@@ -180,6 +180,18 @@
         <!-- angular-lynx:background-refresh -->
 
         <!--
+          angular.json's widgets: a receiver for each, which hears that the
+          person added, stretched or removed it (WidgetsModule.kt).
+        -->
+        <!-- angular-lynx:widgets -->
+
+        <!--
+          angular.json's liveActivities: the receiver that hears the person
+          dismiss one (LiveActivitiesModule.kt).
+        -->
+        <!-- angular-lynx:live-activities -->
+
+        <!--
           angular.json's watchApp: the service Google Play services calls with
           what the watch app asks (WatchAppModule.kt).
         -->
@@ -233,6 +245,18 @@
           autofill and Credential Manager read it from <application>.
         -->
         <!-- angular-lynx:web-credentials -->
+
+        <!--
+          angular.json's map: the Google Maps key behind <map-view>
+          (MapUI.kt), which app/build.gradle.kts fills in.
+        -->
+        <!-- angular-lynx:map -->
+
+        <!--
+          angular.json's pay: tells Google Play services the app uses Google
+          Pay (PayModule.kt), which Google says it will come to require.
+        -->
+        <!-- angular-lynx:pay -->
     </application>
 
 </manifest>

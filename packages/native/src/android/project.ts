@@ -24,7 +24,9 @@ import {
   type PlatformGames,
   type ResolvedApp,
   type ResolvedNotificationChannel,
+  type ResolvedPay,
   NativeConfigError,
+  PAY_ANDROID_EXAMPLE,
   shortcutIdentifier,
 } from '../options.ts';
 import {
@@ -49,6 +51,15 @@ import {
 import { writeAndroidSplash } from '../splash.ts';
 import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
+import { stringResource } from './string-resource.ts';
+import { leaveOutRouteTaps } from './route-taps.ts';
+import {
+  leaveOutLiveActivities,
+  LIVE_ACTIVITY_PERMISSIONS,
+  liveActivityEntries,
+  writeLiveActivities,
+} from './live-activities.ts';
+import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
 const RESOURCES = 'app/src/main/res';
@@ -87,10 +98,13 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * permission, and the Bluetooth module only in an app with the `bluetooth`
  * permission. The store review module stays only in an app with
  * `storeReview`, the purchases module and Play's Billing Library only in one
- * with `inAppPurchases`, the games module and Google's games library only in
- * one with `games`, the Google sign-in module and Credential Manager only
- * in one with `googleSignIn`, the reminders module and Google's
- * authorization library only in one with `permissions.reminders.googleTasks`,
+ * with `inAppPurchases`, the payment module, its button and Google Pay's
+ * library only in one with `pay`, the games module and Google's games library
+ * only in one with `games`, the Google sign-in module and Credential Manager
+ * only in one with `googleSignIn`, the map element, Google's Maps library and
+ * its key only in one with `map`, the reminders module only in one with
+ * `permissions.reminders.googleTasks`, the synced storage only in one with
+ * `syncedStorage`, Google's authorization library only in one with either,
  * the calendar module only in one with `calendar`, the wallet passes module,
  * its button and Google's libraries for them only in one with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
@@ -110,8 +124,11 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * step counter only in one with `permissions.motion`, and Health Connect's
  * step history only in one with `permissions.stepHistory`), the health module
  * only in one with `permissions.health` that names data Android has, the audio
- * player's background service only in one with `backgroundAudio`, and
+ * player's background service only in one with `backgroundAudio`, the watch app
+ * module, its service and Google's wearable library only in one with
+ * `watchApp`, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
+ * The widgets' module, receivers and layouts are only in one with `widgets`.
  */
 export const androidGenerator: PlatformGenerator = {
   configure: (dir, app, projectRoot) => {
@@ -147,6 +164,12 @@ export const androidGenerator: PlatformGenerator = {
       'background-refresh',
       backgroundRefreshEntries(app),
     );
+    manifest = replaceMarker(manifest, 'widgets', widgetEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'live-activities',
+      liveActivityEntries(app),
+    );
     manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -176,6 +199,8 @@ export const androidGenerator: PlatformGenerator = {
       'web-credentials',
       webCredentialsEntries(app),
     );
+    manifest = replaceMarker(manifest, 'map', mapEntries(app));
+    manifest = replaceMarker(manifest, 'pay', payEntries(app));
     writeFileSync(manifestPath, manifest);
 
     // The channels Notifications.kt creates and posts to, and the icon it
@@ -273,6 +298,20 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
 
+    // What PayModule and PayButtonUI put in each Google Pay request. leaveOut
+    // deletes the file, with both, without `pay`.
+    if (app.pay) {
+      if (!app.pay.android) {
+        throw new NativeConfigError(
+          `pay needs android to build for Android: Google Pay's environment, and how Google encrypts the card for the app's payment provider. Add it to pay, e.g. ${PAY_ANDROID_EXAMPLE}.`,
+        );
+      }
+      writeFileSync(
+        path.join(dir, PAY_CONFIG),
+        payConfigJson(app.pay, app.pay.android),
+      );
+    }
+
     // The game's project ID, which Google's library reads through the
     // manifest, and the IDs Play Console gave its achievements and
     // leaderboards, for GamesModule. leaveOut deletes both files without
@@ -291,6 +330,9 @@ export const androidGenerator: PlatformGenerator = {
         webCredentialsStringsXml(app.webCredentialDomains),
       );
     }
+
+    writeWidgets(dir, app);
+    writeLiveActivities(dir, app);
 
     // The types ShareTargetModule checks each shared file against.
     if (app.shareTarget) {
@@ -417,15 +459,46 @@ export const androidGenerator: PlatformGenerator = {
         removeMarkedLines(path.join(dir, file), 'google-sign-in');
       }
     }
+    // As on iOS, an app that shows no maps (angular.json's `map`) leaves out
+    // the map element and its module, the lines that register them, Google's
+    // Maps library and the key (`// angular-lynx:map`). Without
+    // `permissions.location`, the map keeps no code that looks for the
+    // person (`// angular-lynx:map-location`): the manifest declares no
+    // location permission for it.
+    if (!app.map) {
+      removeTemplateFiles(dir, ANDROID_MAP_SOURCES);
+      for (const file of ANDROID_MAP_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'map');
+      }
+    } else if (!app.permissions.location) {
+      removeMarkedLines(path.join(dir, ANDROID_MAP_SOURCES[0]), 'map-location');
+    }
     // The reminders module reads the person's Google Tasks, so it's only for
     // an app that says so (`permissions.reminders.googleTasks`): the reason
-    // `permissions.reminders` gives for iOS doesn't bring the module, the
-    // lines that register it and Google's library
-    // (`// angular-lynx:google-tasks`).
+    // `permissions.reminders` gives for iOS doesn't bring the module and the
+    // lines that register it (`// angular-lynx:google-tasks`).
     if (!app.googleTasks) {
       removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
-      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
-        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'google-tasks',
+      );
+    }
+    // The synced storage's module and its Google Drive code are only for an
+    // app that keeps values there (`syncedStorage`), as on iOS.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_SYNCED_STORAGE_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'synced-storage',
+      );
+    }
+    // Both ask the person through Google, with its authorization library
+    // (`// angular-lynx:google-access`).
+    if (!app.googleTasks && !app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_ACCESS_SOURCES);
+      for (const file of ANDROID_GOOGLE_ACCESS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-access');
       }
     }
     // As on iOS, an app that doesn't sell in-app purchases
@@ -437,6 +510,15 @@ export const androidGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [ANDROID_PURCHASES_SOURCE]);
       for (const file of ANDROID_PURCHASES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'in-app-purchases');
+      }
+    }
+    // As on iOS, an app that takes no payments (`pay`) leaves out the module
+    // and the button, the lines that register them and Google Pay's library
+    // (`// angular-lynx:pay`).
+    if (!app.pay) {
+      removeTemplateFiles(dir, [...ANDROID_PAY_SOURCES, PAY_CONFIG]);
+      for (const file of ANDROID_PAY_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'pay');
       }
     }
     // As on iOS, an app without `games` leaves out the module, the lines that
@@ -475,6 +557,11 @@ export const androidGenerator: PlatformGenerator = {
       for (const file of ANDROID_WALLET_PASSES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'wallet-passes');
       }
+    }
+    // Both of those buttons send a tap of their own, so either keeps the
+    // check they make first.
+    if (!app.pay && !app.walletPasses) {
+      removeTemplateFiles(dir, [ANDROID_TAKES_TOUCHES_SOURCE]);
     }
     // An app that isn't a share target (angular.json's `shareTarget`) has
     // no intent filters for it (configure writes none), and leaves out the
@@ -634,6 +721,17 @@ export const androidGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // As on iOS, only an app that lists `widgets` has their code: the module,
+    // their receivers, which configure declares, and layouts.
+    if (app.widgets.length === 0) leaveOutWidgets(dir);
+    // The same for `liveActivities`: the module, its notifications, and the
+    // receiver configure declares.
+    if (app.liveActivities.length === 0) leaveOutLiveActivities(dir);
+    // What takes the route of a tap on either to the router
+    // (`// angular-lynx:route-taps`).
+    if (app.widgets.length === 0 && app.liveActivities.length === 0) {
+      leaveOutRouteTaps(dir);
+    }
     // As on iOS, only an app with `watchApp` talks to a watch: the module and
     // its service, which the manifest names, the capability the watch app
     // finds this one by, Google's library, and MainActivity's lines
@@ -730,6 +828,13 @@ export const androidGenerator: PlatformGenerator = {
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'health',
       );
+    }
+    // What both ask whether the app is on the screen.
+    if (
+      app.healthConnectPermissions.length === 0 &&
+      app.liveActivities.length === 0
+    ) {
+      removeTemplateFiles(dir, [ANDROID_IN_FRONT_SOURCE]);
     }
     // The step history's reader is only for an app that says why it reads
     // the steps (`permissions.stepHistory`, which also declares READ_STEPS).
@@ -841,6 +946,12 @@ export const ANDROID_WALLET_PASSES_MARKED = [
   'app/build.gradle.kts',
   'build.gradle.kts',
 ] as const;
+
+/**
+ * What `<pay-button>` and `<add-to-wallet-button>` ask before they send a tap
+ * of their own, which `pay` or `walletPasses` keeps.
+ */
+export const ANDROID_TAKES_TOUCHES_SOURCE = `${SHELL_SOURCES}/TakesTouches.kt`;
 
 /**
  * The module behind `LynxAudioRecorder`, which only `permissions.microphone`
@@ -1110,22 +1221,57 @@ export const ANDROID_GOOGLE_SIGN_IN_MARKED = [
 /** res/values/google_sign_in.xml, the web client's ID. */
 const GOOGLE_SIGN_IN_STRINGS = 'app/src/main/res/values/google_sign_in.xml';
 
+/** `<map-view>` and the module that announces it, which only `map` keeps. */
+export const ANDROID_MAP_SOURCES = [
+  `${SHELL_SOURCES}/MapUI.kt`,
+  `${SHELL_SOURCES}/MapOverlays.kt`,
+  `${SHELL_SOURCES}/MapMoves.kt`,
+  `${SHELL_SOURCES}/MapData.kt`,
+  `${SHELL_SOURCES}/MapModule.kt`,
+] as const;
+
 /**
- * The module behind `LynxReminders`, its Google Tasks reader and its access
- * to them, which only `permissions.reminders.googleTasks` keeps.
+ * The files whose lines between `// angular-lynx:map` markers register the map
+ * and pull in Google's Maps library and the key, which only `map` keeps.
+ */
+export const ANDROID_MAP_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/**
+ * The module behind `LynxReminders` and its Google Tasks reader, which only
+ * `permissions.reminders.googleTasks` keeps.
  */
 export const ANDROID_GOOGLE_TASKS_SOURCES = [
   `${SHELL_SOURCES}/RemindersModule.kt`,
   `${SHELL_SOURCES}/GoogleTasks.kt`,
-  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
 ] as const;
 
 /**
- * The files whose lines between `// angular-lynx:google-tasks` markers
- * register the reminders module and pull in Google's authorization library,
- * which only `permissions.reminders.googleTasks` keeps.
+ * The module behind `LynxSyncedStorage`, the values it keeps on the phone and
+ * their copy in Google Drive, which only `syncedStorage` keeps.
  */
-export const ANDROID_GOOGLE_TASKS_MARKED = [
+export const ANDROID_SYNCED_STORAGE_SOURCES = [
+  `${SHELL_SOURCES}/SyncedStorageModule.kt`,
+  `${SHELL_SOURCES}/SyncedValues.kt`,
+  `${SHELL_SOURCES}/DriveSync.kt`,
+] as const;
+
+/**
+ * The access to the person's Google services, which
+ * `permissions.reminders.googleTasks` and `syncedStorage` each keep.
+ */
+export const ANDROID_GOOGLE_ACCESS_SOURCES = [
+  `${SHELL_SOURCES}/GoogleApi.kt`,
+  `${SHELL_SOURCES}/GoogleAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-access` markers show
+ * Google's screen and pull in its authorization library, for the same two.
+ */
+export const ANDROID_GOOGLE_ACCESS_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
@@ -1142,6 +1288,32 @@ export const ANDROID_PURCHASES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
+
+/**
+ * The module behind `LynxPay`, the requests it makes Google Pay, and the
+ * `<pay-button>` element, which only `pay` keeps.
+ */
+export const ANDROID_PAY_SOURCES = [
+  `${SHELL_SOURCES}/PayModule.kt`,
+  `${SHELL_SOURCES}/PayRequests.kt`,
+  `${SHELL_SOURCES}/PayButtonUI.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:pay` markers register the
+ * payment module and button, open Google Pay's sheet, and pull in its
+ * library, which only `pay` keeps.
+ */
+export const ANDROID_PAY_MARKED = [
+  `${SHELL_SOURCES}/MainActivity.kt`,
+  'app/build.gradle.kts',
+] as const;
+
+/**
+ * res/raw/angular_lynx_pay.json, angular.json's `pay` for the module and the
+ * button. A raw file, so nothing in it needs a string resource's escaping.
+ */
+export const PAY_CONFIG = 'app/src/main/res/raw/angular_lynx_pay.json';
 
 /** The module behind `LynxGames`, which only `games` keeps. */
 export const ANDROID_GAMES_SOURCE = `${SHELL_SOURCES}/GamesModule.kt`;
@@ -1207,6 +1379,9 @@ export const ANDROID_HEALTH_SOURCES = [
   `${SHELL_SOURCES}/HealthReader.kt`,
   `${SHELL_SOURCES}/HealthStore.kt`,
 ] as const;
+
+/** Whether the app is on the screen, for LynxHealth and LynxLiveActivities. */
+export const ANDROID_IN_FRONT_SOURCE = `${SHELL_SOURCES}/InFront.kt`;
 
 /** The reasons HealthConnectRationaleActivity shows. */
 const HEALTH_CONNECT_STRINGS = `${RESOURCES}/values/health_connect.xml`;
@@ -1438,6 +1613,11 @@ export const properties = (app: ResolvedApp): string =>
     `maxTextScale=${app.textScaling.max ?? 0}`,
     // Whether WebSocketModule's handshakes send and store the app's cookies.
     `webSocketCookies=${app.webSocketCookies}`,
+    // Google's key for <map-view>, when angular.json has it or the builder has
+    // read it from the environment. app/build.gradle.kts reads it.
+    ...(app.map?.androidApiKey
+      ? [`mapApiKey=${propertyValue(app.map.androidApiKey)}`]
+      : []),
     '',
   ].join('\n');
 
@@ -1498,6 +1678,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
       ...(app.backgroundRecording ? BACKGROUND_RECORDING_PERMISSIONS : []),
       ...(app.backgroundRefresh ? BACKGROUND_REFRESH_PERMISSIONS : []),
+      ...(app.liveActivities.length > 0 ? LIVE_ACTIVITY_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>
@@ -1602,6 +1783,31 @@ export const webCredentialsEntries = (app: ResolvedApp): string =>
   app.webCredentialDomains.length === 0
     ? ''
     : '<meta-data android:name="asset_statements" android:resource="@string/asset_statements" />';
+
+/**
+ * The manifest's entry for `map`: Google's key, which its Maps library stops
+ * the app without. app/build.gradle.kts fills in the placeholder, so the key
+ * can come from the environment.
+ */
+export const mapEntries = (app: ResolvedApp): string =>
+  app.map
+    ? '<meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapApiKey}" />'
+    : '';
+
+/**
+ * The manifest's entry for `pay`. Google's reference (WalletConstants) calls
+ * it the sign that the app uses Google Pay, which a later version of Google
+ * Play services will require, so an app released without it would stop taking
+ * payments on phones that have updated.
+ */
+export const payEntries = (app: ResolvedApp): string =>
+  app.pay
+    ? [
+        '<meta-data',
+        '    android:name="com.google.android.gms.wallet.api.enabled"',
+        '    android:value="true" />',
+      ].join('\n')
+    : '';
 
 /**
  * res/values/web_credentials.xml: `asset_statements`, the app's Digital
@@ -1972,6 +2178,17 @@ export const googleSignInStringsXml = (webClientId: string): string =>
     '',
   ].join('\n');
 
+/** {@link PAY_CONFIG}: what PayRequests.kt fills Google Pay's requests with. */
+export const payConfigJson = (
+  { merchantName, country, networks }: ResolvedPay,
+  { environment, tokenization }: NonNullable<ResolvedPay['android']>,
+): string =>
+  `${JSON.stringify(
+    { environment, merchantName, country, networks, tokenization },
+    null,
+    2,
+  )}\n`;
+
 /**
  * angular.json's `games`: the game's project ID, which Google's library reads
  * as the app starts. Through a string resource, as Google's guide has it:
@@ -2132,22 +2349,6 @@ export const shortcutsXml = (app: ResolvedApp): string =>
     '</shortcuts>',
     '',
   ].join('\n');
-
-/**
- * Text as an Android string resource. Besides XML's own characters, a
- * resource reads `'` and `"` as quoting, a backslash as an escape, and a
- * leading `@` or `?` as a reference to another resource. A `<string>` that
- * holds it also needs `formatted="false"`: the resource compiler reads two `%` as format
- * specifiers and fails the build on text such as "50% of your goal and 100%
- * of yesterday's", and the shells show these strings without formatting.
- */
-export const stringResource = (text: string): string =>
-  text
-    .replace(/[\\'"]/g, '\\$&')
-    .replace(/^[@?]/, '\\$&')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
 
 /**
  * res/values/shortcuts.xml: each shortcut's title, which a shortcut can only

@@ -95,8 +95,8 @@ const permission = (key: string, reason: string): Setting => ({
 
 /**
  * A switch: `true`, or an object for one that takes settings
- * (`inAppPurchases`, `shareTarget`, `googleSignIn`, `games`). `false` leaves
- * the feature out.
+ * (`inAppPurchases`, `pay`, `shareTarget`, `googleSignIn`, `games`). `false`
+ * leaves the feature out.
  */
 const toggle = (key: string, add = `"${key}": true`): Setting => ({
   name: key,
@@ -200,6 +200,21 @@ const wifiPart = (part: string): Setting => ({
   on: (options) => isRecord(options['wifi']) && options['wifi'][part] === true,
 });
 
+/** The Home Screen's widgets. An empty list has none, as no list does. */
+const WIDGETS: Setting = {
+  name: 'widgets',
+  add: '"widgets": [{ "id": "today", "name": "Today", "sizes": ["small"] }]',
+  on: ({ widgets }) => Array.isArray(widgets) && widgets.length > 0,
+};
+
+/** The app's kinds of live activity. An empty list has none. */
+const LIVE_ACTIVITIES: Setting = {
+  name: 'liveActivities',
+  add: '"liveActivities": [{ "kind": "timer" }]',
+  on: ({ liveActivities }) =>
+    Array.isArray(liveActivities) && liveActivities.length > 0,
+};
+
 /**
  * An object literal property a call's argument must have for a rule to
  * apply: `pick({ source: 'camera' })`. `true` matches `true`, a string the
@@ -227,7 +242,10 @@ type Provider = {
 
 /** A use of a device API, and the settings any one of which turns it on. */
 type Rule = {
-  /** The runtime's export: `LynxNfc`, or a provider function. */
+  /**
+   * The runtime's export: `LynxNfc`, a provider function, or an element's
+   * directive.
+   */
   readonly service: string;
   /**
    * The methods the rule is about. Without them, any use of the service
@@ -446,6 +464,13 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     effect: 'every call rejects with unavailable',
   },
   {
+    service: 'LynxPay',
+    needs: [
+      toggle('pay', '"pay": { "country": "GB", "ios": …, "android": … }'),
+    ],
+    effect: 'availability() is unsupported and pay() rejects with unavailable',
+  },
+  {
     service: 'LynxWalletPasses',
     needs: [toggle('walletPasses')],
     effect: 'canAdd() is false and add() rejects with unavailable',
@@ -549,6 +574,12 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
       'isAvailable() resolves false and signIn() rejects with unsupported',
   },
   {
+    service: 'LynxSyncedStorage',
+    needs: [toggle('syncedStorage')],
+    effect:
+      'its permission is unsupported and every other call rejects with unavailable',
+  },
+  {
     service: 'LynxGames',
     // `true` is an iOS app's whole setting, and an object with `android` one
     // for both, so the fix is the one that builds for either.
@@ -559,6 +590,16 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxStoreReview',
     needs: [toggle('storeReview')],
     effect: 'request() resolves without showing anything',
+  },
+  {
+    // The element's directive, which Angular's compiler names in each
+    // component whose template has a `<map-view>`, and in no other.
+    service: 'LynxMapView',
+    label: '<map-view>',
+    needs: [
+      toggle('map', '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }'),
+    ],
+    effect: "it's an empty view",
   },
   {
     service: 'LynxTracking',
@@ -597,6 +638,16 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     methods: ['currentNetwork'],
     needs: [wifiPart('readCurrentNetwork')],
     effect: 'it rejects with unavailable',
+  },
+  {
+    service: 'LynxWidgets',
+    needs: [WIDGETS],
+    effect: 'every call rejects with unavailable',
+  },
+  {
+    service: 'LynxLiveActivities',
+    needs: [LIVE_ACTIVITIES],
+    effect: 'its status is unavailable and every other call rejects with that',
   },
 ];
 
@@ -1001,7 +1052,7 @@ export const findDeviceFeatureUses = (
       if (service) {
         DEVICE_FEATURE_RULES.forEach((rule, index) => {
           if (rule.service === service && !rule.methods) {
-            use(index, service);
+            use(index, rule.label ?? service);
           }
         });
       }

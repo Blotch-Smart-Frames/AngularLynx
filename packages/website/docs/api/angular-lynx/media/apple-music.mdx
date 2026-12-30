@@ -127,12 +127,12 @@ class LynxAppleMusic {
 
 Whether the app may read the person's music. It's read as `LynxAppleMusic` is made, and again each time the app comes back to the foreground, since the person can change it in Settings meanwhile. Reading it never asks.
 
-| Value          | Meaning                                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `granted`      | The app may read it                                                                                                                         |
-| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                       |
-| `undetermined` | They haven't been asked                                                                                                                     |
-| `unsupported`  | The host can't read it: Android, an app without `permissions.appleMusic`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+| Value          | Meaning                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `granted`      | The app may read it                                                                                                                                                           |
+| `denied`       | The person refused, or the phone doesn't let them choose. Only Settings can change it                                                                                         |
+| `undetermined` | They haven't been asked                                                                                                                                                       |
+| `unsupported`  | The host can't read it: Android, an app with neither `permissions.appleMusic` nor `permissions.nowPlaying`, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
 
 ### `requestPermission()`
 

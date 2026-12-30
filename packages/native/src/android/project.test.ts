@@ -14,7 +14,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { TEMPLATES_DIR } from '../generate.ts';
-import { type PermissionOptions, resolveAppOptions } from '../options.ts';
+import { type NativeAppOptions, resolveAppOptions } from '../options.ts';
 import { encodePng } from '../png.ts';
 import {
   ANDROID_BIOMETRICS_SOURCES,
@@ -22,15 +22,23 @@ import {
   ANDROID_BARCODE_SCANNER_SOURCE,
   ANDROID_CANVAS_SOURCES,
   ANDROID_STORE_REVIEW_SOURCE,
+  ANDROID_SYNCED_STORAGE_SOURCES,
   ANDROID_PURCHASES_SOURCE,
+  ANDROID_MAP_MARKED,
+  ANDROID_MAP_SOURCES,
   ANDROID_GAMES_MARKED,
   ANDROID_GAMES_SOURCE,
   ANDROID_PURCHASES_MARKED,
+  ANDROID_PAY_SOURCES,
+  ANDROID_PAY_MARKED,
+  PAY_CONFIG,
   ANDROID_WALLET_PASSES_MARKED,
   ANDROID_WALLET_PASSES_SOURCES,
+  ANDROID_TAKES_TOUCHES_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_SOURCE,
   ANDROID_GOOGLE_SIGN_IN_MARKED,
-  ANDROID_GOOGLE_TASKS_MARKED,
+  ANDROID_GOOGLE_ACCESS_MARKED,
+  ANDROID_GOOGLE_ACCESS_SOURCES,
   ANDROID_GOOGLE_TASKS_SOURCES,
   googleSignInStringsXml,
   ANDROID_CALENDAR_SOURCE,
@@ -87,7 +95,6 @@ import {
   shortcutStringsXml,
   shortcutsXml,
   healthConnectStringsXml,
-  stringResource,
   usesPermissions,
   webCredentialsEntries,
   webCredentialsStringsXml,
@@ -840,18 +847,6 @@ describe('shortcutsXml', () => {
   });
 });
 
-describe('stringResource', () => {
-  it('escapes what Android would read as quoting, an escape, a reference or markup', () => {
-    expect(stringResource(`Don't "go" back\\`)).toBe(
-      `Don\\'t \\"go\\" back\\\\`,
-    );
-    expect(stringResource('@home')).toBe('\\@home');
-    expect(stringResource('?why')).toBe('\\?why');
-    expect(stringResource('Q&A <now>')).toBe('Q&amp;A &lt;now&gt;');
-    expect(stringResource('mail@home?')).toBe('mail@home?');
-  });
-});
-
 describe('androidGenerator', () => {
   let dir: string;
   beforeEach(() => {
@@ -1524,49 +1519,321 @@ describe('androidGenerator', () => {
     expect(readFileSync(gradle, 'utf8')).not.toMatch(/credentials|googleid/);
   });
 
-  it("keeps the reminders module, its registration and Google's authorization library only in an app with permissions.reminders.googleTasks", () => {
+  describe('map', () => {
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const gradle = 'app/build.gradle.kts';
+    const manifest = 'app/src/main/AndroidManifest.xml';
     const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
-    const generate = (reminders?: PermissionOptions['reminders']) => {
+    const generate = (options: object) => {
       rmSync(dir, { recursive: true, force: true });
       cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
-      const resolved = app(reminders && { permissions: { reminders } });
+      const resolved = app(options);
       androidGenerator.configure(dir, resolved, dir);
       androidGenerator.leaveOut(
         dir,
         { canvas: true, webgl: true, secureRandom: true, webSocket: true },
         resolved,
       );
-      return ANDROID_GOOGLE_TASKS_SOURCES.map((file) =>
-        existsSync(path.join(dir, file)),
+    };
+
+    it("keeps the map element, its registration, Google's library and the key in an app with map", () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      for (const file of ANDROID_MAP_SOURCES) {
+        expect(existsSync(path.join(dir, file)), file).toBe(true);
+      }
+      expect(read(activity)).toContain('registerModule(MapModule.NAME');
+      expect(read(activity)).toContain('addBehavior(MapUI.behavior(');
+      expect(read(gradle)).toContain(
+        'com.google.android.gms:play-services-maps:',
+      );
+      // Gradle fills in the key, from the environment or these properties.
+      expect(read(gradle)).toContain('gradleProperty("angularLynxMapApiKey")');
+      expect(read(gradle)).toContain('appConfig.getProperty("mapApiKey")');
+      expect(read(manifest)).toContain(
+        '<meta-data android:name="com.google.android.geo.API_KEY" android:value="${mapApiKey}" />',
+      );
+      expect(read('angular-lynx.properties')).toContain(
+        '\nmapApiKey=AIza-key\n',
+      );
+    });
+
+    it("leaves a key that's in the environment out of the project", () => {
+      generate({ map: { androidApiKeyEnv: 'MAPS_KEY' } });
+      expect(read(manifest)).toContain('com.google.android.geo.API_KEY');
+      expect(read('angular-lynx.properties')).not.toContain('mapApiKey');
+    });
+
+    it('leaves all of it out of an app without map', () => {
+      generate({ permissions: { location: 'Shows shops near you' } });
+      for (const file of ANDROID_MAP_SOURCES) {
+        expect(existsSync(path.join(dir, file)), file).toBe(false);
+      }
+      for (const file of ANDROID_MAP_MARKED) {
+        expect(read(file)).not.toContain('angular-lynx:map');
+      }
+      expect(read(activity)).not.toMatch(/\bMap(UI|Module)\b/);
+      expect(read(gradle)).not.toMatch(/play-services-maps:|mapApiKey"\]/);
+      expect(read(manifest)).not.toContain('geo.API_KEY');
+      expect(read('angular-lynx.properties')).not.toContain('mapApiKey');
+    });
+
+    it("opens nothing of Google's own on a marker tap, as on iOS", () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const onMarkerTap =
+        /setOnMarkerClickListener \{ marker ->\n([\s\S]*?)\n {8}\}/.exec(
+          kotlin,
+        )?.[1];
+      expect(onMarkerTap).toContain('send("markertap"');
+      // Any other answer has Google's map open its bubble with the title and
+      // move the marker to the middle.
+      expect(onMarkerTap).toMatch(/\n {12}true$/);
+      expect(kotlin).not.toContain('showInfoWindow');
+    });
+
+    // MapOverlaysTest.kt checks that these get to Google's map from there. An
+    // element that left them out would look like one whose key Google refused.
+    it('hands the markers, the lines and the map to what draws them', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "markers"\)\n.*\n\s+overlays\.setMarkers\(value\)/,
+      );
+      expect(kotlin).toMatch(
+        /@LynxProp\(name = "lines"\)\n.*\n\s+overlays\.setLines\(value\)/,
+      );
+      const ready = /private fun ready\(([\s\S]*?)\n {4}\}/.exec(kotlin)?.[1];
+      expect(ready).toMatch(/\n {8}overlays\.map = map\n {8}update\(\)\n/);
+    });
+
+    // As above, for MapMovesTest.kt and where the app sends the map.
+    it('hands the camera, the methods, the map and its size to what moves it', () => {
+      generate({ map: { androidApiKey: 'AIza-key' } });
+      const kotlin = read(ANDROID_MAP_SOURCES[0]);
+      const body = (name: string) =>
+        new RegExp(`fun ${name}\\(([\\s\\S]*?)\\n {4}\\}`).exec(kotlin)?.[1];
+      expect(body('setCamera')).toMatch(/\n {8}moves\.show\(next\)$/);
+      for (const method of ['moveCamera', 'fitCoordinates']) {
+        expect(body(method)).toMatch(
+          new RegExp(`\\n {8}moves\\.${method}\\(params, callback\\)$`),
+        );
+      }
+      expect(body('ready')).toMatch(
+        /\n {8}moves\.map = map\n {8}runWaiting\(\)$/,
+      );
+      expect(body('runWaiting')).toContain('if (!moves.run()) return');
+      // The map gets its size after Google hands it over, or before.
+      expect(body('start')).toMatch(
+        /addOnLayoutChangeListener \{.*-> runWaiting\(\) \}/,
+      );
+    });
+
+    it('looks for the person only in an app with permissions.location', () => {
+      const map = { androidApiKey: 'AIza-key' };
+      generate({ map, permissions: { location: 'Shows shops near you' } });
+      expect(read(ANDROID_MAP_SOURCES[0])).toContain('isMyLocationEnabled');
+      generate({ map });
+      expect(read(ANDROID_MAP_SOURCES[0])).not.toMatch(
+        /isMyLocationEnabled|ACCESS_\w+_LOCATION|"show-location"|angular-lynx:/,
+      );
+      // Nor does the map bring a permission of its own.
+      expect(read(manifest)).not.toContain('LOCATION"');
+    });
+  });
+
+  it("keeps the payment module, its button, its settings and Google Pay's library only in an app with pay", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const activity = 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt';
+    const manifest = 'app/src/main/AndroidManifest.xml';
+    const files = [...ANDROID_PAY_SOURCES, PAY_CONFIG];
+    const generate = (options: object) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
       );
     };
-    const reason = 'Shows what is due today';
 
-    expect(generate({ reason, googleTasks: true })).toEqual([true, true, true]);
-    const activity = read(ANDROID_GOOGLE_TASKS_MARKED[0]);
-    expect(activity).toContain(
-      'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+    // Android reads only its own half: an app built for it alone needs no
+    // Apple merchant ID.
+    const tokenization = { gateway: 'example', gatewayMerchantId: 'shop-1' };
+    generate({
+      pay: {
+        merchantName: "Salt & Son's",
+        country: 'GB',
+        android: { environment: 'test', tokenization },
+      },
+    });
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(true);
+    }
+    expect(JSON.parse(read(PAY_CONFIG))).toEqual({
+      environment: 'test',
+      merchantName: "Salt & Son's",
+      country: 'GB',
+      networks: ['amex', 'mastercard', 'visa'],
+      tokenization,
+    });
+    expect(read(activity)).toContain('registerModule(PayModule.NAME');
+    expect(read(activity)).toContain('PayButtonUI.behavior()');
+    expect(read('app/build.gradle.kts')).toContain('play-services-wallet:');
+    expect(read(manifest)).toMatch(
+      /<meta-data\s+android:name="com\.google\.android\.gms\.wallet\.api\.enabled"\s+android:value="true" \/>/,
     );
-    expect(activity).toContain('googleConsent = GoogleConsent(this)');
-    expect(read('app/build.gradle.kts')).toContain(
-      'com.google.android.gms:play-services-auth:',
+
+    generate({});
+    for (const file of files) {
+      expect(existsSync(path.join(dir, file))).toBe(false);
+    }
+    for (const file of ANDROID_PAY_MARKED) {
+      expect(read(file)).not.toContain('angular-lynx:pay');
+    }
+    expect(read(activity)).not.toMatch(/Pay(Sheet|Module|ButtonUI)/);
+    expect(read('app/build.gradle.kts')).not.toContain('play-services-wallet');
+    expect(read(manifest)).not.toContain('wallet');
+  });
+
+  // A build doesn't show it: TalkBack and a keyboard press Google's button
+  // whatever Lynx thinks, so one the app has turned off would still pay.
+  it("sends the pay button's tap only where Lynx would", () => {
+    expect(
+      readFileSync(
+        path.join(
+          TEMPLATES_DIR,
+          'android/app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+        ),
+        'utf8',
+      ),
+    ).toMatch(/fun sendTap\(\) \{\s+if \(!takesTouches\(\)\) return\n/);
+  });
+
+  // Without it an app with either button doesn't build, and an app with
+  // neither has no use for it.
+  it('keeps the check the pay and wallet buttons share in an app with either', () => {
+    const pay = {
+      country: 'GB',
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+      },
+    };
+    for (const [options, kept] of [
+      [{}, false],
+      [{ pay }, true],
+      [{ walletPasses: true }, true],
+      [{ pay, walletPasses: true }, true],
+    ] as const) {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      expect(
+        existsSync(path.join(dir, ANDROID_TAKES_TOUCHES_SOURCE)),
+        `with ${Object.keys(options).join(' and ') || 'neither'}`,
+      ).toBe(kept);
+    }
+  });
+
+  it('refuses to build for Android with pay but no Google Pay settings', () => {
+    expect(() =>
+      androidGenerator.configure(
+        dir,
+        app({
+          pay: { country: 'GB', ios: { merchantId: 'merchant.com.example' } },
+        }),
+        dir,
+      ),
+    ).toThrow(
+      /^pay needs android to build for Android: .* e\.g\. "android": \{ "environment": "test", "tokenization": \{/,
     );
-    // Google asks the person itself, so Android has no permission to declare.
-    expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
-      /REMINDERS|TASKS|GET_ACCOUNTS/,
-    );
+  });
+
+  it("keeps Google's authorization library and the code that asks for the reminders module and the synced storage, each of which only its option keeps", () => {
+    const read = (file: string) => readFileSync(path.join(dir, file), 'utf8');
+    const generate = (options: NativeAppOptions) => {
+      rmSync(dir, { recursive: true, force: true });
+      cpSync(path.join(TEMPLATES_DIR, 'android'), dir, { recursive: true });
+      const resolved = app(options);
+      androidGenerator.configure(dir, resolved, dir);
+      androidGenerator.leaveOut(
+        dir,
+        { canvas: true, webgl: true, secureRandom: true, webSocket: true },
+        resolved,
+      );
+      const activity = read(ANDROID_GOOGLE_ACCESS_MARKED[0]);
+      const kept = (files: readonly string[]) =>
+        files.map((file) => existsSync(path.join(dir, file)));
+      return {
+        reminders: [
+          ...kept(ANDROID_GOOGLE_TASKS_SOURCES),
+          activity.includes(
+            'registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)',
+          ),
+        ],
+        storage: [
+          ...kept(ANDROID_SYNCED_STORAGE_SOURCES),
+          activity.includes(
+            'registerModule(SyncedStorageModule.NAME, SyncedStorageModule::class.java, googleConsent)',
+          ),
+        ],
+        google: [
+          ...kept(ANDROID_GOOGLE_ACCESS_SOURCES),
+          activity.includes('googleConsent = GoogleConsent(this)'),
+          read('app/build.gradle.kts').includes(
+            'com.google.android.gms:play-services-auth:',
+          ),
+        ],
+      };
+    };
+    const reason = 'Shows what is due today';
+    const readsTasks = {
+      permissions: { reminders: { reason, googleTasks: true } },
+    };
+    const all = (length: number, kept: boolean) =>
+      Array.from({ length }, () => kept);
+
+    for (const [options, reminders, storage] of [
+      [readsTasks, true, false],
+      [{ syncedStorage: true }, false, true],
+      [{ ...readsTasks, syncedStorage: true }, true, true],
+    ] as const) {
+      expect(generate(options)).toEqual({
+        reminders: all(3, reminders),
+        storage: all(4, storage),
+        google: all(4, true),
+      });
+      // Google asks the person itself, so Android has no permission to
+      // declare.
+      expect(read('app/src/main/AndroidManifest.xml')).not.toMatch(
+        /REMINDERS|TASKS|DRIVE|GET_ACCOUNTS/,
+      );
+    }
 
     // The reason alone is what an app that only reads them on iOS has.
-    for (const reminders of [
-      reason,
-      { reason },
-      { reason, googleTasks: false },
-      undefined,
+    for (const options of [
+      { permissions: { reminders: reason } },
+      { permissions: { reminders: { reason } } },
+      { permissions: { reminders: { reason, googleTasks: false } } },
+      { syncedStorage: false },
+      {},
     ]) {
-      expect(generate(reminders)).toEqual([false, false, false]);
-      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
+      expect(generate(options)).toEqual({
+        reminders: all(3, false),
+        storage: all(4, false),
+        google: all(4, false),
+      });
+      for (const file of ANDROID_GOOGLE_ACCESS_MARKED) {
         expect(read(file)).not.toMatch(
-          /google-tasks|GoogleConsent|RemindersModule|play-services-auth/,
+          /google-tasks|google-access|synced-storage|GoogleConsent|RemindersModule|SyncedStorageModule|play-services-auth/,
         );
       }
     }
@@ -2049,6 +2316,27 @@ describe('androidGenerator', () => {
     const withShares = readFileSync(activity, 'utf8');
     expect(withShares).toContain('registerModule(ShareTargetModule.NAME');
     expect(withShares).toContain('ShareTargetModule.receive(this, intent)');
+    // SharedAddressTest.kt has which addresses it takes, and SharedFilesTest.kt
+    // that a file its app can't give is left out. What the JVM's tests can't
+    // try, as they have no intents: each address is asked about before
+    // anything reads it, and only readFile, which SharedFiles calls, reads.
+    const target = readFileSync(module, 'utf8');
+    expect(target).toMatch(
+      /private fun readFile\([^)]*\): SharedFile\? \{\s*if \(!isAnotherApps\(context, uri\)\) \{[^}]*\breturn null\s*\}/,
+    );
+    expect(target).toMatch(
+      /SharedFiles\.given\(\s*streams,[^)]*\) \},\s*\) \{ uri ->\s*readFile\(context, uri, accepted, remaining\)/,
+    );
+    // And that an entry of the share that isn't an address is left out.
+    expect(target).toContain(
+      'return streams.orEmpty().filterIsInstance<Uri>()',
+    );
+    expect(target.match(/\breadFile\(/g)).toHaveLength(2);
+    expect(target.match(/\bdisplayName\(/g)).toHaveLength(2);
+    expect(target.match(/\.(?:getType|openInputStream)\(uri\)/g)).toEqual([
+      '.getType(uri)',
+      '.openInputStream(uri)',
+    ]);
 
     generate({});
     expect(existsSync(module)).toBe(false);
@@ -3425,9 +3713,17 @@ describe('androidGenerator.leaveOut', () => {
     },
     filePicker: true,
     backgroundRefresh: true,
+    syncedStorage: true,
+    widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
+    liveActivities: [{ kind: 'timer' }],
     watchApp: true,
     storeReview: true,
     inAppPurchases: true,
+    map: { androidApiKey: 'AIza-key' },
+    pay: {
+      country: 'GB',
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    },
     games: { android: { projectId: '123456789012' } },
     googleSignIn: { webClientId: '1234-web.apps.googleusercontent.com' },
     calendar: true,
@@ -4092,5 +4388,45 @@ describe('EngineThreadHint', () => {
       '@RequiresApi(Build.VERSION_CODES.S)',
     );
     expect(activity).toContain('engineThreadHint?.close()');
+  });
+});
+
+// Issue #1740. ScreenReaderCatchUpTest.kt checks what it does when it's
+// told these things, and the E2E's Layer 6 the elements it readies.
+describe('the Android shell, when TalkBack starts with a page open', () => {
+  const shell = (file: string) =>
+    readFileSync(
+      path.join(
+        TEMPLATES_DIR,
+        'android/app/src/main/java/dev/angularlynx/shell',
+        file,
+      ),
+      'utf8',
+    );
+
+  it('listens before the page loads, and stops with it and the activity', () => {
+    const activity = shell('MainActivity.kt');
+    const created = activity.indexOf(
+      'screenReaderCatchUp = ScreenReaderCatchUp.of(this, lynxView)',
+    );
+    expect(created).toBeGreaterThan(-1);
+    // The first load is the last in the file: the other is a reload's.
+    expect(activity.lastIndexOf('renderTemplateUrl(')).toBeGreaterThan(created);
+    // Each load, so the last page's elements aren't looked for in the next's.
+    expect(activity).toMatch(
+      /override fun onPageStart\(url: String\?\) = runOnUiThread \{\s+screenReaderCatchUp\?\.pageStarted\(\)\s+\}/,
+    );
+    const closed = activity.indexOf('screenReaderCatchUp?.close()');
+    expect(closed).toBeGreaterThan(activity.indexOf('fun onDestroy()'));
+    expect(activity.indexOf('lynxView.destroy()')).toBeGreaterThan(closed);
+  });
+
+  it('hears of touch exploration until it stops listening', () => {
+    const source = shell('ScreenReaderCatchUp.kt');
+    expect(source).toMatch(
+      /manager\.addTouchExplorationStateChangeListener\(listener\)\s+return \{ manager\.removeTouchExplorationStateChangeListener\(listener\) \}/,
+    );
+    // On the UI thread, where Lynx changes its elements.
+    expect(source).toContain('Handler(Looper.getMainLooper())');
   });
 });

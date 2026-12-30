@@ -457,6 +457,11 @@ export default defineConfig({
               text: 'LynxBackgroundRefresh',
               link: '/api/angular-lynx/device/background-refresh',
             },
+            { text: 'LynxWidgets', link: '/api/angular-lynx/device/widgets' },
+            {
+              text: 'LynxLiveActivities',
+              link: '/api/angular-lynx/device/live-activities',
+            },
             {
               text: 'LynxWatchApp',
               link: '/api/angular-lynx/device/watch-app',
@@ -569,7 +574,7 @@ export default defineConfig({
           ],
         },
         {
-          text: 'Sign-in, Purchases, Games, Reviews and Ads',
+          text: 'Sign-in, Payments, Games, Reviews and Ads',
           collapsed: true,
           items: [
             {
@@ -588,6 +593,7 @@ export default defineConfig({
               text: 'LynxPurchases',
               link: '/api/angular-lynx/accounts/purchases',
             },
+            { text: 'LynxPay', link: '/api/angular-lynx/accounts/pay' },
             {
               text: 'LynxWalletPasses',
               link: '/api/angular-lynx/accounts/wallet-passes',
@@ -649,6 +655,10 @@ export default defineConfig({
             {
               text: 'LynxLocalStorage, LynxSecureStorage',
               link: '/api/angular-lynx/persistent-storage',
+            },
+            {
+              text: 'LynxSyncedStorage',
+              link: '/api/angular-lynx/synced-storage',
             },
             {
               text: 'LynxResourcePrefetch',
@@ -739,7 +749,7 @@ export default defineConfig({
                   link: '/api/testing-library/fakes/sharing',
                 },
                 {
-                  text: 'Sign-in, Purchases, Reviews and Tracking',
+                  text: 'Sign-in, Payments, Reviews and Tracking',
                   link: '/api/testing-library/fakes/accounts',
                 },
                 {
@@ -777,10 +787,12 @@ export default defineConfig({
           text: '<apple-sign-in-button>',
           link: '/api/elements/apple-sign-in-button',
         },
+        { text: '<pay-button>', link: '/api/elements/pay-button' },
         {
           text: '<add-to-wallet-button>',
           link: '/api/elements/add-to-wallet-button',
         },
+        { text: '<map-view>', link: '/api/elements/map-view' },
         { text: '<title-bar-view>', link: '/api/elements/title-bar-view' },
         { text: '<cover-view>', link: '/api/elements/cover-view' },
       ],

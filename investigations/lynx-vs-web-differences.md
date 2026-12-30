@@ -58,7 +58,7 @@ Related native fact: `has-react-gesture` (which React Lynx sets alongside the de
 
 Also (Android-only): registering a gesture does **not** auto-mark the element non-flatten. Nor does an event listener, other than one for `attach` or `detach` (see "`flatten` (Android)" below). A flattened view can't receive its own gestures, so the directive sets `flatten: false` explicitly, mirroring React Lynx. No-op on iOS.
 
-It has to be set **before Android first draws the element**: turning `flatten` off afterwards doesn't give an already-flattened element a View of its own. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
+It has to be set **in an update before the one that registers the gesture**. Turning `flatten` off later does give an already-flattened element a View of its own, but Lynx 4.3.0 (`LynxUIOwner.updateProperties` and `newUpdateFlatten`) first puts the update's gesture detectors on the old element, then builds the new one from its attributes, listeners, layout and children, and leaves the detectors behind. The directive used to set it in `ngOnChanges`, together with the gesture, and on the Android emulator that was too late in two cases, where the gesture then never fired, with no error:
 
 - a gesture bound after the first render (`[lynxGesture]="on() ? pan : []"`): the element's `onUpdate` never ran, and the same element with a static `flatten="false"` worked;
 - every gesture in a routed component (a lazy route's page), while the same component rendered directly in the root worked.
@@ -1379,6 +1379,60 @@ On an Android 17 emulator with TalkBack on, reading `UiAutomation.getRootInActiv
 
 That tree wasn't TalkBack's. `UiAutomation` lists views that aren't important for accessibility, and TalkBack 17 doesn't ask for them (its service's `accessibilityFlags` are `0x4f1`, without `flagIncludeNotImportantViews`). Android's `View.isImportantForAccessibility()` is false under an ancestor with `IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS`, which is what Lynx 4.1's Android sets for `accessibility-elements-hidden` (`LynxUI.setAccessibilityElementsHidden`). Driven with a keyboard (Search+Right) on an Android 17 emulator with TalkBack 17.1 (2026-12-18), TalkBack stopped on a labeled button view and skipped a `flatten="false"` `<text>` inside a `flatten="false"` `<view>` with `accessibility-elements-hidden="true"`, and a `<text>` with it set directly. It also skipped a `<text>` with `accessibility-element="false"`, which Lynx's delegate gives no focus, label or visibility. Without any of the three, the button was two stops (the view, then its `<text>`), and a labeled banner with two texts three.
 
+## A native control inside an element can take the press, and `bindtap` doesn't fire
+
+### What you'd expect (web)
+
+A press on a control, from a finger or a screen reader, is a `click`, which bubbles to whatever listens around it.
+
+### What Lynx does
+
+On Android, a touch reaches `bindtap` whatever view is under it: `LynxView.dispatchTouchEvent` runs Lynx's own tap detection before it passes the touch to the views inside.
+
+On iOS, a touch on a `UIButton` doesn't. Lynx sends a `tap` from a `UITapGestureRecognizer` on the LynxView (`LynxEventHandler`), and UIKit asks the view under the finger whether a recognizer may begin. `UIButton` answers no to a single tap of a recognizer on a view around it, so Lynx's never fires, while the button acts on the touch as usual. `PKPaymentButton` and `PKAddPassButton` are `UIButton`s and take over that answer. A plain `UIControl`, such as `ASAuthorizationAppleIDButton`, answers yes. Checked by asking Apple's classes in a Mac Catalyst program (`gestureRecognizerShouldBegin`), and seen on the iOS Simulator: the button's own actions ran at the touch, and no `tap` came.
+
+TalkBack and Switch Access don't touch. They call `ACTION_CLICK` on a view, and Lynx turns that into a `tap` only in the delegate its own views have (`CustomAccessibilityDelegateCompat.fireActionClick`). `UIView` and `UIText` install one. A plain `LynxUI` doesn't (`LynxUI.initAccessibilityDelegate` is empty), and neither do the native views a custom element puts in its own. So the press goes to the native control. When that's clickable, it says it handled the press, Android sends no touch after it, and `bindtap` never fires (Lynx 4.3.0 sources).
+
+Google Pay's `PayButton` (`play-services-wallet` 20.0.0) is one: it listens to the view it draws, so that view is always clickable, and drops the click when the app gave it no listener. Checked with Google's class in a JVM test that ran Android's own view code: `performAccessibilityAction(ACTION_CLICK)` returned true, and nothing else heard it.
+
+On iOS, UIKit asks the view with `accessibilityActivate`, and touches its activation point only when the answer is false (`UIAccessibility.h`). A `<view>` answers false, so VoiceOver's press is a touch to Lynx. Apple doesn't document what its own buttons, such as `PKPaymentButton`, answer.
+
+### What AngularLynx does
+
+`<pay-button>` and `<add-to-wallet-button>` send the `tap` themselves where Lynx doesn't, and make sure no press sends two:
+
+- **Android** (`PayButtonUI`) listens to Google's button and sends a `tap` for its click. The frame around the button takes every touch (`onInterceptTouchEvent`), as the button would click after a touch too. That also covers a keyboard's Enter. For that it makes the button focusable itself, as Android does with a clickable view only from Android 8. It also puts the element's `accessibility-label` on the button: Lynx's own setter makes the frame focusable, which gives Tab a stop where Enter does nothing. The wallet button (`AddToWalletButtonUI`) does show Google's button the touch, so it lights up, but ends it as canceled, so no click follows.
+- **iOS** (`PayButton.swift`, `AddToWalletButton.swift`) listens to Apple's button for `primaryActionTriggered`, which a touch sends once, and sends a `tap` for it. When Lynx's long-press recognizer takes the touch instead, UIKit cancels the button's, and Lynx sends its own `tap`. The element's subclass of Apple's button overrides `accessibilityActivate` to send the same action and answer true, so no touch follows.
+
+A `tap` the element sends itself skips Lynx's hit test, the only place that knows of `user-interaction-enabled`: on iOS that sets a flag of Lynx's own, not the view's `isUserInteractionEnabled` (`LynxUI.m`), and on Android a click asks nobody. So both buttons first ask themselves and each element around them whether it takes touches, as Lynx would (`shouldHitTest` in `TakesTouch.swift`, `isUserInteractionEnabled` in `TakesTouches.kt`). The walk ends at an `<overlay>`, which always says no though its children take touches, and at a host element that shows its children elsewhere.
+
+A custom element that wraps a clickable native control needs the same.
+
+---
+
+## On Android, a keyboard's Tab stops at texts and at labeled elements
+
+### What you'd expect (web)
+
+Tab goes from one control to the next, and skips text.
+
+### What Lynx does
+
+Android's Tab goes to the next view that's focusable, and Lynx makes these so (Lynx 4.3.0 sources):
+
+- Every `<text>` with a view of its own, such as one with `flatten="false"` (`AndroidText`'s constructor).
+- Every element with an `accessibility-label` (`LynxUI.setAccessibilityLabel`).
+
+A `<view>` with only a `bindtap` isn't one.
+
+A Tab pressed in an `<input>` can open the on-screen keyboard, even with `show-soft-input-on-focus="false"`. On CI's emulator (Android 14), Google's keyboard opened itself at that key, before the focus moved on: Android's log gives `SHOW_SOFT_INPUT_FROM_IME` as the reason, which is the keyboard asking, not the app. A tap on the field hadn't opened it.
+
+### What AngularLynx does
+
+Nothing. An E2E flow that presses Tab must expect the texts on the way, and not start from a field: `pay.yaml` waits until the button itself has the focus.
+
+---
+
 ## TalkBack reaches only the elements Lynx built while it was on
 
 ### What you'd expect (web)
@@ -1401,7 +1455,18 @@ While TalkBack is on, the delegate also calls `setVisibleToUser(false)` on every
 
 ### What AngularLynx does
 
-Nothing at runtime: the app can't rebuild what Lynx built. The guide's "Turn TalkBack on first" and the skill say to test with TalkBack on before the app starts, and that `flatten="false"` keeps a `<text>` reachable on a screen built before. The fix is Lynx's: when touch exploration turns on, turn its flattened UIs into views (`updateFlatten`) and give its views their delegates. Building the helper eagerly isn't enough by itself: elements built while touch exploration is off would still be flattened, so their texts would stay unreachable. `ui-button` gives its label's `<text>` `accessibility-element="false"` while it has an `accessibility-label`, as `ui-tab-bar` and `ui-dock` do, so a labeled button is one stop.
+The Android shell goes over the page when touch exploration turns on (`ScreenReaderCatchUp.kt`, issue #1740): it turns the flattened elements into views (`LynxUIOwner.updateFlatten`, what Lynx calls when a style ends an element's flattening) and gives the views built before their `CustomAccessibilityDelegateCompat`, then their `accessibility-*` attributes again, since the delegate's constructor resets the view's importance. Both calls are public. From Lynx 4.3.0's sources:
+
+- **It waits for Lynx.** `AccessibilityManager` calls its listeners in no set order, and Lynx makes its helper in one of its own, so the shell's posts the work rather than doing it at once.
+- **It goes a few milliseconds a frame**, an element before the ones inside it, and looks at the page again until a look finds nothing. It keeps only the elements' signs in between. A reload and the activity's end stop it.
+- **A view that's given to an element takes the views inside it off the window and puts them back.** An `EditText` loses the focus, and a `SurfaceView` or `TextureView` its surface. So a plain `<view>` around an element Android draws itself stays flattened, and a labeled one waits while a field in it has the focus. An open `<overlay>` closes and opens again when an element it's in is replaced (`LynxOverlayView.setParent(null)` hides it), so that waits too. An `<image>` with no accessibility attribute stays flattened: it would load again, and isn't a stop.
+- **Plain wrappers get a view as well,** though TalkBack doesn't stop on them, because Android reads the elements of a view together (`ViewGroup.addChildrenForAccessibility`). Without theirs, two cards side by side would be read a line of each in turn.
+
+So the tree differs from the one Lynx builds with TalkBack on in two ways: a plain `<view>` around a native element groups nothing, and an `<image>` without an accessibility attribute has no node. Lynx should do this itself ([lynx-family/lynx#11938](https://github.com/lynx-family/lynx/issues/11938)). In Lynx Explorer and other hosts it's as above, and the guide's "Turn TalkBack on first" says so. Building the helper eagerly isn't enough by itself: elements built while touch exploration is off would still be flattened, so their texts would stay unreachable. Switch Access and Voice Access don't turn touch exploration on, so `shouldCreateNoFlattenUI()` never holds for them.
+
+E2E Layer 6 checks it on Android with a stand-in for TalkBack (`packages/e2e/src/native/late-screen-reader.ts`). It hasn't been tried with TalkBack itself on a phone.
+
+`ui-button` gives its label's `<text>` `accessibility-element="false"` while it has an `accessibility-label`, as `ui-tab-bar` and `ui-dock` do, so a labeled button is one stop.
 
 What does take a subtree out on Android is `visibility: hidden` on a `flatten="false"` `<view>`. On an Android 14 emulator with TalkBack on, reading every window with `UiAutomation.getWindows()`, the `<text>`s inside one were gone, and its layout stayed. Opacity doesn't take anything out: `ui-bottom-sheet`'s rows, drawn in an `<overlay>` whose backdrop was at `opacity: 0.01`, were all there, visible to the user and focusable (issue #1160). An `<overlay>` is a window of its own on Android, and TalkBack moves into it as into any other.
 
@@ -8708,3 +8773,19 @@ Native Lynx gives no native view to an element that is "layout-only": one whose 
 AngularLynx's popover panel measured the page's height with a marker of that kind (`position: fixed; top: 0; left: 0; bottom: env(safe-area-inset-bottom); width: 0;`). Its measurement failed on both platforms, so the panel was placed in an area of no height and opened with no height: on iOS 26 the anchor hid and nothing showed, and on Android the anchored action sheet's rows drew at the top of the screen with no surface (`examples/ui-action-sheet`, iPhone 17 Pro on iOS 27.0, and `system-images;android-37.0;google_apis;x86_64`, Lynx 4.1.0). The safe area's marker beside it measured fine, because its `(bindlayoutchange)` kept it a native view. `flatten="false"` on the page marker fixed it on both platforms.
 
 - An element measured with `boundingClientRect` (or sent any UI method) needs an attribute or an event listener of its own when its styles only place it. `flatten="false"` says what it's for.
+
+## Android: a `<scroll-view>` takes a drag from a native element inside it
+
+### What you'd expect (web)
+
+An element with a drag of its own, such as an embedded map or a slider, keeps the drags that start on it: it sets `touch-action`, or cancels the event, and the page around it stays.
+
+### What Lynx does
+
+Lynx's Android `<scroll-view>` is a platform scroll view, which watches the touches on its way to its children and takes over a drag in its own direction once it passes the touch slop. The child gets `ACTION_CANCEL`, and the page scrolls. A native view that knows about this asks its parent not to (`requestDisallowInterceptTouchEvent(true)`), but only once it has seen enough of the drag to want it, which for Google's map can be too late: a drag up or down then scrolls the page. iOS has no such race, since the inner `UIScrollView`'s recognizer is the first to begin.
+
+### The fix
+
+`MapFrame`, the view around `<map-view>`'s map in the Android shell, asks as the finger goes down, and doesn't when `enable-gestures` is off, so that the page scrolls as over any other element. Read from the sources, not yet measured on a phone.
+
+- A native Android element that handles drags itself has to claim them on `ACTION_DOWN`, or the scroll view it's in gets them.

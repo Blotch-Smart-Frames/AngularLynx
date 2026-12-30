@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A progress bar, out of two images rather than a ProgressBar, whose color a
+  widget's code can't set before Android 12.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/angular_lynx_widget_parts"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:importantForAccessibility="yes"
+    android:minWidth="100dp">
+
+    <ImageView
+        android:id="@+id/angular_lynx_widget_track"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:alpha="0.2"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/angular_lynx_widget_bar" />
+
+    <ImageView
+        android:id="@+id/angular_lynx_widget_image"
+        android:layout_width="match_parent"
+        android:layout_height="6dp"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY"
+        android:src="@drawable/angular_lynx_widget_progress" />
+</FrameLayout>

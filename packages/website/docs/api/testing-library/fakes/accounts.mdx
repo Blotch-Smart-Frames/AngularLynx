@@ -1,6 +1,6 @@
-# Sign-in, purchase, wallet, review and tracking fakes
+# Sign-in, payment, wallet, review and tracking fakes
 
-Sign in with Apple or Google, sell from a fake store, offer passes to a fake wallet, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, setGoogleSignInResult, addProduct, setWalletPassOutcome, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
+Sign in with Apple or Google, sell from a fake store, pay on a fake payment sheet, offer passes to a fake wallet, count rating requests, or answer the tracking prompt in a unit test. `import { setAppleSignInResult, setGoogleSignInResult, addProduct, setPayOutcome, setWalletPassOutcome, reviewRequests, setTrackingStatus } from '@blotch/angular-lynx-testing-library';`
 
 ## Sign in with Apple
 
@@ -199,6 +199,70 @@ setEntitlements([{ productId: 'pro_monthly' }]);
 expect(await screen.findByText('You have Pro')).toBeInTheDocument();
 ```
 
+## Apple Pay and Google Pay
+
+A fake payment sheet for [`LynxPay`](/api/angular-lynx/accounts/pay), and the [`<pay-button>`](/api/elements/pay-button) that opens it.
+
+- **Each test starts** with a person who has a card, and no payments.
+- **Until a spec says how they pay**, the person closes the sheet, and `pay()` resolves with `canceled`.
+- **Answers reach the app through the [background thread](/guide/glossary#background-thread)**, as on a phone. Wait for them with `findByText()` or `waitForUpdate()`.
+
+```typescript
+setPayOutcome({ card: 'Visa 1234' });
+await render(Checkout);
+// The button shows once availability() has answered.
+await vi.waitFor(() =>
+  expect(document.querySelector('pay-button')).not.toBeNull(),
+);
+
+fireEvent.tap(document.querySelector('pay-button')!);
+expect(await screen.findByText('Paid with Visa 1234')).toBeInTheDocument();
+expect(payRequests()).toMatchObject([
+  { amount: '24.99', currency: 'GBP', charges: ['paid'] },
+]);
+```
+
+### `setPayAvailability()`
+
+```typescript
+function setPayAvailability(availability: FakePayAvailability): void;
+```
+
+Sets what `availability()` says: `ready` (the default), `setupNeeded` or `unsupported`. With `unsupported`, `pay()` rejects with `unavailable`, and a `<pay-button>` made after it is an empty view. Call it before `render()`.
+
+### `setPayOutcome()`
+
+```typescript
+function setPayOutcome(
+  outcome: FakePayOutcome,
+  ...afterFailedCharges: readonly FakePayOutcome[]
+): void;
+```
+
+Sets how each payment sheet ends from now on:
+
+| `outcome`                  | `pay()`                                                                                                               |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `'canceled'` (the default) | Resolves with `canceled`                                                                                              |
+| `'failed'`                 | Rejects with a `PayError` of code `failed`                                                                            |
+| A payment, such as `{}`    | Calls the app's `charge` with it. Without a `token` it's `test-payment-token`, and without a `wallet` it's `applePay` |
+
+- **`card` and `network`** are left out of the payment unless you give them.
+- **An email or an address** is there only when the app asked for it. It's a test value when you leave it out.
+- **After a charge that fails,** the person closes the sheet, or does what you give next. As on iOS's sheet, `charge` then runs again for the same order:
+
+```typescript
+setPayOutcome({ token: 'declined' }, { token: 'accepted' });
+```
+
+### `payRequests()`
+
+```typescript
+function payRequests(): readonly FakePayRequest[];
+```
+
+The sheets the app opened in this test, oldest first: what each asked for, and in `charges` what the app told it each charge came to, `paid` or `failed`.
+
 ## Wallet passes
 
 A fake wallet for [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes), and the [`<add-to-wallet-button>`](/api/elements/add-to-wallet-button) that offers it a pass.
@@ -211,6 +275,10 @@ A fake wallet for [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes)
 setWallet('android');
 setWalletPassOutcome('added');
 await render(Ticket);
+// The button shows once canAdd() has answered.
+await vi.waitFor(() =>
+  expect(document.querySelector('add-to-wallet-button')).not.toBeNull(),
+);
 
 fireEvent.tap(document.querySelector('add-to-wallet-button')!);
 expect(await screen.findByText("It's in your wallet.")).toBeInTheDocument();
@@ -368,6 +436,11 @@ expect(
 | `FakeProduct`              | What `addProduct()` takes: an `id`, and the rest of a `Product`                                   |
 | `FakePurchaseOutcome`      | What `setPurchaseOutcome()` takes                                                                 |
 | `FakePurchase`             | One of what `setEntitlements()` takes: a `productId`, and the rest of a `Purchase`                |
+| `FakePayAvailability`      | What `setPayAvailability()` takes, the same values as `PayAvailability`                           |
+| `FakePayOutcome`           | What `setPayOutcome()` takes                                                                      |
+| `FakePayment`              | A payment for `setPayOutcome()`: any part of a `Payment`                                          |
+| `FakePayAddress`           | An address in it, the same as `PayAddress`                                                        |
+| `FakePayRequest`           | One of `payRequests()`: what `pay()` asked for, and `charges`                                     |
 | `FakeWallet`               | What `setWallet()` takes                                                                          |
 | `FakeWalletPassOutcome`    | What `setWalletPassOutcome()` takes                                                               |
 | `FakeWalletPassOffer`      | One of `offeredWalletPasses()`                                                                    |
@@ -377,6 +450,7 @@ expect(
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxAppleSignIn`](/api/angular-lynx/accounts/apple-sign-in)
 - [`LynxPurchases`](/api/angular-lynx/accounts/purchases)
+- [`LynxPay`](/api/angular-lynx/accounts/pay)
 - [`LynxWalletPasses`](/api/angular-lynx/accounts/wallet-passes)
 - [`LynxStoreReview`](/api/angular-lynx/accounts/store-review)
 - [`LynxTracking`](/api/angular-lynx/accounts/tracking)

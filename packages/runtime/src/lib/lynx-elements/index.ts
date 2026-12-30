@@ -70,8 +70,16 @@ export {
   LynxTextarea,
 } from './input';
 export { LynxList, LynxListItem } from './list';
+export {
+  type LynxMapCamera,
+  type LynxMapCoordinate,
+  type LynxMapLine,
+  type LynxMapMarker,
+  LynxMapView,
+} from './map-view';
 export { LynxBlock, LynxFor, LynxIf } from './misc';
 export { LynxOverlay } from './overlay';
+export { LynxPayButton } from './pay-button';
 export { LynxRefresh, LynxRefreshHeader } from './refresh';
 export {
   LynxScrollCoordinator,
@@ -101,8 +109,10 @@ import { LynxFrame } from './frame';
 import { LynxImage } from './image';
 import { LynxInput, LynxTextarea } from './input';
 import { LynxList, LynxListItem } from './list';
+import { LynxMapView } from './map-view';
 import { LynxBlock, LynxFor, LynxIf } from './misc';
 import { LynxOverlay } from './overlay';
+import { LynxPayButton } from './pay-button';
 import { LynxRefresh, LynxRefreshHeader } from './refresh';
 import {
   LynxScrollCoordinator,
@@ -166,7 +176,9 @@ export const LYNX_ELEMENTS = [
   LynxCoverView,
   LynxTitleBarView,
   LynxAppleSignInButton,
+  LynxPayButton,
   LynxAddToWalletButton,
+  LynxMapView,
   // Activates on top of Angular's RouterLinkActive, like the CVA directives
   // on form attributes above: marks the active link `selected` for screen
   // readers. It doesn't import the router (see the file).

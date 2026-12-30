@@ -3,6 +3,7 @@ import { NativeScriptCommonModule } from '@nativescript/angular';
 import {
   Color,
   Page,
+  isAndroid,
   type EventData,
   type SelectedIndexChangedEventData,
   type TabView,
@@ -15,6 +16,9 @@ import { Pokedex } from './pokedex';
  * TabView is the platform's own (UITabBarController on iOS), as Angular Native's is. The icons are
  * the reference's SVGs, in the asset catalog as template images, so the bar tints them: black when
  * selected, #424242 otherwise, with 12pt titles. A tab shows its solid icon while selected.
+ *
+ * On Android TabView is its own strip of tabs, at the top and in capitals unless it's told
+ * otherwise, where the reference's bar is at the bottom on both platforms.
  */
 @Component({
   selector: 'app-tabs',
@@ -26,7 +30,9 @@ import { Pokedex } from './pokedex';
       tabTextColor="#424242"
       tabTextFontSize="12"
       iosIconRenderingMode="alwaysTemplate"
-      (loaded)="tintIcons($event)"
+      androidIconRenderingMode="alwaysTemplate"
+      androidTabsPosition="bottom"
+      (loaded)="styleTabs($event)"
       (selectedIndexChanged)="onSelected($event)"
     >
       <GridLayout
@@ -71,9 +77,16 @@ export class Tabs {
     );
   }
 
-  protected tintIcons(event: Event): void {
-    const tabBar = ((event as unknown as EventData).object as TabView).ios
-      ?.tabBar as UITabBar | undefined;
+  protected styleTabs(event: Event): void {
+    const tabs = (event as unknown as EventData).object as TabView;
+    if (isAndroid) {
+      // Each title is a TextView that the strip sets in capitals.
+      for (const item of tabs.items) {
+        (item.nativeViewProtected as android.widget.TextView).setAllCaps(false);
+      }
+      return;
+    }
+    const tabBar = tabs.ios?.tabBar as UITabBar | undefined;
     if (!tabBar) return;
     const appearance = tabBar.standardAppearance;
     for (const layout of [

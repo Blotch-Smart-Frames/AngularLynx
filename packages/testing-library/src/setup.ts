@@ -40,16 +40,20 @@ import { installAppleMusicModule } from './apple-music.js';
 import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
+import { installSyncedStorageModule } from './synced-storage.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
 import { installPushModule } from './push-notifications.js';
 import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
+import { installLiveActivitiesModule } from './live-activities.js';
+import { installWidgetsModule } from './widgets.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
 import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
+import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
 import { installGamesModule } from './games.js';
 import {
@@ -61,6 +65,7 @@ import {
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
+import { answerMapOnMainThread } from './map-view.js';
 import { installTrackingModule } from './tracking.js';
 import { installWeatherModule } from './weather.js';
 import { installWifiModule } from './wifi.js';
@@ -154,8 +159,14 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <pay-button> the platform's, while the fake payment sheet is there
+  // (see pay.ts).
+  answerPayButtonOnMainThread(threadGlobals);
   // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
   answerAddToWalletButtonOnMainThread(threadGlobals);
+  // <map-view> is the map's, as in an app with angular.json's map (see
+  // map-view.ts).
+  answerMapOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -164,6 +175,12 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   installLinkingModule(threadGlobals);
   // LynxShortcuts takes the shortcuts runShortcut() runs (see shortcuts.ts).
   installShortcutsModule(threadGlobals);
+  // LynxWidgets' widgets, which shownWidget() reads, tapWidget() taps and
+  // setPlacedWidgets() places (see widgets.ts).
+  installWidgetsModule(threadGlobals);
+  // LynxLiveActivities' activities, which shownLiveActivities() lists (see
+  // live-activities.ts).
+  installLiveActivitiesModule(threadGlobals);
   // LynxShareTarget takes the shares receiveShare() sends (see
   // share-target.ts).
   installShareTargetModule(threadGlobals);
@@ -182,6 +199,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
+  // steer and payRequests() lists (see pay.ts).
+  installPayModule(threadGlobals);
   // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
   // steer and offeredWalletPasses() lists (see wallet-passes.ts).
   installWalletPassesModule(threadGlobals);
@@ -210,6 +230,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxReminders' lists and reminders, which setReminderLists(),
   // setReminders() and setRemindersPermission() fill (see reminders.ts).
   installRemindersModule(threadGlobals);
+  // LynxSyncedStorage's values, which setSyncedValues() changes as another
+  // phone does (see synced-storage.ts).
+  installSyncedStorageModule(threadGlobals);
   // LynxHealth's readings, sleep, Activity rings and workouts, which
   // setHealthReadings(), setSleepStages(), setActivityRings() and
   // setWorkouts() fill (see health.ts).

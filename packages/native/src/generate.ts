@@ -14,11 +14,13 @@ import { fileURLToPath } from 'node:url';
 import { ALL_NATIVE_FEATURES, type NativeFeatures } from './features.ts';
 import {
   androidGames,
+  androidLiveActivities,
   ICON_BACKGROUND_COLOR,
   iosGames,
   type ResolvedApp,
 } from './options.ts';
 import { listFiles } from './files.ts';
+import { liveActivityFiles, liveActivitySwift } from './ios/live-activities.ts';
 import { pluginInputFiles, readNativePlugins } from './plugins.ts';
 
 export type Platform = 'ios' | 'android';
@@ -160,6 +162,9 @@ export const prepareProject = ({
   // The same for a `games` without the IDs of the store being built for.
   if (platform === 'ios') iosGames(app);
   else androidGames(app);
+  // And for `liveActivities` without what the platform needs for them.
+  if (platform === 'ios') liveActivitySwift(app, projectRoot);
+  else androidLiveActivities(app);
   const projectHash = inputHash({
     platform,
     app,
@@ -167,7 +172,7 @@ export const prepareProject = ({
     packageVersion,
     features,
   });
-  const plugins = pluginsHash(app, projectRoot);
+  const plugins = pluginsHash(platform, app, projectRoot);
   const hashFile = path.join(dir, HASH_FILE);
   const pluginsHashFile = path.join(dir, PLUGINS_HASH_FILE);
   const upToDate =
@@ -288,6 +293,13 @@ const inputHash = ({
   hash.update(
     `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(features)}\n`,
   );
+  // The files the Xcode project names, for the live activities' Swift: what's
+  // in them is in pluginsHash.
+  if (platform === 'ios') {
+    for (const { relative } of liveActivityFiles(app, projectRoot)) {
+      hash.update(`${relative}\0`);
+    }
+  }
   for (const file of listFiles(path.join(TEMPLATES_DIR, platform))) {
     hash.update(file.relative);
     hash.update(readFileSync(file.absolute));
@@ -323,7 +335,8 @@ const inputHash = ({
 
 /**
  * A hash of the plugins' entries in angular.json, then their sources and
- * folders, by path relative to the project root and contents. Apart from
+ * folders and the Swift of the live activities, by path relative to the project
+ * root and contents. Apart from
  * inputHash, so an edit to a plugin's entry or files updates only the
  * plugins in the project (`writePlugins`), and Xcode and
  * Gradle keep the rest of their incremental state. Each path ends in a NUL,
@@ -331,15 +344,19 @@ const inputHash = ({
  * the end of one file can't be read as the next one's path; a folder has
  * `folder` in place of the length.
  */
-const pluginsHash = (app: ResolvedApp, projectRoot: string): string => {
+const pluginsHash = (
+  platform: Platform,
+  app: ResolvedApp,
+  projectRoot: string,
+): string => {
   const hash = createHash('sha256');
   // JSON has no NUL outside a string's escapes, so it ends where the paths
   // start.
   hash.update(`${JSON.stringify(app.nativePlugins)}\0`);
-  for (const { absolute, folder } of pluginInputFiles(
-    app.nativePlugins,
-    projectRoot,
-  )) {
+  for (const { absolute, folder } of [
+    ...pluginInputFiles(app.nativePlugins, projectRoot),
+    ...(platform === 'ios' ? liveActivityFiles(app, projectRoot) : []),
+  ]) {
     const relative = path.relative(projectRoot, absolute);
     if (folder) {
       hash.update(`${relative}\0folder\0`);

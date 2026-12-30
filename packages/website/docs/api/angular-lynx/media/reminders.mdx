@@ -157,7 +157,7 @@ More about Google's tasks:
 
 ## Set up Google Cloud
 
-For Android only. Google lets people allow an app only if it knows the app. Do this once, in a [Google Cloud](https://console.cloud.google.com/) project. Use the same one as for [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud), if you have it. Neither needs the other.
+For Android only. Google lets people allow an app only if it knows the app. Do this once, in a [Google Cloud](https://console.cloud.google.com/) project. Use the same one as for [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud) or [`LynxSyncedStorage`](/api/angular-lynx/synced-storage#set-up-google-cloud), if you have it. None needs another.
 
 1. **Turn on the Google Tasks API**, under APIs & Services > Library.
 2. **Open Google Auth Platform** and fill in the **branding**: the app's name, a support email, its logo, homepage and privacy policy. People see them as Google asks.
@@ -168,7 +168,7 @@ There's no client ID to copy into angular.json: Google finds the app by its pack
 
 **Plan for Google's verification before you ship:**
 
-- **Google checks apps that read people's data.** The console says which kind of check your scope needs as you add it. It can ask for a homepage on a domain you've verified, a privacy policy and a video of the app, and [can take months](https://support.google.com/cloud/answer/13463073).
+- **Google checks apps that read people's data.** The console says which kind of check your scope needs as you add it. It can ask for a homepage on a domain you've verified, a privacy policy and a video of the app. It [can take months](https://support.google.com/cloud/answer/7454865), though Google [estimates](https://support.google.com/cloud/answer/13463817) 10 business days for a sensitive scope and 6 weeks for a restricted one.
 - **Until then, people see a warning** that Google hasn't verified the app, and only 100 of them can allow it.
 - **In Testing, only your test users can allow it,** up to 100, and [for 7 days at a time](https://support.google.com/cloud/answer/15549945). After that `permission` turns `denied`, until they allow it again.
 - **Google's [user data policy](https://developers.google.com/terms/api-services-user-data-policy) applies** to what you do with the tasks. If they leave the phone, say so in Google Play's Data safety form too.
@@ -262,16 +262,16 @@ Reads the reminders, sorted by when they're due, those without a date last. On i
 
 ### `Reminder`
 
-| Field       | Type                                    | Description                                                                                                                            |
-| ----------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`        | `string`                                | The reminder's id                                                                                                                      |
-| `listId`    | `string`                                | The `id` of its list                                                                                                                   |
-| `title`     | `string`                                | What to remember                                                                                                                       |
-| `notes`     | `string`                                | The notes under it. Left out when there are none                                                                                       |
-| `due`       | `Date`                                  | When it's due. Left out when it has no date                                                                                            |
-| `allDay`    | `boolean`                               | Whether `due` is a day without a time: that day's start, on the phone. On Android it's always `true` with a `due`, and `false` without |
-| `priority`  | `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                                                                         |
-| `completed` | `boolean`                               | Whether it's ticked off                                                                                                                |
+| Field       | Type                                                        | Description                                                                                                                            |
+| ----------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | `string`                                                    | The reminder's id                                                                                                                      |
+| `listId`    | `string`                                                    | The `id` of its list                                                                                                                   |
+| `title`     | `string`                                                    | What to remember                                                                                                                       |
+| `notes`     | `string`                                                    | The notes under it. Left out when there are none                                                                                       |
+| `due`       | `Date`                                                      | When it's due. Left out when it has no date                                                                                            |
+| `allDay`    | `boolean`                                                   | Whether `due` is a day without a time: that day's start, on the phone. On Android it's always `true` with a `due`, and `false` without |
+| `priority`  | `ReminderPriority`: `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                                                                         |
+| `completed` | `boolean`                                                   | Whether it's ticked off                                                                                                                |
 
 ### `RemindersError`
 

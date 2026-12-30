@@ -1267,7 +1267,7 @@ export class LynxTabOutlet extends RouterOutlet implements OnDestroy {
 
   /**
    * Gives an element a native view of its own on Android, which otherwise
-   * draws a view with no listeners into its parent ("flattens" it): there a
+   * draws a plain view into its parent ("flattens" it), listeners or not: there a
    * `transform` doesn't move it, and `overflow: hidden` clips absolutely
    * placed children unreliably (see "`flatten` (Android)" in
    * investigations/lynx-vs-web-differences.md).

@@ -64,9 +64,12 @@ export type AlbumPhoto = {
   readonly id: string;
   /** When it was taken, for a photo that says. */
   readonly taken?: Date;
-  /** Its full width in pixels, as the phone shows it: upright. */
+  /**
+   * Its full width in pixels, as the phone shows it: upright. 0, as `height`
+   * then is, for a photo whose size Android can't read.
+   */
   readonly width: number;
-  /** Its full height in pixels. */
+  /** Its full height in pixels, or 0 when Android can't read it. */
   readonly height: number;
   /** Whether the person marked it as a favorite. Never before Android 11. */
   readonly favorite: boolean;

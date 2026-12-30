@@ -211,7 +211,13 @@ export {
   LynxList,
   LynxListFor,
   LynxListItem,
+  type LynxMapCamera,
+  type LynxMapCoordinate,
+  type LynxMapLine,
+  type LynxMapMarker,
+  LynxMapView,
   LynxOverlay,
+  LynxPayButton,
   LynxRefresh,
   LynxRefreshHeader,
   LynxRouterLinkActive,
@@ -347,6 +353,10 @@ export type {
   ListScrollDetail,
   ListScrollStateChangeDetail,
   ListSnapDetail,
+  MapCameraIdleDetail,
+  MapErrorDetail,
+  MapMarkerTapDetail,
+  MapTapDetail,
   OverlayErrorDetail,
   OverlayTouchDetail,
   RefreshHeaderOffsetDetail,
@@ -438,6 +448,32 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWidgets, WidgetError } from './lib/widgets';
+export type {
+  LaterWidgetView,
+  PlacedWidget,
+  WidgetBlock,
+  WidgetColor,
+  WidgetColumn,
+  WidgetErrorCode,
+  WidgetImage,
+  WidgetProgress,
+  WidgetRow,
+  WidgetSize,
+  WidgetText,
+  WidgetView,
+} from './lib/widgets';
+export { LiveActivityError, LynxLiveActivities } from './lib/live-activities';
+export type {
+  LiveActivitiesStatus,
+  LiveActivity,
+  LiveActivityContent,
+  LiveActivityEnding,
+  LiveActivityErrorCode,
+  LiveActivityGone,
+  LiveActivityStart,
+} from './lib/live-activities';
+export type { JsonCompatible, JsonValue } from './lib/json-value';
 export { LynxWatchApp, WatchAppError } from './lib/watch-app';
 export type {
   WatchAnswer,
@@ -458,6 +494,16 @@ export type {
   PurchaseResult,
   SubscriptionPeriod,
 } from './lib/purchases';
+export { LynxPay, PayError } from './lib/pay';
+export type {
+  PayAddress,
+  PayAvailability,
+  PayErrorCode,
+  PayItem,
+  Payment,
+  PayRequest,
+  PayResult,
+} from './lib/pay';
 export { LynxWalletPasses, WalletPassError } from './lib/wallet-passes';
 export type {
   WalletPassErrorCode,
@@ -628,6 +674,11 @@ export type {
   SecureStorageGetOptions,
   SecureStorageSetOptions,
 } from './lib/storage';
+export { LynxSyncedStorage, SyncedStorageError } from './lib/synced-storage';
+export type {
+  SyncedStorageErrorCode,
+  SyncedStoragePermission,
+} from './lib/synced-storage';
 export { LynxSystemInfo } from './lib/system-info';
 export type { PlatformType } from './lib/system-info';
 export { LynxTextMeasure } from './lib/text-measure';

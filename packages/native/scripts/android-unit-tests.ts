@@ -5,10 +5,10 @@
  * by itself: the generator writes manifest entries it needs, such as the
  * override that lets Health Connect's library, which asks for Android 8,
  * into an app that runs on Android 7. The project is for an app with
- * `permissions.stepHistory`, `permissions.health` and
- * `permissions.reminders.googleTasks`, whose code the tests cover, and keeps
- * all of the shell's optional code and the tests, which leaveOut takes out of
- * an app's project.
+ * `permissions.stepHistory`, `permissions.health`,
+ * `permissions.reminders.googleTasks` and `syncedStorage`, whose code the
+ * tests cover, and keeps all of the shell's optional code and the tests, which
+ * leaveOut takes out of an app's project.
  *
  * Run with `npm run test:android -w packages/native`. It needs what an
  * Android build needs: the Android SDK and JDK 17 or later. CI runs it in
@@ -48,7 +48,11 @@ androidGenerator.configure(
   resolveAppOptions(
     {
       motion: true,
+      syncedStorage: true,
+      widgets: [{ id: 'walk', name: 'Walk', sizes: ['small', 'large'] }],
+      liveActivities: [{ kind: 'timer' }],
       permissions: {
+        notifications: 'Shows how long your timer has left',
         motion: 'Counts your steps',
         stepHistory: 'Shows the steps you took',
         health: {

@@ -50,7 +50,9 @@ import {
  * `inAppPurchases`, which leaves the purchases module out of both shells,
  * with Android's Play Billing Library (#933), and without `googleSignIn`,
  * which leaves the Google sign-in module out of both shells, with Google's
- * Swift package and Android's Credential Manager (#934), and without
+ * Swift package and Android's Credential Manager (#934), and without `pay`,
+ * which leaves the payment module and `<pay-button>` out of both shells, with
+ * iOS's Apple Pay entitlement and Google Pay's library, and without
  * `walletPasses`, which leaves the wallet module and `<add-to-wallet-button>`
  * out of both shells, with Google's two libraries on Android, and without
  * `backgroundAudio`, which leaves Android's playback service and iOS's audio
@@ -64,7 +66,12 @@ import {
  * MainActivity's lines for it out, and `canvas-2d` as one that does, which
  * keeps them. The same goes for `WebSocket` and the `AngularLynxWebSocket`
  * module. Both are built without `weather`, which leaves the iOS shell's
- * WeatherKit module and its entitlement out.
+ * WeatherKit module and its entitlement out. Neither has `widgets`, which
+ * leaves out the Home Screen's widgets: the iOS shell's two WidgetKit
+ * extensions with their App Group, Android's receivers and the module in both.
+ * On iOS `canvas-2d` has a live activity, whose extension then has no widget
+ * and no App Group. On Android a live activity needs the notifications that
+ * the variants leave out, so neither has one there.
  *
  * The first also has a native plugin, examples/native-plugin's, so the
  * registration the builder writes for one is compiled too: unit tests read
@@ -102,6 +109,13 @@ import {
  * screen that says why the app reads it (`// angular-lynx:health-connect`).
  * `no-canvas` keeps it, so those are compiled once without the step history,
  * and `canvas-2d` has neither, which leaves them out.
+ *
+ * The E2E app sets angular.json's `map` too, with `permissions.location`.
+ * `canvas-2d` is built without it, which leaves `<map-view>` out of both
+ * shells, with Google's Maps library and key on Android. `no-canvas` keeps
+ * the map without the location, as an app that only shows places, which
+ * takes the lines that look for the person out of it
+ * (`// angular-lynx:map-location`).
  */
 export const VARIANTS: readonly {
   readonly name: string;
@@ -122,8 +136,12 @@ export const VARIANTS: readonly {
    * `permissions.stepHistory`.
    */
   readonly stepCounter: boolean;
+  /** Whether it keeps `map`. */
+  readonly map: boolean;
   /** Whether it sets `games` (see {@link GAMES}). */
   readonly games: boolean;
+  /** Whether it sets `liveActivities` on iOS. */
+  readonly liveActivities: boolean;
   /** Whether it keeps `permissions.health`. */
   readonly health: boolean;
   readonly plugin?: boolean;
@@ -143,7 +161,9 @@ export const VARIANTS: readonly {
     wifiJoin: false,
     location: false,
     stepCounter: false,
+    map: true,
     games: false,
+    liveActivities: false,
     health: true,
     plugin: true,
   },
@@ -162,7 +182,9 @@ export const VARIANTS: readonly {
     wifiJoin: true,
     location: true,
     stepCounter: true,
+    map: false,
     games: true,
+    liveActivities: true,
     health: false,
   },
 ];
@@ -373,6 +395,85 @@ const BACKGROUND_REFRESH_PROBES: Record<Platform, readonly Probe[]> = {
 };
 
 /**
+ * What `syncedStorage` adds, which the variants build without for the same
+ * reason: the module and what registers or starts it, and on iOS the iCloud
+ * entitlement. Google's part on Android is with {@link REMINDERS_PROBES},
+ * which share it.
+ */
+const SYNCED_STORAGE_PROBES: Record<
+  Platform,
+  readonly { readonly path: string; readonly text?: string }[]
+> = {
+  ios: [
+    { path: 'App/SyncedStorageModule.swift' },
+    { path: 'App/SyncedValues.swift' },
+    { path: 'App/AppDelegate.swift', text: 'SyncedStorage' },
+    {
+      path: 'Config/App.entitlements',
+      text: 'com.apple.developer.ubiquity-kvstore-identifier',
+    },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/SyncedStorageModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/SyncedValues.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/DriveSync.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'SyncedStorage',
+    },
+  ],
+};
+
+/**
+ * What `widgets` adds, which the variants build without for the same reason:
+ * the module, on iOS the protected extension and the App Group, and on Android
+ * the receivers.
+ */
+const WIDGETS_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
+  ios: [
+    { path: 'App/WidgetsModule.swift' },
+    { path: 'App/Info.plist', text: 'AngularLynxWidget' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'ProtectedWidgetKit' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/WidgetsModule.kt' },
+    { path: 'app/src/main/java/dev/angularlynx/shell/AngularLynxWidgets.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'WidgetsModule::class',
+    },
+    { path: 'app/src/main/AndroidManifest.xml', text: 'APPWIDGET' },
+  ],
+};
+
+/**
+ * What `liveActivities` adds: the module, on iOS the extension that draws them
+ * and what reads the route of a tapped one, and on Android the receiver of a
+ * dismissal.
+ */
+const LIVE_ACTIVITIES_PROBES: typeof BACKGROUND_REFRESH_PROBES = {
+  ios: [
+    { path: 'App/LiveActivitiesModule.swift' },
+    { path: 'WidgetKitExtension/LiveActivityDrawing.swift' },
+    { path: 'App/AppDelegate.swift', text: 'Widget' },
+    { path: 'App/LynxViewController.swift', text: 'initialRoute' },
+    { path: 'App/Info.plist', text: 'NSSupportsLiveActivities' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'WidgetKitExtension' },
+  ],
+  android: [
+    { path: 'app/src/main/java/dev/angularlynx/shell/LiveActivitiesModule.kt' },
+    {
+      path: 'app/src/main/java/dev/angularlynx/shell/MainActivity.kt',
+      text: 'LiveActivitiesModule::class',
+    },
+    {
+      path: 'app/src/main/AndroidManifest.xml',
+      text: 'POST_PROMOTED_NOTIFICATIONS',
+    },
+  ],
+};
+
+/**
  * The purchases module, which the variants build without for the same
  * reason (issue #933): on Android, Play's Billing Library and MainActivity's
  * registration go too, and on iOS the scheme names no StoreKit
@@ -391,6 +492,50 @@ const PURCHASES_PROBES: Record<Platform, string> = {
 const GOOGLE_SIGN_IN_PROBES: Record<Platform, string> = {
   ios: 'App/GoogleSignInModule.swift',
   android: 'app/src/main/java/dev/angularlynx/shell/GoogleSignInModule.kt',
+};
+
+/**
+ * `<map-view>` and the module that announces it, which `canvas-2d` builds
+ * without, as most apps are, with Google's Maps library on Android. `person`
+ * is what looks for the person, which `no-canvas`, without
+ * `permissions.location`, has none of in its map.
+ */
+const MAP_PROBES: Record<
+  Platform,
+  { readonly files: readonly string[]; readonly person: string }
+> = {
+  ios: {
+    files: ['App/MapView.swift', 'App/MapData.swift', 'App/MapModule.swift'],
+    person: 'showsUserLocation',
+  },
+  android: {
+    files: [
+      'app/src/main/java/dev/angularlynx/shell/MapUI.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapOverlays.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapMoves.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapData.kt',
+      'app/src/main/java/dev/angularlynx/shell/MapModule.kt',
+    ],
+    person: 'isMyLocationEnabled',
+  },
+};
+
+/**
+ * The payment module, which the variants build without, as most apps are:
+ * the E2E app sets angular.json's `pay`. With it go `<pay-button>`, iOS's
+ * Apple Pay entitlement, and Google Pay's library on Android. The check it
+ * shares with `<add-to-wallet-button>` goes as well, since the variants have
+ * neither.
+ */
+const PAY_PROBES: Record<Platform, readonly string[]> = {
+  ios: ['App/PayModule.swift', 'App/PayButton.swift', 'App/TakesTouch.swift'],
+  android: [
+    'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
+    'app/src/main/java/dev/angularlynx/shell/PayRequests.kt',
+    'app/src/main/java/dev/angularlynx/shell/PayButtonUI.kt',
+    'app/src/main/java/dev/angularlynx/shell/TakesTouches.kt',
+    'app/src/main/res/raw/angular_lynx_pay.json',
+  ],
 };
 
 /**
@@ -462,8 +607,9 @@ const CONTACTS_PROBES: Record<Platform, string> = {
 /**
  * The module that reads the reminders, which the variants build without, as
  * most apps are: the E2E app sets angular.json's `permissions.reminders`, with
- * `googleTasks`. On Android its Google Tasks reader and Google's
- * authorization library go too.
+ * `googleTasks`. On Android its Google Tasks reader goes too, and so does what
+ * it shares with the synced storage: Google's authorization library and the
+ * code that asks through it.
  */
 const REMINDERS_PROBES: Record<
   Platform,
@@ -473,7 +619,8 @@ const REMINDERS_PROBES: Record<
   android: [
     { file: 'app/src/main/java/dev/angularlynx/shell/RemindersModule.kt' },
     { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasks.kt' },
-    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleTasksAccess.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleApi.kt' },
+    { file: 'app/src/main/java/dev/angularlynx/shell/GoogleAccess.kt' },
     {
       file: 'app/build.gradle.kts',
       text: 'com.google.android.gms:play-services-auth',
@@ -756,10 +903,13 @@ export const compileFeatureVariants = async ({
       wifiJoin,
       location,
       stepCounter,
+      map,
       games,
+      liveActivities,
       health,
       plugin,
     } of variants) {
+      const hasLiveActivities = liveActivities && platform === 'ios';
       step(`The ${platform} project with ${name}`);
       const variantDir = path.join(root, name);
       const bundleDir = path.join(variantDir, 'dist');
@@ -796,11 +946,11 @@ export const compileFeatureVariants = async ({
           workDir: path.join(variantDir, 'work'),
           outputDir: path.join(variantDir, 'out'),
           log,
-          // Without storeReview, calendar, walletPasses, signInWithApple, weather,
-          // tracking, nfc, microphone, contacts, reminders, photos, appleMusic,
-          // nowPlaying, health (unless the variant keeps it), appleHome,
-          // notifications, stepHistory, motion
-          // (unless the variant keeps the step counter), backgroundAudio,
+          // Without storeReview, calendar, pay, walletPasses, signInWithApple,
+          // weather, tracking, nfc, microphone, contacts, reminders, photos,
+          // appleMusic, nowPlaying, health (unless the variant keeps it),
+          // appleHome, notifications, stepHistory, motion
+          // (unless the variant keeps the step counter), syncedStorage, backgroundAudio,
           // backgroundLocation, backgroundRecording, watchApp, locationAlways and
           // preciseLocation, which the E2E app sets
           // and most apps don't, and the app's permissions without the ones
@@ -816,6 +966,9 @@ export const compileFeatureVariants = async ({
             backgroundAudio: false,
             backgroundLocation: false,
             backgroundRefresh: false,
+            syncedStorage: false,
+            widgets: [],
+            liveActivities: hasLiveActivities ? [{ kind: 'timer' }] : [],
             watchApp: false,
             weather: false,
             // Off with the microphone, which it needs.
@@ -828,6 +981,9 @@ export const compileFeatureVariants = async ({
             inAppPurchases: false,
             walletPasses: false,
             googleSignIn: false,
+            // The variant that keeps it takes the app's own, with its key.
+            ...(!map && { map: false }),
+            pay: false,
             games: games && GAMES,
             permissions: Object.fromEntries(
               Object.entries(appPermissions).filter(
@@ -933,16 +1089,21 @@ export const compileFeatureVariants = async ({
             `${name}: the generated project still has ${STORE_REVIEW_PROBES[platform]}, though the variant builds without storeReview.`,
           );
         }
-        for (const file of BACKGROUND_REFRESH_PROBES[platform]) {
-          const left = path.join(projectDir, file.path);
-          if (
-            file.text === undefined
-              ? existsSync(left)
-              : readFileSync(left, 'utf8').includes(file.text)
-          ) {
-            failures.push(
-              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without backgroundRefresh.`,
-            );
+        for (const [option, probes] of [
+          ['backgroundRefresh', BACKGROUND_REFRESH_PROBES],
+          ['widgets', WIDGETS_PROBES],
+        ] as const) {
+          for (const file of probes[platform]) {
+            const left = path.join(projectDir, file.path);
+            if (
+              file.text === undefined
+                ? existsSync(left)
+                : readFileSync(left, 'utf8').includes(file.text)
+            ) {
+              failures.push(
+                `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without ${option}.`,
+              );
+            }
           }
         }
         for (const { path: file, text } of GAMES_PROBES[platform]) {
@@ -956,6 +1117,17 @@ export const compileFeatureVariants = async ({
             );
           }
         }
+        for (const { path: file, text } of LIVE_ACTIVITIES_PROBES[platform]) {
+          const probe = path.join(projectDir, file);
+          const has =
+            existsSync(probe) &&
+            (text === undefined || readFileSync(probe, 'utf8').includes(text));
+          if (has !== hasLiveActivities) {
+            failures.push(
+              `${name}: the generated project ${hasLiveActivities ? 'has no' : 'still has'} ${text ? `${text} in ` : ''}${file}, though the variant builds ${hasLiveActivities ? 'with' : 'without'} liveActivities.`,
+            );
+          }
+        }
         for (const file of WATCH_APP_PROBES[platform]) {
           const left = path.join(projectDir, file.path);
           if (
@@ -965,6 +1137,19 @@ export const compileFeatureVariants = async ({
           ) {
             failures.push(
               `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without watchApp.`,
+            );
+          }
+        }
+        for (const file of SYNCED_STORAGE_PROBES[platform]) {
+          const left = path.join(projectDir, file.path);
+          // A variant that needs no entitlement has no file of them.
+          if (
+            existsSync(left) &&
+            (file.text === undefined ||
+              readFileSync(left, 'utf8').includes(file.text))
+          ) {
+            failures.push(
+              `${name}: the generated project still has ${file.text ? `${file.text} in ` : ''}${file.path}, though the variant builds without syncedStorage.`,
             );
           }
         }
@@ -1008,6 +1193,55 @@ export const compileFeatureVariants = async ({
         if (googleSignInLeft) {
           failures.push(
             `${name}: the generated project still has ${GOOGLE_SIGN_IN_PROBES[platform]}, Google's Swift package or Credential Manager, though the variant builds without googleSignIn.`,
+          );
+        }
+        const mapFiles = MAP_PROBES[platform].files.map((file) =>
+          path.join(projectDir, file),
+        );
+        const googleMaps =
+          platform === 'android' &&
+          readFileSync(
+            path.join(projectDir, 'app/build.gradle.kts'),
+            'utf8',
+          ).includes('play-services-maps');
+        if (map && !mapFiles.every((file) => existsSync(file))) {
+          failures.push(
+            `${name}: the generated project has not all of ${MAP_PROBES[platform].files.join(', ')}, though the variant builds with map.`,
+          );
+        } else if (
+          map &&
+          !location &&
+          readFileSync(mapFiles[0]!, 'utf8').includes(
+            MAP_PROBES[platform].person,
+          )
+        ) {
+          failures.push(
+            `${name}: ${MAP_PROBES[platform].files[0]} still has ${MAP_PROBES[platform].person}, though the variant builds without permissions.location.`,
+          );
+        } else if (
+          !map &&
+          (googleMaps || mapFiles.some((file) => existsSync(file)))
+        ) {
+          failures.push(
+            `${name}: the generated project still has one of ${MAP_PROBES[platform].files.join(', ')}, or Google's Maps library, though the variant builds without map.`,
+          );
+        }
+        // The module and the button, and on iOS the entitlement, or on
+        // Android Google Pay's library.
+        const payLeft =
+          PAY_PROBES[platform].some((file) =>
+            existsSync(path.join(projectDir, file)),
+          ) ||
+          (platform === 'ios'
+            ? existsSync(entitlements) &&
+              readFileSync(entitlements, 'utf8').includes('in-app-payments')
+            : readFileSync(
+                path.join(projectDir, 'app/build.gradle.kts'),
+                'utf8',
+              ).includes('play-services-wallet'));
+        if (payLeft) {
+          failures.push(
+            `${name}: the generated project still has one of ${PAY_PROBES[platform].join(', ')}, the Apple Pay entitlement or Google Pay's library, though the variant builds without pay.`,
           );
         }
         if (existsSync(path.join(projectDir, TRACKING_PROBES[platform]))) {
@@ -1076,7 +1310,7 @@ export const compileFeatureVariants = async ({
             (text === undefined || readFileSync(probe, 'utf8').includes(text))
           ) {
             failures.push(
-              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders.`,
+              `${name}: the generated project still has ${text ? `${text} in ` : ''}${file}, though the variant builds without permissions.reminders and syncedStorage.`,
             );
           }
         }

@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ANDROID_CANVAS_SOURCES } from './android/project.ts';
 import { renderEjectedProject } from './eject.ts';
@@ -253,6 +253,66 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  it('has the widgets, and what draws them, only when the app lists some', () => {
+    const widgets = [{ id: 'walk', name: 'Walk', sizes: ['small'] }] as const;
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/WidgetsModule.swift',
+          'WidgetKitExtension/WidgetProvider.swift',
+          'WidgetKitExtension/ProtectedWidgetKitExtensionBundle.swift',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/WidgetsModule.kt`,
+          'app/src/main/res/layout/angular_lynx_widget.xml',
+          'app/src/main/res/xml/angular_lynx_app_widget_walk.xml',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const project = render(platform, undefined, { widgets });
+      for (const file of files) {
+        expect(without.has(file), file).toBe(false);
+        expect(project.has(file), file).toBe(true);
+      }
+    }
+  });
+
+  it('has the live activities, and what draws them, only when the app lists some', () => {
+    const permissions = { notifications: 'Shows your timer' };
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/LiveActivitiesModule.swift',
+          'App/AngularLynxLiveActivities.swift',
+          'WidgetKitExtension/LiveActivityDrawing.swift',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/LiveActivitiesModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/AngularLynxLiveActivities.kt`,
+        ],
+      ],
+    ] as const) {
+      const without = render(platform, undefined, { permissions });
+      const project = render(platform, undefined, {
+        permissions,
+        liveActivities: [{ kind: 'timer' }],
+      });
+      for (const file of files) {
+        expect(without.has(file), file).toBe(false);
+        expect(project.has(file), file).toBe(true);
+      }
+    }
+  });
+
   it('has the geolocation module only when the app asks for location', () => {
     for (const [platform, module] of [
       ['ios', 'App/GeolocationModule.swift'],
@@ -471,6 +531,46 @@ describe('renderEjectedProject', () => {
     );
   });
 
+  // An ejected project without pay takes no payments, and its iOS app signs
+  // for none.
+  it('has the payment module and its button only when the app sets pay', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: {
+        environment: 'test',
+        tokenization: { gateway: 'example' },
+      },
+    } as const;
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/PayModule.swift',
+          'App/PayButton.swift',
+          'Config/App.entitlements',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/PayModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/PayButtonUI.kt`,
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const without = render(platform);
+      const paying = render(platform, undefined, { pay });
+      expect(files.map((file) => without.has(file))).toEqual([
+        false,
+        false,
+        false,
+      ]);
+      expect(files.map((file) => paying.has(file))).toEqual([true, true, true]);
+    }
+  });
+
   it('has the games module, with the IDs it reads, only when the app sets games', () => {
     const games = {
       android: { projectId: '123456789012' },
@@ -493,6 +593,29 @@ describe('renderEjectedProject', () => {
 
   // As with storeReview: an ejected project without motion has no module to
   // turn on later.
+  it('has the map element only when the app sets map, and never the key from the environment', () => {
+    for (const [platform, file] of [
+      ['ios', 'App/MapView.swift'],
+      ['android', `${ANDROID_SHELL_SOURCES}/MapUI.kt`],
+    ] as const) {
+      expect(render(platform).has(file)).toBe(false);
+      expect(render(platform, undefined, { map: true }).has(file)).toBe(true);
+    }
+    vi.stubEnv('MAPS_KEY', 'AIza-from-the-environment');
+    try {
+      const files = render('android', undefined, {
+        map: { androidApiKeyEnv: 'MAPS_KEY' },
+      });
+      for (const [file, contents] of files) {
+        expect(contents.includes('AIza-from-the-environment'), file).toBe(
+          false,
+        );
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('has the motion module only when the app sets motion', () => {
     for (const [platform, module] of [
       ['ios', 'App/MotionModule.swift'],

@@ -198,6 +198,84 @@ class MotionsTest(unittest.TestCase):
         self.assertEqual(found, motion)
 
 
+class ScrollBarFadeTest(unittest.TestCase):
+    MS = 1_000_000
+    PERIOD = 16_666_667
+
+    def swipe(self, *runs):
+        """Frames at 60 Hz, as (first ms, count) runs."""
+        return [
+            (start * self.MS + i * self.PERIOD, start * self.MS + i * self.PERIOD)
+            for start, count in runs
+            for i in range(count)
+        ]
+
+    def test_the_fade_after_the_list_comes_to_rest_is_not_its_motion(self):
+        # React Native 0.81 on a Pixel 9: 88 frames, 400 ms of nothing, and 17
+        # frames of the bar fading out.
+        drawn = self.swipe((31, 88), (1876, 17))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn[:88])
+        measured = android_scroll.measure(motion, 0)
+        self.assertEqual((measured["fps"], measured["hitches"]), ("60.0", "0"))
+
+    def test_a_stall_the_list_goes_on_from_stays_in_the_swipe(self):
+        # It moves for longer than a fade after it.
+        drawn = self.swipe((31, 40), (1100, 40))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn)
+
+    def three_swipes(self, *swipes):
+        """The motions of a run of three swipes, four seconds apart, each
+        drawn as swipe() draws it."""
+        drawn = [
+            [(expected + i * 4000 * self.MS, actual + i * 4000 * self.MS) for expected, actual in self.swipe(*runs)]
+            for i, runs in enumerate(swipes)
+        ]
+        fingers = [(i * 4000 * self.MS, (i * 4000 + 150) * self.MS) for i in range(len(swipes))]
+        return drawn, android_scroll.motions([frame for swipe in drawn for frame in swipe], fingers)
+
+    def test_a_stall_like_a_fade_counts_in_an_app_without_a_scroll_bar(self):
+        # The same wait and frames as a fade, but after one swipe alone.
+        drawn, found = self.three_swipes([(31, 84)], [(31, 40), (1100, 17)], [(31, 84)])
+        self.assertEqual(found, drawn)
+
+    def test_a_longer_stall_counts_in_an_app_with_a_scroll_bar(self):
+        faded = [(31, 84), (1820, 17)]
+        drawn, found = self.three_swipes(faded, [(31, 40), (1300, 17)], faded)
+        self.assertEqual(found, [drawn[0][:84], drawn[1], drawn[2][:84]])
+
+    def test_a_short_motion_before_a_fade_of_few_frames_counts(self):
+        # 14 frames are too few for a motion, so the last one is the list
+        # going on after a stall, which has the shape of a fade itself.
+        faded = [(31, 84), (1820, 17)]
+        drawn, found = self.three_swipes(faded, [(31, 40), (1100, 17), (1750, 14)], faded)
+        self.assertEqual(found, [drawn[0][:84], drawn[1][:57], drawn[2][:84]])
+
+    def test_fades_of_few_frames_count_towards_the_app_having_a_bar(self):
+        # Two of the three are too short to be motions, and the third isn't.
+        short = [(31, 84), (1820, 14)]
+        drawn, found = self.three_swipes(short, [(31, 84), (1820, 17)], short)
+        self.assertEqual(found, [swipe[:84] for swipe in drawn])
+
+    def test_a_stray_frame_or_two_is_not_a_bar(self):
+        # Lynx's list drawing a late image, say: the stall still counts.
+        late = [(31, 84), (1820, 2)]
+        drawn, found = self.three_swipes(late, [(31, 40), (1100, 17)], late)
+        self.assertEqual(found, [drawn[0][:84], drawn[1], drawn[2][:84]])
+
+    def test_a_stray_frame_after_the_fade_does_not_hide_it(self):
+        drawn = self.swipe((31, 84), (1820, 17), (2600, 1))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn[:84])
+
+    def test_a_shorter_stall_stays_in_the_swipe(self):
+        # Android waits 300 ms before it fades the bar.
+        drawn = self.swipe((31, 40), (960, 17))
+        (motion,) = android_scroll.motions(drawn, [(0, 150 * self.MS)])
+        self.assertEqual(motion, drawn)
+
+
 class GesturesTest(unittest.TestCase):
     def test_downs_and_ups_pair_into_swipes(self):
         events = [(30, "up"), (10, "down"), (50, "down"), (70, "up")]
@@ -304,6 +382,34 @@ class SummarizeTest(unittest.TestCase):
             summarize.main([path])
         self.assertIn("fast_fps", printed.getvalue())
         self.assertNotIn("cpu_ms_per_swipe", printed.getvalue())
+
+
+
+class BuffersTest(unittest.TestCase):
+    LAYER = "BufferTX - SurfaceView[com.example.app/com.example.app.MainActivity](BLAST)#591"
+
+    def output(self, *values):
+        return "layer,ts,value\n" + "".join(f'"{self.LAYER}",{ts},{value}\n' for ts, value in values)
+
+    def test_a_frame_for_each_buffer_that_arrived(self):
+        # Up as each arrives, down as SurfaceFlinger takes it, two held at once.
+        text = self.output((100, 1.0), (105, 0.0), (200, 1.0), (300, 2.0), (305, 1.0))
+        self.assertEqual(
+            android_scroll.app_frames(android_scroll.parse_buffers_output(text)), [(100, 100), (200, 200), (300, 300)]
+        )
+
+    def test_late_only_by_the_vsyncs_missed_before_it(self):
+        ms = 1_000_000
+        steady = [(i * 8 * ms, i * 8 * ms) for i in range(1, 40)]
+        self.assertEqual(android_scroll.measure(steady, 0)["hitches"], "0")
+        # Five vsyncs without a frame: late by the four it missed.
+        stalled = steady[:20] + [(ts + 32 * ms, ts + 32 * ms) for ts, _ in steady[20:]]
+        measured = android_scroll.measure(stalled, 0)
+        self.assertEqual((measured["hitches"], measured["hitch_ms"]), ("1", "32.0"))
+
+    def test_graphics_are_traced_only_for_an_app_read_by_its_buffers(self):
+        self.assertNotIn("gfx", android_scroll.trace_config(1000, False))
+        self.assertIn('atrace_categories: "gfx"', android_scroll.trace_config(1000, True))
 
 
 if __name__ == "__main__":

@@ -11,7 +11,11 @@ import path from 'node:path';
 
 import drawnTags from './drawn-tags.json' with { type: 'json' };
 import { type ListedFile, listFiles } from './files.ts';
-import { NativeConfigError, type NativePluginOptions } from './options.ts';
+import {
+  NativeConfigError,
+  type NativePluginOptions,
+  pascalCase,
+} from './options.ts';
 
 /**
  * The file that described a native plugin, in its folder, before each
@@ -1151,7 +1155,7 @@ export const checkSwiftTypes = (
         const other = declare(type, `the plugin file ${file}`);
         if (other !== undefined) {
           throw new NativeConfigError(
-            `The native plugin file ${file} declares ${type.name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascal(plugin.name)}${type.name}.`,
+            `The native plugin file ${file} declares ${type.name}, which ${other} declares too, and the app's Swift is one module. Give the plugin's types a prefix of its own, e.g. ${pascalCase(plugin.name)}${type.name}.`,
           );
         }
       }
@@ -1191,7 +1195,7 @@ export const checkSwiftFileNames = (
       const base = path.posix.basename(relative);
       const other = named.get(base.toLowerCase());
       if (other !== undefined) {
-        const rename = `${pascal(plugin.name)}${base.charAt(0).toUpperCase()}${base.slice(1)}`;
+        const rename = `${pascalCase(plugin.name)}${base.charAt(0).toUpperCase()}${base.slice(1)}`;
         throw new NativeConfigError(
           other.shell
             ? `The native plugin file ${file} has the name of the shell's ${other.file}, which Swift takes once in the app's module. Rename it, e.g. to ${rename}.`
@@ -1668,7 +1672,7 @@ export const checkIosResources = (
         const other = assets.get(asset.name);
         if (other !== undefined) {
           throw new NativeConfigError(
-            `The native plugin file ${asset.file} names the asset ${asset.name}, which ${other.by}. The app compiles every catalog into one, where Xcode keeps one of the two and only warns: give the plugin's assets a prefix of its own, e.g. ${pascal(plugin.name)}${asset.name}.`,
+            `The native plugin file ${asset.file} names the asset ${asset.name}, which ${other.by}. The app compiles every catalog into one, where Xcode keeps one of the two and only warns: give the plugin's assets a prefix of its own, e.g. ${pascalCase(plugin.name)}${asset.name}.`,
           );
         }
         assets.set(asset.name, {
@@ -1761,15 +1765,6 @@ const providesNamespace = (folder: string): boolean => {
     return false;
   }
 };
-
-/**
- * `greeter-kit` → `GreeterKit`, for a suggested type prefix.
- */
-const pascal = (name: string): string =>
-  name
-    .split(/[^A-Za-z0-9]+/)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join('');
 
 /**
  * The comment the registration files start with. In a generated project they

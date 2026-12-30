@@ -18,7 +18,7 @@ import {
   removeLegacyWorkDir,
 } from './generate.ts';
 import { iosGenerator } from './ios/project.ts';
-import { resolveAppOptions } from './options.ts';
+import { type NativeAppOptions, resolveAppOptions } from './options.ts';
 import { decodePng, encodePng } from './png.ts';
 
 let root: string;
@@ -217,6 +217,27 @@ describe('prepareProject', () => {
           .regenerated,
       ).toBe(true);
       expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the map element back once the app sets map, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MapView.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/MapUI.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      const map = { androidApiKey: 'AIza-one' };
+      expect(prepare(platform, { map }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform, { map }).regenerated).toBe(false);
+      // Another key is in the next build.
+      expect(
+        prepare(platform, { map: { androidApiKey: 'AIza-two' } }).regenerated,
+      ).toBe(true);
       expect(prepare(platform).regenerated).toBe(true);
       expect(existsSync(file)).toBe(false);
     }
@@ -434,6 +455,27 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the synced storage back once the app sets syncedStorage, and drops it once it stops', () => {
+    const files = {
+      ios: ['App/SyncedStorageModule.swift', 'Config/App.entitlements'],
+      android: ['SyncedStorageModule.kt', 'GoogleAccess.kt'].map(
+        (file) => `app/src/main/java/dev/angularlynx/shell/${file}`,
+      ),
+    };
+    for (const platform of ['ios', 'android'] as const) {
+      const kept = () =>
+        files[platform].map((file) =>
+          existsSync(path.join(workDir, platform, file)),
+        );
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+      expect(prepare(platform, { syncedStorage: true }).regenerated).toBe(true);
+      expect(kept()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+    }
+  });
+
   it('brings the health module and its entitlement back once the app sets permissions.health, and drops them once it stops', () => {
     const files = ['App/HealthModule.swift', 'Config/App.entitlements'].map(
       (file) => path.join(workDir, 'ios', file),
@@ -494,6 +536,33 @@ describe('prepareProject', () => {
       false,
       false,
     ]);
+  });
+
+  it('brings the payment files back once the app sets pay, and drops them once it stops', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    } as const;
+    for (const [platform, names] of [
+      ['ios', ['App/PayModule.swift', 'Config/App.entitlements']],
+      [
+        'android',
+        [
+          'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const files = names.map((name) => path.join(workDir, platform, name));
+      const there = () => files.map((file) => existsSync(file));
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+      expect(prepare(platform, { pay }).regenerated).toBe(true);
+      expect(there()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+    }
   });
 
   it('brings the games module back once the app sets games, and drops it once it stops', () => {
@@ -755,6 +824,73 @@ describe('prepareProject', () => {
     firebase('chat-prod');
     expect(prepare('android', options).regenerated).toBe(true);
     expect(prepare('ios', options).regenerated).toBe(false);
+  });
+
+  describe('live activities', () => {
+    const folder = () => path.join(root, 'live/delivery');
+    const write = (name: string, source: string) => {
+      mkdirSync(folder(), { recursive: true });
+      writeFileSync(path.join(folder(), name), source);
+    };
+    const activity = (more = '') =>
+      write('Delivery.swift', `struct DeliveryActivity: Widget {}${more}`);
+    const options: NativeAppOptions = {
+      liveActivities: [{ kind: 'delivery', swift: 'live/delivery' }],
+    };
+    const copy = (dir: string) =>
+      path.join(
+        dir,
+        'WidgetKitExtension/LiveActivities/delivery/Delivery.swift',
+      );
+
+    it('update their Swift alone when it changes, and the project when a file comes or goes', () => {
+      activity();
+      const first = prepare('ios', options);
+      expect(first.regenerated).toBe(true);
+      expect(prepare('ios', options).regenerated).toBe(false);
+      expect(prepare('ios', options).pluginsUpdated).toBeUndefined();
+
+      activity(' // edited');
+      const edited = prepare('ios', options);
+      expect(edited).toMatchObject({
+        regenerated: false,
+        pluginsUpdated: true,
+      });
+      expect(edited.hash).not.toBe(first.hash);
+      expect(readFileSync(copy(edited.dir), 'utf8')).toContain('// edited');
+
+      // The Xcode project names them.
+      write('Map.swift', 'struct DeliveryMap {}');
+      expect(prepare('ios', options).regenerated).toBe(true);
+      rmSync(path.join(folder(), 'Map.swift'));
+      expect(prepare('ios', options).regenerated).toBe(true);
+    });
+
+    it('keep the last project when the Swift has gone', () => {
+      activity();
+      const { dir } = prepare('ios', options);
+      rmSync(folder(), { recursive: true });
+      expect(() => prepare('ios', options)).toThrow(
+        /liveActivities "delivery" has its Swift in live\/delivery, which is not a folder/,
+      );
+      expect(existsSync(copy(dir))).toBe(true);
+    });
+
+    it('ask each platform only for what it needs', () => {
+      // No Swift for Android, and no notifications for iOS.
+      expect(() => prepare('android', options)).toThrow(
+        /liveActivities needs permissions\.notifications too to build for Android/,
+      );
+      const both = {
+        ...options,
+        permissions: { notifications: 'Shows where your order is' },
+      };
+      const { dir } = prepare('android', both);
+      expect(existsSync(dir)).toBe(true);
+      activity();
+      expect(prepare('android', both).regenerated).toBe(false);
+      expect(prepare('ios', options).regenerated).toBe(true);
+    });
   });
 
   describe('native plugins', () => {

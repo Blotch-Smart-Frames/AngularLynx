@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  A widget: WidgetDrawing.kt adds its background and its content, each a
+  layout of its own. Android 12 and later round the corners of the view with
+  this id as the launcher does its own.
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:layoutDirection="locale" />

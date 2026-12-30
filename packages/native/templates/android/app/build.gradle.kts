@@ -76,6 +76,17 @@ android {
         // Whether WebSocketModule's handshakes send and store the app's
         // cookies: angular.json's webSocketCookies, on unless it's false.
         resValue("bool", "websocket_cookies", appConfig.getProperty("webSocketCookies") ?: "true")
+        // angular-lynx:map
+        // The Google Maps key behind `<map-view>`, for the manifest: the
+        // builder sets ORG_GRADLE_PROJECT_angularLynxMapApiKey, which reaches
+        // an ejected project too, and angular-lynx.properties has the one
+        // angular.json gives. Google's library stops an app without the
+        // manifest entry, and draws no map with an empty one.
+        manifestPlaceholders["mapApiKey"] =
+            providers.gradleProperty("angularLynxMapApiKey").orNull
+                ?: appConfig.getProperty("mapApiKey")
+                ?: ""
+        // /angular-lynx:map
     }
 
     signingConfigs {
@@ -157,6 +168,9 @@ android {
     // The generator leaves these lines out of every app's project, with the
     // tests.
     // angular-lynx:unit-tests
+    // Android's own classes answer 0, null or false there, where they would
+    // throw: Google's Maps library hands a marker's tag on in a Binder.
+    testOptions.unitTests.isReturnDefaultValues = true
     testOptions.unitTests.all { test ->
         test.testLogging {
             events("failed")
@@ -245,14 +259,15 @@ dependencies {
     // shell's Kotlin 2.2 compiler can't read.
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     // /angular-lynx:google-sign-in
-    // Google's Authorization API, which GoogleTasksAccess asks for access to
-    // the person's Google Tasks with. The tasks themselves come from Google's
-    // web API, through OkHttp. Only an app whose angular.json sets
-    // permissions.reminders.googleTasks keeps these lines
-    // (@blotch/angular-lynx-native's android/project.ts).
-    // angular-lynx:google-tasks
+    // Google's Authorization API, which GoogleAccess asks for access to the
+    // person's Google Tasks and to the app's folder in their Google Drive
+    // with. What's in them comes from Google's web APIs, through OkHttp. Only
+    // an app whose angular.json sets permissions.reminders.googleTasks or
+    // syncedStorage keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:google-access
     implementation("com.google.android.gms:play-services-auth:22.0.0")
-    // /angular-lynx:google-tasks
+    // /angular-lynx:google-access
     // Google Play's Billing Library, which PurchasesModule sells the app's
     // products and reads the person's purchases with. It declares the
     // BILLING permission. Only an app whose angular.json sets inAppPurchases
@@ -260,6 +275,13 @@ dependencies {
     // angular-lynx:in-app-purchases
     implementation("com.android.billingclient:billing:9.2.1")
     // /angular-lynx:in-app-purchases
+    // Google Pay's library, which PayModule shows the payment sheet with and
+    // PayButtonUI draws Google's button with. Only an app whose angular.json
+    // sets pay keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:pay
+    implementation("com.google.android.gms:play-services-wallet:20.0.0")
+    // /angular-lynx:pay
     // Google Wallet, whose sheet WalletPassesModule opens to add a pass with,
     // and Google's button, which AddToWalletButtonUI shows unchanged. The
     // button is made with Compose, which nothing else in the shell uses. It
@@ -313,13 +335,21 @@ dependencies {
     // angular-lynx:watch-app
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     // /angular-lynx:watch-app
+    // Google's Maps SDK, which MapUI shows `<map-view>` with. The map itself
+    // is drawn by Google Play services on the phone. Only an app whose
+    // angular.json sets map keeps these lines
+    // (@blotch/angular-lynx-native's android/project.ts).
+    // angular-lynx:map
+    implementation("com.google.android.gms:play-services-maps:20.1.0")
+    // /angular-lynx:map
     // The shell's own JVM unit tests (app/src/test), which packages/native's
     // test:android runs in a project made from this template. The
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
-    // The JSON classes GoogleTasks reads with: the android.jar the unit tests
-    // run against only has stubs of them, which throw.
+    // The JSON classes PayRequests, GoogleTasks and WidgetContent use: the
+    // android.jar the unit tests run against only has stubs of them, which
+    // keep nothing.
     testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
     // /angular-lynx:unit-tests

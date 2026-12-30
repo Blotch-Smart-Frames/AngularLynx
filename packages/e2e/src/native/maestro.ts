@@ -53,7 +53,7 @@ export type Flow = {
    * How long the flow takes in CI's iOS job, in seconds: the median of its
    * passed runs there, without a restart after a device fault. CI splits the
    * flows between machines by these times ({@link splitIntoShards}), so a
-   * shard holding the slow flows doesn't finish minutes after the other.
+   * shard holding the slow flows doesn't finish minutes after the others.
    * Every flow CI shards needs one (maestro.test.ts checks); a flow without
    * one counts as {@link DEFAULT_FLOW_SECONDS} until it has a time of its own.
    */
@@ -846,6 +846,40 @@ export const displayNoneLabels: ScreenshotCheck = (colors) => {
   return undefined;
 };
 
+/**
+ * The color of the view pay.ts's `<pay-button>` lies on, and covers when it's
+ * drawn. Nothing else on the screen has it.
+ */
+export const PAY_BUTTON_BACKDROP = '255,0,255';
+
+/**
+ * The color of the view beside it, as tall and half as wide, so the check
+ * needs neither the button's size nor the screen's density.
+ */
+export const PAY_BUTTON_HALF = '0,255,255';
+
+/**
+ * Fails when pay.yaml's `<pay-button>` drew nothing. Its element is on the
+ * page with its size either way: the drawing is the platform's, and Google's
+ * library has more than one way to draw none (PayButtonUI.kt). The corners are
+ * round and a platform may leave a margin, so some of the view under the
+ * button still shows, but less than half.
+ */
+export const payButtonDrawn: ScreenshotCheck = (colors) => {
+  const page = colors('pay');
+  if (!page) {
+    return 'the flow saved no pay screenshot';
+  }
+  const half = page.get(PAY_BUTTON_HALF) ?? 0;
+  if (half < SHOWN_PIXELS) {
+    return `the view beside <pay-button> covered only ${half} pixels of ${PAY_BUTTON_HALF} in pay.png, too few to tell whether the button is drawn: has pay.ts changed?`;
+  }
+  const bare = page.get(PAY_BUTTON_BACKDROP) ?? 0;
+  return bare < half
+    ? undefined
+    : `<pay-button> wasn't drawn: ${bare} pixels of the ${PAY_BUTTON_BACKDROP} under it show in pay.png, and half its size is ${half}`;
+};
+
 export const FLOWS: readonly Flow[] = [
   {
     file: 'app.yaml',
@@ -963,6 +997,19 @@ export const FLOWS: readonly Flow[] = [
     // angular.json's inAppPurchases, which the harness sets. Lynx Explorer
     // has none, and the row is below the Android emulator's screen.
     only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'pay.yaml',
+    // A guess until it has run in CI with a page of its own: the 18 it took
+    // on the storage page, and two taps and a screenshot more.
+    seconds: 24,
+    description:
+      "asks Apple Pay or Google Pay whether the person can pay, and presses the platform's own button, on Android with a key too",
+    // Only the app's own builds have the payment module and its button, and
+    // only with angular.json's pay, which the harness sets. Lynx Explorer
+    // has neither.
+    only: { host: 'shell' },
+    screenshots: payButtonDrawn,
   },
   {
     file: 'tracking.yaml',
@@ -1281,6 +1328,36 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'synced-storage.yaml',
+    seconds: 40,
+    description:
+      'keeps a value with LynxSyncedStorage after a restart, refuses one without room, and asks the person nothing',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'widgets.yaml',
+    // A guess near background-refresh.yaml's, which opens a page as deep, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'fills a Home Screen widget with LynxWidgets, reads which are placed, and names a mistake',
+    // Only the app's own builds have the widgets module, and only with
+    // angular.json's `widgets`, which the harness sets. Lynx Explorer rejects
+    // with unavailable.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'live-activities.yaml',
+    // A guess, until it has run in CI: about two of widgets.yaml, since it
+    // opens the page twice.
+    seconds: 50,
+    description:
+      'starts, changes and ends live activities with LynxLiveActivities, and finds one again after the app was closed',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'watch-app.yaml',
     seconds: 18,
     description:
@@ -1373,6 +1450,15 @@ export const FLOWS: readonly Flow[] = [
       "draws text in a font added at runtime, under an @font-face font's name or its own",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'map.yaml',
+    seconds: 44,
+    description:
+      'shows a map with <map-view>, moves it and taps it, and on iOS its marker',
+    // Only the app's own builds have the map, and only with angular.json's
+    // map, which the harness sets. In Lynx Explorer it's an empty view.
     only: { host: 'shell' },
   },
   {
@@ -1481,7 +1567,7 @@ export const LIBRARY_PHOTO = path.join(
 
 /**
  * One of `count` parts of a host's flows, numbered from 1, for CI to run on
- * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * that many machines at once (`run-native.ts --shard 1/3`). Every opt-in
  * feature adds flows, and on one simulator the iOS job's flows ran into its
  * limit (#1028).
  */

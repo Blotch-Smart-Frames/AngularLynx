@@ -433,6 +433,54 @@ export type LynxWebViewEventMap = WithPrefixes<{
   bindlocationchange: LynxEvent<WebViewUrlDetail>;
 }>;
 
+// ---- <map-view> ------------------------------------------------------------
+
+/** `<map-view>`'s `bindmarkertap` detail. */
+export type MapMarkerTapDetail = {
+  /** The marker's `id`. */
+  readonly id: string;
+};
+
+/** `<map-view>`'s `bindmaptap` detail: the place under the finger. */
+export type MapTapDetail = {
+  readonly latitude: number;
+  readonly longitude: number;
+};
+
+/** `<map-view>`'s `bindcameraidle` detail: what the map shows now. */
+export type MapCameraIdleDetail = {
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly zoom: number;
+  /**
+   * The map's edges, in degrees. `west` is greater than `east` when the 180th
+   * meridian is between them.
+   */
+  readonly bounds: {
+    readonly north: number;
+    readonly east: number;
+    readonly south: number;
+    readonly west: number;
+  };
+};
+
+/** `<map-view>`'s `binderror` detail. */
+export type MapErrorDetail = {
+  /**
+   * This phone can't draw the map: an Android one where Google Play services is
+   * missing or out of date.
+   */
+  readonly code: 'unavailable';
+  readonly message: string;
+};
+
+export type LynxMapViewEventMap = WithPrefixes<{
+  bindmarkertap: LynxEvent<MapMarkerTapDetail>;
+  bindmaptap: LynxEvent<MapTapDetail>;
+  bindcameraidle: LynxEvent<MapCameraIdleDetail>;
+  binderror: LynxEvent<MapErrorDetail>;
+}>;
+
 // ---- The element types Angular checks templates against --------------------
 
 /**
@@ -486,6 +534,7 @@ declare global {
     'scroll-coordinator': LynxTagElement<LynxScrollCoordinatorEventMap>;
     viewpager: LynxTagElement<LynxViewPagerEventMap>;
     webview: LynxTagElement<LynxWebViewEventMap>;
+    'map-view': LynxTagElement<LynxMapViewEventMap>;
     // Angular names an <svg> by its namespace, so its type-check code calls
     // `document.createElement(':svg:svg')`, not `createElement('svg')`.
     ':svg:svg': LynxTagElement<LynxSvgEventMap>;

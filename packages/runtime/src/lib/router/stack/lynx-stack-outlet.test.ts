@@ -1268,6 +1268,22 @@ describe('LynxStackOutlet', () => {
       await settle();
     });
 
+    it('swipes only from the edge on a map, unless a finger moves nothing on it', async () => {
+      const { frames, settle } = await pushed();
+      const top = frames()[1]!;
+      const map = document.createElement('map-view');
+      top.firstElementChild!.appendChild(map);
+      await drag(map, 100, 300);
+      expect(top.style.transform).toBe(settledTransform);
+      touch(map, 'touchend', 300);
+
+      map.setAttribute('enable-gestures', 'false');
+      await drag(map, 100, 200);
+      expect(top.style.transform).toBe('translateX(100px)');
+      touch(map, 'touchend', 200);
+      await settle();
+    });
+
     it('swipes only from the edge on something that keeps rightward slides', async () => {
       const { frames, settle } = await pushed();
       const top = frames()[1]!;

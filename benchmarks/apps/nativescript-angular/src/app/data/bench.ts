@@ -1,20 +1,23 @@
-import { isIOS } from '@nativescript/core';
+import { isAndroid, isIOS } from '@nativescript/core';
 
 /**
  * The screen the launch asked for: ios_session.py launches the app with BENCH_SCREEN in its
  * environment, so one build opens on every screen. NativeScript reads it from the process's
- * environment directly, before the router's first navigation.
+ * environment directly, before the router's first navigation. On Android it's a system property,
+ * which the benchmark's probe reads (benchmarks/harness/probe/BenchProbe.java).
  */
 const launched = isIOS
   ? ((NSProcessInfo.processInfo.environment.objectForKey('BENCH_SCREEN') as
       | string
       | null) ?? '')
-  : '';
+  : isAndroid
+    ? com.angularlynx.bench.BenchProbe.screen()
+    : '';
 
 /**
  * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`: the launch's,
  * or else the one fixed when webpack bundles (BENCH_SCREEN), for the harnesses that launch the app
- * with nothing to say which (a launch from the home screen, Android). Neither, and the app starts
+ * with nothing to say which (a launch from the home screen). Neither, and the app starts
  * on the tabs as the reference does.
  */
 export const BENCH_SCREEN = (launched || __BENCH_SCREEN__).replace(/^\/+/, '');

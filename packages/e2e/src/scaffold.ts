@@ -187,6 +187,7 @@ export const scaffoldApp = async (
   addCalendar(appDir);
   addSignInWithApple(appDir);
   addGoogleSignIn(appDir);
+  addMap(appDir);
   addShareTarget(appDir);
   addTracking(appDir);
   addNfc(appDir);
@@ -201,6 +202,7 @@ export const scaffoldApp = async (
   addNotifications(appDir);
   addPushNotifications(appDir);
   addInAppPurchases(appDir);
+  addPay(appDir);
   addWalletPasses(appDir);
   addLocation(appDir);
   addSavePhotosPermission(appDir);
@@ -208,6 +210,9 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addSyncedStorage(appDir);
+  addWidgets(appDir);
+  addLiveActivities(appDir);
   addWatchApp(appDir);
   addWeather(appDir);
   step('Layer 2: compile a prebuilt library');
@@ -1133,6 +1138,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'lazy-route.ts',
     'gestures.ts',
     'storage.ts',
+    'pay.ts',
     'canvas.ts',
     'linking.ts',
     'photo.ts',
@@ -1152,11 +1158,16 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'synced-storage.ts',
+    'map.ts',
     'wallet-passes.ts',
     'games.ts',
     'watch.ts',
     'opened.ts',
+    'widgets.ts',
+    'live-activities.ts',
     'weather.ts',
+    'screen-reader.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1189,6 +1200,10 @@ export const routes: Routes = [
   {
     path: 'storage',
     loadComponent: () => import('./storage').then((m) => m.StorageRoute),
+  },
+  {
+    path: 'pay',
+    loadComponent: () => import('./pay').then((m) => m.PayRoute),
   },
   {
     path: 'canvas',
@@ -1273,6 +1288,15 @@ export const routes: Routes = [
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
   },
   {
+    path: 'synced-storage',
+    loadComponent: () =>
+      import('./synced-storage').then((m) => m.SyncedStorageRoute),
+  },
+  {
+    path: 'map',
+    loadComponent: () => import('./map').then((m) => m.MapRoute),
+  },
+  {
     path: 'wallet-passes',
     loadComponent: () =>
       import('./wallet-passes').then((m) => m.WalletPassesRoute),
@@ -1290,8 +1314,22 @@ export const routes: Routes = [
     loadComponent: () => import('./opened').then((m) => m.OpenedRoute),
   },
   {
+    path: 'widgets',
+    loadComponent: () => import('./widgets').then((m) => m.WidgetsRoute),
+  },
+  {
+    path: 'live-activities',
+    loadComponent: () =>
+      import('./live-activities').then((m) => m.LiveActivitiesRoute),
+  },
+  {
     path: 'weather',
     loadComponent: () => import('./weather').then((m) => m.WeatherRoute),
+  },
+  {
+    path: 'screen-reader',
+    loadComponent: () =>
+      import('./screen-reader').then((m) => m.ScreenReaderRoute),
   },
 ];
 `,
@@ -1721,10 +1759,11 @@ const addBackgroundAudio = (appDir: string) => {
 /**
  * Turns on angular.json's `backgroundRefresh`, so the native builds keep the
  * shells' background refresh, gives provideBackgroundRefresh() what
- * fixtures/refresh.ts does in one, and has the app's own link open the refresh
- * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
- * and src/native/background-refresh.ts has Android run them. The same link's
- * scheme opens the games page in the app src/native/games.ts checks.
+ * fixtures/refresh.ts does in one, and gives the app a link of its own, which
+ * opens the refresh page and the screen reader's. native/background-refresh.yaml
+ * turns the refreshes on in the iOS app, and src/native/background-refresh.ts
+ * has Android run them. The same link's scheme opens the games page in the app
+ * src/native/games.ts checks.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addBackgroundRefresh = (appDir: string) => {
@@ -1759,6 +1798,32 @@ const addBackgroundRefresh = (appDir: string) => {
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
   );
+};
+
+/**
+ * Turns on angular.json's `syncedStorage`, so the native builds keep the
+ * shells' synced storage, with its entitlement on iOS and Google's
+ * authorization library on Android. native/synced-storage.yaml opens
+ * fixtures/synced-storage.ts, which keeps a value with it. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addSyncedStorage = (appDir: string) => {
+  step('Layer 2: keep synced storage, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSyncedStorage() in packages/e2e/src/scaffold.ts.",
+  );
+  options['syncedStorage'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**
@@ -2058,6 +2123,106 @@ const addGoogleSignIn = (appDir: string) => {
     webClientId: '000000000000-e2e-web.apps.googleusercontent.com',
     iosClientId: '000000000000-e2e-ios.apps.googleusercontent.com',
   };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Gives the app two Home Screen widgets, one of which shows what it holds
+ * while the phone is locked, so the iOS build has both of the WidgetKit
+ * extensions and the Android one a receiver for each: only a build shows that
+ * they compile, that iOS's are embedded beside the Share Extension and sign
+ * with the App Group and no team on the Simulator. widgets.yaml fills one.
+ * compile-features.ts builds the shells without any, as most apps get them.
+ */
+const addWidgets = (appDir: string) => {
+  step('Layer 2: add Home Screen widgets, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWidgets() in packages/e2e/src/scaffold.ts.",
+  );
+  options['widgets'] = [
+    {
+      id: 'walk',
+      name: "Today's walk",
+      description: 'Your steps so far',
+      sizes: ['small', 'medium', 'large'],
+    },
+    {
+      id: 'weather',
+      name: 'Weather',
+      sizes: ['medium'],
+      showWhenLocked: true,
+    },
+  ];
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Gives the app two kinds of live activity, one of which iOS draws from the
+ * fixture's own Swift: only a build shows that the extension compiles with it,
+ * beside the widgets', and that Android's receiver and module do.
+ * live-activities.yaml starts both. compile-features.ts builds iOS's shell with
+ * a kind and no widgets, and the others without any, as most apps get them.
+ */
+const addLiveActivities = (appDir: string) => {
+  step('Layer 2: add live activities, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addLiveActivities() in packages/e2e/src/scaffold.ts.",
+  );
+  cpSync(
+    path.join(FIXTURES_DIR, 'live-activities'),
+    path.join(appDir, 'live-activities'),
+    { recursive: true },
+  );
+  options['liveActivities'] = [
+    { kind: 'timer' },
+    { kind: 'delivery', swift: 'live-activities/delivery', channel: 'news' },
+  ];
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on angular.json's `map`, so the native builds keep `<map-view>`, with
+ * Google's Maps library on Android: only a build shows that they still compile
+ * and link, and that the map opens in the app. The key is made up, so Google
+ * draws an empty map, without its markers. native/map.yaml opens the map page.
+ * compile-features.ts builds the shells without it, as most apps get them.
+ */
+const addMap = (appDir: string) => {
+  step('Layer 2: show a map, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addMap() in packages/e2e/src/scaffold.ts.",
+  );
+  options['map'] = { androidApiKey: 'e2e-not-a-real-key' };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
@@ -2380,6 +2545,43 @@ const addInAppPurchases = (appDir: string) => {
     path.join(appDir, 'src/Products.storekit'),
   );
   options['inAppPurchases'] = { storeKitConfig: 'src/Products.storekit' };
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Turns on `pay`, so the native builds keep the shells' payment module and
+ * `<pay-button>`, with Google Pay's library on Android and the Apple Pay
+ * entitlement on iOS. native/pay.yaml checks both on the page fixtures/pay.ts
+ * draws. The merchant ID is made up and the gateway is the one Google's docs
+ * use for tests, so nobody is charged. compile-features.ts builds the shells
+ * without it, as most apps get them.
+ */
+const addPay = (appDir: string) => {
+  step('Layer 2: take payments, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addPay() in packages/e2e/src/scaffold.ts.",
+  );
+  options['pay'] = {
+    country: 'GB',
+    ios: { merchantId: 'merchant.com.example.e2e' },
+    android: {
+      environment: 'test',
+      tokenization: {
+        gateway: 'example',
+        gatewayMerchantId: 'exampleGatewayMerchantId',
+      },
+    },
+  };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

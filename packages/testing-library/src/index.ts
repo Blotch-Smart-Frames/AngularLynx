@@ -101,6 +101,22 @@ export type {
 } from './motion.js';
 export type { OpenedURL } from './linking.js';
 export { runShortcut } from './shortcuts.js';
+export {
+  setPlacedWidgets,
+  setWidgetError,
+  shownWidget,
+  tapWidget,
+} from './widgets.js';
+export type { ShownWidget, ShownWidgetView } from './widgets.js';
+export {
+  dismissLiveActivity,
+  expireLiveActivity,
+  setLiveActivitiesError,
+  setLiveActivitiesStatus,
+  shownLiveActivities,
+  tapLiveActivity,
+} from './live-activities.js';
+export type { ShownLiveActivity } from './live-activities.js';
 export { receiveShare } from './share-target.js';
 export {
   backgroundRefreshMinutes,
@@ -128,6 +144,14 @@ export type {
   FakePurchase,
   FakePurchaseOutcome,
 } from './purchases.js';
+export { payRequests, setPayAvailability, setPayOutcome } from './pay.js';
+export type {
+  FakePayAddress,
+  FakePayAvailability,
+  FakePayment,
+  FakePayOutcome,
+  FakePayRequest,
+} from './pay.js';
 export {
   offeredWalletPasses,
   setWallet,
@@ -248,6 +272,16 @@ export type {
   FakeRemindersPermission,
 } from './reminders.js';
 export {
+  setSyncedStorageError,
+  setSyncedStorageFull,
+  setSyncedStoragePermission,
+  setSyncedValues,
+} from './synced-storage.js';
+export type {
+  FakeSyncedStorageError,
+  FakeSyncedStoragePermission,
+} from './synced-storage.js';
+export {
   badgeCount,
   deliverNotification,
   pendingNotifications,
@@ -339,6 +373,7 @@ export type {
   FakeGoogleSignInResult,
   GoogleSignInRequest,
 } from './google-sign-in.js';
+export { tapMapMarker } from './map-view.js';
 export { screen, within, getQueriesForElement, queries } from './queries.js';
 export type {
   BoundAccessibilityLabelQueries,

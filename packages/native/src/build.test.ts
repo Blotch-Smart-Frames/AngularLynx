@@ -521,6 +521,11 @@ esac`,
         /^Team TEAM is a free Personal Team, which can't sign the Sign In with Apple capability that signInWithApple adds\./,
       );
       process.env['XCODEBUILD_FAILS'] =
+        'error: Cannot create a iOS App Development provisioning profile for "com.example.myapp". Personal development teams, including "Jane Doe", do not support the Apple Pay Payment Processing capability.\nerror: No profiles for \'com.example.myapp\' were found';
+      await expect(build()).rejects.toThrow(
+        /^Team TEAM is a free Personal Team, which can't sign the Apple Pay Payment Processing capability that pay adds\./,
+      );
+      process.env['XCODEBUILD_FAILS'] =
         'error: Cannot create a iOS App Development provisioning profile for "com.example.myapp". Personal development teams, including "Jane Doe", do not support the NFC Tag Reading capability.\nerror: No profiles for \'com.example.myapp\' were found';
       await expect(build()).rejects.toThrow(
         /^Team TEAM is a free Personal Team, which can't sign the NFC Tag Reading capability that permissions.nfc adds\./,
@@ -738,6 +743,22 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
     );
     expect(readFileSync(options.logFile, 'utf8')).not.toContain('secret');
     expect(existsSync(path.join(dir, 'dist/android/my-app.aab'))).toBe(true);
+  });
+
+  it('passes the Google Maps key through the environment, which an ejected project reads too', async () => {
+    const options = setup();
+    await buildAndroid({
+      ...options,
+      app: app({ map: { androidApiKey: 'AIza-key' } }),
+      signing: undefined,
+    });
+    expect(readFileSync(calls, 'utf8')).toBe(
+      [
+        ':app:assembleRelease :app:bundleRelease --console=plain',
+        'ORG_GRADLE_PROJECT_angularLynxMapApiKey=AIza-key',
+        '',
+      ].join('\n'),
+    );
   });
 
   it('explains a missing Android SDK', async () => {

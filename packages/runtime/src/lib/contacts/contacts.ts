@@ -545,6 +545,7 @@ export class LynxContacts {
   /**
    * Asks the person to let the app read their contacts, if they haven't
    * been asked, and resolves with the {@link permission} after they answer.
+   * On Android it asks again after a first refusal too.
    *
    * {@link getAll} asks by itself. Call this first to ask at a moment of the
    * app's choosing, such as after a screen that says what the app does with
@@ -586,8 +587,8 @@ export class LynxContacts {
   /**
    * Reads every contact the app may: the whole address book, or with a
    * `limited` {@link permission}, the contacts the person shared. Asks the
-   * person first if they haven't been asked. Contacts come sorted as the
-   * phone sorts them, by name.
+   * person first if they haven't been asked, and on Android again after a
+   * first refusal. Contacts come sorted as the phone sorts them, by name.
    *
    * Rejects with a {@link ContactsError}: `permission-denied` when the
    * person refuses, `unavailable` where the host can't read the address

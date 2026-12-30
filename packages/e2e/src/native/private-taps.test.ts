@@ -134,11 +134,12 @@ it('sends each tap as the shell does', () => {
       ),
     ].map(([, value]) => value);
   expect(constants('PrivateStart.kt')).toEqual([PRIVATE_NAME]);
-  const [shortcut, notification, push] = TAPS;
+  const [shortcut, notification, push, widget] = TAPS;
   for (const [tap, file] of [
     [shortcut!, 'ShortcutsModule.kt'],
     [notification!, 'Notifications.kt'],
     [push!, 'PushModule.kt'],
+    [widget!, 'RouteTap.kt'],
   ] as const) {
     const names = Object.keys(tap.carries('/')).filter(
       // The key an app's server puts the route in, which the runtime reads.

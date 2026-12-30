@@ -1,0 +1,317 @@
+# LynxSyncedStorage
+
+Storage that **follows the person**: what your app saves on one of their phones is there on their others, and on a new one. `import { LynxSyncedStorage } from '@blotch/angular-lynx';`
+
+**It doesn't go from an iPhone to Android, or back.** iPhones sync with iPhones, and Android phones with Android phones. Someone who switches starts empty. To cover that, keep the data on a server of yours, behind a sign-in.
+
+- **iOS:** iCloud's key-value store. The person needs to be signed in to iCloud, and sees no prompt.
+- **Android:** a hidden folder for your app in the person's **Google Drive**. They [allow it once](#what-the-person-sees), on Google's screen.
+- **It's for settings and small things:** 1,024 keys and 1 MB in all, on both. On iOS, each of the person's phones takes one of those keys. It isn't for files.
+- **It isn't for secrets.** iOS keeps it unencrypted. Use [`LynxSecureStorage`](/api/angular-lynx/persistent-storage#lynxsecurestorage) for a token.
+
+:::warning Save only what the person changed
+When two phones change one key, **the newest change wins**. So an app that saves its defaults as it starts on a new phone replaces the person's own settings with them, on every phone.
+
+Leave a key unset until the person chooses something, and use the default when `getItem()` gives `null`.
+:::
+
+## Turn it on
+
+Add `syncedStorage` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "syncedStorage": true
+}
+```
+
+What it adds:
+
+- **iOS:** iCloud's key-value storage [entitlement](/guide/glossary#entitlement). There's no iCloud container to make.
+- **Android:** the code that syncs with Google Drive, and Google's authorization library (`play-services-auth`). It declares no Android permission. It needs a [Google Cloud project](#set-up-google-cloud) of yours.
+
+Without it, that code is left out of the app. `permission()` is then `unsupported`, `requestPermission()` resolves with that, and every other call rejects with `unavailable`.
+
+:::warning A paid Apple team
+A free Personal Team can't sign the iCloud entitlement. Set `ios.teamId` to a team in the paid Apple Developer Program to run the app on an iPhone. The Simulator needs no team.
+:::
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+**Give the person a button that turns it on.** Only `requestPermission()` shows Google's screen, so without that button **an Android app never syncs**:
+
+```typescript
+import { Component, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  LYNX_ELEMENTS,
+  LynxSyncedStorage,
+  SyncedStorageError,
+} from '@blotch/angular-lynx';
+
+type Units = 'metric' | 'imperial';
+
+@Component({
+  selector: 'app-settings',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <view role="button" aria-label="Change units" (click)="toggle()">
+      <text aria-hidden="true">Units: {{ units() }}</text>
+    </view>
+    @switch (storage.permission()) {
+      @case ('undetermined') {
+        <view role="button" aria-label="Sync my phones" (click)="turnOn()">
+          <text aria-hidden="true">Sync my phones</text>
+        </view>
+      }
+      @case ('denied') {
+        <view role="button" aria-label="Sync my phones" (click)="turnOn()">
+          <text aria-hidden="true">Sync my phones</text>
+        </view>
+      }
+    }
+    @if (problem()) {
+      <text>{{ problem() }}</text>
+    }
+  `,
+})
+export class Settings {
+  readonly storage = inject(LynxSyncedStorage);
+  readonly units = signal<Units>('metric');
+  readonly problem = signal('');
+
+  constructor() {
+    void this.load();
+    // Another phone changed something.
+    this.storage.changes
+      .pipe(takeUntilDestroyed())
+      .subscribe(() => this.load());
+  }
+
+  async load() {
+    // The default stays out of the storage.
+    this.units.set((await this.storage.getItem<Units>('units')) ?? 'metric');
+  }
+
+  async toggle() {
+    const units = this.units() === 'metric' ? 'imperial' : 'metric';
+    await this.storage.setItem('units', units);
+    this.units.set(units);
+  }
+
+  async turnOn() {
+    this.problem.set('');
+    try {
+      await this.storage.requestPermission();
+    } catch (error) {
+      if (!(error instanceof SyncedStorageError)) throw error;
+      this.problem.set(
+        error.code === 'network' ? "You're offline." : "That didn't work.",
+      );
+    }
+  }
+}
+```
+
+- **The button is for Android.** iOS has nothing to ask, so `permission` is `granted` there and the button goes away.
+- **It can show for a moment as the app starts,** on both. `permission` is `undetermined` until its first read finishes.
+- **Values are on this phone first.** Reads and writes work offline, and before the person allows anything. What they saved until then syncs once they do.
+- **`setItem()` says nothing about the other phones.** It resolves when the value is on this one.
+- **A new phone starts empty for a moment.** `getItem()` gives `null` until the first sync, and then [`changes`](#changes) emits.
+
+## What differs by platform
+
+|                              | iOS                                      | Android                                                                   |
+| ---------------------------- | ---------------------------------------- | ------------------------------------------------------------------------- |
+| Asks the person              | Never                                    | Once, when you call `requestPermission()`                                 |
+| Says whether it synced       | No. An app can't tell if iCloud is on    | Yes: [`sync()`](#sync) and [`syncError`](#syncerror)                      |
+| Hears of another phone       | While the app runs, when iCloud sends it | When the app starts, when the person comes back, and after its own change |
+| A person who isn't signed in | Values stay on the phone                 | Google's screen has them sign in                                          |
+
+**An Android app that stays open all day,** such as a display on the wall, doesn't hear of a change until one of those. Call `sync()` on a timer of your own, every few minutes.
+
+## When two phones change something
+
+Each key is on its own, so one phone's change to `units` never touches the other's to `theme`. For the same key, the newest change wins.
+
+- **"Newest" goes by each phone's clock.** A phone whose clock is far ahead can win over a later change from a phone that hasn't seen it yet. Once a phone has seen a value, its own change always comes after it.
+- **Keep things that change together under one key.** Two keys can come from two phones.
+- **Don't count with it.** Two phones that each add one to the same number, both offline, end with one added. Give each its own key.
+- **A removed key stays removed** on the other phones too. If the app runs out of room, it forgets the ones removed over about six months ago. A phone that was off all that time can then bring the value back.
+
+## When the person changes account
+
+Values belong to the account they were saved under, and AngularLynx sends them to no other. After somebody else signs in, your app gets **their** values. The old ones wait on the phone, out of your app's sight, and come back when the first person does.
+
+`changes` emits the keys that differ. **Load your values again then,** before you save something made from the old ones, such as a list with one item added.
+
+- **Android** knows the Google account. What the app saved before anyone allowed it goes to the first account that does.
+- **iOS doesn't tell an app whose iCloud it has.** So AngularLynx leaves a mark of its own in iCloud, and goes by that:
+
+| iCloud on the phone has        | What your app sees                            | Does it sync? |
+| ------------------------------ | --------------------------------------------- | ------------- |
+| This phone's mark              | The values                                    | Yes           |
+| Your app's values, but no mark | Those values. The old ones are set aside      | Yes           |
+| Nothing from your app          | The values from before, and what it saves now | **No**        |
+
+The last row is a person who signed out, or somebody new whose iCloud has nothing from your app yet. The phone can't tell which, so it keeps everything and sends nothing.
+
+- **Your app can't see that syncing is off.** `permission` is still `granted`, and `sync()` still says `unknown`.
+- **It ends** when the first person is back, when iCloud brings somebody's values, or when iOS says that the account is new.
+- **Until then, somebody new can see the old values.** Don't keep here what the next person to use the phone mustn't see.
+- **A person who never signed in** loses nothing. What the app saved goes along once they do.
+- **A new phone set up from a backup** has the values at once. It syncs once iCloud has arrived there too.
+
+**If your app's data in iCloud is deleted,** the phones keep their values but stop syncing, and once a new phone saves something, the others show that phone's values and set their own aside.
+
+:::warning Open question: does signing out clear iCloud's values off an iPhone?
+All of this counts on it. [Apple says](https://developer.apple.com/documentation/foundation/nsubiquitouskeyvaluestoreaccountchange) that iOS removes the old account's data when somebody changes account, but nobody has checked it with AngularLynx on a real iPhone.
+
+If iOS left it there, **the next person to sign in could get the first person's values**, on all of their phones, and your app couldn't tell. So keep nothing private here.
+:::
+
+## Set up Google Cloud
+
+For Android only. Google lets people allow an app only if it knows the app. Do this once, in a [Google Cloud](https://console.cloud.google.com/) project. Use the same one as for [`LynxReminders`](/api/angular-lynx/media/reminders#set-up-google-cloud) or [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud), if you have it.
+
+1. **Turn on the Google Drive API**, under APIs & Services > Library.
+2. **Open Google Auth Platform** and fill in the **branding**: the app's name, a support email, its logo, homepage and privacy policy.
+3. **Add the scope** `https://www.googleapis.com/auth/drive.appdata` under **Data access**. It lets the app keep its own data, and see none of the person's files.
+4. **Make an Android client** under **Clients**, with the app's package name (`appId`) and the **SHA-1** of the certificate that signs it. Make one for [every certificate](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud): debug, your upload key, and Google Play's own.
+5. **Publish it** before you ship, under **Audience**. In Testing, only your test users can allow the app, up to 100, and [for 7 days at a time](https://support.google.com/cloud/answer/15549945).
+
+There's no client ID to copy into angular.json: Google finds the app by its package and certificate.
+
+- **Google doesn't have to review the app** for this scope alone, which it lists as [non-sensitive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth). To show your app's name and logo on its screen, it checks your [branding](https://support.google.com/cloud/answer/13463073).
+- **Google limits [how much a project may ask](https://developers.google.com/workspace/drive/api/guides/limits)** in a minute, for everyone who uses the app together. The app syncs when it starts, when the person comes back, and once for changes made close together. Over the limit, `syncError` is `rate-limited`, and the next sync tries again.
+- **Look at [Google Play's Data safety form](https://support.google.com/googleplay/android-developer/answer/10787469)** and [Apple's privacy details](https://developer.apple.com/app-store/app-privacy-details/): what you save leaves the phone.
+
+### What the person sees
+
+`requestPermission()` opens Google's own screen over the app. They choose a Google account, then allow the app to keep its data in their Google Drive.
+
+- **The app sees none of their files,** and its folder is hidden from them.
+- **The token stays in native code.** Google Play services keeps it. AngularLynx doesn't store it, log it or give it to your JavaScript.
+- **They can take it back** in their [Google Account](https://myaccount.google.com/connections). `permission` turns `denied`, and the values stay on the phone.
+- **They can [delete that folder](https://developers.google.com/workspace/drive/api/guides/appdata)** in Google Drive. The next sync from any of their phones saves it again. Only `clear()` and `removeItem()` remove it for good.
+- **The phone needs Google Play services.** On one sold without Google's apps, `permission` is `unsupported` and the values stay on the phone.
+
+## API
+
+### `LynxSyncedStorage`
+
+```typescript
+@Injectable({ providedIn: 'root' })
+class LynxSyncedStorage {
+  readonly permission: Signal<SyncedStoragePermission>;
+  readonly syncError: Signal<SyncedStorageErrorCode | null>;
+  readonly changes: Observable<readonly string[]>;
+  getItem<T = unknown>(key: string): Promise<T | null>;
+  setItem<T = unknown>(key: string, value: T): Promise<void>;
+  removeItem(key: string): Promise<void>;
+  clear(): Promise<void>;
+  requestPermission(): Promise<SyncedStoragePermission>;
+  sync(): Promise<'synced' | 'unknown'>;
+}
+```
+
+A key is 1 to 64 bytes long, or the call rejects with a `RangeError`. Letters and digits take one byte each, and an emoji four. It can't start with `angular-lynx-phone:`, which iPhones use themselves. The calls run in the order you make them.
+
+### `getItem()`
+
+Resolves with the value under `key` on this phone, or `null` if there's none.
+
+### `setItem()`
+
+Saves `value` under `key` as JSON. Rejects with `full` when there's no room, and the old value stays. Rejects with a `TypeError` for a value JSON has no text for, such as `undefined`. Each value takes about 50 bytes more than its JSON, for the date it changed.
+
+### `removeItem()`
+
+Removes the value under `key`, if there is one, on all of the person's phones.
+
+### `clear()`
+
+Removes every value, **on all of the person's phones**, not only this one. Don't call it as they sign out of your app. A value it can't read stays, and it rejects with `unreadable` once the rest are gone.
+
+### `permission`
+
+Whether the person's other phones get what the app saves. It's read again each time the app comes back to the foreground.
+
+| Value          | Meaning                                                                                                                                                                                                                                                |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `granted`      | The person allowed it. Always this on iOS, also when iCloud is off: iOS doesn't say                                                                                                                                                                    |
+| `denied`       | They refused, or took it back                                                                                                                                                                                                                          |
+| `undetermined` | They haven't been asked                                                                                                                                                                                                                                |
+| `unsupported`  | There's nowhere to sync with. An Android phone without Google Play services and the web preview keep the values anyway. An app without `syncedStorage` and [Lynx Explorer](/guide/glossary#lynx-explorer) can't: their calls reject with `unavailable` |
+
+### `requestPermission()`
+
+Asks the person, if the app may not sync yet, and resolves with `permission` after. **Call it from a button.** It asks again after a refusal. It rejects when Google couldn't ask, such as with `network` offline. On iOS it resolves with `granted` and shows nothing.
+
+### `changes`
+
+An `Observable` that emits the keys another phone changed, once this phone has the new values. After somebody else signs in, it emits [every key that differs](#when-the-person-changes-account). It doesn't emit your own changes. It never errors, and completes when the app is destroyed.
+
+### `syncError`
+
+Why the last sync failed, or `null` when it went well. Always `null` on iOS, and while `permission` isn't `granted`.
+
+Watch it for `full`: the person's Google Drive has no room, so their values are only on this phone. Tell them before they lose it.
+
+### `sync()`
+
+Syncs now, without asking the person anything. You rarely need it.
+
+- **Android** resolves `synced` once Google Drive and the phone have the same. It rejects when that can't be, with `permission-denied`, `network` or `full`.
+- **iOS** resolves `unknown`. It asks iCloud for what's new, and iCloud doesn't say how that went.
+
+In a [background refresh](/api/angular-lynx/device/background-refresh) on Android, `await` it to have the newest values.
+
+### `SyncedStorageError`
+
+Every call rejects with it. Its `code` is:
+
+| Code                | When                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `unavailable`       | The app has no synced storage. From `sync()`, also a phone without Google Play services, or the web preview                            |
+| `full`              | The storage has no room for the value. From `sync()`, the person's Google Drive has none                                               |
+| `unreadable`        | A newer version of your app saved the value in a way this one doesn't know, or other native code of yours wrote it. It's left as it is |
+| `permission-denied` | From `sync()`: the person hasn't allowed it                                                                                            |
+| `network`           | Google couldn't be reached                                                                                                             |
+| `rate-limited`      | The app asked Google too often                                                                                                         |
+| `failed`            | Anything else. The message says why, such as an app Google doesn't know, or a project without the Google Drive API                     |
+
+## In the web preview
+
+Values are kept in the page's `localStorage`, where each key starts with `angular-lynx-synced:`. Nothing syncs: `permission` is `unsupported`, and `sync()` rejects with `unavailable`.
+
+## Testing
+
+[`setSyncedValues()`](/api/testing-library/fakes/device#setsyncedvalues) is the person's other phone, and [`setSyncedStoragePermission()`](/api/testing-library/fakes/device#setsyncedstoragepermission), [`setSyncedStorageError()`](/api/testing-library/fakes/device#setsyncedstorageerror) and [`setSyncedStorageFull()`](/api/testing-library/fakes/device#setsyncedstoragefull) are what can go wrong:
+
+```typescript
+import {
+  fireEvent,
+  render,
+  screen,
+  setSyncedValues,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+setSyncedValues({ units: 'imperial' });
+await render(Settings);
+await waitForUpdate();
+expect(screen.getByText('Units: metric')).toBeInTheDocument();
+
+fireEvent.tap(screen.getByText('Sync my phones'));
+await waitForUpdate();
+expect(screen.getByText('Units: imperial')).toBeInTheDocument();
+```
+
+## Related
+
+- [`LynxLocalStorage` and `LynxSecureStorage`](/api/angular-lynx/persistent-storage): values that stay on this phone
+- [`LynxBackgroundRefresh`](/api/angular-lynx/device/background-refresh): sync now and then while nobody has the app open
+- [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in): signing in to your app, which this isn't

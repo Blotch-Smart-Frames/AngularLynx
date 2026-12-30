@@ -143,6 +143,17 @@ export type NativeAppOptions = {
    */
   readonly googleSignIn?: GoogleSignInOptions | false;
   /**
+   * Whether the app shows maps with the runtime's `<map-view>`: Apple's
+   * (MapKit) on iOS, which needs nothing else, and Google's (the Maps SDK for
+   * Android) on Android, which needs an API key: `true` for iOS alone, or an
+   * object that has the key or names it (see {@link MapOptions}).
+   *
+   * Off by default, which leaves the map element out of both apps, and
+   * Google's Maps library and the key out of the Android one. Google Pay's
+   * library asks for the Maps library too, so an app with `pay` has it still.
+   */
+  readonly map?: boolean | MapOptions;
+  /**
    * Whether the app sells digital goods and subscriptions with the
    * runtime's `LynxPurchases`: StoreKit 2 on iOS, and Google Play's Billing
    * Library on Android. `true`, or an object (see
@@ -155,6 +166,17 @@ export type NativeAppOptions = {
    * Play.
    */
   readonly inAppPurchases?: boolean | InAppPurchasesOptions;
+  /**
+   * Turns on paying for physical goods and services with the runtime's
+   * `LynxPay` and `<pay-button>`: Apple Pay on iOS, and Google Pay on
+   * Android. Says who is paid, and how each wallet encrypts the card for
+   * the provider that charges it (see {@link PayOptions}).
+   *
+   * Off by default, which leaves the native module and button out of both
+   * apps, the `com.apple.developer.in-app-payments` entitlement out of the
+   * iOS one, and Google Pay's library out of the Android one.
+   */
+  readonly pay?: PayOptions | false;
   /**
    * Turns on the phone's game service with the runtime's `LynxGames`: Game
    * Center on iOS, and Play Games Services on Android. An object of the app's
@@ -246,6 +268,17 @@ export type NativeAppOptions = {
    */
   readonly backgroundRefresh?: boolean;
   /**
+   * Whether the app keeps values that follow the person to their other
+   * phones, with the runtime's `LynxSyncedStorage`: in iCloud's key-value
+   * store on iOS, with its entitlement
+   * (`com.apple.developer.ubiquity-kvstore-identifier`), which takes a paid
+   * Apple team, and on Android in the app's own folder in the person's
+   * Google Drive, with Google's authorization library. Google finds the app
+   * by an Android OAuth client in the developer's Google Cloud project. Off
+   * by default, which leaves the native code out of both apps.
+   */
+  readonly syncedStorage?: boolean;
+  /**
    * Whether the app talks to its own watch app with the runtime's
    * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
    * Data Layer on Android, with Google's library, which asks for no
@@ -314,6 +347,27 @@ export type NativeAppOptions = {
    * The app hears each one through the runtime's `LynxShortcuts`.
    */
   readonly shortcuts?: readonly AppShortcut[];
+  /**
+   * The app's Home Screen widgets (see {@link WidgetOptions}), which it fills
+   * with the runtime's `LynxWidgets`: WidgetKit widgets on iOS, in an app
+   * extension the build adds, and app widgets on Android. Neither phone runs
+   * the app's code in a widget, so a widget shows what the app last gave it.
+   *
+   * Without any, neither app has the extension, the receivers or the module.
+   * On iOS the app and its extensions share an App Group, which a free
+   * Personal Team can't sign.
+   */
+  readonly widgets?: readonly WidgetOptions[];
+  /**
+   * The kinds of live activity the app starts with the runtime's
+   * `LynxLiveActivities` (see {@link LiveActivityOptions}): Live Activities on
+   * iOS 16.2 and later, in an app extension the build adds, and Live Updates
+   * on Android 16, which are ordinary notifications before it. On Android they
+   * need `permissions.notifications`.
+   *
+   * Without any, neither app has the extension, the receiver or the module.
+   */
+  readonly liveActivities?: readonly LiveActivityOptions[];
   /**
    * A 1024×1024 PNG without transparency, relative to the project root. iOS
    * uses it as it is. Android gets it resized for each screen density, round
@@ -542,6 +596,89 @@ export type ResolvedShortcut = {
   readonly phrases: readonly string[];
   readonly route?: string;
   readonly symbol?: string;
+};
+
+/**
+ * How large a widget is: `small` is a square, `medium` as tall and twice as
+ * wide, and `large` as wide as that and twice as tall. On Android, 2 × 2,
+ * 4 × 2 and 4 × 4 cells of the Home Screen, which are taller than wide.
+ */
+export type WidgetSize = 'small' | 'medium' | 'large';
+
+/** The sizes, from the smallest. */
+export const WIDGET_SIZES: readonly WidgetSize[] = ['small', 'medium', 'large'];
+
+/** One of the app's Home Screen widgets. */
+export type WidgetOptions = {
+  /**
+   * What the app's code knows the widget by: `LynxWidgets.show(id, …)`.
+   * Letters, digits, hyphens and underscores, starting with a letter. Keep it
+   * once the app is released: the phone keeps the widgets people have placed
+   * under it.
+   */
+  readonly id: string;
+  /**
+   * The widget's name in the phone's list of widgets, such as "Today's walk",
+   * and on the widget until the app fills it.
+   */
+  readonly name: string;
+  /** What the phone's list of widgets says under the name. */
+  readonly description?: string;
+  /**
+   * The sizes the person can choose. iOS lists each, and Android adds the
+   * widget at the first and lets the person stretch it to the others.
+   */
+  readonly sizes: readonly WidgetSize[];
+  /**
+   * Whether the widget still shows what's in it while the phone is locked.
+   * Off by default, since anyone holding the phone could read it.
+   *
+   * iOS hides a whole app extension or nothing, so the widgets with it and
+   * those without are in an extension each. Changing it after a release
+   * moves the widget to the other one, which can remove it from people's
+   * Home Screens.
+   */
+  readonly showWhenLocked?: boolean;
+};
+
+/** A {@link WidgetOptions}, checked, with its default. */
+export type ResolvedWidget = {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly sizes: readonly WidgetSize[];
+  readonly showWhenLocked: boolean;
+};
+
+/** One of the app's kinds of live activity, such as a timer or a delivery. */
+export type LiveActivityOptions = {
+  /**
+   * What the app's code starts it by: `LynxLiveActivities.start(kind, …)`.
+   * Letters, digits, hyphens and underscores, starting with a letter.
+   */
+  readonly kind: string;
+  /**
+   * A folder of Swift that draws it on iOS, relative to the project root, with
+   * a `<Kind>Activity` widget in it, such as `DeliveryActivity` for
+   * `delivery`, and a `<Kind>Values.swift` when it shows `values`. Without
+   * one, iOS shows a plain look with the app's icon. Android draws them all
+   * itself.
+   */
+  readonly swift?: string;
+  /**
+   * The `id` of the one of `notifications.channels` it's in on Android, where
+   * the person can turn it off by itself. The first by default.
+   */
+  readonly channel?: string;
+};
+
+/** A {@link LiveActivityOptions}, checked. */
+export type ResolvedLiveActivity = {
+  readonly kind: string;
+  /** What Swift's types are named after: `order-status` is `OrderStatus`. */
+  readonly name: string;
+  readonly swift?: string;
+  readonly channel?: string;
 };
 
 /** Where a shortcut's phrase names the app. */
@@ -850,6 +987,21 @@ const APNS_ENVIRONMENTS: readonly ApnsEnvironment[] = [
   'production',
 ];
 
+/**
+ * angular.json's `map`: where the Android app's Google Maps API key is. One of
+ * the two, and only an Android build reads it.
+ *
+ * Google wants a billing account on the key's project (its usage and billing
+ * page says what it charges for), and the key is in the `.apk`, where anyone
+ * can read it. Restrict it to the app (its package name and signing
+ * certificate) and to the Maps SDK for Android, or others can spend with it.
+ */
+export type MapOptions = {
+  readonly androidApiKey?: string;
+  /** The environment variable that has it, to keep it out of the repository. */
+  readonly androidApiKeyEnv?: string;
+};
+
 /** angular.json's `googleSignIn`: the Google Cloud OAuth clients. */
 export type GoogleSignInOptions = {
   /**
@@ -890,6 +1042,98 @@ export type InAppPurchasesOptions = {
 /** {@link InAppPurchasesOptions}, checked. */
 export type ResolvedInAppPurchases = {
   readonly storeKitConfig?: string;
+};
+
+/**
+ * The card networks both Apple Pay and Google Pay take, by the names
+ * angular.json and `LynxPay` use.
+ */
+export const PAY_NETWORKS = [
+  'amex',
+  'discover',
+  'interac',
+  'jcb',
+  'mastercard',
+  'visa',
+] as const;
+
+/** One of {@link PAY_NETWORKS}. */
+export type PayNetwork = (typeof PAY_NETWORKS)[number];
+
+/** The networks an app takes unless it says: the ones every provider does. */
+const DEFAULT_PAY_NETWORKS: readonly PayNetwork[] = [
+  'amex',
+  'mastercard',
+  'visa',
+];
+
+/** Google Pay's two environments: fake cards, or real ones. */
+export type PayEnvironment = 'test' | 'production';
+
+const PAY_ENVIRONMENTS: readonly PayEnvironment[] = ['test', 'production'];
+
+/**
+ * angular.json's `pay`. It's here rather than in the call because iOS signs
+ * the merchant ID into the app, and because the payment sheet, the button
+ * and the check for a card must all be given the same settings.
+ */
+export type PayOptions = {
+  /**
+   * Who the person pays, as both sheets show it. The app's name unless set.
+   */
+  readonly merchantName?: string;
+  /**
+   * The two-letter code (ISO 3166-1) of the country the payment is
+   * processed in, such as `GB`: where the business's account with its
+   * payment provider is, not where the person is.
+   */
+  readonly country?: string;
+  /**
+   * The card networks the app's payment provider takes. `amex`,
+   * `mastercard` and `visa` unless set.
+   */
+  readonly networks?: readonly PayNetwork[];
+  /** Apple Pay's settings. Only iOS builds need them. */
+  readonly ios?: {
+    /**
+     * The merchant ID made in Apple's developer account, such as
+     * `merchant.com.example.shop`. The entitlement names it, which a free
+     * Personal Team can't sign.
+     */
+    readonly merchantId?: string;
+  };
+  /** Google Pay's settings. Only Android builds need them. */
+  readonly android?: {
+    /**
+     * `test` shows the real sheet and gives a token no provider can charge,
+     * and `production` takes real cards, once Google has approved the app.
+     * There's no default: an app released with the wrong one would take no
+     * money, or real money.
+     */
+    readonly environment?: PayEnvironment;
+    /**
+     * How Google encrypts the card, as Google Pay's
+     * `tokenizationSpecification.parameters`, copied from the payment
+     * provider's Google Pay page: `gateway` and what it needs beside it
+     * (usually `gatewayMerchantId`), or `publicKey` for a business that
+     * decrypts cards itself.
+     */
+    readonly tokenization?: Readonly<Record<string, string>>;
+  };
+};
+
+/** {@link PayOptions}, checked. */
+export type ResolvedPay = {
+  readonly merchantName: string;
+  readonly country: string;
+  readonly networks: readonly PayNetwork[];
+  /** Checked for being there when the iOS project is generated. */
+  readonly ios?: { readonly merchantId: string };
+  /** Checked for being there when the Android project is generated. */
+  readonly android?: {
+    readonly environment: PayEnvironment;
+    readonly tokenization: Readonly<Record<string, string>>;
+  };
 };
 
 /**
@@ -1098,10 +1342,20 @@ export type ResolvedApp = {
    */
   readonly googleSignIn: ResolvedGoogleSignIn | undefined;
   /**
+   * {@link NativeAppOptions.map}, or undefined when it's off, which leaves the
+   * map element out of both apps.
+   */
+  readonly map: MapOptions | undefined;
+  /**
    * {@link NativeAppOptions.inAppPurchases}, or undefined when it's off,
    * which leaves the purchases module out of both apps.
    */
   readonly inAppPurchases: ResolvedInAppPurchases | undefined;
+  /**
+   * {@link NativeAppOptions.pay}, or undefined when it's off, which leaves
+   * the payment module and button out of both apps.
+   */
+  readonly pay: ResolvedPay | undefined;
   /**
    * {@link NativeAppOptions.games}, or undefined when it's off, which leaves
    * the games module out of both apps. {@link iosGames} and
@@ -1116,6 +1370,7 @@ export type ResolvedApp = {
   readonly backgroundLocation: boolean;
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
+  readonly syncedStorage: boolean;
   readonly watchApp: boolean;
   readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
@@ -1131,6 +1386,8 @@ export type ResolvedApp = {
   /** {@link NativeAppOptions.trackingDomains} in lowercase, each once. */
   readonly trackingDomains: readonly string[];
   readonly shortcuts: readonly ResolvedShortcut[];
+  readonly widgets: readonly ResolvedWidget[];
+  readonly liveActivities: readonly ResolvedLiveActivity[];
   readonly icon?: string;
   /**
    * Each platform's splash: the shared `splash` with the platform's own
@@ -1165,6 +1422,11 @@ const APP_ID = /^[A-Za-z][A-Za-z0-9]*(\.[A-Za-z][A-Za-z0-9]*)+$/;
 /** Up to three period-separated integers, as App Store Connect requires. */
 const VERSION = /^\d+(\.\d+){0,2}$/;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*$/;
+/**
+ * The scheme a tap on an iOS widget has (`WidgetLink` in the shell's
+ * WidgetLink.swift). It's the widget's own, so Info.plist never lists it.
+ */
+export const WIDGET_SCHEME = 'angularlynx-widget';
 /**
  * A host name of two labels or more, optionally after `*.` for its
  * subdomains, as both the `applinks:` entitlement and an intent filter's
@@ -1210,6 +1472,8 @@ const SF_SYMBOL = /^[A-Za-z0-9]+(\.[A-Za-z0-9]+)*$/;
  * about four, the first ones listed.
  */
 const MAX_SHORTCUTS = 10;
+/** The most widgets SwiftUI's WidgetBundle takes in one list. */
+const MAX_WIDGETS = 10;
 /**
  * Whether the text has a line break or another control character, which
  * neither a Swift string literal nor an Android string resource takes as it
@@ -1431,9 +1695,15 @@ export const resolveAppOptions = (
   // would then read as off rather than be rejected for its missing client.
   const googleSignIn = resolveGoogleSignIn(rawOptions.googleSignIn);
 
+  // As for inAppPurchases, below.
+  const map = resolveMap(rawOptions.map);
+
   // Read from the options as given, as pushNotifications: compact() drops
   // an empty object, which turns purchases on.
   const inAppPurchases = resolveInAppPurchases(rawOptions.inAppPurchases);
+
+  // As googleSignIn: an empty object is a mistake to report, not off.
+  const pay = resolvePay(rawOptions.pay, name);
 
   // Read from the options as given, for the same reason: `{}`, or an empty
   // `achievements`, would read as left out.
@@ -1486,6 +1756,12 @@ export const resolveAppOptions = (
     'backgroundRefresh',
     rawOptions.backgroundRefresh,
     'to run provideBackgroundRefresh() now and then in the background',
+  );
+  // As for backgroundAudio.
+  const syncedStorage = resolveSwitch(
+    'syncedStorage',
+    rawOptions.syncedStorage,
+    'to keep values that follow the person to their other phones with LynxSyncedStorage',
   );
   const watchApp = resolveSwitch(
     'watchApp',
@@ -1633,6 +1909,22 @@ export const resolveAppOptions = (
 
   const textScaling = resolveTextScaling(options.textScaling);
   const shortcuts = resolveShortcuts(options.shortcuts ?? []);
+  // Read from the options as given: compact() drops an empty object, so a
+  // `widgets` or a `showWhenLocked` of `{}` would read as left out.
+  const widgets = resolveWidgets(rawOptions.widgets);
+  const liveActivities = resolveLiveActivities(rawOptions.liveActivities);
+  // The scheme of a widget's tap stays the widget's own.
+  const widgetScheme = deepLinkSchemes.find(
+    (scheme) => scheme.toLowerCase() === WIDGET_SCHEME,
+  );
+  if (
+    (widgets.length > 0 || liveActivities.length > 0) &&
+    widgetScheme !== undefined
+  ) {
+    throw new NativeConfigError(
+      `deepLinkSchemes can't have "${widgetScheme}" in an app with ${widgets.length > 0 ? 'widgets' : 'live activities'}: iOS opens the app with it when the person taps one, and only that may use it. Choose another scheme.`,
+    );
+  }
 
   const android = options.android ?? {};
   if (android.adaptiveIcon) {
@@ -1733,7 +2025,9 @@ export const resolveAppOptions = (
     pushNotifications,
     signInWithApple,
     googleSignIn,
+    map,
     inAppPurchases,
+    pay,
     games,
     shareTarget: resolveShareTarget(options.shareTarget),
     wifi,
@@ -1742,6 +2036,7 @@ export const resolveAppOptions = (
     backgroundLocation,
     backgroundRecording,
     backgroundRefresh,
+    syncedStorage,
     watchApp,
     weather,
     deepLinkSchemes,
@@ -1750,6 +2045,8 @@ export const resolveAppOptions = (
     canOpenURLSchemes,
     trackingDomains,
     shortcuts,
+    widgets,
+    liveActivities,
     icon: options.icon,
     splash: resolvePlatformSplashes(
       options.splash ?? {},
@@ -2260,6 +2557,91 @@ const resolveGoogleSignIn = (
 export const reversedGoogleClientId = (clientId: string): string =>
   clientId.split('.').reverse().join('.');
 
+const MAP_EXAMPLE = '"map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }';
+
+/**
+ * What an API key can be made of. Google doesn't promise a form for its keys,
+ * so this only catches what isn't one: a space or a line break copied with it,
+ * a `$VARIABLE` nothing fills in, or an empty string.
+ */
+const API_KEY = /^[\w.-]+$/;
+
+/**
+ * Checks `map`: off for `false` or nothing, on for `true` or an object.
+ * Whether there's a key is checked when the Android app is built
+ * ({@link withMapKey}), so an app built for iOS alone needs none.
+ */
+const resolveMap = (value: unknown): MapOptions | undefined => {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return {};
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `map ${JSON.stringify(value)} is not valid. Use true, false, or an object with the Google Maps key Android needs, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  const settings = value as Record<string, unknown>;
+  for (const key of Object.keys(settings)) {
+    if (key !== 'androidApiKey' && key !== 'androidApiKeyEnv') {
+      throw new NativeConfigError(
+        `Unknown map option "${key}". Supported: androidApiKey, androidApiKeyEnv.`,
+      );
+    }
+  }
+  // Angular CLI fills each property the schema declares as undefined.
+  const { androidApiKey, androidApiKeyEnv } = settings;
+  if (androidApiKey !== undefined && androidApiKeyEnv !== undefined) {
+    throw new NativeConfigError(
+      'map has both androidApiKey and androidApiKeyEnv. Give the key, or the name of the environment variable that has it.',
+    );
+  }
+  if (androidApiKey !== undefined) {
+    if (typeof androidApiKey !== 'string' || !API_KEY.test(androidApiKey)) {
+      throw new NativeConfigError(
+        "map.androidApiKey is not an API key: it has a character none has, or is empty. Copy the key from the Google Cloud console's Credentials page.",
+      );
+    }
+    return { androidApiKey };
+  }
+  if (androidApiKeyEnv === undefined) return {};
+  if (typeof androidApiKeyEnv !== 'string' || !androidApiKeyEnv) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv ${JSON.stringify(androidApiKeyEnv)} is not valid. Name the environment variable that has the key, e.g. ${MAP_EXAMPLE}.`,
+    );
+  }
+  return { androidApiKeyEnv };
+};
+
+/**
+ * The app with its Google Maps key read from the environment, for an Android
+ * build of an app with `map`. A missing key fails here, before anything is
+ * generated: Google's map without one is empty on the phone, with the
+ * reason only in the device's log.
+ */
+export const withMapKey = (
+  app: ResolvedApp,
+  env: NodeJS.ProcessEnv = process.env,
+): ResolvedApp => {
+  if (!app.map || app.map.androidApiKey) return app;
+  const name = app.map.androidApiKeyEnv;
+  if (!name) {
+    throw new NativeConfigError(
+      `map needs a Google Maps API key to build for Android, which shows Google's map in <map-view>. Make one for the Maps SDK for Android in the Google Cloud console, restrict it to this app (${app.id}), and give it in angular.json, e.g. ${MAP_EXAMPLE}. iOS shows Apple's map, which needs no key.`,
+    );
+  }
+  const androidApiKey = env[name];
+  if (!androidApiKey) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, which isn't set in the environment.`,
+    );
+  }
+  if (!API_KEY.test(androidApiKey)) {
+    throw new NativeConfigError(
+      `map.androidApiKeyEnv names ${name}, whose value is not an API key: it has a character none has.`,
+    );
+  }
+  return { ...app, map: { androidApiKey } };
+};
+
 /**
  * Checks `inAppPurchases`: off for `false` or nothing, on for `true` or an
  * object. Whether the StoreKit configuration file is there is checked when
@@ -2299,6 +2681,159 @@ const resolveInAppPurchases = (
     );
   }
   return { storeKitConfig };
+};
+
+const PAY_EXAMPLE =
+  '{ "country": "GB", "ios": { "merchantId": "merchant.com.example.shop" }, "android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } } }';
+
+/** The part of {@link PAY_EXAMPLE} each platform needs, for its own errors. */
+export const PAY_IOS_EXAMPLE =
+  '"ios": { "merchantId": "merchant.com.example.shop" }';
+export const PAY_ANDROID_EXAMPLE =
+  '"android": { "environment": "test", "tokenization": { "gateway": "example", "gatewayMerchantId": "exampleGatewayMerchantId" } }';
+
+/** What an Apple merchant ID looks like: Apple adds the `merchant.` itself. */
+const APPLE_MERCHANT_ID = /^merchant\.[A-Za-z0-9.-]+$/;
+
+/**
+ * The settings of `value`, an object under `pay` named `path`, without the
+ * properties left undefined: Angular CLI fills in each one the schema
+ * declares. Throws for anything but an object, and for a key it doesn't know.
+ */
+const paySettings = (
+  path: string,
+  value: unknown,
+  supported: readonly string[],
+): Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `${path} ${JSON.stringify(value)} is not valid. Use an object, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const settings = Object.fromEntries(
+    Object.entries(value).filter(([, setting]) => setting !== undefined),
+  );
+  for (const key of Object.keys(settings)) {
+    if (!supported.includes(key)) {
+      throw new NativeConfigError(
+        `Unknown ${path} option "${key}". Supported: ${supported.join(', ')}.`,
+      );
+    }
+  }
+  return settings;
+};
+
+/**
+ * Checks `pay.networks`: at least one of {@link PAY_NETWORKS}, each once.
+ */
+const resolvePayNetworks = (value: unknown): readonly PayNetwork[] => {
+  if (value === undefined) return DEFAULT_PAY_NETWORKS;
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((network) => !PAY_NETWORKS.includes(network as PayNetwork))
+  ) {
+    throw new NativeConfigError(
+      `pay.networks ${JSON.stringify(value)} is not valid. List the card networks the app's payment provider takes: ${PAY_NETWORKS.join(', ')}.`,
+    );
+  }
+  return [...new Set(value as readonly PayNetwork[])];
+};
+
+/**
+ * Checks `pay.ios`, or undefined when it says nothing.
+ */
+const resolvePayIos = (value: unknown): ResolvedPay['ios'] => {
+  if (value === undefined) return undefined;
+  const { merchantId } = paySettings('pay.ios', value, ['merchantId']);
+  if (merchantId === undefined) return undefined;
+  if (typeof merchantId !== 'string' || !APPLE_MERCHANT_ID.test(merchantId)) {
+    throw new NativeConfigError(
+      `pay.ios.merchantId ${JSON.stringify(merchantId)} is not an Apple merchant ID. Make one in Apple's developer account under Identifiers > Merchant IDs, and copy it whole: it starts with "merchant.", e.g. "merchant.com.example.shop".`,
+    );
+  }
+  return { merchantId };
+};
+
+/**
+ * Checks `pay.android`, or undefined when it says nothing.
+ */
+const resolvePayAndroid = (value: unknown): ResolvedPay['android'] => {
+  if (value === undefined) return undefined;
+  const settings = paySettings('pay.android', value, [
+    'environment',
+    'tokenization',
+  ]);
+  if (Object.keys(settings).length === 0) return undefined;
+  const environment = settings['environment'] as PayEnvironment;
+  if (!PAY_ENVIRONMENTS.includes(environment)) {
+    throw new NativeConfigError(
+      `pay.android.environment ${JSON.stringify(environment)} is not valid. Use "test", which charges nobody, or "production" once Google has approved the app.`,
+    );
+  }
+  const tokenization = settings['tokenization'];
+  const parameters =
+    typeof tokenization === 'object' &&
+    tokenization !== null &&
+    !Array.isArray(tokenization)
+      ? (tokenization as Record<string, unknown>)
+      : {};
+  // Google Pay takes strings only, and refuses to open for a request with
+  // both: a gateway decrypts the card itself, with a key of its own.
+  if (
+    Object.values(parameters).some(
+      (parameter) => typeof parameter !== 'string' || !parameter,
+    ) ||
+    'gateway' in parameters === 'publicKey' in parameters
+  ) {
+    throw new NativeConfigError(
+      `pay.android.tokenization ${JSON.stringify(tokenization)} is not valid. Copy the tokenization parameters from the payment provider's Google Pay page, each a string: "gateway" and what it needs beside it, e.g. ${PAY_ANDROID_EXAMPLE}, or "publicKey" to decrypt the cards on the app's own server.`,
+    );
+  }
+  return {
+    environment,
+    tokenization: parameters as Readonly<Record<string, string>>,
+  };
+};
+
+/**
+ * Checks `pay`: off for `false` or nothing, and on for an object that says
+ * which country the payments are processed in. Whether `ios` and `android`
+ * are there is checked when each project is generated, so an app built for
+ * one platform needs only its half.
+ */
+const resolvePay = (
+  value: unknown,
+  appName: string,
+): ResolvedPay | undefined => {
+  if (value === undefined || value === false) return undefined;
+  const settings = paySettings('pay', value, [
+    'merchantName',
+    'country',
+    'networks',
+    'ios',
+    'android',
+  ]);
+  const { merchantName = appName, country } = settings;
+  if (typeof merchantName !== 'string' || !merchantName.trim()) {
+    throw new NativeConfigError(
+      `pay.merchantName ${JSON.stringify(merchantName)} is not valid. Use the business's name as the payment sheet should show it, or leave it out to use the app's name.`,
+    );
+  }
+  if (typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) {
+    throw new NativeConfigError(
+      `pay.country ${JSON.stringify(country)} is not valid. Use the two-letter code, in capitals, of the country the payment provider processes the payments in, e.g. "pay": ${PAY_EXAMPLE}.`,
+    );
+  }
+  const ios = resolvePayIos(settings['ios']);
+  const android = resolvePayAndroid(settings['android']);
+  return {
+    merchantName,
+    country,
+    networks: resolvePayNetworks(settings['networks']),
+    ...(ios && { ios }),
+    ...(android && { android }),
+  };
 };
 
 const GAMES_EXAMPLE =
@@ -2606,6 +3141,195 @@ const resolveTextScaling = (
  * neither of which takes a hyphen: `show-photos` → `show_photos`.
  */
 export const shortcutIdentifier = (id: string): string => id.replace(/-/g, '_');
+
+const WIDGET_EXAMPLE =
+  '{ "id": "walk", "name": "Today\'s walk", "sizes": ["small", "medium"] }';
+
+/**
+ * Checks `widgets`, here rather than in Xcode or Gradle, whose errors would be
+ * about the code and resources made from it.
+ */
+const resolveWidgets = (value: unknown): readonly ResolvedWidget[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `widgets must list the app's widgets, e.g. [${WIDGET_EXAMPLE}].`,
+    );
+  }
+  if (value.length > MAX_WIDGETS) {
+    throw new NativeConfigError(
+      `widgets lists ${value.length}. An app can have no more than ${MAX_WIDGETS}.`,
+    );
+  }
+  const identifiers = new Set<string>();
+  return (value as unknown[]).map((entry, index) => {
+    const widget = (entry ?? {}) as Partial<
+      Record<keyof WidgetOptions, unknown>
+    >;
+    const { id, sizes, showWhenLocked } = widget;
+    if (typeof id !== 'string' || !SHORTCUT_ID.test(id)) {
+      throw new NativeConfigError(
+        `widgets[${index}].id "${String(id)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "walk".`,
+      );
+    }
+    // As for the shortcuts: Swift, Kotlin and Android's resources are named
+    // after the ID.
+    const identifier = shortcutIdentifier(id).toLowerCase();
+    if (identifiers.has(identifier)) {
+      throw new NativeConfigError(
+        `widgets has two entries with the id "${id}". Each needs its own (a hyphen and an underscore count as the same, and so do capitals).`,
+      );
+    }
+    identifiers.add(identifier);
+
+    const name = typeof widget.name === 'string' ? widget.name.trim() : '';
+    if (!name || hasControlCharacter(name)) {
+      throw new NativeConfigError(
+        `widgets "${id}" needs a name on one line, which the phone lists it under, e.g. "Today's walk".`,
+      );
+    }
+    const { description } = widget;
+    if (
+      description !== undefined &&
+      (typeof description !== 'string' || hasControlCharacter(description))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has a description that isn't text on one line.`,
+      );
+    }
+    if (
+      !Array.isArray(sizes) ||
+      sizes.length === 0 ||
+      new Set(sizes).size !== sizes.length ||
+      sizes.some((size) => !WIDGET_SIZES.includes(size as WidgetSize))
+    ) {
+      throw new NativeConfigError(
+        `widgets "${id}" has the sizes ${JSON.stringify(sizes)}. List one or more of ${WIDGET_SIZES.join(', ')}, each once, e.g. ["small", "medium"].`,
+      );
+    }
+    return {
+      id,
+      name,
+      ...(description?.trim() && { description: description.trim() }),
+      sizes: sizes as WidgetSize[],
+      showWhenLocked: resolveSwitch(
+        `widgets "${id}" showWhenLocked`,
+        showWhenLocked,
+        "to show what's in the widget while the phone is locked",
+      ),
+    };
+  });
+};
+
+const LIVE_ACTIVITY_EXAMPLE = '{ "kind": "timer" }';
+const LIVE_ACTIVITY_KEYS = ['kind', 'swift', 'channel'];
+
+/**
+ * Checks `liveActivities`, except for what only one platform reads: the Swift
+ * and the channel, which {@link androidLiveActivities} and the iOS generator
+ * check when they build for theirs.
+ */
+const resolveLiveActivities = (
+  value: unknown,
+): readonly ResolvedLiveActivity[] => {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) {
+    throw new NativeConfigError(
+      `liveActivities must list the app's kinds of live activity, e.g. [${LIVE_ACTIVITY_EXAMPLE}].`,
+    );
+  }
+  const names = new Set<string>();
+  return (value as unknown[]).map((entry, index) => {
+    const activity = (entry ?? {}) as Record<string, unknown>;
+    const { kind, swift, channel } = activity as Partial<
+      Record<keyof LiveActivityOptions, unknown>
+    >;
+    if (typeof kind !== 'string' || !SHORTCUT_ID.test(kind)) {
+      throw new NativeConfigError(
+        `liveActivities[${index}].kind "${String(kind)}" is not valid. Use letters, digits, hyphens and underscores, starting with a letter, e.g. "timer".`,
+      );
+    }
+    const unknown = Object.keys(activity).find(
+      (key) => !LIVE_ACTIVITY_KEYS.includes(key),
+    );
+    if (unknown !== undefined) {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" has an unknown option "${unknown}". Supported: ${LIVE_ACTIVITY_KEYS.join(', ')}.`,
+      );
+    }
+    const name = pascalCase(kind);
+    // Its Swift type would hide ActivityKit's own ActivityAttributes.
+    if (name.toLowerCase() === 'activity') {
+      throw new NativeConfigError(
+        `liveActivities can't have the kind "${kind}": Apple's ActivityKit has a type of the name its Swift would get. Name what the activity is about, e.g. "timer".`,
+      );
+    }
+    if (names.has(name.toLowerCase())) {
+      throw new NativeConfigError(
+        `liveActivities has two entries of the kind "${kind}". Each needs its own, also without its hyphens, underscores and capitals.`,
+      );
+    }
+    names.add(name.toLowerCase());
+    for (const [key, text] of [
+      ['swift', swift],
+      ['channel', channel],
+    ] as const) {
+      if (text !== undefined && (typeof text !== 'string' || !text.trim())) {
+        throw new NativeConfigError(
+          `liveActivities "${kind}" has the ${key} ${JSON.stringify(text)}. Use ${key === 'swift' ? 'the path of a folder of Swift, e.g. "live-activities/timer"' : 'the id of one of notifications.channels, e.g. "timers"'}.`,
+        );
+      }
+    }
+    return {
+      kind,
+      name,
+      ...(swift !== undefined && { swift: swift as string }),
+      ...(channel !== undefined && { channel: channel as string }),
+    };
+  });
+};
+
+/**
+ * `greeter-kit` → `GreeterKit`, for the name of a Swift type.
+ */
+export const pascalCase = (name: string): string =>
+  name
+    .split(/[^A-Za-z0-9]+/)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join('');
+
+/**
+ * The app's live activities on Android, each with its notification channel.
+ *
+ * @throws NativeConfigError without `permissions.notifications`, which puts
+ * the code that posts them in the app, or for a channel the app hasn't got.
+ */
+export const androidLiveActivities = (
+  app: ResolvedApp,
+): readonly { readonly kind: string; readonly channel: string }[] => {
+  if (app.liveActivities.length === 0) return [];
+  if (!app.notifications) {
+    throw new NativeConfigError(
+      'liveActivities needs permissions.notifications too to build for Android, which shows a live activity as a notification. Add it, e.g. "permissions": { "notifications": "Shows how long your timer has left" }.',
+    );
+  }
+  const { channels } = app.notifications;
+  return app.liveActivities.map(({ kind, channel: id }) => {
+    const channel =
+      id === undefined ? channels[0]! : channels.find((each) => each.id === id);
+    if (!channel) {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" has the channel "${id}", which notifications.channels doesn't list. It has ${channels.map((each) => `"${each.id}"`).join(', ')}.`,
+      );
+    }
+    if (channel.importance === 'min') {
+      throw new NativeConfigError(
+        `liveActivities "${kind}" is in the channel "${channel.id}", whose importance is "min". Android shows nothing of that kind as a Live Update. Use "low" or more, or another channel.`,
+      );
+    }
+    return { kind, channel: channel.id };
+  });
+};
 
 /**
  * Checks each shortcut and gives it its default phrase. What's wrong is

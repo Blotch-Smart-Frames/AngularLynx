@@ -557,7 +557,8 @@ const newUid = (): string =>
  *
  * The native module is in an app only when angular.json's build options set
  * `"calendar": true`. Without it, and in Lynx Explorer, every call rejects
- * with `unavailable`. The testing library's `calendarEvents()` lists the
+ * with `unavailable`, but {@link requestPermission}, which resolves
+ * `unsupported`. The testing library's `calendarEvents()` lists the
  * events a spec's app opened the editor with, `answerCalendarSheet()`
  * closes it, and `setCalendarPermission()`, `setCalendarEvents()` and
  * `savedCalendarEvents()` steer and read the calendar.

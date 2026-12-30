@@ -803,6 +803,7 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
     };
     const outputs = path.join(projectDir, 'watch/build/outputs');
     for (const [folder, file] of [
+      ['apk/debug', 'watch-debug.apk'],
       ['apk/release', 'watch-release.apk'],
       ['bundle/release', 'watch-release.aab'],
     ] as const) {
@@ -827,8 +828,8 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
       readFileSync(path.join(options.outputDir, 'my-app-watch.aab'), 'utf8'),
     ).toBe('watch watch-release.aab');
     expect(await build(true)).toEqual({
-      tasks: ':app:assembleDebug --console=plain',
-      artifacts: ['my-app-dev.apk'],
+      tasks: ':app:assembleDebug :watch:assembleDebug --console=plain',
+      artifacts: ['my-app-dev.apk', 'my-app-watch-dev.apk'],
     });
   });
 

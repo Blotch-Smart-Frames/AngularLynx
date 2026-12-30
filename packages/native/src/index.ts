@@ -158,15 +158,7 @@ export const buildNativeApp = async (
     projectName: options.projectName,
     packageVersion: options.packageVersion,
   });
-  const app =
-    platform === 'android'
-      ? withMapKey({
-          ...resolvedApp,
-          // Nothing carries the Wear OS app to a watch, so `ng serve` leaves it
-          // out: an edit to it would only build the phone app again.
-          ...(devServer && { watchApp: !!resolvedApp.watchApp }),
-        })
-      : resolvedApp;
+  const app = platform === 'android' ? withMapKey(resolvedApp) : resolvedApp;
   // Resolved before generating anything, so a missing secret fails in
   // milliseconds rather than after a native build. The development app is
   // signed only as far as a device needs: an iPhone takes the team's
@@ -290,6 +282,7 @@ export const buildNativeApp = async (
   const builtArtifacts = devKey && reusableDevBuild(options.outputDir, devKey);
   if (builtArtifacts) {
     log(`Reusing the development ${platform} app (no native changes)`);
+    sayWhereWatchAppIs(builtArtifacts, log);
     await target!.launch(builtArtifacts[0]!, app, devServer);
     return { artifacts: builtArtifacts, projectDir: project.dir };
   }
@@ -328,6 +321,7 @@ export const buildNativeApp = async (
           development: !!devServer,
         });
   if (devKey) recordDevBuild(options.outputDir, devKey, artifacts);
+  if (devServer) sayWhereWatchAppIs(artifacts, log);
   // The files the app's websites serve, beside the app. Not for the
   // development app: it's the store app's file, and the dev app's debug key
   // isn't the key the store app is signed with.
@@ -351,6 +345,22 @@ export const buildNativeApp = async (
     devServer,
   );
   return { artifacts, projectDir: project.dir };
+};
+
+/**
+ * Says where `ng serve` left the Wear OS app. It's in the build's cache, where
+ * nobody would look, and nothing takes it to the watch.
+ */
+const sayWhereWatchAppIs = (
+  artifacts: readonly string[],
+  log: (message: string) => void,
+): void => {
+  const apk = artifacts.find((artifact) => artifact.endsWith('-watch-dev.apk'));
+  if (apk) {
+    log(
+      `The Wear OS app is built too. To put it on your watch: adb -s <serial> install -r "${apk}"`,
+    );
+  }
 };
 
 /**

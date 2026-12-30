@@ -48,7 +48,7 @@ What you'd set up by hand comes from the phone app:
 | **Signing**       | The phone app's team                                            | The phone app's key              |
 | **Runs on**       | watchOS 10 and later                                            | Wear OS 3 and later              |
 
-`ng serve --platform ios` builds the watch app too. `ng serve --platform android` leaves it out, since nothing carries it to the watch.
+`ng serve --platform` builds the watch app too. For Wear OS, it says where the `.apk` is and how to [put it on your watch](#on-your-own-watch-1).
 
 ## Apple Watch
 
@@ -147,7 +147,9 @@ adb devices   # the watch's serial
 adb -s <serial> install dist/android/<app>-watch.apk
 ```
 
-**Put the phone app from the same build on the phone.** Wear OS connects only apps signed with the same key, and `ng serve` can sign with another.
+While you work, `ng serve --platform android` prints that command for its own `.apk`. It builds the watch app again when you next start it, not on every edit. With the watch connected, say which device gets the phone app: `--device <the phone's serial>`.
+
+**Take both apps from the same command.** Wear OS connects only apps signed with the same key, and `ng build` and `ng serve` can sign with different ones.
 
 ### A Wear OS project you already have
 

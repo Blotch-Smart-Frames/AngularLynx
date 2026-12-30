@@ -65,7 +65,8 @@ export const resolveAndroidSigning = (
  *
  * With `development`, `ng serve --platform android`'s app instead: the debug
  * build type's `.apk` alone, which compiles the shell's dev server support in
- * (src/debug) and is signed with the debug key.
+ * (src/debug) and is signed with the debug key. The Wear OS app's is too, as
+ * Wear OS connects only apps signed with the same one.
  */
 export const buildAndroid = async ({
   project,
@@ -141,28 +142,24 @@ export const buildAndroid = async ({
   await run(
     gradlew,
     [
-      ...(development
-        ? [':app:assembleDebug']
-        : modules.flatMap(({ module }) => [
-            `:${module}:assembleRelease`,
-            `:${module}:bundleRelease`,
-          ])),
+      ...modules.flatMap(({ module }) =>
+        development
+          ? [`:${module}:assembleDebug`]
+          : [`:${module}:assembleRelease`, `:${module}:bundleRelease`],
+      ),
       '--console=plain',
     ],
     { cwd: project.dir, logFile, env },
   );
 
   mkdirSync(outputDir, { recursive: true });
-  if (development) {
-    const apk = path.join(outputDir, `${app.artifactName}-dev.apk`);
-    cpSync(
-      path.join(project.dir, 'app/build/outputs/apk/debug/app-debug.apk'),
-      apk,
-    );
-    return [apk];
-  }
   return modules.flatMap(({ module, name }) => {
     const outputs = path.join(project.dir, module, 'build/outputs');
+    if (development) {
+      const apk = path.join(outputDir, `${name}-dev.apk`);
+      cpSync(path.join(outputs, `apk/debug/${module}-debug.apk`), apk);
+      return [apk];
+    }
     const apk = path.join(outputDir, `${name}.apk`);
     const aab = path.join(outputDir, `${name}.aab`);
     cpSync(path.join(outputs, `apk/release/${module}-release.apk`), apk);

@@ -1,3 +1,32 @@
+@use 'sass:math';
+
+// How far the band takes to end, and the distance between two dots of a row.
+$fade: 280px;
+$dot-gap: 14px;
+
+// One column of the dots the band ends in, as an SVG to repeat across it: each
+// row is half a gap along from the last, its dots a little smaller. The first
+// are just large enough to leave no space between them, so they carry on from
+// the band above without a seam.
+@function dots() {
+  $gap: math.div($dot-gap, 1px);
+  $height: math.div($fade, 1px);
+  $rows: math.round(math.div($height, $gap * 0.5));
+  $circles: '';
+  @for $row from 0 to $rows {
+    $y: ($row + 0.5) * $gap * 0.5;
+    $r: math.div(
+      math.round(($gap * 0.5 + 0.2) * (1 - math.div($row, $rows)) * 100),
+      100
+    );
+    $xs: if(sass($row % 2 == 0): (0, $gap); else: ($gap * 0.5));
+    @each $x in $xs {
+      $circles: $circles + "<circle cx='#{$x}' cy='#{$y}' r='#{$r}'/>";
+    }
+  }
+  @return url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='#{$gap}' height='#{$height}'>#{$circles}</svg>");
+}
+
 .bubbles-frame {
   display: flex;
   flex-direction: column;
@@ -8,14 +37,21 @@
   isolation: isolate;
   box-sizing: border-box;
   width: 100%;
-  margin: 0 0 96px;
-  padding: 80px 48px 88px;
+  // Below the last bubbles the band is on its way out, which takes the place
+  // of a margin.
+  margin: 0 0 24px;
+  padding: 80px 48px $fade;
 
   .backdrop {
     position: absolute;
     inset: 0;
     z-index: -1;
     overflow: hidden;
+    // The band breaks up into dots that shrink to nothing, so it fades into the
+    // page, in whichever theme, with its colors still drifting through them.
+    mask:
+      linear-gradient(#000 0 0) top / 100% calc(100% - #{$fade}) no-repeat,
+      dots() bottom left / #{$dot-gap} #{$fade} repeat-x;
     // What the canvas draws, held still: it shows until the canvas is there,
     // and in its place without WebGL2.
     background:
@@ -249,7 +285,7 @@
 
 @media (max-width: 640px) {
   .bubbles-frame {
-    padding: 56px 20px 64px;
+    padding: 56px 20px 220px;
 
     .title {
       margin-bottom: 12px;

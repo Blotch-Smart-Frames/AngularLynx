@@ -52,7 +52,7 @@ When unsure, leave it out and say why in the PR. Each weak bubble makes the stro
   - **Angular, as you know it:** Angular's own features, working on Lynx
   - **Native UI:** what Lynx draws, the components built on it, and styling
   - **Phone features:** the phone's hardware, screens and services, its game service included
-  - **People's data:** what the person keeps on the phone and the app reads with their permission
+  - **User's data:** what the person keeps on the phone and the app reads with their permission
   - **Sign-in and payments:** accounts, purchases and passes
   - **Build, test and ship:** going further, and the tools
 - **A group's title** is two to five words a web developer knows. Six groups are enough to scan: a feature that fits none goes in the nearest one.

@@ -175,7 +175,7 @@ const groups: { title: string; features: Feature[] }[] = [
     ],
   },
   {
-    title: "People's data",
+    title: "User's data",
     features: [
       {
         label: 'Photo albums',

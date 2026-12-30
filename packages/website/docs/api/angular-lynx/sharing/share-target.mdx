@@ -89,6 +89,7 @@ Emits each share the person sends the app.
 - **Every subscriber there is when the share arrives gets it,** in the order they subscribed.
 - **Subscribers that subscribe as the service starts all get the share that started the app.** The service takes the shares waiting on the phone a moment after it's created. By then, the subscriptions made in the same constructor, or the same startup code, are all there.
 - **A share nothing heard waits.** One that arrives while nothing is subscribed goes to the first subscriber, alone, once the code that subscribed has finished. If that subscription ends first, as one with `take(1)` does, the rest go to the next. A new share that arrives while the waiting ones are read is the exception: the phone doesn't mark where they end, so the rest of them go to every subscriber. Angular's [`SwPush.notificationClicks`](https://angular.dev/api/service-worker/SwPush#notificationClicks) keeps nothing: it emits only the taps made while you're subscribed.
+- **A share arrives once its files are read.** On Android, one with large files can come after a later one.
 - **End the subscription with `takeUntilDestroyed()`**, as for any `Observable`. It never errors, and completes when the app is destroyed.
 
 **`onShare(handler, options?)` is deprecated.** It calls `handler` with each share until the function it returns is called, or the component, service or `options.injector` it was tied to is destroyed; a handler's error or rejected promise goes to Angular's `ErrorHandler`. Subscribe to `shares` instead.
@@ -132,6 +133,7 @@ A share can carry files along with text or a link.
 - **Files over 20 MiB in all.** A share's files travel to JavaScript as base64, so together they're at most 20 MiB. A file that doesn't fit is left out.
 - **Anything of a type `mimeTypes` doesn't list.**
 - **On Android, a file that isn't shared by another app's `content:` address.** That's how Android has apps share a file. One shared by its path (`file:`) is left out, and so is the app's own, when the person picks the app itself in the share sheet [`LynxShare`](/api/angular-lynx/sharing/share) opens.
+- **On Android 15 and later, a file that the app sharing it can't read itself.**
 - **A file its app can't give.** The rest of the share still arrives.
 - **A share left with nothing** doesn't arrive at all.
 

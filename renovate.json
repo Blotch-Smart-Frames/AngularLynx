@@ -49,8 +49,8 @@
       "enabled": false
     },
     {
-      "description": "The rsbuild plugin hands rspack plugins a Compiler from @lynx-js/rspeedy, which pins an exact @rsbuild/core and so an @rspack/core minor (2.3 in rspeedy 0.19.0). The plugin types that Compiler with its own @rspack/core, so a newer minor installs a second copy and its declaration build fails on the two Compiler types (#506). Move it by hand when rspeedy moves. @rsbuild/core minors build fine (#505).",
-      "matchPackageNames": ["@rspack/core"],
+      "description": "The rsbuild plugin's types come from both its own @rsbuild/core and @rspack/core and from @lynx-js/rspeedy's, which pins an exact @rsbuild/core (2.3.3 in rspeedy 0.19.6) and so an @rspack/core minor. A newer minor of either installs a second @rspack/core, and the plugin's declaration build fails on the two copies' types (#506 for @rspack/core, #1770 for @rsbuild/core). It would also type the plugin against an Rsbuild that apps don't run. Move both by hand when rspeedy moves its @rsbuild/core.",
+      "matchPackageNames": ["@rsbuild/core", "@rspack/core"],
       "matchUpdateTypes": ["major", "minor"],
       "enabled": false
     },

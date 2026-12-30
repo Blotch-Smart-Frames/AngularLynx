@@ -179,10 +179,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.off-note {
-  color: var(--rp-c-text-2);
-}
-
 .track {
   height: 10px;
   border-radius: 5px;
@@ -205,18 +201,6 @@
 
 .bar-theirs {
   background: var(--perf-theirs);
-}
-
-// A bar too long for the chart, cut near its end the way an axis is broken.
-.bar-off {
-  mask: linear-gradient(
-    115deg,
-    #000 calc(100% - 40px),
-    transparent calc(100% - 39px) calc(100% - 35px),
-    #000 calc(100% - 34px) calc(100% - 30px),
-    transparent calc(100% - 29px) calc(100% - 25px),
-    #000 calc(100% - 24px)
-  );
 }
 
 // The bars run out as the section scrolls in, where the browser ties an
@@ -262,14 +246,6 @@
 
 :global(.dark) .link {
   color: #ff6b6b;
-}
-
-.footnote {
-  margin: 12px 0 0;
-  text-wrap: pretty;
-  font-size: 13px;
-  color: var(--rp-c-text-2);
-  text-align: center;
 }
 
 @media (max-width: 760px) {

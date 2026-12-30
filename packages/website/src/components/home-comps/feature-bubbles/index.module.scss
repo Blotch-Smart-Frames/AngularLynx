@@ -2,15 +2,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  // The box: a panel of its own on the page, as the bubbles are too many to
-  // float on it. The backdrop is under it all, and only the backdrop is
-  // clipped to its corners, so no bubble's shadow is.
+  // A band of color across the whole page, as the bubbles are too many to
+  // float on it. The backdrop is under it all.
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
-  width: calc(100% - 40px);
-  max-width: 1120px;
-  margin: 0 auto 96px;
+  width: 100%;
+  margin: 0 0 96px;
   padding: 80px 48px 88px;
 
   .backdrop {
@@ -18,10 +16,6 @@
     inset: 0;
     z-index: -1;
     overflow: hidden;
-    border-radius: 40px;
-    // An outline, as a border would be under the canvas.
-    outline: 1px solid var(--home-box-border);
-    outline-offset: -1px;
     // What the canvas draws, held still: it shows until the canvas is there,
     // and in its place without WebGL2.
     background:
@@ -255,14 +249,7 @@
 
 @media (max-width: 640px) {
   .bubbles-frame {
-    // Nearly the screen's width, so the rows are as long as they were
-    // without a box.
-    width: calc(100% - 16px);
-    padding: 56px 12px 64px;
-
-    .backdrop {
-      border-radius: 28px;
-    }
+    padding: 56px 20px 64px;
 
     .title {
       margin-bottom: 12px;

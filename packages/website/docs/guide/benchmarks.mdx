@@ -391,7 +391,9 @@ On the screens of many elements:
 - **On screens of 1,500, they're level on texts and images,** and ReactLynx has the views up 24 ms sooner.
 - **ReactLynx shows something sooner.** It draws its first elements about 200 ms in, with the rest still to come. AngularLynx keeps its splash screen until the whole screen is ready.
 - **React Native, Angular Native and NativeScript Angular take longer than both** on every screen.
-- **Angular Native takes about 24 seconds to show 5,000 images,** too long for the chart. Android's own report has the app busy looking for each new view's label among all the others.
+- **Angular Native takes about 24 seconds to show 5,000 images,** too long for the chart.
+  - The time goes to Android rather than to drawing. A report from the phone has the app waiting on Android's content capture, which looks for each new view's label among all the others.
+  - On the iPhone, the same screen takes it about 750 ms.
 
 Scrolling the list, ten swipes a run:
 

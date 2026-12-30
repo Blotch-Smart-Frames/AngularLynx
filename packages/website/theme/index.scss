@@ -1,5 +1,4 @@
 @use 'sass:color';
-@use './beam-button';
 
 // ======== Angular Lynx brand colors =========
 $angular-red: #dd0031;
@@ -68,7 +67,6 @@ $angular-light-blue: #42a5f5;
   --home-box-bg: #fdfafb;
   --home-box-red: #ffdde6;
   --home-box-blue: #deebfd;
-  --home-box-border: rgba(17, 17, 19, 0.06);
   --home-box-grain: 0.12;
 
   // The phone the live apps run in.
@@ -104,7 +102,6 @@ $angular-light-blue: #42a5f5;
   --home-box-bg: #17171a;
   --home-box-red: #38101b;
   --home-box-blue: #12273c;
-  --home-box-border: rgba(255, 255, 255, 0.07);
   --home-box-grain: 0.1;
 
   --home-phone-bezel: #26262a;

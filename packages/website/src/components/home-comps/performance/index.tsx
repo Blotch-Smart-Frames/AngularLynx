@@ -7,23 +7,13 @@ import {
 } from '../../benchmarks/android-data';
 import {
   chartOf,
-  type ComparisonRow,
   compare,
-  dateRange,
   isApart,
-  ALSO_COUNTED,
   MOUNT_COUNT,
   ratioOf,
   SAME,
 } from '../../benchmarks/compare';
-import {
-  APP_ORDER,
-  APPS,
-  deviceName,
-  percentile,
-  SESSIONS,
-  SIZES,
-} from '../../benchmarks/data';
+import { APP_ORDER, APPS, percentile, SIZES } from '../../benchmarks/data';
 import styles from './index.module.scss';
 
 /**
@@ -45,8 +35,6 @@ const RIVALS = [
 type Bar = {
   readonly app: string;
   readonly value: number;
-  /** Too far from the others to share their scale (see `offChart`). */
-  readonly off?: boolean;
 };
 
 type Chart = {
@@ -62,12 +50,6 @@ type Chart = {
   readonly ours: number;
   /** The other apps, the one furthest ahead of AngularLynx first. */
   readonly bars: readonly Bar[];
-};
-
-/** A chart of the iPhone's, with what its footnote is made from. */
-type IphoneChart = Chart & {
-  /** The sessions' runs; none for the download sizes. */
-  readonly rows: readonly ComparisonRow[];
 };
 
 /**
@@ -103,7 +85,7 @@ const measured = (
   measure: 'launch' | 'image' | 'memory',
   title: string,
   desc: string,
-): IphoneChart | undefined => {
+): Chart | undefined => {
   const all = compare(measure).rows.filter((row) => RIVALS.includes(row.rival));
   const chart = chartOf(all);
   if (!chart) return undefined;
@@ -117,14 +99,13 @@ const measured = (
     unit: memory ? 'MB' : 'ms',
     ours: chart.ours,
     bars: rows.map((row) => ({ app: row.rival, value: row.theirs })),
-    rows,
   };
 };
 
 /**
  * The download: one size per app, with no sessions to keep apart.
  */
-const download = (): IphoneChart | undefined => {
+const download = (): Chart | undefined => {
   const size = (app: string) => SIZES.find((s) => s.app === app)?.downloadMb;
   const ours = size('angular-lynx');
   if (ours === undefined) return undefined;
@@ -144,11 +125,10 @@ const download = (): IphoneChart | undefined => {
     unit: 'MB',
     ours,
     bars,
-    rows: [],
   };
 };
 
-const IPHONE_CHARTS: readonly IphoneChart[] = [
+const IPHONE_CHARTS: readonly Chart[] = [
   measured(
     'launch',
     'Starting up',
@@ -165,7 +145,7 @@ const IPHONE_CHARTS: readonly IphoneChart[] = [
     'What the app takes once its first page is on screen.',
   ),
   download(),
-].filter((chart): chart is IphoneChart => chart !== undefined);
+].filter((chart): chart is Chart => chart !== undefined);
 
 /** One run's result on the Android phone. */
 type Point = { readonly app: string; readonly value: number };
@@ -202,19 +182,22 @@ const androidChart = (
   const own = values('angular-lynx');
   if (own.length === 0) return undefined;
   const ours = percentile(own, 0.5);
+  // An app many times slower than the rest is left to the Benchmarks page,
+  // which can say what held it up: Angular Native's 5,000 images wait on a
+  // service of Android's, so a bar for them here would say the wrong thing.
   const off = offChart(points);
-  const bars = RIVALS.flatMap((app) => {
-    const theirs = values(app);
-    return theirs.length === 0
-      ? []
-      : [{ app, value: percentile(theirs, 0.5), off: off.includes(app) }];
-  }).sort((a, b) => a.value - b.value);
+  const bars = RIVALS.filter((app) => !off.includes(app))
+    .flatMap((app) => {
+      const theirs = values(app);
+      return theirs.length === 0
+        ? []
+        : [{ app, value: percentile(theirs, 0.5) }];
+    })
+    .sort((a, b) => a.value - b.value);
   return {
     ...chart,
-    // An app off the chart is left out of the headline as well: "up to 58×
-    // faster" would be about that app's trouble, not about AngularLynx.
     headline: headline(
-      bars.filter((bar) => !bar.off).map((bar) => bar.value / ours),
+      bars.map((bar) => bar.value / ours),
       own,
     ),
     ours,
@@ -288,27 +271,20 @@ const FORMATS: Readonly<Record<Chart['unit'], (value: number) => string>> = {
 const Row = ({
   app,
   value,
-  off,
   max,
   unit,
 }: Bar & { readonly max: number; readonly unit: Chart['unit'] }) => (
   <div className={styles['row']}>
     <div className={styles['row-label']}>
-      <span>
-        {label(app)}
-        {off && <span className={styles['off-note']}> off the chart</span>}
-      </span>
+      <span>{label(app)}</span>
       <span className={styles['figure']}>{FORMATS[unit](value)}</span>
     </div>
     <div className={styles['track']}>
       <div
-        className={[
-          app === 'angular-lynx' ? styles['bar-ours'] : styles['bar-theirs'],
-          off && styles['bar-off'],
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        style={{ width: `${off ? 100 : (value / max) * 100}%` }}
+        className={
+          app === 'angular-lynx' ? styles['bar-ours'] : styles['bar-theirs']
+        }
+        style={{ width: `${(value / max) * 100}%` }}
       />
     </div>
   </div>
@@ -319,10 +295,7 @@ const Row = ({
  */
 const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
   const titleId = useId();
-  const max = Math.max(
-    chart.ours,
-    ...chart.bars.filter((bar) => !bar.off).map((bar) => bar.value),
-  );
+  const max = Math.max(chart.ours, ...chart.bars.map((bar) => bar.value));
   return (
     <figure className={styles['chart']} aria-labelledby={titleId}>
       <figcaption id={titleId} className={styles['verdict']}>
@@ -340,66 +313,11 @@ const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
   );
 };
 
-/**
- * "9 to 20", or "20" when they're the same.
- */
-const range = (counts: readonly number[]) => {
-  const [fewest, most] = [Math.min(...counts), Math.max(...counts)];
-  return fewest === most ? `${fewest}` : `${fewest} to ${most}`;
-};
-
-/**
- * "27.2.1 (24B156)" without the build: the Benchmarks page has it.
- */
-const versions = (runs: readonly { readonly osBuild: string }[]) =>
-  [...new Set(runs.map((run) => run.osBuild.replace(/ \(.*\)$/, '')))].join(
-    ', ',
-  );
-
-/**
- * Where, when and how often, in one line: a figure on the home page still
- * names its phone, OS, date and run count.
- */
-const iphoneFootnote = (): string => {
-  const rows = IPHONE_CHARTS.flatMap((chart) => chart.rows);
-  const states = rows.flatMap((row) => row.states);
-  return [
-    `${deviceName(SESSIONS[0].launches[0].device)}, iOS ${versions(states)}, ${dateRange(states.map((state) => state.timestamp))}.`,
-    `Medians of ${range(rows.flatMap((row) => row.runs))} launches per app, release builds.`,
-    // Only for an app the memory chart has: one without a memory session
-    // isn't on it.
-    ...Object.entries(ALSO_COUNTED.memory ?? {}).flatMap(([app, what]) =>
-      RIVALS.includes(app) &&
-      compare('memory').rows.some((row) => row.rival === app)
-        ? [`For ${label(app)}'s memory, ${what}.`]
-        : [],
-    ),
-  ].join(' ');
-};
-
-const androidFootnote = (): string => {
-  const runs = [...ANDROID_LAUNCHES, ...ANDROID_IMAGES, ...ANDROID_SCROLLS];
-  const counts = [ANDROID_LAUNCHES, ANDROID_IMAGES, ANDROID_SCROLLS].flatMap(
-    (measure) =>
-      ['angular-lynx', ...RIVALS].map(
-        (app) => measure.filter((run) => run.app === app).length,
-      ),
-  );
-  return [
-    `${ANDROID_LAUNCHES[0].device}, Android ${versions(runs)}, its screen at 60 Hz, ${dateRange(runs.map((run) => run.timestamp))}.`,
-    `Medians of ${range(counts.filter((count) => count > 0))} launches per app, release builds.`,
-    // Android can't say when each of Flutter's frames was due, so one counts
-    // as late only once two or more are missed.
-    `${label('flutter')}'s late time is a minimum: Android can't time every one of its frames.`,
-  ].join(' ');
-};
-
 type Platform = {
   readonly id: 'ios' | 'android';
   readonly name: string;
   readonly icon: string;
   readonly charts: readonly Chart[];
-  readonly footnote: string;
   /** The phone's part of the Benchmarks page. */
   readonly link: string;
 };
@@ -410,7 +328,6 @@ const PLATFORMS: readonly Platform[] = [
     name: 'iOS',
     icon: 'fa-apple',
     charts: IPHONE_CHARTS,
-    footnote: iphoneFootnote(),
     link: '/guide/benchmarks',
   },
   {
@@ -418,7 +335,6 @@ const PLATFORMS: readonly Platform[] = [
     name: 'Android',
     icon: 'fa-android',
     charts: ANDROID_CHARTS,
-    footnote: androidFootnote(),
     link: '/guide/benchmarks#on-an-android-phone',
   },
 ];
@@ -497,11 +413,6 @@ const NUMBER_WORDS = [
 export const Performance: FC = () => {
   const baseId = useId();
   const [platform, setPlatform] = useState(PLATFORMS[0]!);
-  // "iPhone 14 Pro" kept on one line.
-  const [iphone, android] = [
-    deviceName(SESSIONS[0].launches[0].device),
-    ANDROID_LAUNCHES[0].device,
-  ].map((device) => device.replaceAll(' ', '\u00a0'));
   const apps = APP_ORDER.length;
   return (
     <section className={styles['frame']} aria-labelledby="performance-title">
@@ -509,8 +420,8 @@ export const Performance: FC = () => {
         Measured on real phones
       </h2>
       <p className={styles['desc']}>
-        The same app in each framework, built for release and run on an {iphone}{' '}
-        and a {android}.
+        The same app in each framework, built for release and run on the same
+        phone.
       </p>
       <PlatformTabs
         baseId={baseId}
@@ -536,7 +447,6 @@ export const Performance: FC = () => {
             <i className="fa-light fa-arrow-right" aria-hidden="true" />
           </span>
         </a>
-        <p className={styles['footnote']}>{platform.footnote}</p>
       </div>
     </section>
   );

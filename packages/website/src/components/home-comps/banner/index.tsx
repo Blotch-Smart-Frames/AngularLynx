@@ -1,4 +1,5 @@
 import type React from 'react';
+import { GetStartedBeam } from '../get-started';
 import styles from './index.module.scss';
 import { PixelBlast } from './pixel-blast';
 
@@ -25,12 +26,11 @@ export const Banner: React.FC = () => {
         </a>
         .
       </p>
-      <a
-        href="/guide/quick-start"
-        className={`beam-button ${styles['banner-btn']}`}
-      >
-        Get started
-      </a>
+      <GetStartedBeam>
+        <a href="/guide/quick-start" className={styles['banner-btn']}>
+          Get started
+        </a>
+      </GetStartedBeam>
       <PixelBlast />
     </div>
   );

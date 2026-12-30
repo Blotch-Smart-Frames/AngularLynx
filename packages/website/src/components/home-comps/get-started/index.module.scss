@@ -1,0 +1,180 @@
+@use 'sass:list';
+
+// The border-beam package's button beam in AngularLynx's colors. The package
+// moves the light and fades it in; its four layers are recolored here, as it
+// has palettes of its own and takes no others: the line round the edge
+// (`::after`), its glow on the button (`::before`) and its bloom, which the
+// package keeps inside the button and this lets out round it.
+
+// How far the light is turned up: 0 at rest and 1 on hover. Registered, so it
+// fades between the two.
+@property --beam-hover {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+$red: #ff204e;
+$pink: #ff3c96;
+$magenta: #d628c8;
+$violet: #7c46ff;
+$blue: #1f8fff;
+
+// Where each color sits round the button, and how wide and tall it is. Red
+// and pink have the top and the left, Angular's blue the bottom right.
+$lights: (
+  ($red, 30% -4%, 64px 22px),
+  ($pink, 8% 0%, 44px 26px),
+  ($red, 0% 62%, 22px 40px),
+  ($magenta, 22% 104%, 56px 20px),
+  ($blue, 52% 104%, 60px 18px),
+  ($violet, 78% 104%, 60px 22px),
+  ($blue, 100% 70%, 22px 30px),
+  ($pink, 100% 22%, 24px 34px),
+  ($red, 74% -4%, 70px 20px)
+);
+
+@function lights($alpha) {
+  $layers: ();
+  @each $color, $position, $size in $lights {
+    $layers: list.append(
+      $layers,
+      radial-gradient(
+        ellipse $size at $position,
+        rgba($color, $alpha),
+        transparent
+      ),
+      comma
+    );
+  }
+  @return $layers;
+}
+
+// How far past the button there's room for the bloom's blur.
+$reach: 28px;
+
+.beam {
+  // The bloom is behind the link, and in front of what the page has there.
+  isolation: isolate;
+  transition:
+    --beam-hover 280ms ease-out,
+    transform 160ms ease-out;
+
+  --beam-stroke-opacity: calc(1.9 + 0.27 * var(--beam-hover));
+  --beam-inner-opacity: calc(2.4 + 1.6 * var(--beam-hover));
+  --beam-bloom-opacity: calc(1.4 + 1.2 * var(--beam-hover));
+  --beam-light: brightness(calc(1.25 + 0.15 * var(--beam-hover)))
+    saturate(calc(1.15 + 0.5 * var(--beam-hover)));
+
+  // The light's head is white on a dark page. On a light one white looks like a
+  // dent in the button's edge, so it's a bright pink.
+  --beam-head: 255 128 170;
+
+  :global(.dark) & {
+    --beam-head: 255 255 255;
+  }
+
+  > a {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    // AngularLynx's red, deep enough for the light to show on it.
+    background: linear-gradient(100deg, #96062a, #6d0a3a);
+    box-shadow: inset 0 0 0 1px rgb(255 110 150 / 0.35);
+    color: #fff;
+    text-decoration: none;
+  }
+
+  &:hover,
+  &:focus-within {
+    --beam-hover: 1;
+
+    // Rspress dims its button instead.
+    > a {
+      opacity: 1;
+    }
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+
+  > a:focus-visible {
+    outline: 2px solid var(--home-title-color);
+    outline-offset: 4px;
+  }
+
+  // `[data-beam]` and its state, to come before the package's own rules.
+  &[data-beam] {
+    overflow: visible;
+  }
+
+  &[data-beam]:is([data-active], [data-fading]) {
+    // The line: the colors, with a bright head where the light is.
+    &::after {
+      background:
+        conic-gradient(
+          from var(--beam-angle),
+          transparent 54%,
+          rgb(var(--beam-head) / 0.1) 57%,
+          rgb(var(--beam-head) / 0.3) 60%,
+          rgb(var(--beam-head) / 0.6) 63%,
+          rgb(var(--beam-head) / 0.75) 66%,
+          rgb(var(--beam-head) / 0.6) 69%,
+          rgb(var(--beam-head) / 0.3) 72%,
+          rgb(var(--beam-head) / 0.1) 75%,
+          transparent 78%
+        ),
+        lights(1);
+      filter: var(--beam-light);
+    }
+
+    // Its glow on the button. The mask fades over a longer arc than the
+    // package's, which is for a button half as wide: on this one its ends
+    // showed as straight cuts through the label.
+    &::before {
+      background: lights(0.55);
+      box-shadow: none;
+      mask-image: conic-gradient(
+        from var(--beam-angle),
+        transparent 12%,
+        rgb(0 0 0 / 0.35) 34%,
+        #000 52%,
+        #000 74%,
+        rgb(0 0 0 / 0.35) 88%,
+        transparent
+      );
+      filter: var(--beam-light);
+    }
+
+    // The bloom: the button's shape in the same colors, blurred out past its
+    // edge where the light is.
+    [data-beam-bloom] {
+      inset: -$reach;
+      z-index: -1;
+      padding: $reach;
+      clip-path: none;
+      border-radius: 999px;
+      background-image: lights(1);
+      // For every light: the shorthand would only set it for the last.
+      background-origin: content-box;
+      background-clip: content-box;
+      background-repeat: no-repeat;
+      mask: conic-gradient(
+        from var(--beam-angle),
+        transparent 20%,
+        rgb(0 0 0 / 0.3) 42%,
+        #000 58%,
+        #000 72%,
+        rgb(0 0 0 / 0.3) 86%,
+        transparent 98%
+      );
+      filter: blur(9px) var(--beam-light);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}

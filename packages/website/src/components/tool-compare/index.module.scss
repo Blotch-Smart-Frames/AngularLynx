@@ -16,7 +16,10 @@ $ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --mark-yes: rgba(17, 17, 19, 0.78);
   --mark-partly: rgba(17, 17, 19, 0.6);
   --mark-no: rgba(17, 17, 19, 0.48);
-  // The AngularLynx column's notes take the brand's hue, not a gray.
+  // The AngularLynx column's name is the brand's color, a step toward the
+  // text's so it reads (4.5:1) with the beam's glow behind it.
+  --hero-name: color-mix(in srgb, var(--major-brand-color) 82%, var(--text));
+  // Its notes take the brand's hue, not a gray.
   --hero-note: color-mix(in srgb, var(--major-brand-color) 40%, var(--text));
   --hero-wash:
     linear-gradient(
@@ -36,6 +39,7 @@ $ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --mark-yes: rgba(255, 255, 255, 0.82);
   --mark-partly: rgba(255, 255, 255, 0.62);
   --mark-no: rgba(255, 255, 255, 0.48);
+  --hero-name: color-mix(in srgb, var(--major-brand-color) 74%, var(--text));
   --hero-note: color-mix(in srgb, var(--major-brand-color) 45%, var(--text));
   --hero-wash:
     linear-gradient(
@@ -83,6 +87,9 @@ $ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   border-radius: 20px;
   background: var(--hero-wash);
   box-shadow: var(--hero-shadow);
+  // The column is narrow, so the beam's glow is behind its text.
+  --beam-glow: 0.35;
+  --beam-reach: 40px;
 
   // The spotlight follows the cursor across the column.
   &::before {
@@ -136,7 +143,7 @@ $ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   text-wrap: balance;
 
   &.hero {
-    color: var(--major-brand-color);
+    color: var(--hero-name);
     font-size: 16px;
     font-weight: 700;
   }

@@ -4,6 +4,7 @@
   --perf-ours: #dd0031;
   --perf-theirs: #b4b4bc;
   --perf-track: rgba(17, 17, 19, 0.06);
+  --perf-thumb: #fff;
 
   display: flex;
   flex-direction: column;
@@ -17,6 +18,7 @@
   --perf-ours: #ff4d6d;
   --perf-theirs: #5c5c66;
   --perf-track: rgba(255, 255, 255, 0.06);
+  --perf-thumb: #34343b;
 }
 
 .title {
@@ -33,13 +35,89 @@
 }
 
 .desc {
-  margin: 0 0 40px;
+  margin: 0 0 24px;
   max-width: 56ch;
   color: var(--home-desc-color);
   text-align: center;
   font-size: 16px;
   line-height: 1.6;
   text-wrap: pretty;
+}
+
+// Which phone's numbers show: a pill with a thumb that slides to the one
+// picked. Both halves are as wide as the longer name, so the thumb moves by
+// exactly its own width.
+.platforms {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-bottom: 48px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--perf-track);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 4px auto 4px 4px;
+    width: calc(50% - 4px);
+    border-radius: 999px;
+    background: var(--perf-thumb);
+    box-shadow:
+      0 1px 2px rgba(17, 17, 19, 0.12),
+      0 4px 12px -4px rgba(17, 17, 19, 0.2);
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  &:has(> .platform:last-child[aria-selected='true'])::before {
+    transform: translateX(100%);
+  }
+}
+
+.platform {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--rp-c-text-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 200ms ease-out;
+
+  > i {
+    font-size: 17px;
+  }
+
+  &:hover,
+  &[aria-selected='true'] {
+    color: var(--home-title-color);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--home-title-color);
+    outline-offset: 2px;
+  }
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+
+  &:focus-visible {
+    border-radius: 8px;
+    outline: 2px solid var(--home-title-color);
+    outline-offset: 16px;
+  }
 }
 
 .charts {
@@ -103,6 +181,8 @@
 
 .figure {
   font-weight: 600;
+  // The digits keep their places when a figure changes with the phone.
+  font-variant-numeric: tabular-nums;
 }
 
 .track {
@@ -117,6 +197,8 @@
   height: 100%;
   border-radius: 5px;
   transform-origin: left center;
+  // The bars run to their new lengths when the phone changes.
+  transition: width 480ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .bar-ours {
@@ -152,6 +234,7 @@
 
 .link {
   margin-top: 28px;
+  text-align: center;
   color: #dd0031;
   font-size: 14px;
   font-weight: 500;
@@ -163,15 +246,12 @@
   }
 }
 
-:global(.dark) .link {
-  color: #ff6b6b;
+.link-end {
+  white-space: nowrap;
 }
 
-.footnote {
-  margin: 12px 0 0;
-  font-size: 13px;
-  color: var(--rp-c-text-2);
-  text-align: center;
+:global(.dark) .link {
+  color: #ff6b6b;
 }
 
 @media (max-width: 760px) {
@@ -186,5 +266,14 @@
   .title {
     font-size: 8vw;
     line-height: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .platforms::before,
+  .platform,
+  .bar-ours,
+  .bar-theirs {
+    transition: none;
   }
 }

@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { BoxBackdrop } from './box-backdrop';
 import styles from './index.module.scss';
 
 /**
@@ -174,7 +175,7 @@ const groups: { title: string; features: Feature[] }[] = [
     ],
   },
   {
-    title: "People's data",
+    title: "User's data",
     features: [
       {
         label: 'Photo albums',
@@ -375,6 +376,7 @@ export const FeatureBubbles: FC = () => {
         .join(' ')}
       aria-labelledby={titleId}
     >
+      <BoxBackdrop />
       <h2 id={titleId} className={styles['title']}>
         What's in the box
       </h2>

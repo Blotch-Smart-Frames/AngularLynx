@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import {
+  Button as BaseButton,
   DocContent as BaseDocContent,
   HomeLayout as BaseHomeLayout,
 } from '@rspress/core/theme-original';
@@ -61,6 +62,7 @@ import {
   ShowCase,
   SkillCommand,
 } from '../src/components/home-comps';
+import { GetStartedBeam } from '../src/components/home-comps/get-started';
 
 import { NextRelease } from '../src/components/next-release';
 
@@ -254,4 +256,19 @@ const DocContent = (props: Parameters<typeof BaseDocContent>[0]) => (
   />
 );
 
-export { DocContent, HomeLayout };
+/**
+ * Rspress's button, lit by the beam where it's the hero's main one. Rspress
+ * draws the hero's buttons from the page's front matter, with the theme's
+ * `Button`, so this is where to reach that one.
+ */
+const Button = (props: Parameters<typeof BaseButton>[0]) => {
+  const button = <BaseButton {...props} />;
+  return props.theme === 'brand' &&
+    props.className?.includes('rp-home-hero__action') ? (
+    <GetStartedBeam>{button}</GetStartedBeam>
+  ) : (
+    button
+  );
+};
+
+export { Button, DocContent, HomeLayout };

@@ -1,22 +1,19 @@
-import type React from 'react';
+import { type FC, type KeyboardEvent, useId, useState } from 'react';
+import {
+  ANDROID_LAUNCHES,
+  ANDROID_MOUNTS,
+  ANDROID_SCROLLS,
+  offChart,
+} from '../../benchmarks/android-data';
 import {
   chartOf,
-  type ComparisonRow,
   compare,
-  dateRange,
   isApart,
-  ALSO_COUNTED,
   MOUNT_COUNT,
   ratioOf,
   SAME,
 } from '../../benchmarks/compare';
-import {
-  APP_ORDER,
-  APPS,
-  deviceName,
-  SESSIONS,
-  SIZES,
-} from '../../benchmarks/data';
+import { APP_ORDER, APPS, percentile, SIZES } from '../../benchmarks/data';
 import styles from './index.module.scss';
 
 /**
@@ -48,13 +45,11 @@ type Chart = {
   readonly headline?: string;
   /** What the bars show, in a line. */
   readonly desc: string;
-  readonly unit: 'ms' | 'MB';
+  readonly unit: 'ms' | 'late ms' | 'MB';
   /** AngularLynx's bar, first. */
   readonly ours: number;
   /** The other apps, the one furthest ahead of AngularLynx first. */
   readonly bars: readonly Bar[];
-  /** The sessions' runs, for the footnote; none for the download sizes. */
-  readonly rows: readonly ComparisonRow[];
 };
 
 /**
@@ -64,15 +59,15 @@ const times = (ratio: number) => `${Number(ratio.toFixed(1))}×`;
 
 /**
  * "Up to 3.4× faster" or "Up to 49% less memory", from the app AngularLynx is
- * furthest ahead of, against AngularLynx from that app's own session. Under
- * twice as fast it says a percentage of the other app's time, as "17%
- * faster" always has here.
+ * furthest ahead of. Each ratio is an app's result over AngularLynx's, from
+ * that app's own session. Under twice as fast it says a percentage of the
+ * other app's time, as "17% faster" always has here.
  */
 const headlineOf = (
-  rows: readonly ComparisonRow[],
+  ratios: readonly number[],
   noun?: string,
 ): string | undefined => {
-  const most = Math.max(...rows.map(ratioOf));
+  const most = Math.max(...ratios);
   if (!(most > 1 + SAME)) return undefined;
   const percent = `${Math.round((1 - 1 / most) * 100)}%`;
   if (noun) return `Up to ${percent} less ${noun}`;
@@ -99,12 +94,11 @@ const measured = (
   return {
     id: measure,
     title,
-    headline: headlineOf(rows, memory ? 'memory' : undefined),
+    headline: headlineOf(rows.map(ratioOf), memory ? 'memory' : undefined),
     desc,
     unit: memory ? 'MB' : 'ms',
     ours: chart.ours,
     bars: rows.map((row) => ({ app: row.rival, value: row.theirs })),
-    rows,
   };
 };
 
@@ -131,11 +125,10 @@ const download = (): Chart | undefined => {
     unit: 'MB',
     ours,
     bars,
-    rows: [],
   };
 };
 
-const CHARTS: readonly Chart[] = [
+const IPHONE_CHARTS: readonly Chart[] = [
   measured(
     'launch',
     'Starting up',
@@ -154,10 +147,126 @@ const CHARTS: readonly Chart[] = [
   download(),
 ].filter((chart): chart is Chart => chart !== undefined);
 
+/** One run's result on the Android phone. */
+type Point = { readonly app: string; readonly value: number };
+
+/**
+ * Each run's value, for the home page's apps only.
+ */
+const pointsOf = <Run extends { readonly app: string }>(
+  runs: readonly Run[],
+  valueOf: (run: Run) => number | undefined,
+): readonly Point[] =>
+  runs.flatMap((run) => {
+    const value = valueOf(run);
+    return value === undefined ||
+      !(run.app === 'angular-lynx' || RIVALS.includes(run.app))
+      ? []
+      : [{ app: run.app, value }];
+  });
+
+/**
+ * A chart of the Android phone's. One session measured every app there, so
+ * its AngularLynx compares with them all as it is.
+ */
+const androidChart = (
+  chart: Pick<Chart, 'id' | 'title' | 'desc' | 'unit'>,
+  points: readonly Point[],
+  headline: (
+    ratios: readonly number[],
+    ours: readonly number[],
+  ) => string | undefined,
+): Chart | undefined => {
+  const values = (app: string) =>
+    points.filter((point) => point.app === app).map((point) => point.value);
+  const own = values('angular-lynx');
+  if (own.length === 0) return undefined;
+  const ours = percentile(own, 0.5);
+  // An app many times slower than the rest is left to the Benchmarks page,
+  // which can say what held it up: Angular Native's 5,000 images wait on a
+  // service of Android's, so a bar for them here would say the wrong thing.
+  const off = offChart(points);
+  const bars = RIVALS.filter((app) => !off.includes(app))
+    .flatMap((app) => {
+      const theirs = values(app);
+      return theirs.length === 0
+        ? []
+        : [{ app, value: percentile(theirs, 0.5) }];
+    })
+    .sort((a, b) => a.value - b.value);
+  return {
+    ...chart,
+    headline: headline(
+      bars.map((bar) => bar.value / ours),
+      own,
+    ),
+    ours,
+    bars,
+  };
+};
+
+const ANDROID_IMAGES = ANDROID_MOUNTS.filter(
+  (mount) => mount.kind === 'image' && mount.count === MOUNT_COUNT,
+).flatMap((mount) => mount.launches);
+
+/**
+ * The same measures as the iPhone's, but for the last: the apps' downloads
+ * weren't weighed on Android, and how smoothly each one scrolls was timed.
+ */
+const ANDROID_CHARTS: readonly Chart[] = [
+  androidChart(
+    {
+      id: 'launch',
+      title: 'Starting up',
+      desc: 'From launch to its first page of data on screen.',
+      unit: 'ms',
+    },
+    pointsOf(ANDROID_LAUNCHES, (launch) => launch.fullyDrawnMs),
+    (ratios) => headlineOf(ratios),
+  ),
+  androidChart(
+    {
+      id: 'image',
+      title: 'Building a big screen',
+      desc: `From launch to a screen of ${MOUNT_COUNT.toLocaleString('en-US')} images drawn.`,
+      unit: 'ms',
+    },
+    pointsOf(ANDROID_IMAGES, (launch) => launch.fullyDrawnMs),
+    (ratios) => headlineOf(ratios),
+  ),
+  androidChart(
+    {
+      id: 'memory',
+      title: 'Memory',
+      desc: 'What the app takes once its first page is on screen.',
+      unit: 'MB',
+    },
+    pointsOf(ANDROID_LAUNCHES, (launch) => launch.memoryMb),
+    (ratios) => headlineOf(ratios, 'memory'),
+  ),
+  androidChart(
+    {
+      id: 'scroll',
+      title: 'Scrolling',
+      desc: 'How long frames ran late, in each second of scrolling.',
+      unit: 'late ms',
+    },
+    pointsOf(ANDROID_SCROLLS, (run) => run.hitchRatio),
+    // A ratio to nothing says nothing, so this one is about AngularLynx's
+    // own runs, and only when none of them had a late frame.
+    (_, ours) =>
+      ours.every((value) => value === 0) ? 'No late frames' : undefined,
+  ),
+].filter((chart): chart is Chart => chart !== undefined);
+
 const label = (app: string) => APPS[app]?.label ?? app;
 
-const format = (value: number, unit: Chart['unit']) =>
-  unit === 'MB' ? `${value.toFixed(1)} MB` : `${Math.round(value)} ms`;
+const FORMATS: Readonly<Record<Chart['unit'], (value: number) => string>> = {
+  MB: (value) => `${value.toFixed(1)} MB`,
+  ms: (value) => `${Math.round(value).toLocaleString('en-US')} ms`,
+  // A few milliseconds apart, so with the decimal that tells them apart.
+  'late ms': (value) => `${value.toFixed(1)} ms`,
+};
 
 const Row = ({
   app,
@@ -168,7 +277,7 @@ const Row = ({
   <div className={styles['row']}>
     <div className={styles['row-label']}>
       <span>{label(app)}</span>
-      <span className={styles['figure']}>{format(value, unit)}</span>
+      <span className={styles['figure']}>{FORMATS[unit](value)}</span>
     </div>
     <div className={styles['track']}>
       <div
@@ -185,50 +294,98 @@ const Row = ({
  * One measure: its headline, then AngularLynx's bar and every other app's.
  */
 const ChartFigure = ({ chart }: { readonly chart: Chart }) => {
+  const titleId = useId();
   const max = Math.max(chart.ours, ...chart.bars.map((bar) => bar.value));
   return (
-    <figure className={styles['chart']} aria-labelledby={`perf-${chart.id}`}>
-      <figcaption id={`perf-${chart.id}`} className={styles['verdict']}>
+    <figure className={styles['chart']} aria-labelledby={titleId}>
+      <figcaption id={titleId} className={styles['verdict']}>
         <span className={styles['kicker']}>{chart.title}</span>
         {chart.headline && <strong>{chart.headline}</strong>}
         <span className={styles['chart-desc']}>{chart.desc}</span>
       </figcaption>
       <Row app="angular-lynx" value={chart.ours} max={max} unit={chart.unit} />
-      {chart.bars.map((bar) => (
-        <Row key={bar.app} {...bar} max={max} unit={chart.unit} />
+      {/* Keyed by place rather than by app: on a switch to the other phone
+          each bar stays where it is and runs to its new length. */}
+      {chart.bars.map((bar, index) => (
+        <Row key={index} {...bar} max={max} unit={chart.unit} />
       ))}
     </figure>
   );
 };
 
+type Platform = {
+  readonly id: 'ios' | 'android';
+  readonly name: string;
+  readonly icon: string;
+  readonly charts: readonly Chart[];
+  /** The phone's part of the Benchmarks page. */
+  readonly link: string;
+};
+
+const PLATFORMS: readonly Platform[] = [
+  {
+    id: 'ios',
+    name: 'iOS',
+    icon: 'fa-apple',
+    charts: IPHONE_CHARTS,
+    link: '/guide/benchmarks',
+  },
+  {
+    id: 'android',
+    name: 'Android',
+    icon: 'fa-android',
+    charts: ANDROID_CHARTS,
+    link: '/guide/benchmarks#on-an-android-phone',
+  },
+];
+
 /**
- * Where, when and how often, in one line: a figure on the home page still
- * names its phone, OS, date and run count.
+ * The switch between the two phones: one tab each, with the arrow keys
+ * moving between them, as the showcase's apps do.
  */
-const Footnote = () => {
-  const rows = CHARTS.flatMap((chart) => chart.rows);
-  if (rows.length === 0) return null;
-  const states = rows.flatMap((row) => row.states);
-  // "27.2.1 (24B156)" without the build: the Benchmarks page has it.
-  const builds = [
-    ...new Set(states.map((state) => state.osBuild.replace(/ \(.*\)$/, ''))),
-  ];
-  const runs = rows.flatMap((row) => row.runs);
-  const [fewest, most] = [Math.min(...runs), Math.max(...runs)];
+const PlatformTabs = ({
+  baseId,
+  selected,
+  onSelect,
+}: {
+  readonly baseId: string;
+  readonly selected: Platform;
+  readonly onSelect: (platform: Platform) => void;
+}) => {
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+    event.preventDefault();
+    // With two tabs, either arrow leads to the other one.
+    const next = PLATFORMS.findIndex((platform) => platform !== selected);
+    event.currentTarget
+      .querySelectorAll<HTMLButtonElement>('[role="tab"]')
+      [next]?.focus();
+    onSelect(PLATFORMS[next]!);
+  };
   return (
-    <p className={styles['footnote']}>
-      Medians of {fewest === most ? fewest : `${fewest} to ${most}`} launches
-      per app, release builds, iOS {builds.join(', ')},{' '}
-      {dateRange(states.map((state) => state.timestamp))}.
-      {/* Only for an app the memory chart has: one without a memory
-          session isn't on it. */}
-      {Object.entries(ALSO_COUNTED.memory ?? {}).flatMap(([app, what]) =>
-        RIVALS.includes(app) &&
-        compare('memory').rows.some((row) => row.rival === app)
-          ? [` For ${label(app)}'s memory, ${what}.`]
-          : [],
-      )}
-    </p>
+    <div
+      className={styles['platforms']}
+      role="tablist"
+      aria-label="Phone"
+      onKeyDown={onKeyDown}
+    >
+      {PLATFORMS.map((platform) => (
+        <button
+          key={platform.id}
+          type="button"
+          role="tab"
+          id={`${baseId}-${platform.id}`}
+          aria-selected={platform === selected}
+          aria-controls={`${baseId}-panel`}
+          tabIndex={platform === selected ? 0 : -1}
+          className={styles['platform']}
+          onClick={() => onSelect(platform)}
+        >
+          <i className={`fa-brands ${platform.icon}`} aria-hidden="true" />
+          {platform.name}
+        </button>
+      ))}
+    </div>
   );
 };
 
@@ -249,37 +406,51 @@ const NUMBER_WORDS = [
 
 /**
  * The home page's measured numbers, made to be read at a glance: the same
- * app's launch, a big screen and its download, in AngularLynx and in the
- * other ways to build it. Every metric, every run and the method are on the
- * Benchmarks page.
+ * app's launch, a big screen, its memory and one more, in AngularLynx and in
+ * the other ways to build it, on one phone at a time. Every metric, every run
+ * and the method are on the Benchmarks page.
  */
-export const Performance: React.FC = () => {
-  if (CHARTS.length === 0) return null;
-  // "iPhone 14 Pro" kept on one line.
-  const device = deviceName(SESSIONS[0].launches[0].device).replaceAll(
-    ' ',
-    '\u00a0',
-  );
+export const Performance: FC = () => {
+  const baseId = useId();
+  const [platform, setPlatform] = useState(PLATFORMS[0]!);
   const apps = APP_ORDER.length;
   return (
     <section className={styles['frame']} aria-labelledby="performance-title">
       <h2 id="performance-title" className={styles['title']}>
-        Measured on a real iPhone
+        Measured on real phones
       </h2>
       <p className={styles['desc']}>
-        The same app in each framework, built for release and run on an {device}
-        .
+        The same app in each framework, built for release and run on the same
+        phone.
       </p>
-      <div className={styles['charts']}>
-        {CHARTS.map((chart) => (
-          <ChartFigure key={chart.id} chart={chart} />
-        ))}
+      <PlatformTabs
+        baseId={baseId}
+        selected={platform}
+        onSelect={setPlatform}
+      />
+      <div
+        className={styles['panel']}
+        role="tabpanel"
+        // The charts have nothing to focus, so without this Tab would go from
+        // the switch straight past them to the link.
+        tabIndex={0}
+        id={`${baseId}-panel`}
+        aria-labelledby={`${baseId}-${platform.id}`}
+      >
+        <div className={styles['charts']}>
+          {platform.charts.map((chart, index) => (
+            <ChartFigure key={index} chart={chart} />
+          ))}
+        </div>
+        <a href={platform.link} className={styles['link']}>
+          All {NUMBER_WORDS[apps] ?? apps} apps, every metric, and how we{' '}
+          {/* The arrow stays with the last word when the line wraps. */}
+          <span className={styles['link-end']}>
+            measured{' '}
+            <i className="fa-light fa-arrow-right" aria-hidden="true" />
+          </span>
+        </a>
       </div>
-      <a href="/guide/benchmarks" className={styles['link']}>
-        All {NUMBER_WORDS[apps] ?? apps} apps, every metric, and how we measured{' '}
-        <i className="fa-light fa-arrow-right" aria-hidden="true" />
-      </a>
-      <Footnote />
     </section>
   );
 };

@@ -27,8 +27,8 @@ const IDLE_FRAMES = 4;
  * too early: the clock Lynx reads may not have seen the frame yet.
  *
  * In the web preview, the frame draws the elements where they start, which a
- * browser needs to transition them. Without `requestAnimationFrame`, it runs
- * on the next turn.
+ * browser needs to transition them. Without `requestAnimationFrame`, or once
+ * it's gone, it runs on the next turn.
  *
  * ```ts
  * afterFrame(() => this.open.set(true));
@@ -46,7 +46,15 @@ export const afterFrame = (callback: () => void): (() => void) => {
     frames++;
     setTimeout(() => {
       if (canceled) return;
-      if (Date.now() - drawn <= IDLE_TURN || frames >= IDLE_FRAMES) {
+      // A test's environment can be torn down between the frame and this turn,
+      // and takes requestAnimationFrame with it: destroying an app closes its
+      // modals, which wait for a frame here. Asking for another then threw,
+      // which failed a run whose tests had all passed.
+      if (
+        Date.now() - drawn <= IDLE_TURN ||
+        frames >= IDLE_FRAMES ||
+        typeof requestAnimationFrame !== 'function'
+      ) {
         callback();
       } else {
         requestAnimationFrame(frame);

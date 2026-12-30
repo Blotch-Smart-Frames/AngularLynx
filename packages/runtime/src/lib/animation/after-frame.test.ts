@@ -62,4 +62,24 @@ describe('afterFrame', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(callback).toHaveBeenCalledOnce();
   });
+
+  it('runs without another frame when frames are gone by the turn after one', async () => {
+    // The turn starts well after the frame, so it would wait for another.
+    const now = Date.now.bind(Date);
+    let late = 0;
+    vi.spyOn(Date, 'now').mockImplementation(() => {
+      late += 10;
+      return now() + late;
+    });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal('requestAnimationFrame', (frame: FrameRequestCallback) =>
+      frames.push(frame),
+    );
+    const callback = vi.fn();
+    afterFrame(callback);
+    frames[0]!(0);
+    vi.stubGlobal('requestAnimationFrame', undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(callback).toHaveBeenCalledOnce();
+  });
 });

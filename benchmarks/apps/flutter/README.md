@@ -14,7 +14,9 @@ flutter create --org com.angularlynx.bench --project-name launchperf_flutter \
 ```
 
 then the screens in `lib/`, the dependencies below, and the signposts in
-`ios/Runner/AppDelegate.swift`. iOS only: the Android benchmark runs only the two Lynx apps so far.
+`ios/Runner/AppDelegate.swift`. The Android project was added the same way later
+(`flutter create --platforms android .`, #842), with `MainActivity.kt` for the marks and the
+benchmark's screen.
 
 ## Versions
 

@@ -84,6 +84,8 @@ then each version was pinned to what the lockfile resolved. `expo install
    which SDK 58's schema no longer has (`expo-doctor` fails on them): Android
    apps are always edge to edge now, and the New Architecture is the only one
    React Native 0.88 has. Neither changes the iOS build.
+   `usesCleartextTraffic` is set for Android, as in the 0.81 app: the fixture
+   server is plain HTTP.
 5. **Its own identity**, so it installs beside the 0.81 app: name
    `LaunchPerfRN088` (so the Xcode project and scheme are `LaunchPerfRN088`),
    URL scheme `launchperfrn088`, bundle ID
@@ -168,6 +170,16 @@ A `pokedex` screen (`pokedex?busy=100`, `SPEC.md`, "Busy Pokédex"), as in
 layout's module (`from=launch`, `app/_layout.tsx`), for
 `ios_scroll.py --blank`. A launch names it with `BENCH_SCREEN`, as it names
 the mount screen, or a build with `EXPO_PUBLIC_BENCH_SCREEN`.
+
+### Android
+
+```sh
+sh ../../harness/build_android_app.sh react-native-0.88 com.angularlynx.bench.reactnative88
+```
+
+It runs `expo prebuild` for that application ID, then Gradle's
+`assembleRelease` for arm64, as for `apps/react-native`, whose README says how
+the startup module logs its marks and reads the launch's screen there.
 
 ## Marks
 

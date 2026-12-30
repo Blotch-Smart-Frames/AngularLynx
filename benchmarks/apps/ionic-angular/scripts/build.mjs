@@ -1,5 +1,5 @@
 // Builds the web app for release with the benchmark's build-time settings, and copies it into the
-// iOS project (`cap sync ios`), ready for Xcode:
+// iOS project (`cap sync ios`), ready for Xcode, or with `android` the Android one, for Gradle:
 //
 //   FIXTURE_ORIGIN=http://192.168.1.231:8787 BENCH_SCREEN='mount?kind=view&count=1500' \
 //     node scripts/build.mjs
@@ -24,4 +24,4 @@ run('npx', [
   '--define',
   define('__BENCH_SCREEN__'),
 ]);
-run('npx', ['cap', 'sync', 'ios']);
+run('npx', ['cap', 'sync', process.argv[2] ?? 'ios']);

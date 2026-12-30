@@ -32,3 +32,5 @@ typings/
 
 # The benchmark's probe, copied in by harness/build_ios_app.sh before `ns prepare`
 App_Resources/iOS/src/BenchProbe.m
+# and Android's, by harness/build_android_app.sh
+App_Resources/Android/src/main/java/com/angularlynx/bench/BenchProbe.java

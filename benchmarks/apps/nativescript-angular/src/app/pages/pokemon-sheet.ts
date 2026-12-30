@@ -1,6 +1,11 @@
 import { Component, Injectable, NO_ERRORS_SCHEMA, inject } from '@angular/core';
 import { ModalDialogParams, ModalDialogService } from '@nativescript/angular';
-import { Screen, type ShownModallyData, type View } from '@nativescript/core';
+import {
+  Screen,
+  isIOS,
+  type ShownModallyData,
+  type View,
+} from '@nativescript/core';
 import { injectQuery } from '@tanstack/angular-query-experimental';
 import { FavoriteButton } from '../components/favorite-button';
 import { PokemonImage } from '../components/pokemon-image';
@@ -20,7 +25,10 @@ export class PokemonSheetOpener {
     void this.#modal.showModal(PokemonSheet, {
       context: { id },
       fullscreen: false,
-      ios: { presentationStyle: UIModalPresentationStyle.PageSheet },
+      // UIKit's constant, which doesn't exist on Android.
+      ...(isIOS && {
+        ios: { presentationStyle: UIModalPresentationStyle.PageSheet },
+      }),
     });
   }
 }

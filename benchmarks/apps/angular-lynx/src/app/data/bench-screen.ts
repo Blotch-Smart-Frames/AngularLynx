@@ -2,12 +2,13 @@
  * The benchmark screen to open on instead of the tabs, such as
  * `mount?kind=view&count=1500`, or empty for the Pokédex.
  *
- * The launch's comes first: the iOS harnesses launch the app with
- * BENCH_SCREEN in its environment, which the benchmark's probe hands to the
- * page as the `benchScreen` global prop (harness/probe/BenchProbe.m,
+ * The launch's comes first: the harnesses name it as they launch the app
+ * (BENCH_SCREEN in its environment on iOS, the `debug.bench.screen` system
+ * property on Android), and the benchmark's probe hands it to the page as
+ * the `benchScreen` global prop (harness/probe/BenchProbe.m and .java,
  * "Screen"), so one build opens on every screen. Without it, the build's
- * (BENCH_SCREEN in lynx.config.mts), for the Android harnesses, which
- * launch the app with nothing to say which screen.
+ * (BENCH_SCREEN in lynx.config.mts), for a launch with nothing to say which
+ * screen.
  */
 export const benchScreen = (): string => {
   const props =

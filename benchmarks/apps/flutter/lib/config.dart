@@ -14,7 +14,7 @@ const fixtureOrigin = String.fromEnvironment('FIXTURE_ORIGIN', defaultValue: 'ht
 /// BENCH_SCREEN in its environment, so one build opens on every screen
 /// (`AppStartup.launchBenchScreen`). Without it, the build's
 /// (`--dart-define=BENCH_SCREEN`), for launches with nothing to say which (a
-/// launch from the home screen, Android).
+/// launch from the home screen).
 final String benchScreen = switch (AppStartup.launchBenchScreen()) {
   '' => const String.fromEnvironment('BENCH_SCREEN'),
   final screen => screen,

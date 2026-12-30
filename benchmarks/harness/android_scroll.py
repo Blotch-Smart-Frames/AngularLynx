@@ -26,6 +26,18 @@ showed it: it measures the app's frames against their deadlines, which is
 where the apps differ, as both share the phone's SurfaceFlinger. A frame
 SurfaceFlinger dropped for a newer one was never shown, and isn't counted.
 
+An app that draws into a surface of its own without telling the system which
+frame a buffer is for (Flutter) has no frame timeline. For one,
+--buffers <app> also records atrace's `gfx` category, and its frames are the
+buffers SurfaceFlinger counts as they reach it (`BufferTX - <layer>`): when
+the app had each ready, as above, but not when it was meant for. So a frame
+of its is only seen as late when two or more vsyncs passed without one, or
+at a swipe's start (hitches, below), and its frame rates compare with the
+others' where its hitches are a lower bound. A buffer replaced by a newer one
+before SurfaceFlinger took it would count as a frame too, where the timeline
+leaves a dropped frame out. In the Flutter traces looked at, none ever waited
+behind another (the counter never passed 1), so none was.
+
 Each swipe is bounded by its finger: InputDispatcher, in system_server,
 traces each touch event it sends the app's window
 (`publishMotionEvent(inputChannel=<the app's window>, action=DOWN)`, and
@@ -66,7 +78,8 @@ short: it's kept, as the same swipe is in every app. For each swipe:
   miss on SurfaceFlinger's side, after the app's frame was ready, isn't in
   them.
 
-memory_mb is `dumpsys meminfo`'s total PSS after the last swipe. There's no
+memory_mb is `dumpsys meminfo`'s total PSS after the last swipe, with an
+app's WebView renderer added, as in android_launch.py. There's no
 cpu_ms or instructions_m column: simpleperf isn't read yet (issue #842).
 
 The apps take turns run by run (A B, B A, ...), as android_launch.py's do.
@@ -122,7 +135,7 @@ TRACE_CONFIG = """
 buffers {{ size_kb: 65536 fill_policy: RING_BUFFER }}
 data_sources {{ config {{ name: "android.surfaceflinger.frametimeline" }} }}
 data_sources {{ config {{ name: "linux.process_stats" target_buffer: 0 process_stats_config {{ scan_all_processes_on_start: true }} }} }}
-data_sources {{ config {{ name: "linux.ftrace" ftrace_config {{ atrace_categories: "input" }} }} }}
+data_sources {{ config {{ name: "linux.ftrace" ftrace_config {{ {categories} }} }} }}
 duration_ms: {duration}
 """
 DEVICE_TRACE = "/data/misc/perfetto-traces/android-scroll.pftrace"
@@ -133,6 +146,13 @@ join expected_frame_timeline_slice e on a.surface_frame_token = e.surface_frame_
 join process p on a.upid = p.upid
 where p.name = '{package}' or p.name like '{package}:%'
 order by a.ts
+"""
+# How many of a layer's buffers SurfaceFlinger holds that it hasn't shown yet:
+# up by one as each arrives, down as it takes one.
+BUFFERS_QUERY = """
+select t.name as layer, c.ts, c.value from counter c join counter_track t on c.track_id = t.id
+where t.name like 'BufferTX - %{package}%'
+order by c.ts
 """
 # InputDispatcher, in system_server, names a slice for each touch event it
 # sends a window, with the window's input channel and the event's action: by
@@ -162,6 +182,25 @@ MOTION_GAP_NS = 250_000_000
 MIN_MOTION_NS = 150_000_000
 MIN_MOTION_FRAMES = 15
 FAST_WINDOW_NS = 400_000_000
+# Android's own scrolling views show a scroll bar while they scroll. It fades
+# out over 250 ms, starting 300 ms after the last scroll
+# (ViewConfiguration's getScrollBarFadeDuration() and
+# getScrollDefaultDelay()), and each step of the fade is a frame: about 16 of
+# them at 60 Hz, 360-410 ms after the list's last in React Native, Angular
+# Native and NativeScript on a Pixel 9. The list is still by then, so they
+# aren't its motion: counted, each swipe had a 383 ms stall and 49 frames per
+# second for the 60 it moved at. A swipe's end has the shape of a fade when its
+# last run of frames as long as a motion starts between the delay and 200 ms
+# past it after the frame before, and lasts no longer than the fade and three
+# frames at 60 Hz. It's told by its length, not its frames: one with frames
+# missed can have too few to count as a motion. A list that stood still and
+# went on for a moment can have that shape too, so it's only taken for the fade
+# when most of the run's swipes end that way: the bar fades after every one, in
+# an app that has one. In an app without (the Lynx apps, Ionic, Flutter), such
+# a stall counts.
+SCROLL_BAR_DELAY_NS = 300_000_000
+SCROLL_BAR_LATEST_NS = 500_000_000
+SCROLL_BAR_FADE_NS = 300_000_000
 # The app has its first frame of a swipe ready this soon after the finger
 # lands (15-39 ms in both apps on a Pixel 9 Pro Fold), or the wait past it is
 # a stall: it counts as a hitch, and the swipe's 400 ms window starts here
@@ -221,24 +260,42 @@ def is_motion(run):
     return run[-1][1] - run[0][1] >= MIN_MOTION_NS and len(run) >= MIN_MOTION_FRAMES
 
 
+def scroll_bar_fade(slot):
+    """Which of a swipe's runs of frames has the shape of the scroll bar's
+    fade after the list came to rest, or None. The fade comes last, but for a
+    stray frame or two, which last too short a time to be one."""
+    lasted = [run[-1][1] - run[0][1] for run in slot]
+    last = max((i for i, ns in enumerate(lasted) if ns >= MIN_MOTION_NS), default=0)
+    if last == 0:
+        return None
+    waited = slot[last][0][1] - slot[last - 1][-1][1]
+    shaped = SCROLL_BAR_DELAY_NS <= waited < SCROLL_BAR_LATEST_NS and lasted[last] <= SCROLL_BAR_FADE_NS
+    return last if shaped else None
+
+
 def motions(frames, swipes):
     """Each swipe's motion: its frames, (expected_ns, actual_ns) pairs, from
     its finger down to the end of the last run of frames in its slot that is
-    a motion (is_motion), so a stall inside a swipe stays in it. Raises
+    a motion (is_motion), so a stall inside a swipe stays in it, but not the
+    scroll bar's fade after it, in an app that shows one. Raises
     SwipeMismatch when a swipe drew no motion or the list moved before the
     first one."""
     ordered = sorted(frames, key=lambda f: f[1])
     downs = [down for down, _ in swipes]
     if any(is_motion(run) for run in runs([f for f in ordered if f[1] < downs[0]])):
         raise SwipeMismatch("the list moved before the first swipe")
-    found = []
+    slots = []
     for i, down in enumerate(downs):
         end = downs[i + 1] if i + 1 < len(downs) else float("inf")
-        slot = runs([f for f in ordered if down <= f[1] < end])
-        last = max((j for j, run in enumerate(slot) if is_motion(run)), default=None)
-        if last is None:
+        slots.append(runs([f for f in ordered if down <= f[1] < end]))
+    fades = [scroll_bar_fade(slot) for slot in slots]
+    shows_bar = sum(fade is not None for fade in fades) * 2 > len(slots)
+    found = []
+    for i, (slot, fade) in enumerate(zip(slots, fades)):
+        moved = [j for j, run in enumerate(slot) if is_motion(run) and not (shows_bar and j == fade)]
+        if not moved:
             raise SwipeMismatch(f"swipe {i + 1} of {len(downs)} drew no motion")
-        found.append([frame for run in slot[: last + 1] for frame in run])
+        found.append([frame for run in slot[: moved[-1] + 1] for frame in run])
     return found
 
 
@@ -308,6 +365,20 @@ def parse_query_output(text):
     ]
 
 
+def parse_buffers_output(text):
+    """BUFFERS_QUERY's CSV output as app_frames() takes it: a frame for each
+    buffer that arrived. Its expected present is the time it arrived, as
+    nothing says which vsync it was for: measure() then finds it late only by
+    the vsyncs missed before it."""
+    rows, held = [], {}
+    for row in csv.DictReader(io.StringIO(text)):
+        value = float(row["value"])
+        if value > held.get(row["layer"], 0):
+            rows.append((row["layer"], int(row["ts"]), int(row["ts"])))
+        held[row["layer"]] = value
+    return rows
+
+
 def trace_duration_ms(swipes, gap, swipe_ms):
     """How long to record for: Perfetto's start, each swipe's own time (input
     swipe returns once the finger has moved) and the gap after it, and a
@@ -346,19 +417,22 @@ def parse_gestures_output(text):
     return [(int(row["ts"]), GESTURE_ACTIONS[row["name"].rsplit("action=", 1)[1]]) for row in reader]
 
 
-def read_frames(trace_processor, trace, package):
-    """The app's frames in the trace, (expected_ns, actual_ns) pairs."""
+def read_frames(trace_processor, trace, package, buffers=False):
+    """The app's frames in the trace, (expected_ns, actual_ns) pairs, from
+    the frame timeline or from its buffers."""
+    if buffers:
+        return app_frames(parse_buffers_output(query(trace_processor, trace, BUFFERS_QUERY.format(package=package))))
     return app_frames(parse_query_output(query(trace_processor, trace, FRAMES_QUERY.format(package=package))))
 
 
-def read_swipes(trace_processor, trace, package):
+def read_swipes(trace_processor, trace, package, buffers=False):
     """Each swipe in the trace measured, as CSV cells, warm-up included.
     Raises SwipeMismatch when its swipes and the app's motions don't pair
     up."""
     swipes = gestures(parse_gestures_output(query(trace_processor, trace, GESTURES_QUERY.format(package=package))))
     if not swipes:
         raise SwipeMismatch("no swipe reached the app in the trace")
-    found = motions(read_frames(trace_processor, trace, package), swipes)
+    found = motions(read_frames(trace_processor, trace, package, buffers), swipes)
     return [measure(motion, down) for motion, (down, _) in zip(found, swipes)]
 
 
@@ -369,7 +443,16 @@ def screen_size(device):
     return int(width), int(height)
 
 
-def run_once(device, trace_processor, package, activity, args, keep):
+def trace_config(duration, buffers):
+    """Perfetto's config: `gfx` only for an app read by its buffers, as it
+    has every app's drawing traced too."""
+    categories = ("input", "gfx") if buffers else ("input",)
+    return TRACE_CONFIG.format(
+        duration=duration, categories=" ".join(f'atrace_categories: "{name}"' for name in categories)
+    )
+
+
+def run_once(device, trace_processor, package, activity, args, keep, buffers=False):
     """One launch's swipes, as CSV cells (warm-up left out), and the PSS
     after them."""
     device.shell("am", "start", "-S", "-W", "-n", activity)
@@ -384,7 +467,7 @@ def run_once(device, trace_processor, package, activity, args, keep):
     # is waited for by its pid.
     perfetto = subprocess.run(
         [device.adb, "-s", device.serial, "shell", "perfetto", "--background", "--txt", "-c", "-", "-o", DEVICE_TRACE],
-        input=TRACE_CONFIG.format(duration=duration),
+        input=trace_config(duration, buffers),
         check=True,
         capture_output=True,
         text=True,
@@ -399,13 +482,13 @@ def run_once(device, trace_processor, package, activity, args, keep):
     deadline = time.monotonic() + duration / 1000 + 30
     while device.shell("ps", "-p", perfetto, "-o", "NAME=", check=False).strip() and time.monotonic() < deadline:
         time.sleep(1)
-    memory = device.memory(package)
+    memory = device.app_memory(package)
     device.shell("am", "force-stop", package)
     local = os.path.join(keep, f"{package}-{time.time_ns()}.pftrace")
     device.run("pull", DEVICE_TRACE, local)
     device.shell("rm", "-f", DEVICE_TRACE, check=False)
     try:
-        measured = read_swipes(trace_processor, local, package)
+        measured = read_swipes(trace_processor, local, package, buffers)
     finally:
         if not args.keep_traces:
             os.remove(local)
@@ -433,6 +516,12 @@ def main():
     parser.add_argument("--settle", type=float, default=4, help="seconds after the launch before the first swipe")
     parser.add_argument("--rest", type=float, default=3, help="seconds between runs")
     parser.add_argument("--fixture-port", type=int, default=8787, help="the fixture server's port on the Mac")
+    parser.add_argument(
+        "--buffers",
+        action="append",
+        default=[],
+        help="an app with no frame timeline (flutter), by its --app name: read its frames from its buffers",
+    )
     parser.add_argument("--trace-processor", help="Perfetto's trace_processor_shell")
     parser.add_argument("--keep-traces", help="a folder to keep each run's trace in")
     parser.add_argument("--out", required=True, help="the CSV to append to")
@@ -469,7 +558,9 @@ def main():
                     "host_load": f"{os.getloadavg()[0]:.1f}",
                 }
                 try:
-                    swipes, memory = run_once(device, trace_processor, package, activities[package], args, keep)
+                    swipes, memory = run_once(
+                        device, trace_processor, package, activities[package], args, keep, app in args.buffers
+                    )
                 except (RuntimeError, subprocess.CalledProcessError) as error:
                     print(f"{app} run {run} not written: {error}", file=sys.stderr, flush=True)
                     failed.append(f"{app} run {run}")

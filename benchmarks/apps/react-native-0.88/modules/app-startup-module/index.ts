@@ -14,24 +14,23 @@ export function reportFullyDrawn() {
   }
 }
 
-// The mount benchmark only reads signposts, so Android has nothing to call.
+// The mount screen's marks: signposts on iOS, lines in logcat on Android.
 export function reportMountStart() {
-  if (Platform.OS === 'ios') {
+  if (Platform.OS === 'android' || Platform.OS === 'ios') {
     return AppStartupModule.reportMountStart();
   }
 }
 
 export function reportMountEnd() {
-  if (Platform.OS === 'ios') {
+  if (Platform.OS === 'android' || Platform.OS === 'ios') {
     return AppStartupModule.reportMountEnd();
   }
 }
 
-// The benchmark screen the launch asked for (BENCH_SCREEN in the app's
-// environment, which ios_session.py sets), or '' for none. Android's module
-// has no such constant: its harness builds a variant per screen.
+// The benchmark screen the launch asked for (BENCH_SCREEN: in the app's
+// environment on iOS, a system property on Android), or '' for none.
 export function launchBenchScreen(): string {
-  return Platform.OS === 'ios' ? (AppStartupModule.benchScreen ?? '') : '';
+  return AppStartupModule.benchScreen ?? '';
 }
 
 // The busy Pokédex a `pokedex` launch asks for (lib/bench.ts), or null:

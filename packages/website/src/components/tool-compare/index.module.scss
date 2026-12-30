@@ -89,6 +89,7 @@ $ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: var(--hero-shadow);
   // The column is narrow, so the beam's glow is behind its text.
   --beam-glow: 0.35;
+  --beam-reach: 40px;
 
   // The spotlight follows the cursor across the column.
   &::before {

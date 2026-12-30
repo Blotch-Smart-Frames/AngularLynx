@@ -1,3 +1,4 @@
+@use 'sass:list';
 @use './colors';
 
 // The package colors its card beam in spots of fixed sizes, for a card about
@@ -15,6 +16,24 @@ $round: conic-gradient(
   colors.$red
 );
 
+// The glow's fade from the edge at `$from` to nothing, `--beam-reach` further in.
+// The package's is a straight line 28px long: it stops short enough to draw an
+// edge of its own, with square corners. This one eases out, so where two sides
+// meet, their glows round the corner off.
+@function fade-in-from($from) {
+  $stops: ();
+  @each $at, $alpha in (0, 1), (0.1, 0.8), (0.2, 0.62), (0.32, 0.43),
+    (0.45, 0.27), (0.58, 0.15), (0.72, 0.065), (0.86, 0.016), (1, 0)
+  {
+    $stops: list.append(
+      $stops,
+      rgba(#000, $alpha) calc(var(--beam-reach) * #{$at}),
+      comma
+    );
+  }
+  @return linear-gradient($from, $stops);
+}
+
 // `[data-beam]`, to come before the package's own rules.
 .frame[data-beam] {
   position: absolute;
@@ -27,16 +46,17 @@ $round: conic-gradient(
   // which are for a dark card. A light one needs more color to show at all,
   // and a pink head, as a white one is lost on it. `--beam-glow` turns the glow
   // inside the frame down, for a frame whose text comes close to its edge.
+  --beam-reach: 88px;
   --beam-head: 255 60 120;
   --beam-stroke-opacity: 3.8;
-  --beam-inner-opacity: calc(0.75 * var(--beam-glow, 1));
+  --beam-inner-opacity: calc(0.6 * var(--beam-glow, 1));
   --beam-bloom-opacity: calc(1.6 * var(--beam-glow, 1));
 
   :global(.dark) &,
   &.on-dark {
     --beam-head: 255 255 255;
     --beam-stroke-opacity: 3.4;
-    --beam-inner-opacity: calc(1.1 * var(--beam-glow, 1));
+    --beam-inner-opacity: calc(0.85 * var(--beam-glow, 1));
     --beam-bloom-opacity: calc(1.4 * var(--beam-glow, 1));
   }
 
@@ -48,6 +68,23 @@ $round: conic-gradient(
     &::before {
       background: $round;
       box-shadow: none;
+      // The first is the light, on its way round: the package's, with a longer
+      // fade at its front, where a wide card shows it end.
+      mask-image:
+        conic-gradient(
+          from var(--beam-angle),
+          transparent 30%,
+          rgb(0 0 0 / 0.1) 36%,
+          rgb(0 0 0 / 0.35) 44%,
+          #000 52% 68%,
+          rgb(0 0 0 / 0.72) 75%,
+          rgb(0 0 0 / 0.35) 83%,
+          rgb(0 0 0 / 0.1) 91%,
+          transparent 98%
+        ),
+        fade-in-from(to bottom), fade-in-from(to top), fade-in-from(to right),
+        fade-in-from(to left);
+      mask-composite: intersect, add, add, add;
     }
 
     // The blur is the package's.

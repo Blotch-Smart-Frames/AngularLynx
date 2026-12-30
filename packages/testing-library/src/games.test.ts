@@ -303,6 +303,47 @@ describe('failures', () => {
     }
   });
 
+  it("takes angular.json's own games, as TypeScript reads the file", async () => {
+    // Not `as const`: a string in a JSON file is a `string`, which is what
+    // the type check of this file has to let through.
+    const games = {
+      android: { projectId: '123456789012' },
+      achievements: {
+        'first-win': { ios: 'first_win', android: 'CgkI-first-win' },
+        collector: { ios: 'collector', android: 'CgkI-collector', steps: 50 },
+      },
+      leaderboards: {
+        'high-score': { ios: 'high_score', android: 'CgkI-high-score' },
+        'best-lap': {
+          ios: 'best_lap',
+          android: 'CgkI-best-lap',
+          score: 'time',
+        },
+      },
+    };
+    setGames(games);
+    setGamePlayer(ada);
+    const home = await start();
+    await home.run((games) => games.setAchievementSteps('collector', 60));
+    await home.run((games) => games.submitScore('best-lap', 61_239));
+    expect(reportedAchievements()).toEqual([
+      { name: 'collector', steps: 50, playerId: 'ada' },
+    ]);
+    expect(reportedScores()).toEqual([
+      { name: 'best-lap', score: 61_230, playerId: 'ada' },
+    ]);
+  });
+
+  it('refuses a score that is neither a number nor a time', () => {
+    expect(() =>
+      setGames({ leaderboards: { 'best-lap': { score: 'laps' } } }),
+    ).toThrow(
+      new TypeError(
+        'setGames(): best-lap\'s score is "laps". Use "number" or "time", as in angular.json.',
+      ),
+    );
+  });
+
   it('says which name to add, whoever is signed in', async () => {
     const home = await start();
     await expect(home.games.submitScore('typo', 1)).rejects.toThrow(

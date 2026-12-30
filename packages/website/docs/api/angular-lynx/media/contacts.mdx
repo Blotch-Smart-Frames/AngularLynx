@@ -28,6 +28,15 @@ What it adds:
 
 Without it, the code that reads the address book is left out of both apps. App Store Connect would flag an app that has it without the reason. `permission()` is then `unsupported`, and `getAll()` rejects with `unavailable`. The picker is still there.
 
+### Before you publish on Google Play
+
+Google Play has [a policy for `READ_CONTACTS`](https://support.google.com/googleplay/android-developer/answer/16935362). It covers an app that targets Android 17 or later, and applies from **January 27, 2027**. AngularLynx's Android app targets Android 16 for now, but Play Console can ask you about it already.
+
+- **The app may read the address book only when the system's picker isn't enough** for what it's for. A picker of your own design isn't a reason.
+- **You say why in a declaration** in Play Console.
+- **Finding friends who use the app** is one of Google's examples of a good reason. So are managing contacts and backing them up.
+- **Inviting someone, sharing a file or choosing who to pay** usually isn't. Use [`pick()`](#pick), which needs no permission and nothing declared.
+
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 
 ## Pick a contact
@@ -109,7 +118,10 @@ From iOS 18, the person can share only some of their contacts. `permission()` is
 ### `pick()`
 
 ```typescript
-pick(options?: { select?: 'contact' | 'phone' | 'email' }): Promise<Contact | null>;
+pick(options?: PickContactOptions): Promise<Contact | null>;
+
+type PickContactOptions = { readonly select?: ContactSelection };
+type ContactSelection = 'contact' | 'phone' | 'email';
 ```
 
 Opens the system's contact picker and resolves with what the person picks (see the table above), or `null` when they close it. Rejects with a `ContactsError`: `unavailable` where there's no picker (Lynx Explorer, or Android without a contacts app), `busy` while one is open. Throws a `TypeError` for another `select`.
@@ -117,10 +129,13 @@ Opens the system's contact picker and resolves with what the person picks (see t
 ### `getAll()`
 
 ```typescript
-getAll(options?: { fields?: readonly ('phones' | 'emails' | 'postalAddresses' | 'birthday')[] }): Promise<readonly Contact[]>;
+getAll(options?: GetContactsOptions): Promise<readonly Contact[]>;
+
+type GetContactsOptions = { readonly fields?: readonly ContactField[] };
+type ContactField = 'phones' | 'emails' | 'postalAddresses' | 'birthday';
 ```
 
-Reads every contact the app may, asking first if the person hasn't been asked. Rejects with a `ContactsError`: `permission-denied` when the person refuses, `unavailable` without `permissions.contacts` (and in Lynx Explorer and the web preview), `busy` while Android shows another permission prompt. Throws a `TypeError` for another field.
+Reads every contact the app may, asking first if the person hasn't been asked. Android asks again after a first refusal too, so check `permission` before you call it by itself, such as when a page opens. Rejects with a `ContactsError`: `permission-denied` when the person refuses, `unavailable` without `permissions.contacts` (and in Lynx Explorer and the web preview), `busy` while Android shows another permission prompt. Throws a `TypeError` for another field.
 
 ### `permission`
 
@@ -144,7 +159,7 @@ Whether the app may read the address book. Reading it never asks. It's read when
 requestPermission(): Promise<ContactsPermission>;
 ```
 
-Asks the person, if they haven't been asked, and resolves with `permission` after they answer. `getAll()` asks by itself: call this to ask at a moment of the app's choosing. Rejects with `busy` while Android shows another permission prompt, and `failed` when Android closed this one before the person answered: ask again.
+Asks the person, if they haven't been asked, and resolves with `permission` after they answer. On Android it asks again after a first refusal too. `getAll()` asks by itself: call this to ask at a moment of the app's choosing. Rejects with `busy` while Android shows another permission prompt, and `failed` when Android closed this one before the person answered: ask again.
 
 ### `changes`
 
@@ -181,11 +196,11 @@ type Contact = {
 - **`name`**: as the phone shows it, or the company's name for a company.
 - **`phones`**, **`emails`**: as the person typed them.
 - **`postalAddresses`**: each formatted as the phone shows it, its lines separated by `\n`.
-- **`birthday`**: only from `getAll()`, for a contact that has one. `month` goes from 1 to 12, so it's one more than a `Date`'s `getMonth()`. Many people save a birthday without the year, so `year` can be missing.
+- **`birthday`**: a `ContactBirthday`, only from `getAll()`, for a contact that has one. `month` goes from 1 to 12, so it's one more than a `Date`'s `getMonth()`. Many people save a birthday without the year, so `year` can be missing.
 
 ### `ContactsError`
 
-`code` is `unavailable`, `permission-denied`, `busy` or `failed` (anything else, with the platform's reason in `message`).
+`code`, a `ContactsErrorCode`, is `unavailable`, `permission-denied`, `busy` or `failed` (anything else, with the platform's reason in `message`).
 
 ## The web preview
 

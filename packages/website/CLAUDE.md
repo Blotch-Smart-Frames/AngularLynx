@@ -34,6 +34,8 @@ If a page documents a single element or export, it goes in `docs/api/`. Link gui
 
 Moving or renaming a page changes its URL. Add a redirect for the old URL to `vercel.json`.
 
+The website deploys with every merge, before npm has what the page describes. So list a page about a new feature in `src/components/next-release/unreleased.ts`, in the same PR. It gets a "Needs the next release" note until a release empties the list. Don't write version numbers in the page.
+
 ## Reader
 
 Write for a web developer who knows TypeScript and CSS, and maybe some Angular, but not Lynx or native mobile development (Swift, Kotlin, Xcode, Gradle, signing, app stores). Define every Lynx or native term where it first appears, and link it to its entry in `docs/guide/glossary.mdx`. Add new terms to the glossary.

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@angular/compiler';
-import { provideZonelessChangeDetection, signal } from '@angular/core';
+import { effect, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import {
   BrowserTestingModule,
@@ -540,6 +540,65 @@ describe('LynxSyncedStorage on Android', () => {
     await tell({ error: 'network' });
     await tell({ keys: ['units'] });
     expect(storage.syncError()).toBe('network');
+  });
+
+  it.each(['undetermined', 'denied'])(
+    'keeps a failed sync from an app whose permission is %s, unless it asked for the sync',
+    async (permission) => {
+      const phone = stubPhone();
+      phone.permission = permission;
+      const { storage } = await createStorage();
+      for (const error of ['network', 'failed']) {
+        await tell({ error });
+        expect(storage.syncError()).toBeNull();
+        phone.syncAnswer = { error };
+        expect((await rejection(storage.sync())).code).toBe(error);
+      }
+    },
+  );
+
+  it('says why a sync failed before the permission was read', async () => {
+    let answer: Done = () => {};
+    stubPhone({ permission: (done: Done) => (answer = done) });
+    const { storage } = await createStorage();
+    await tell({ error: 'network' });
+    expect(storage.syncError()).toBeNull();
+    answer({ permission: 'granted' });
+    await settle();
+    expect(storage.syncError()).toBe('network');
+  });
+
+  it('forgets why a sync failed before the person allowed it', async () => {
+    const phone = stubPhone();
+    phone.permission = 'undetermined';
+    const { storage } = await createStorage();
+    await tell({ error: 'network' });
+    expect(await storage.requestPermission()).toBe('granted');
+    expect(storage.syncError()).toBeNull();
+
+    await tell({ error: 'full' });
+    expect(storage.syncError()).toBe('full');
+    // Allowed already, so it's about this person's values.
+    expect(await storage.requestPermission()).toBe('granted');
+    expect(storage.syncError()).toBe('full');
+  });
+
+  it('asks once from an effect, whatever the person answers', async () => {
+    const requestPermission = vi.fn((done: Done) =>
+      done({ permission: 'denied' }),
+    );
+    const phone = stubPhone({ requestPermission });
+    phone.permission = 'undetermined';
+    const { storage } = await createStorage();
+    TestBed.runInInjectionContext(() =>
+      effect(() => void storage.requestPermission()),
+    );
+    TestBed.tick();
+    await settle();
+    TestBed.tick();
+    await settle();
+    expect(storage.permission()).toBe('denied');
+    expect(requestPermission).toHaveBeenCalledOnce();
   });
 
   it("starts though the first sync can't", async () => {

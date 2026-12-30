@@ -120,6 +120,9 @@ What they show:
   | 5,000 texts  | 498         | 616 (5 launches)        | 486 (5 launches)         |
   | 5,000 images | 414         | 472 (8 launches)        | 303 (2 launches)         |
 
+  The images' marks couldn't be checked (below), so it isn't known whether the
+  two quicker launches there are early as well.
+
 - **At 1,500 the two are level on texts and images** (within 4 ms), and
   ReactLynx has the views up 24 ms sooner. Both are ahead of React Native,
   Angular Native and NativeScript on every screen.
@@ -156,10 +159,10 @@ the 5,000 views and texts:
 - **Flutter has no frame timeline.** Its screens were recorded with
   `screenrecord`, and agreed with its marks to within half a second.
 
-So ReactLynx's and Ionic's times are a little too short, and none of the
-others' too short by more than Angular Native's 35 ms, but for Flutter's, which
-weren't checked as closely. The images can't be checked this way: every app goes
-on drawing them as they load.
+So on views and texts, ReactLynx's and Ionic's times are a little too short, and
+none of the others' too short by more than Angular Native's 35 ms, but for
+Flutter's, which weren't checked as closely. The images can't be checked this
+way: every app goes on drawing them as they load.
 
 ### Scrolling
 

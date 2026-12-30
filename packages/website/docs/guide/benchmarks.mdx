@@ -375,6 +375,8 @@ The release build for a phone, as it's installed and zipped into an [`.ipa`](/gu
 
 All eight apps on a **Pixel 9**, a high-end phone (Google Tensor G4), on Android 17, with its screen at 60 Hz, the phone's default. They took turns, run by run, on 29 December 2026.
 
+Memory is [PSS](/guide/glossary#pss) (proportional set size): what the app uses, with memory it shares with other processes split between them.
+
 <AndroidCharts />
 
 - **Flutter's and AngularLynx's first screens are complete soonest,** at 182 and 189 ms after launch, too close to tell apart. ReactLynx's follows at 205 ms, and the other five take 349 to 450 ms.
@@ -382,8 +384,10 @@ All eight apps on a **Pixel 9**, a high-end phone (Google Tensor G4), on Android
 
 On the screens of many elements:
 
-- **Flutter has the 5,000 views and images up first, and Ionic Angular the texts.** Neither makes a native view for each element: Flutter draws the screen itself, and Ionic's is a web page. Ionic's times may be 35 to 85 ms too short, so on images it's no quicker than AngularLynx.
-- **AngularLynx is ahead of ReactLynx on all three screens of 5,000.** ReactLynx's launches fall into two groups there. In the quicker group it says it's done about 90 ms before it draws the last of the screen. Its other launches took 387 ms for views, 616 ms for texts and 472 ms for images, against AngularLynx's 364, 498 and 414 ms.
+- **Flutter has the 5,000 views and images up first, and Ionic Angular the texts.** Neither makes a native view for each element: Flutter draws the screen itself, and Ionic's is a web page. Ionic's times for views and texts may be 35 to 85 ms too short, which still leaves its texts ahead of AngularLynx's. On images the two are level, at 407 and 414 ms.
+- **AngularLynx is ahead of ReactLynx on all three screens of 5,000.** ReactLynx's launches fall into two groups there, a quicker and a slower one.
+  - On views and texts, the quicker group says it's done about 90 ms before it draws the last of the screen. The slower one took 387 ms for views and 616 ms for texts, against AngularLynx's 364 and 498 ms.
+  - On images, eight of its ten launches took about 472 ms, against AngularLynx's 414 ms, and two took about 303 ms. Whether those two said so early as well couldn't be checked: every app goes on drawing images as they load.
 - **On screens of 1,500, they're level on texts and images,** and ReactLynx has the views up 24 ms sooner.
 - **ReactLynx shows something sooner.** It draws its first elements about 200 ms in, with the rest still to come. AngularLynx keeps its splash screen until the whole screen is ready.
 - **React Native, Angular Native and NativeScript Angular take longer than both** on every screen.

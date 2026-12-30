@@ -108,6 +108,8 @@ Always give `sendMessage` a `replyHandler`. The phone app drops a question witho
 
 ```
 
+**`standalone` tells Google Play whether the watch app works without the phone app.** With `false`, or without the line, only people with an Android phone [can find it](https://developer.android.com/reference/kotlin/androidx/wear/utils/MetadataConstants). The watch app [may still be installed first](https://developer.android.com/training/wearables/apps/standalone-apps), so have it say when it can't find the phone app.
+
 ### Get a message
 
 What the phone app gives `send()` waits in the Data Layer, under the watch's own ID. **Delete each message once you've saved it:** nothing else does, and it would come again.

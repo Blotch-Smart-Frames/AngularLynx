@@ -248,7 +248,7 @@ const LivePhone: FC<PhonePreviewProps> = ({
 
   return (
     <div className={styles['phone']}>
-      <BorderBeam size={2} duration={7} radius={56} />
+      <BorderBeam duration={7} radius={56} onDark />
       <div ref={screen} className={styles['screen']}>
         <div
           ref={stage}

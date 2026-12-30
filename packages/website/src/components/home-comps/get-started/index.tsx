@@ -1,21 +1,7 @@
 import { BorderBeam } from 'border-beam';
 import type { FC, ReactNode } from 'react';
+import { BEAM_CSS } from '../border-beam/beam-css';
 import styles from './index.module.scss';
-
-/**
- * What the stylesheet can't say, as the beam names these after an id of its
- * own (`{id}`): where the light is on its way round, and how to hold it still
- * for a reader who prefers reduced motion, which the package doesn't.
- */
-const BEAM_CSS = `
-[data-beam="{id}"] { --beam-angle: var(--beam-angle-{id}); }
-@media (prefers-reduced-motion: reduce) {
-  [data-beam="{id}"][data-active] {
-    --beam-opacity-{id}: 1;
-    --beam-angle-{id}: 150deg;
-    animation: none;
-  }
-}`;
 
 /**
  * The look of the page's "Get started" links, in the hero and in the closing

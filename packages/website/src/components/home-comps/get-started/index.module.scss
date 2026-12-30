@@ -1,4 +1,5 @@
 @use 'sass:list';
+@use '../border-beam/colors';
 
 // The border-beam package's button beam in AngularLynx's colors. The package
 // moves the light and fades it in; its four layers are recolored here, as it
@@ -14,24 +15,18 @@
   initial-value: 0;
 }
 
-$red: #ff204e;
-$pink: #ff3c96;
-$magenta: #d628c8;
-$violet: #7c46ff;
-$blue: #1f8fff;
-
 // Where each color sits round the button, and how wide and tall it is. Red
 // and pink have the top and the left, Angular's blue the bottom right.
 $lights: (
-  ($red, 30% -4%, 64px 22px),
-  ($pink, 8% 0%, 44px 26px),
-  ($red, 0% 62%, 22px 40px),
-  ($magenta, 22% 104%, 56px 20px),
-  ($blue, 52% 104%, 60px 18px),
-  ($violet, 78% 104%, 60px 22px),
-  ($blue, 100% 70%, 22px 30px),
-  ($pink, 100% 22%, 24px 34px),
-  ($red, 74% -4%, 70px 20px)
+  (colors.$red, 30% -4%, 64px 22px),
+  (colors.$pink, 8% 0%, 44px 26px),
+  (colors.$red, 0% 62%, 22px 40px),
+  (colors.$magenta, 22% 104%, 56px 20px),
+  (colors.$blue, 52% 104%, 60px 18px),
+  (colors.$violet, 78% 104%, 60px 22px),
+  (colors.$blue, 100% 70%, 22px 30px),
+  (colors.$pink, 100% 22%, 24px 34px),
+  (colors.$red, 74% -4%, 70px 20px)
 );
 
 @function lights($alpha) {
@@ -113,20 +108,7 @@ $reach: 28px;
   &[data-beam]:is([data-active], [data-fading]) {
     // The line: the colors, with a bright head where the light is.
     &::after {
-      background:
-        conic-gradient(
-          from var(--beam-angle),
-          transparent 54%,
-          rgb(var(--beam-head) / 0.1) 57%,
-          rgb(var(--beam-head) / 0.3) 60%,
-          rgb(var(--beam-head) / 0.6) 63%,
-          rgb(var(--beam-head) / 0.75) 66%,
-          rgb(var(--beam-head) / 0.6) 69%,
-          rgb(var(--beam-head) / 0.3) 72%,
-          rgb(var(--beam-head) / 0.1) 75%,
-          transparent 78%
-        ),
-        lights(1);
+      @include colors.head-over(lights(1));
       filter: var(--beam-light);
     }
 

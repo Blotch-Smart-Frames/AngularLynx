@@ -1,13 +1,58 @@
-.border-beam-frame {
-  padding: 0;
+@use './colors';
+
+// The package colors its card beam in spots of fixed sizes, for a card about
+// 380px wide. These frames run from 180 to 960px, so theirs go round the whole
+// border instead, each color fading into the next.
+$round: conic-gradient(
+  from 300deg,
+  colors.$red,
+  colors.$pink 18%,
+  colors.$magenta 34%,
+  colors.$violet 48%,
+  colors.$blue 62%,
+  colors.$violet 76%,
+  colors.$pink 88%,
+  colors.$red
+);
+
+// `[data-beam]`, to come before the package's own rules.
+.frame[data-beam] {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  border-radius: 24px;
-  box-sizing: border-box;
+  inset: 0;
+  // Behind what's in the frame, and in front of the frame's own color.
   z-index: -1;
   pointer-events: none;
+
+  // How much of each layer shows: these multiply the package's own opacities,
+  // which are for a dark card. A light one needs more color to show at all,
+  // and a pink head, as a white one is lost on it. `--beam-glow` turns the glow
+  // inside the frame down, for a frame whose text comes close to its edge.
+  --beam-head: 255 60 120;
+  --beam-stroke-opacity: 3.8;
+  --beam-inner-opacity: calc(0.75 * var(--beam-glow, 1));
+  --beam-bloom-opacity: calc(1.6 * var(--beam-glow, 1));
+
+  :global(.dark) &,
+  &.on-dark {
+    --beam-head: 255 255 255;
+    --beam-stroke-opacity: 3.4;
+    --beam-inner-opacity: calc(1.1 * var(--beam-glow, 1));
+    --beam-bloom-opacity: calc(1.4 * var(--beam-glow, 1));
+  }
+
+  &:is([data-active], [data-fading]) {
+    &::after {
+      @include colors.head-over($round);
+    }
+
+    &::before {
+      background: $round;
+      box-shadow: none;
+    }
+
+    // The blur is the package's.
+    [data-beam-bloom] {
+      @include colors.head-over(none);
+    }
+  }
 }

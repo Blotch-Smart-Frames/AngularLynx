@@ -115,7 +115,12 @@ export const Features: FC = () => {
               </div>
             )}
             {item.illustration && <FeatureIllustration />}
-            {hoverIndex === index && <BorderBeam size={2} duration={3} />}
+            {/* The card's 24px corners, inside its 1px border. */}
+            <BorderBeam
+              duration={3}
+              radius={23}
+              active={hoverIndex === index}
+            />
           </div>
         ))}
       </div>

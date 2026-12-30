@@ -216,26 +216,19 @@ export const ToolCompare: FC = () => {
   // shown.
   const [armed, setArmed] = useState(false);
   const [shown, setShown] = useState(false);
-  // The beam is a canvas animation, so it only runs while the table is visible.
-  const [inView, setInView] = useState(false);
-  const [reducedMotion, setReducedMotion] = useState(false);
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
 
-    const reduced = prefersReducedMotion();
-    setReducedMotion(reduced);
-
     // A table already on screen when the page loads stays put: hiding it only
     // to fade it back in would read as a flicker.
     const rect = root.getBoundingClientRect();
     const onScreen = rect.top < window.innerHeight && rect.bottom > 0;
-    if (!reduced && !onScreen) setArmed(true);
+    if (!prefersReducedMotion() && !onScreen) setArmed(true);
 
     const observer = new IntersectionObserver(
       ([entry]) => {
-        setInView(entry.isIntersecting);
         if (entry.isIntersecting) setShown(true);
       },
       { threshold: 0.2 },
@@ -277,9 +270,8 @@ export const ToolCompare: FC = () => {
         {/* The AngularLynx column's card, drawn once behind every row so it
             reads as one column standing out of the table. */}
         <div ref={pillarRef} className={styles['pillar']} aria-hidden="true">
-          {inView && !reducedMotion && (
-            <BorderBeam size={1.5} duration={6} radius={20} />
-          )}
+          {/* The card's 20px corners, inside its 1px border. */}
+          <BorderBeam duration={6} radius={19} />
         </div>
         {/* Each row names its grid line. Auto-placed, a row spanning every
             column would find the pillar in its way and drop below it. */}

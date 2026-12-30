@@ -1,20 +1,24 @@
 @use 'sass:math';
 
-// How far the band takes to end, and the distance between two dots of a row.
+// How far the band takes to begin, and to end, and the distance between two dots
+// of a row.
 $fade: 280px;
 $dot-gap: 14px;
 
 // One column of the dots the band ends in, as an SVG to repeat across it: each
 // row is half a gap along from the last, its dots a little smaller. The first
 // are just large enough to leave no space between them, so they carry on from
-// the band above without a seam.
-@function dots() {
+// the band without a seam. The band begins in the same dots, upside down.
+@function dots($upside-down: false) {
   $gap: math.div($dot-gap, 1px);
   $height: math.div($fade, 1px);
   $rows: math.round(math.div($height, $gap * 0.5));
   $circles: '';
   @for $row from 0 to $rows {
     $y: ($row + 0.5) * $gap * 0.5;
+    @if $upside-down {
+      $y: $height - $y;
+    }
     $r: math.div(
       math.round(($gap * 0.5 + 0.2) * (1 - math.div($row, $rows)) * 100),
       100
@@ -37,20 +41,24 @@ $dot-gap: 14px;
   isolation: isolate;
   box-sizing: border-box;
   width: 100%;
-  // Below the last bubbles the band is on its way out, which takes the place
-  // of a margin.
-  margin: 0 0 24px;
-  padding: 80px 48px $fade;
+  // The dots at each end are most of the space between this section and the
+  // next, so the title and the last bubbles are clear of them. The first, still
+  // specks, reach up into the last section's margin.
+  margin: -48px 0 24px;
+  padding: 248px 48px $fade;
 
   .backdrop {
     position: absolute;
     inset: 0;
     z-index: -1;
     overflow: hidden;
-    // The band breaks up into dots that shrink to nothing, so it fades into the
-    // page, in whichever theme, with its colors still drifting through them.
+    // At each end the band breaks up into dots that shrink to nothing, so it
+    // fades into the page, in whichever theme, with its colors still drifting
+    // through them.
     mask:
-      linear-gradient(#000 0 0) top / 100% calc(100% - #{$fade}) no-repeat,
+      linear-gradient(#000 0 0) center / 100% calc(100% - #{$fade * 2})
+        no-repeat,
+      dots($upside-down: true) top left / #{$dot-gap} #{$fade} repeat-x,
       dots() bottom left / #{$dot-gap} #{$fade} repeat-x;
     // What the canvas draws, held still: it shows until the canvas is there,
     // and in its place without WebGL2.
@@ -285,7 +293,7 @@ $dot-gap: 14px;
 
 @media (max-width: 640px) {
   .bubbles-frame {
-    padding: 56px 20px 220px;
+    padding: 224px 20px 220px;
 
     .title {
       margin-bottom: 12px;

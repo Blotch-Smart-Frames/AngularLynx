@@ -1,0 +1,27 @@
+// AngularLynx's colors for the border-beam package: the logo's reds and pinks,
+// and Angular's blue. The package has palettes of its own, and each beam's
+// own styles put these over them.
+$red: #ff204e;
+$pink: #ff3c96;
+$magenta: #d628c8;
+$violet: #7c46ff;
+$blue: #1f8fff;
+
+// The bright head of the light, as the package draws it, in the color of
+// `--beam-head`: `--beam-angle` is where it is on its way round.
+@mixin head-over($colors) {
+  background:
+    conic-gradient(
+      from var(--beam-angle),
+      transparent 54%,
+      rgb(var(--beam-head) / 0.1) 57%,
+      rgb(var(--beam-head) / 0.3) 60%,
+      rgb(var(--beam-head) / 0.6) 63%,
+      rgb(var(--beam-head) / 0.75) 66%,
+      rgb(var(--beam-head) / 0.6) 69%,
+      rgb(var(--beam-head) / 0.3) 72%,
+      rgb(var(--beam-head) / 0.1) 75%,
+      transparent 78%
+    ),
+    $colors;
+}

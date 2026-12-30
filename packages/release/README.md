@@ -11,8 +11,9 @@ The list of packages we publish to npm, and the scripts that set their version, 
    ```
 
 2. Empty `UNRELEASED` in `packages/website/src/components/next-release/unreleased.ts`. It lists the website's pages about things npm didn't have yet, and puts the "Needs the next release" note on each. Emptying it takes the note off all of them.
-3. Commit the result and get it onto `master`.
-4. Publish a GitHub release `v22.3.0` on that commit, which makes the tag. Publishing the release starts `publish.yml`:
+3. Check the docs (the website, the READMEs and `skills/angular-lynx`) against each PR since the last release, and fix what's no longer true.
+4. Commit the result and get it onto `master`.
+5. Publish a GitHub release `v22.3.0` on that commit, which makes the tag. Publishing the release starts `publish.yml`:
 
    ```sh
    gh release create v22.3.0 --target <commit> --title v22.3.0 --notes-file <notes> --generate-notes --latest

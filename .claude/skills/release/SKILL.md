@@ -38,9 +38,9 @@ stop between steps to check in.
   registry lag.
 - **Post one line at each milestone, with no question in it:** the release PR is open, merged,
   released on GitHub, through the gate, on npm. The user may be following from another device.
-- **Wait in the background, and do other work meanwhile.** Draft the PR's notes while master's
-  checks run, and refresh the skill copies (step 9) while publish.yml runs: they come from
-  master, not the release.
+- **Wait in the background, and do other work meanwhile.** Draft the PR's notes and check
+  the docs (step 4) while master's checks run, and refresh the skill copies (step 9) while
+  publish.yml runs: they come from master, not the release.
 - **Rerun a failure the runner caused, without asking.** Some failures are the machine, not the
   code: the hosted runner lost communication, `simctl` hung or exited with an error (`addmedia`,
   `privacy grant`, `bootstatus`), Maestro's driver died, or a download timed out. A rerun is right
@@ -142,7 +142,7 @@ The diff should hold only versions:
 
 So `--stat` lists `package-lock.json` and the `package.json` of each package in `packages.ts`, and
 every changed line is a version, a pin or a peer. If it holds anything else, stop and look. The worktree
-needs no `npm install`.
+needs no `npm install` for this.
 
 Then take the "Needs the next release" note off the website, which deploys with every merge. Empty
 the list in `packages/website/src/components/next-release/unreleased.ts`, and leave the rest of the
@@ -152,10 +152,11 @@ file as it is:
 export const UNRELEASED: Readonly<Record<string, 'all' | 'android'>> = {};
 ```
 
-That one edit takes it off every page. It's the only other change in the release PR.
+That one edit takes it off every page.
 
 Commit it as `chore: Release <version>`, with no attribution trailer (CLAUDE.md rules them out),
-push the branch, and open a PR with that title. Write the description the way the last release
+push the branch, and open a PR with that title. The only other change the PR takes is what the docs
+check below finds, in a commit of its own. Write the description the way the last release
 PR's is written (`gh pr view <number> --json body`). Its `ng update` and "In this release" sections
 become the GitHub release's notes in step 6, so write them for an app developer. So far the
 description has been:
@@ -170,7 +171,7 @@ step with Angular's, naming Angular's `latest`.>
 - **Versions.** All <n> published packages are at <version>. So are the exact pins and peers
   between them. The lockfile changes only those lines.
 - **The website.** The "Needs the next release" note is off every page.
-- Nothing else.
+- **The docs.** <Each fix the docs check made, one bullet each. Or: "Nothing else.">
 
 ## `ng update`
 
@@ -200,17 +201,72 @@ release holds more PRs than you can read quickly, have a subagent draft the `ng 
 this release" sections from the PR bodies while you go on, then check what it claims against the
 diffs.
 
-## 5. Wait for the checks, then merge the PR
+### Check the docs against what's shipping
 
-Wait in the background until no check is pending:
+Each PR updates the docs along with its change, but nothing checks the pages it didn't think of, and
+a later PR can make an earlier page false. A release is when people read them, so check each PR since
+the last tag against the docs, and fix what's wrong in the release PR.
+
+- **Which docs:** the website (`packages/website/docs`, and its sidebar in `rspress.config.ts`), the
+  root README, each package's README and the native templates', and the public skill
+  (`skills/angular-lynx`).
+- **What to look for:**
+  - an API, option or fake that shipped and that no page documents or no index lists
+  - a statement that's no longer true, such as "iOS only" where Android works now, an SDK version,
+    or "not on npm yet"
+  - a wrong name, default, signature or platform, and a sample that wouldn't compile against the
+    exported types
+
+  Wording and style aren't findings.
+- **Do it with the notes.** Whoever drafts them reads the same PRs. When subagents do, split the PRs
+  between them, and have each return its notes and its mismatches: the doc's file, line and text, the
+  source line that settles it, and the replacement. They only read.
+- **Open the source for each mismatch yourself** before you change a doc. When the doc is right and
+  the code is wrong, leave the doc alone and put the bug in the report.
+
+Then build the pages, which fails on a dead link or a page that doesn't render, and check the format
+and the spelling. Building needs the worktree's dependencies. It would also build each example that
+has no `dist` first, which takes many minutes and which the pages don't need, so give those an empty
+one:
 
 ```bash
-until gh pr checks <pr> --json bucket | jq -e 'length > 0 and all(.bucket != "pending")' >/dev/null; do sleep 60; done
+npm ci --ignore-scripts
+for dir in examples/*/; do [ -f "$dir/package.json" ] && [ ! -d "$dir/dist" ] && mkdir "$dir/dist" && touch "$dir/dist/.placeholder"; done
+npm run build:ci -w packages/website
+npx oxfmt --check $(git diff --name-only)
+npx cspell --no-progress $(git diff --name-only)
+```
+
+Commit the fixes as `docs: Bring the docs in line with <version>`, and list them in the PR's
+description. Push them in one go: each push starts every check again.
+
+## 5. Wait for the checks, then merge the PR
+
+Wait in the background until the CI and E2E runs on the PR's last commit have finished, and no check
+is pending:
+
+```bash
+git -C <worktree> rev-parse HEAD
+until gh run list --commit <head commit> --json workflowName,status | jq -e '(map(.workflowName) | contains(["CI", "E2E"])) and all(.status == "completed")' >/dev/null && gh pr checks <pr> --json bucket | jq -e 'all(.bucket != "pending")' >/dev/null; do sleep 60; done
+gh run list --commit <head commit> --json workflowName,conclusion
 gh pr checks <pr>
 ```
 
+Both halves are needed. `gh pr checks` leaves out a run that's still queued, so on its own it can
+show everything green before the iOS and Android tests have started. `gh run list` leaves out the
+checks that aren't GitHub Actions, such as Codecov's.
+
+A run is queued like that after a second push: `e2e.yml` runs one at a time for a PR, and the older
+commit's run may take minutes to stop, or never do. When the new run is still `pending` after five
+minutes, find the older one with `gh run list --branch chore/release-<version>`. If it's on an
+earlier commit of this branch, end it:
+
+```bash
+gh api -X POST repos/{owner}/{repo}/actions/runs/<older run>/force-cancel
+```
+
 Every check must pass. Rerun one the runner failed, as "Run it to the end without stopping" says,
-and wait again. A release PR changes only versions, so don't wait for a review.
+and wait again. A release PR changes only versions and docs, so don't wait for a review.
 
 Then check what has merged since the branch was cut, and whether the PR is still open:
 
@@ -223,6 +279,9 @@ gh pr view <pr> --json state --jq .state
 - **PRs merged since the branch was cut** ride into the squash merge. Check each one for a
   migration as in step 3, and stop if one needs it, as there. Otherwise add each to the
   description's "In this release", and to `ng update` if an app would notice it, before merging.
+  One that added a page to `unreleased.ts` conflicts with the emptied list, or leaves its note on
+  the site after the release. So merge master into the branch, leave the list empty, and wait for
+  the checks on the new commit.
 - **Someone has merged it already,** such as the user or a PR reviewer: go on to step 6.
 - **Otherwise merge it yourself,** since invoking the skill is the go-ahead:
   `gh pr merge <pr> --squash`. If the harness refuses, tell the user in one line that the PR is
@@ -400,6 +459,7 @@ of theirs to merge, a failure this skill couldn't fix. Then the details, briefly
 - the publish run: its result, and each failed job and why (an experimental leg, a leg the runner
   failed and its rerun, or registry lag fixed by a rerun)
 - what the status script showed for npm
+- what the docs check fixed, and any place where the code was wrong instead
 - the PR step 9 opened in each repository, or that its copy was current
 - anything left over, such as an auto-filed issue, an experimental leg that's still failing, or a
   remote branch that's still there

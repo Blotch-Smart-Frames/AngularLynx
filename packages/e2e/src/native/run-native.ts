@@ -1,5 +1,6 @@
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -130,14 +131,25 @@ const shellHost = async (
   const appId = Object.values(readAngularJson(appDir).projects)[0]!.architect
     .build.options.appId;
   const outputDir = path.join(appDir, 'dist', platform);
-  const binary = readdirSync(outputDir).find((file) =>
+  const files = readdirSync(outputDir);
+  // The Wear OS app's APK is beside the phone's (addWatchApp in scaffold.ts).
+  const binary = files.find((file) =>
     platform === 'ios'
       ? file.endsWith('-simulator.app')
-      : file.endsWith('.apk'),
+      : file.endsWith('.apk') && !file.endsWith('-watch.apk'),
   );
   check(
     binary,
     `ng build --platform ${platform} wrote no app to ${outputDir}.`,
+  );
+  // The flows pass without it, so nothing else would say it's missing.
+  const watchApps =
+    platform === 'ios'
+      ? path.join(outputDir, binary, 'Watch')
+      : path.join(outputDir, binary.replace(/\.apk$/, '-watch.apk'));
+  check(
+    existsSync(watchApps),
+    `ng build --platform ${platform} built no watch app: ${watchApps} is missing, though the app's angular.json has watchApp.`,
   );
   return {
     kind: 'shell',

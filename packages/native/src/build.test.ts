@@ -71,11 +71,10 @@ describe('buildIos', () => {
       path.join(bin, 'xcodebuild'),
       `echo "$@" >> "${calls}"
 [ -n "$XCODEBUILD_FAILS" ] && [ "\${XCODEBUILD_FAILS_ON:-$1}" = "$1" ] && { echo "$XCODEBUILD_FAILS" >&2; exit 65; }
-dd=""; archive=""; export_path=""; sdk=""; destination=""; configuration=""; prev=""
+dd=""; archive=""; export_path=""; destination=""; configuration=""; prev=""
 for arg in "$@"; do
   case "$prev" in
     -derivedDataPath) dd="$arg" ;;
-    -sdk) sdk="$arg" ;;
     -destination) destination="$arg" ;;
     -configuration) configuration="$arg" ;;
     -archivePath) archive="$arg" ;;
@@ -83,9 +82,7 @@ for arg in "$@"; do
   esac
   prev="$arg"
 done
-if [ -z "$sdk" ]; then
-  case "$destination" in *Simulator*) sdk=iphonesimulator ;; *) sdk=iphoneos ;; esac
-fi
+case "$destination" in *Simulator*|id=SIM-*) sdk=iphonesimulator ;; *) sdk=iphoneos ;; esac
 case "$1" in
   build) mkdir -p "$dd/Build/Products/$configuration-$sdk/MyApp.app" && echo "$configuration $sdk" > "$dd/Build/Products/$configuration-$sdk/MyApp.app/MyApp" ;;
   archive) mkdir -p "$archive" ;;
@@ -272,17 +269,28 @@ esac`,
     });
   });
 
-  it("lets Xcode pick each target's SDK in an ejected project, which can have a watch app's", async () => {
+  it("never passes -sdk, which would build a watch app's target for the phone too", async () => {
     const options = setup();
+    const signing = { teamId: 'TEAM', export: 'release-testing' } as const;
+    // The simulator app and the archive, then an iPhone's app.
+    await buildIos({ ...options, app: app(), signing });
     await buildIos({
       ...options,
-      project: { ...options.project, ejected: true },
       app: app(),
-      signing: undefined,
+      signing,
+      device: { udid: '00008120-0001', name: 'Phone' },
     });
-    expect(readFileSync(calls, 'utf8')).toBe(
-      `build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}\n`,
-    );
+    const builds = readFileSync(calls, 'utf8')
+      .split('\n')
+      .filter((call) => /^(build|archive) /.test(call));
+    expect(
+      builds.map((call) => /-destination (.+?) -\w+Path/.exec(call)?.[1]),
+    ).toEqual([
+      'generic/platform=iOS Simulator',
+      'generic/platform=iOS',
+      'id=00008120-0001',
+    ]);
+    for (const call of builds) expect(call).not.toContain('-sdk');
   });
 
   it('builds the simulator app and links the frameworks', async () => {
@@ -305,7 +313,7 @@ esac`,
     expect(lstatSync(link).isSymbolicLink()).toBe(true);
     expect(readlinkSync(link)).toBe(options.frameworksDir);
     expect(readFileSync(calls, 'utf8')).toContain(
-      `build -project App.xcodeproj -scheme App -configuration Release -sdk iphonesimulator -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}`,
+      `build -project App.xcodeproj -scheme App -configuration Release -destination generic/platform=iOS Simulator -derivedDataPath ${options.buildDir}`,
     );
     expect(messages).toContain(
       'Skipping the .ipa: set ios.teamId and ios.signing in angular.json to build one.',
@@ -326,7 +334,7 @@ esac`,
       'Debug iphonesimulator\n',
     );
     expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual([
-      `build -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -destination id=SIM-UDID -derivedDataPath ${options.buildDir}`,
+      `build -project App.xcodeproj -scheme App -configuration Debug -destination id=SIM-UDID -derivedDataPath ${options.buildDir}`,
     ]);
   });
 
@@ -427,7 +435,7 @@ esac`,
         'Release iphoneos\n',
       );
       expect(readFileSync(calls, 'utf8')).toBe(
-        `build -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination id=00008120-0001 -derivedDataPath ${options.buildDir} -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=TEAM\n`,
+        `build -project App.xcodeproj -scheme App -configuration Release -destination id=00008120-0001 -derivedDataPath ${options.buildDir} -allowProvisioningUpdates -allowProvisioningDeviceRegistration DEVELOPMENT_TEAM=TEAM\n`,
       );
       expect(messages).toEqual(['Building the iOS app for Dolan’s iPhone']);
     });
@@ -445,7 +453,7 @@ esac`,
         'Debug iphoneos\n',
       );
       expect(readFileSync(calls, 'utf8')).toContain(
-        '-configuration Debug -sdk iphoneos -destination id=00008120-0001',
+        '-configuration Debug -destination id=00008120-0001',
       );
     });
 
@@ -540,11 +548,43 @@ esac`,
       await expect(build()).rejects.toThrow(
         /^xcodebuild couldn't reach Dolan’s iPhone\./,
       );
+      /**
+       * Apple gives an identifier to one team only, and the watch app has its
+       * own.
+       */
+      const refuse = (id: string) => {
+        process.env['XCODEBUILD_FAILS'] =
+          `error: The app identifier "${id}" cannot be registered to your development team because it is not available. Change your bundle identifier to a unique string to try again.\nerror: No profiles for '${id}' were found`;
+      };
+      refuse('com.example.myapp');
+      await expect(build()).rejects.toThrow(
+        /^Apple won't register the identifier com\.example\.myapp for team TEAM: it says it isn't available\. It's made from appId in angular\.json\. Use another appId, unless the app is on App Store Connect already, where it can't change\.\n\n/,
+      );
+      refuse('com.example.myapp.watchkitapp');
+      await expect(build()).rejects.toThrow(
+        /where it can't change\. To build without the watch app, set watchApp to true\.\n\n/,
+      );
       process.env['XCODEBUILD_FAILS'] = 'error: Something else';
       await expect(build()).rejects.toThrow(
         /^xcodebuild build failed \(exit code 65\)/,
       );
     });
+  });
+
+  it("explains a watchOS that isn't installed", async () => {
+    const options = setup();
+    process.env['XCODEBUILD_FAILS'] =
+      'xcodebuild: error: watchOS 27.3 is not installed. To use with Xcode, first download and install the platform';
+    const watchApp = { path: 'native/watch' };
+    for (const signing of [
+      undefined,
+      { teamId: 'TEAM', export: 'app-store-connect' } as const,
+    ]) {
+      process.env['XCODEBUILD_FAILS_ON'] = signing ? 'archive' : 'build';
+      await expect(
+        buildIos({ ...options, app: app({ watchApp }), signing }),
+      ).rejects.toThrow(/^Xcode can't build the watch app without watchOS\./);
+    }
   });
 
   it('explains a signing error while archiving', async () => {
@@ -743,6 +783,54 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
     );
     expect(readFileSync(options.logFile, 'utf8')).not.toContain('secret');
     expect(existsSync(path.join(dir, 'dist/android/my-app.aab'))).toBe(true);
+  });
+
+  it("builds the Wear OS app beside the phone's, in a project that has our module", async () => {
+    const options = setup();
+    const { dir: projectDir } = options.project;
+    const build = async (development = false) => {
+      rmSync(calls, { force: true });
+      const artifacts = await buildAndroid({
+        ...options,
+        app: app(),
+        signing: undefined,
+        development,
+      });
+      return {
+        tasks: readFileSync(calls, 'utf8').trim(),
+        artifacts: artifacts.map((file) => path.basename(file)),
+      };
+    };
+    const outputs = path.join(projectDir, 'watch/build/outputs');
+    for (const [folder, file] of [
+      ['apk/debug', 'watch-debug.apk'],
+      ['apk/release', 'watch-release.apk'],
+      ['bundle/release', 'watch-release.aab'],
+    ] as const) {
+      mkdirSync(path.join(outputs, folder), { recursive: true });
+      writeFileSync(path.join(outputs, folder, file), `watch ${file}`);
+    }
+    const phone = {
+      tasks: ':app:assembleRelease :app:bundleRelease --console=plain',
+      artifacts: ['my-app.apk', 'my-app.aab'],
+    };
+    // A module someone added to a project they ejected.
+    expect(await build()).toEqual(phone);
+
+    writeFileSync(path.join(projectDir, 'watch/watch-app.properties'), '');
+    expect(await build()).toEqual({
+      tasks:
+        ':app:assembleRelease :app:bundleRelease :watch:assembleRelease :watch:bundleRelease --console=plain',
+      // The phone's first: it's the one a run opens.
+      artifacts: [...phone.artifacts, 'my-app-watch.apk', 'my-app-watch.aab'],
+    });
+    expect(
+      readFileSync(path.join(options.outputDir, 'my-app-watch.aab'), 'utf8'),
+    ).toBe('watch watch-release.aab');
+    expect(await build(true)).toEqual({
+      tasks: ':app:assembleDebug :watch:assembleDebug --console=plain',
+      artifacts: ['my-app-dev.apk', 'my-app-watch-dev.apk'],
+    });
   });
 
   it('passes the Google Maps key through the environment, which an ejected project reads too', async () => {

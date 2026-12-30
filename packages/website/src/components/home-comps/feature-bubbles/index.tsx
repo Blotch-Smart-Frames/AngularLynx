@@ -143,13 +143,13 @@ const groups: { title: string; features: Feature[] }[] = [
         link: '/api/angular-lynx/hardware/bluetooth',
         size: 'medium',
       },
-      {
-        label: 'Watch app messages',
-        link: '/api/angular-lynx/device/watch-app',
-        size: 'small',
-      },
       { label: 'Deep links', link: '/guide/deep-links', size: 'medium' },
       { label: 'App shortcuts', link: '/guide/shortcuts', size: 'small' },
+      {
+        label: 'Watch apps',
+        link: '/guide/native-apps/watch-app',
+        size: 'medium',
+      },
       {
         label: 'Background refresh',
         link: '/api/angular-lynx/device/background-refresh',

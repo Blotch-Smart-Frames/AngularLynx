@@ -44,7 +44,7 @@ import {
 } from '../plugins.ts';
 import { IOS_IMAGE_SET, writeIosSplash } from '../splash.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
-import { type AppExtension, withAppExtensions } from './app-extensions.ts';
+import { type AppExtension, appExtensionTarget } from './app-extensions.ts';
 import { swiftString } from './swift-string.ts';
 import {
   leaveOutLiveActivities,
@@ -52,6 +52,7 @@ import {
   writeLiveActivities,
 } from './live-activities.ts';
 import { leaveOutRouteTaps } from './route-taps.ts';
+import { watchAppTarget, writeWatchApp } from './watch-app.ts';
 import {
   leaveOutWidgetKit,
   leaveOutWidgets,
@@ -61,6 +62,7 @@ import {
   widgetIdsPlistEntries,
   writeWidgetExtensions,
 } from './widgets.ts';
+import { withTargets } from './xcode-targets.ts';
 
 const ORIENTATIONS: Record<Orientation, readonly string[]> = {
   portrait: ['UIInterfaceOrientationPortrait'],
@@ -108,7 +110,8 @@ const ORIENTATIONS: Record<Orientation, readonly string[]> = {
  * `permissions.appleHome`, the motion module only in one with `motion`
  * (and its step counter only in one with `permissions.motion`), the weather
  * module only in one with `weather`, the watch app module and the code that
- * starts its session only in one with `watchApp`,
+ * starts its session only in one with `watchApp` (and the watch app itself, with
+ * its target, only in one whose `watchApp` has its `path`),
  * the Share Extension, its target and
  * its module only in one with `shareTarget`, the widgets' module and the
  * extensions that draw them only in one with `widgets`, and the Wi-Fi module only in
@@ -185,16 +188,21 @@ export const iosGenerator: PlatformGenerator = {
       );
     }
 
-    // The extensions, each with its own target, Info.plist and entitlements.
-    const extensions = [
-      ...(app.shareTarget ? [shareExtension(app)] : []),
-      ...widgetExtensions(app, projectRoot),
+    // The extensions and the watch app, each with its own target, Info.plist
+    // and entitlements.
+    const watchApp = watchAppTarget(app, projectRoot);
+    const targets = [
+      ...[
+        ...(app.shareTarget ? [shareExtension(app)] : []),
+        ...widgetExtensions(app, projectRoot),
+      ].map(appExtensionTarget),
+      ...(watchApp ? [watchApp] : []),
     ];
-    if (extensions.length > 0) {
+    if (targets.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
       writeFileSync(
         projectFile,
-        withAppExtensions(readFileSync(projectFile, 'utf8'), extensions),
+        withTargets(readFileSync(projectFile, 'utf8'), targets),
       );
     }
 
@@ -223,6 +231,9 @@ export const iosGenerator: PlatformGenerator = {
 
     if (app.icon) {
       const icon = path.resolve(projectRoot, app.icon);
+      if (!existsSync(icon)) {
+        throw new NativeConfigError(`icon: ${app.icon} doesn't exist.`);
+      }
       const size = readPngSize(icon);
       if (size.width !== 1024 || size.height !== 1024) {
         throw new Error(
@@ -269,6 +280,7 @@ export const iosGenerator: PlatformGenerator = {
   // nothing.
   writePlugins: (dir, app, projectRoot) => {
     writeLiveActivities(dir, app, projectRoot);
+    writeWatchApp(dir, app, projectRoot);
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));

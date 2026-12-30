@@ -10,7 +10,7 @@ import {
 import path from 'node:path';
 
 import { removeTemplateFiles } from '../features.ts';
-import { type ListedFile, listFiles } from '../files.ts';
+import { type ListedFile, listVisibleFiles } from '../files.ts';
 import {
   NativeConfigError,
   type ResolvedApp,
@@ -73,11 +73,7 @@ export const liveActivitySwift = (
         `liveActivities "${kind}" has its Swift in ${swift}, which is not a folder. Give one, relative to the project root.`,
       );
     }
-    const files = listFiles(folder).filter(
-      // Finder's own, such as .DS_Store.
-      ({ relative }) =>
-        !relative.split('/').some((part) => part.startsWith('.')),
-    );
+    const files = listVisibleFiles(folder);
     const declares = (type: string) =>
       files.find(
         ({ relative, absolute }) =>

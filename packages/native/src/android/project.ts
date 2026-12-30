@@ -59,6 +59,12 @@ import {
   liveActivityEntries,
   writeLiveActivities,
 } from './live-activities.ts';
+import {
+  androidWatchApp,
+  leaveOutWatchModule,
+  WATCH_MODULE,
+  writeWatchModule,
+} from './watch-app.ts';
 import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
@@ -126,7 +132,8 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * only in one with `permissions.health` that names data Android has, the audio
  * player's background service only in one with `backgroundAudio`, the watch app
  * module, its service and Google's wearable library only in one with
- * `watchApp`, and
+ * `watchApp`, the Wear OS app's module only in one whose `watchApp` folder has
+ * one, and
  * the Wi-Fi module only in one with `wifi`, with only the parts it turns on.
  * The widgets' module, receivers and layouts are only in one with `widgets`.
  */
@@ -285,6 +292,15 @@ export const androidGenerator: PlatformGenerator = {
       rmSync(path.join(dir, BLUETOOTH_MODULE), { force: true });
     }
 
+    // Here rather than in leaveOut, which doesn't know the folder. Configuring
+    // the same copy twice finds it already gone.
+    if (
+      !androidWatchApp(app, projectRoot) &&
+      existsSync(path.join(dir, WATCH_MODULE))
+    ) {
+      leaveOutWatchModule(dir);
+    }
+
     writeAndroidIcon(dir, app, projectRoot);
     writeAndroidSplash(dir, app, projectRoot);
 
@@ -378,7 +394,7 @@ export const androidGenerator: PlatformGenerator = {
   // dependencies and repositories, as lists the Gradle files read, written
   // every time, empty without any, so a dependency taken out of angular.json
   // goes from the project too. The registration replaces the template's,
-  // which registers nothing.
+  // which registers nothing. And the Wear OS app, the same way.
   writePlugins: (dir, app, projectRoot) => {
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkJvmPackages(plugins);
@@ -401,6 +417,7 @@ export const androidGenerator: PlatformGenerator = {
       path.join(dir, SHELL_SOURCES, 'AngularLynxPlugins.kt'),
       androidPluginsKotlin(plugins),
     );
+    writeWatchModule(dir, app, projectRoot);
   },
   leaveOut: (dir, features, app) => {
     // No app builds the shell's unit tests, or needs the libraries they run
@@ -557,6 +574,11 @@ export const androidGenerator: PlatformGenerator = {
       for (const file of ANDROID_WALLET_PASSES_MARKED) {
         removeMarkedLines(path.join(dir, file), 'wallet-passes');
       }
+    }
+    // The Compose compiler, which Google's button for them and the Wear OS app
+    // are made with (`// angular-lynx:compose`).
+    if (!app.walletPasses && !existsSync(path.join(dir, WATCH_MODULE))) {
+      removeMarkedLines(path.join(dir, 'build.gradle.kts'), 'compose');
     }
     // Both of those buttons send a tap of their own, so either keeps the
     // check they make first.
@@ -938,13 +960,11 @@ export const ANDROID_WALLET_PASSES_SOURCES = [
 /**
  * The files whose lines between `// angular-lynx:wallet-passes` markers
  * register the module and the button, hand the module what Google's sheet
- * answers, and pull in Google's libraries and the Compose compiler its button
- * needs, which only `walletPasses` keeps.
+ * answers, and pull in Google's libraries, which only `walletPasses` keeps.
  */
 export const ANDROID_WALLET_PASSES_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
-  'build.gradle.kts',
 ] as const;
 
 /**

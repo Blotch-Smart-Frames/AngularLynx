@@ -521,6 +521,47 @@ describe('application builder', () => {
     }
   });
 
+  it("fails before bundling for a watchApp whose folder can't be built, without --platform", async () => {
+    const watchApp = { path: 'native/watch' };
+    const run = async (options: object = {}) => {
+      const { rspeedy } = fakeRspeedy({});
+      const result = await firstOutput(
+        build(
+          { watchApp, ...options },
+          rspeedy,
+          fakeContext().context,
+          importNative as never,
+        ),
+      );
+      return { result, bundled: vi.mocked(rspeedy.loadConfig).mock.calls };
+    };
+    expect(await run()).toEqual({
+      result: {
+        success: false,
+        error:
+          "watchApp has the path native/watch, which is not a folder. Give the watch app's, relative to the project root.",
+      },
+      bundled: [],
+    });
+    mkdirSync(path.join(root, 'native/watch/ios'), { recursive: true });
+    writeFileSync(
+      path.join(root, 'native/watch/ios/CookApp.swift'),
+      '@main struct CookApp {}',
+    );
+    expect((await run()).result.success).toBe(true);
+
+    // The Wear OS app is numbered by the phone app's buildNumber.
+    const wear = path.join(root, 'native/watch/android');
+    mkdirSync(wear);
+    writeFileSync(path.join(wear, 'AndroidManifest.xml'), '<manifest />');
+    writeFileSync(path.join(wear, 'Phone.kt'), 'package com.example.cook');
+    expect((await run({ buildNumber: 42 })).result.success).toBe(true);
+    expect((await run({ buildNumber: 2_026_122_901 })).result).toEqual({
+      success: false,
+      error: expect.stringContaining('Set watchApp.android.buildNumber'),
+    });
+  });
+
   describe('nativePlugins without --platform', () => {
     // The native builder's own check, which a device build runs: a web-only
     // build (a repo's verify step) catches a broken entry too.

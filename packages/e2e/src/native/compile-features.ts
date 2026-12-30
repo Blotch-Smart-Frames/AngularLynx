@@ -345,13 +345,15 @@ type Probe = { readonly path: string; readonly text?: string };
 /**
  * What `watchApp` adds, which the variants build without for the same reason:
  * the module and what starts it, what both it and `backgroundRefresh` run the
- * page with, and on Android the service, the capability and Google's library.
+ * page with, on Android the service, the capability and Google's library, and
+ * the watch app itself.
  */
 const WATCH_APP_PROBES: Record<Platform, readonly Probe[]> = {
   ios: [
     { path: 'App/WatchAppModule.swift' },
     { path: 'App/BackgroundPage.swift' },
     { path: 'App/AppDelegate.swift', text: 'WatchApp' },
+    { path: 'App.xcodeproj/project.pbxproj', text: 'watchos' },
   ],
   android: [
     { path: 'app/src/main/java/dev/angularlynx/shell/WatchAppModule.kt' },
@@ -364,6 +366,9 @@ const WATCH_APP_PROBES: Record<Platform, readonly Probe[]> = {
     },
     { path: 'app/src/main/AndroidManifest.xml', text: 'WatchAppService' },
     { path: 'app/build.gradle.kts', text: 'play-services-wearable' },
+    { path: 'watch' },
+    { path: 'settings.gradle.kts', text: ':watch' },
+    { path: 'build.gradle.kts', text: 'plugin.compose' },
   ],
 };
 

@@ -1,37 +1,66 @@
 # Make the watch app
 
-Your app can talk to a watch app of its own with [`LynxWatchApp`](/api/angular-lynx/device/watch-app). Lynx doesn't run on watches, so you write that one in **Swift for Apple Watch** and in **Kotlin for Wear OS**.
+Your app can talk to a watch app of its own with [`LynxWatchApp`](/api/angular-lynx/device/watch-app). Lynx doesn't run on watches, so you write that one in **Swift for Apple Watch** and in **Kotlin for Wear OS**. `ng build` makes both from a folder in your project, without ejecting.
 
 The apps here show the recipe that's open on the phone, and tell the phone when it's done. They go with [the phone app's example](/api/angular-lynx/device/watch-app#usage).
 
-## Apple Watch
-
-:::warning You have to eject the iOS project for now
-`ng build` can't make a watch app yet, so you add it to an [ejected](/guide/native-apps/eject) project in Xcode. Ejecting is one-way: from then on angular.json's native options stop applying to the iOS app, and you upgrade its project by hand. Android isn't affected.
+:::warning Not tried on a real watch yet
+Both apps build, and we've checked their messages against the phone app's code on a computer. We haven't run either on a watch yet.
 :::
 
-### Set it up
+## Set it up
 
-1. Set [`"watchApp": true`](/api/angular-lynx/device/watch-app#turn-it-on) first, so the project you eject has the code that talks to the watch.
-2. Eject iOS:
+1. Put the watch apps in a folder of your project, with `ios` and `android` in it. For one kind of watch, leave the other out.
 
-   ```bash
-   ng generate @blotch/angular-lynx:eject --platform ios
+   ```text
+   native/watch/
+     ios/
+       CookApp.swift
+       Phone.swift
+     android/
+       AndroidManifest.xml
+       CookActivity.kt
    ```
 
-3. Open `ios/App.xcodeproj` in Xcode, and add a target with **File > New > Target > watchOS > App**. Choose **Watch app for Existing iOS App**, and your app.
-4. Check the target's bundle identifier. It has to start with the iPhone app's: `com.example.app.watchkitapp` for `com.example.app`. Both targets need the same team.
-5. Replace the target's Swift files with the two below.
+2. Name the folder in the `build` target's options:
 
-`ng build --platform ios` builds the ejected project with the watch app in it. Run both from Xcode to try them.
+   ```json title="angular.json"
+   "options": {
+     "watchApp": { "path": "native/watch" }
+   }
+   ```
+
+3. Build:
+
+   ```bash
+   ng build --platform ios       # the watch app goes in the iPhone app
+   ng build --platform android   # and dist/android/<app>-watch.apk and .aab
+   ```
+
+What you'd set up by hand comes from the phone app:
+
+|                   | Apple Watch                                                     | Wear OS                          |
+| ----------------- | --------------------------------------------------------------- | -------------------------------- |
+| **ID**            | [`appId`](/guide/native-apps/app-identity), then `.watchkitapp` | `appId`                          |
+| **Version**       | `version`                                                       | `version`                        |
+| **Build number**  | `buildNumber`                                                   | `buildNumber` plus 1,000,000,000 |
+| **Name and icon** | The phone app's, or its own                                     | The phone app's, or its own      |
+| **Signing**       | The phone app's team                                            | The phone app's key              |
+| **Runs on**       | watchOS 10 and later                                            | Wear OS 3 and later              |
+
+`ng serve --platform` builds the watch app too. For Wear OS, it says where the `.apk` is and how to [put it on your watch](#on-your-own-watch-1).
+
+## Apple Watch
+
+Building it takes the watchOS SDK, which comes with Xcode. If yours lacks it, the build says how to get it.
 
 ### The app
 
-```swift file="<root>/watch-app/apple-watch/Phone.swift" title="Phone.swift"
+```swift file="<root>/watch-app/ios/Phone.swift" title="native/watch/ios/Phone.swift"
 
 ```
 
-```swift file="<root>/watch-app/apple-watch/CookApp.swift" title="CookApp.swift"
+```swift file="<root>/watch-app/ios/CookApp.swift" title="native/watch/ios/CookApp.swift"
 
 ```
 
@@ -41,62 +70,112 @@ The apps here show the recipe that's open on the phone, and tell the phone when 
 
 What the phone app gives `send()` comes to one more method of the session's delegate:
 
-```swift file="<root>/watch-app/apple-watch/Phone+Timers.swift" title="Phone+Timers.swift"
+```swift file="<root>/watch-app/ios/Phone+Timers.swift" title="native/watch/ios/Phone+Timers.swift"
 
 ```
 
 ### Ask the phone
 
-```swift file="<root>/watch-app/apple-watch/Phone+Search.swift" title="Phone+Search.swift"
+```swift file="<root>/watch-app/ios/Phone+Search.swift" title="native/watch/ios/Phone+Search.swift"
 
 ```
 
 Always give `sendMessage` a `replyHandler`. The phone app drops a question without one.
 
+### What else the folder can have
+
+- **`Info.plist`,** for texts such as why the app reads the heart rate, or a `CFBundleDisplayName` of its own. The IDs and the version come from angular.json, whatever the file says.
+- **`WatchApp.entitlements`,** for what needs one, such as HealthKit.
+- **`Assets.xcassets`,** for images, and for an icon of its own, called `AppIcon`.
+
+**When Xcode reports an error,** it names the copy in the generated project. Change the file in `native/watch/ios`.
+
+### On your own watch
+
+`ng build --platform ios --run --device` installs the iPhone app, with the watch app in it. If the watch doesn't get it by itself, look for it in the iPhone's Watch app.
+
+**We haven't verified this step.** Your team may have to know the watch first, as it does your iPhone, and we don't know whether the build sees to that. If the watch app doesn't install, [running an app on the watch from Xcode](https://help.apple.com/xcode/mac/11.4/en.lproj/dev5a825a1ca.html) once may help.
+
 ## Wear OS
-
-The Wear OS app is a project of its own, anywhere you like. Nothing in your Angular project changes, and you don't eject.
-
-### Set it up
-
-1. In Android Studio, make a new project from a **Wear OS** template.
-2. Give it **the phone app's application ID**, which is [`appId`](/guide/native-apps/app-identity) in angular.json.
-3. Sign both apps **with the same key**. Wear OS connects no others. While you develop, that's the debug key of the computer that builds both.
-4. Add the Data Layer's library to its `build.gradle.kts`:
-
-   ```kotlin
-   implementation("com.google.android.gms:play-services-wearable:20.0.1")
-   ```
-
-5. Add these two files. The phone finds the watch app by the first, and without it `status()` stays `no-app`. The second keeps it in a release build.
-
-```xml file="<root>/watch-app/wear-os/src/main/res/values/wear.xml" title="src/main/res/values/wear.xml"
-
-```
-
-```xml file="<root>/watch-app/wear-os/src/main/res/raw/keep.xml" title="src/main/res/raw/keep.xml"
-
-```
 
 ### The app
 
-```kotlin file="<root>/watch-app/wear-os/src/main/java/com/example/cook/CookActivity.kt" title="CookActivity.kt"
+```xml file="<root>/watch-app/android/AndroidManifest.xml" title="native/watch/android/AndroidManifest.xml"
 
 ```
+
+```kotlin file="<root>/watch-app/android/CookActivity.kt" title="native/watch/android/CookActivity.kt"
+
+```
+
+**`standalone` tells Google Play whether the watch app works without the phone app.** With `false`, or without the line, only people with an Android phone [can find it](https://developer.android.com/reference/kotlin/androidx/wear/utils/MetadataConstants). The watch app [may still be installed first](https://developer.android.com/training/wearables/apps/standalone-apps), so have it say when it can't find the phone app.
 
 ### Get a message
 
 What the phone app gives `send()` waits in the Data Layer, under the watch's own ID. **Delete each message once you've saved it:** nothing else does, and it would come again.
 
-```kotlin file="<root>/watch-app/wear-os/src/main/java/com/example/cook/Timers.kt" title="Timers.kt"
+```kotlin file="<root>/watch-app/android/Timers.kt" title="native/watch/android/Timers.kt"
 
 ```
 
 ### Ask the phone
 
-```kotlin file="<root>/watch-app/wear-os/src/main/java/com/example/cook/Search.kt" title="Search.kt"
+```kotlin file="<root>/watch-app/android/Search.kt" title="native/watch/android/Search.kt"
 
 ```
+
+### What else the folder can have
+
+It holds what `src/main` does in an Android project. The Kotlin may be beside the manifest, or in `java` or `kotlin`.
+
+- **`res`,** for images and texts. An icon called `ic_launcher`, or an `android:icon` or `android:label` in the manifest, takes the place of the phone app's.
+- **`proguard-rules.pro`,** for a library that needs rules of its own for [R8](/guide/glossary#r8).
+
+Compose for Wear OS and the Data Layer's library are there. Name any others in angular.json:
+
+```json title="angular.json"
+"watchApp": {
+  "path": "native/watch",
+  "android": { "dependencies": ["androidx.wear:wear-ongoing:1.1.0"] }
+}
+```
+
+### On your own watch
+
+A Wear OS app doesn't come with the phone app, so `--run` doesn't install it. [Connect the watch](https://developer.android.com/training/wearables/get-started/debug-wifi) to your computer, then:
+
+```bash
+adb devices   # the watch's serial
+adb -s <serial> install dist/android/<app>-watch.apk
+```
+
+While you work, `ng serve --platform android` prints that command for its own `.apk`. It builds the watch app again when you next start it, not on every edit. With the watch connected, say which device gets the phone app: `--device <the phone's serial>`.
+
+**Take both apps from the same command.** Wear OS connects only apps signed with the same key, and `ng build` and `ng serve` can sign with different ones.
+
+### A Wear OS project you already have
+
+Keep it, and leave `android` out of the folder, or set `"watchApp": true`. It then needs four things that the build gives an app in the folder:
+
+- The phone app's [`appId`](/guide/native-apps/app-identity) as its application ID.
+- The same signing key as the phone app.
+- `<uses-feature android:name="android.hardware.type.watch" />` in its manifest.
+- The capability that the phone finds it by. Without it, `status()` stays `no-app`:
+
+  ```xml title="res/values/wear.xml"
+  <resources>
+      <string-array name="android_wear_capabilities" translatable="false">
+          <item>angular_lynx_watch</item>
+      </string-array>
+  </resources>
+  ```
+
+  Only Google Play services reads it, so a release build would drop it without this:
+
+  ```xml title="res/raw/keep.xml"
+  <resources xmlns:tools="http://schemas.android.com/tools"
+      tools:keep="@array/android_wear_capabilities" />
+  ```
 
 ## What travels
 
@@ -142,10 +221,23 @@ State and messages are data items, whose data is the JSON. A question goes with 
 
 ## Publish it
 
-- **App Store:** the watch app goes with the iPhone app. It needs [its own screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
-- **Google Play:** upload the watch app to the same listing, with a version code the phone app doesn't use. Turn on the Wear OS form factor first. It has [its own review](https://developer.android.com/training/wearables/packaging).
+- **App Store:** the watch app goes with the iPhone app, in the same `.ipa`. It needs [its own screenshots](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/).
+- **Google Play:** upload `<app>-watch.aab` to the phone app's listing, once you've [added the Wear OS form factor](https://developer.android.com/training/wearables/packaging). It has its own review.
+
+**Google Play takes a build number only once,** whichever of the two apps has it, and none above 2,100,000,000. If yours comes from the date, 1,000,000,000 more can be too much, and the build stops and says so. Give the watch app a number of its own, which has to go up with every upload:
+
+```json title="angular.json"
+"watchApp": {
+  "path": "native/watch",
+  "android": { "buildNumber": 7 }
+}
+```
+
+## In an ejected project
+
+[Ejecting](/guide/native-apps/eject) writes the watch app into the native project too: `ios/WatchApp`, or `android/watch`. From then on you change it there, and `path` doesn't apply to that platform.
 
 ## Related
 
 - [`LynxWatchApp`](/api/angular-lynx/device/watch-app): the phone app's half
-- [Eject the native projects](/guide/native-apps/eject)
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

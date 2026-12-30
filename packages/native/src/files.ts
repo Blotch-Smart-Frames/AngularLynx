@@ -61,3 +61,12 @@ export const listFiles = (
       });
   return list(dir, '', new Map([[realpathSync(dir), dir]]));
 };
+
+/**
+ * {@link listFiles} without the hidden ones, such as Finder's `.DS_Store`,
+ * which are nobody's code.
+ */
+export const listVisibleFiles = (dir: string): ListedFile[] =>
+  listFiles(dir).filter(
+    ({ relative }) => !relative.split('/').some((part) => part.startsWith('.')),
+  );

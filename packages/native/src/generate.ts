@@ -19,6 +19,7 @@ import {
   iosGames,
   type ResolvedApp,
 } from './options.ts';
+import { androidWatchApp } from './android/watch-app.ts';
 import { listFiles } from './files.ts';
 import { liveActivityFiles, liveActivitySwift } from './ios/live-activities.ts';
 import { iosWatchApp, watchAppFiles, watchAppTarget } from './ios/watch-app.ts';
@@ -172,6 +173,7 @@ export const prepareProject = ({
   else androidLiveActivities(app);
   // And for a `watchApp` whose folder can't be built.
   if (platform === 'ios') iosWatchApp(app, projectRoot);
+  else androidWatchApp(app, projectRoot);
   const projectHash = inputHash({
     platform,
     app,
@@ -307,6 +309,9 @@ const inputHash = ({
       hash.update(`${relative}\0`);
     }
     hash.update(`${JSON.stringify(watchAppTarget(app, projectRoot))}\0`);
+  } else {
+    // Whether the project has the Wear OS app's module.
+    hash.update(`${!!androidWatchApp(app, projectRoot)}\0`);
   }
   for (const file of listFiles(path.join(TEMPLATES_DIR, platform))) {
     hash.update(file.relative);
@@ -368,7 +373,7 @@ const pluginsHash = (
           ...liveActivityFiles(app, projectRoot),
           ...watchAppFiles(app, projectRoot),
         ]
-      : []),
+      : (androidWatchApp(app, projectRoot)?.files ?? [])),
   ]) {
     const relative = path.relative(projectRoot, absolute);
     if (folder) {

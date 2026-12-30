@@ -2154,7 +2154,8 @@ describe('androidGenerator', () => {
         existsSync(path.join(dir, file)),
       );
     };
-    const [activity, gradle, rootGradle] = ANDROID_WALLET_PASSES_MARKED;
+    const [activity, gradle] = ANDROID_WALLET_PASSES_MARKED;
+    const rootGradle = 'build.gradle.kts';
 
     expect(generate({ walletPasses: true })).toEqual([true, true]);
     expect(read(activity)).toContain('registerModule(WalletPassesModule.NAME');
@@ -2179,7 +2180,9 @@ describe('androidGenerator', () => {
     expect(read(gradle)).not.toMatch(
       /angular-lynx:wallet-passes|play-services-pay|compose|enableSplit/,
     );
-    expect(read(rootGradle)).not.toMatch(/angular-lynx:wallet-passes|compose/);
+    expect(read(rootGradle)).not.toMatch(
+      /angular-lynx:compose|plugin\.compose/,
+    );
     expect(read(activity)).toContain('// angular-lynx:canvas');
   });
 

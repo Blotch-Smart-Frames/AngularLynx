@@ -33,6 +33,10 @@ import {
   watchAppWarnings,
 } from './ios/watch-app.ts';
 import {
+  androidWatchApp,
+  androidWatchAppWarnings,
+} from './android/watch-app.ts';
+import {
   type NativeAppOptions,
   resolveAppOptions,
   withMapKey,
@@ -65,6 +69,7 @@ export type {
   RemindersOptions,
   ResolvedApp,
   SplashOptions,
+  WatchAppAndroidOptions,
   WatchAppOptions,
 } from './options.ts';
 export { NativeConfigError, resolveAppOptions } from './options.ts';
@@ -153,7 +158,15 @@ export const buildNativeApp = async (
     projectName: options.projectName,
     packageVersion: options.packageVersion,
   });
-  const app = platform === 'android' ? withMapKey(resolvedApp) : resolvedApp;
+  const app =
+    platform === 'android'
+      ? withMapKey({
+          ...resolvedApp,
+          // Nothing carries the Wear OS app to a watch, so `ng serve` leaves it
+          // out: an edit to it would only build the phone app again.
+          ...(devServer && { watchApp: !!resolvedApp.watchApp }),
+        })
+      : resolvedApp;
   // Resolved before generating anything, so a missing secret fails in
   // milliseconds rather than after a native build. The development app is
   // signed only as far as a device needs: an iPhone takes the team's
@@ -169,11 +182,12 @@ export const buildNativeApp = async (
       : undefined;
 
   // Before a simulator or a phone is started for a build that can't work.
-  const watchApp =
-    platform === 'ios' && !isEjected(projectRoot, platform)
+  const watchApp = isEjected(projectRoot, platform)
+    ? undefined
+    : platform === 'ios'
       ? iosWatchApp(app, projectRoot)
-      : undefined;
-  if (watchApp) await checkWatchSdk(watchApp.source);
+      : androidWatchApp(app, projectRoot);
+  if (watchApp && platform === 'ios') await checkWatchSdk(watchApp.source);
 
   removeLegacyWorkDir(projectRoot, log);
   const logFile = path.join(
@@ -242,12 +256,16 @@ export const buildNativeApp = async (
       );
     } else if (watchApp) {
       log(`Building the watch app from ${watchApp.source}`);
-      for (const warning of watchAppWarnings(app, projectRoot)) {
+      const warnings =
+        platform === 'ios' ? watchAppWarnings : androidWatchAppWarnings;
+      for (const warning of warnings(app, projectRoot)) {
         (options.warn ?? log)(warning);
       }
-    } else if (platform === 'ios') {
+    } else {
       log(
-        `${app.watchApp.path} has no ios folder, so the iPhone app has no watch app in it`,
+        platform === 'ios'
+          ? `${app.watchApp.path} has no ios folder, so the iPhone app has no watch app in it`
+          : `${app.watchApp.path} has no android folder, so no Wear OS app is built`,
       );
     }
   }

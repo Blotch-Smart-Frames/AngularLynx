@@ -1364,8 +1364,40 @@ describe('prepareProject', () => {
       'native/watch, which watchApp names, has no ios folder',
     );
     expect(existsSync(path.join(first.dir, 'WatchApp/Phone.swift'))).toBe(true);
-    // Android builds nothing from it.
+  });
+
+  it("updates only the Wear OS app's files, and its module when there's one", () => {
+    const folder = path.join(root, 'native/watch/android');
+    mkdirSync(folder, { recursive: true });
+    const write = (name: string, contents: string) =>
+      writeFileSync(path.join(folder, name), contents);
+    const options = { watchApp: { path: 'native/watch' } };
+    write('AndroidManifest.xml', '<manifest><application /></manifest>');
+    write('Phone.kt', 'package com.example.cook');
+    const first = prepare('android', options);
+    expect(prepare('android', options)).toEqual({
+      ...first,
+      regenerated: false,
+    });
+
+    write('Phone.kt', 'package com.example.kitchen');
+    const edited = prepare('android', options);
+    expect(edited).toMatchObject({ regenerated: false, pluginsUpdated: true });
+    expect(edited.hash).not.toBe(first.hash);
+    expect(
+      readFileSync(path.join(first.dir, 'watch/watch-app.properties'), 'utf8'),
+    ).toContain('namespace=com.example.kitchen\n');
+
+    // A folder it can't be built from leaves the last project as it was.
+    rmSync(path.join(folder, 'Phone.kt'));
+    expect(() => prepare('android', options)).toThrow('has no Kotlin in it');
+    expect(existsSync(path.join(first.dir, 'watch'))).toBe(true);
+
+    // Without one, the project has no module for it.
+    rmSync(folder, { recursive: true });
+    mkdirSync(path.join(root, 'native/watch/ios'));
     expect(prepare('android', options).regenerated).toBe(true);
+    expect(existsSync(path.join(first.dir, 'watch'))).toBe(false);
   });
 
   it('builds an ejected project as it is', () => {

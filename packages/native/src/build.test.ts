@@ -785,6 +785,53 @@ echo debug > app/build/outputs/apk/debug/app-debug.apk`,
     expect(existsSync(path.join(dir, 'dist/android/my-app.aab'))).toBe(true);
   });
 
+  it("builds the Wear OS app beside the phone's, in a project that has our module", async () => {
+    const options = setup();
+    const { dir: projectDir } = options.project;
+    const build = async (development = false) => {
+      rmSync(calls, { force: true });
+      const artifacts = await buildAndroid({
+        ...options,
+        app: app(),
+        signing: undefined,
+        development,
+      });
+      return {
+        tasks: readFileSync(calls, 'utf8').trim(),
+        artifacts: artifacts.map((file) => path.basename(file)),
+      };
+    };
+    const outputs = path.join(projectDir, 'watch/build/outputs');
+    for (const [folder, file] of [
+      ['apk/release', 'watch-release.apk'],
+      ['bundle/release', 'watch-release.aab'],
+    ] as const) {
+      mkdirSync(path.join(outputs, folder), { recursive: true });
+      writeFileSync(path.join(outputs, folder, file), `watch ${file}`);
+    }
+    const phone = {
+      tasks: ':app:assembleRelease :app:bundleRelease --console=plain',
+      artifacts: ['my-app.apk', 'my-app.aab'],
+    };
+    // A module someone added to a project they ejected.
+    expect(await build()).toEqual(phone);
+
+    writeFileSync(path.join(projectDir, 'watch/watch-app.properties'), '');
+    expect(await build()).toEqual({
+      tasks:
+        ':app:assembleRelease :app:bundleRelease :watch:assembleRelease :watch:bundleRelease --console=plain',
+      // The phone's first: it's the one a run opens.
+      artifacts: [...phone.artifacts, 'my-app-watch.apk', 'my-app-watch.aab'],
+    });
+    expect(
+      readFileSync(path.join(options.outputDir, 'my-app-watch.aab'), 'utf8'),
+    ).toBe('watch watch-release.aab');
+    expect(await build(true)).toEqual({
+      tasks: ':app:assembleDebug --console=plain',
+      artifacts: ['my-app-dev.apk'],
+    });
+  });
+
   it('passes the Google Maps key through the environment, which an ejected project reads too', async () => {
     const options = setup();
     await buildAndroid({

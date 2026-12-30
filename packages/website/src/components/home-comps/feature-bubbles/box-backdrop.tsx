@@ -147,15 +147,20 @@ export const BoxBackdrop = () => {
     canvas.className = styles['backdrop-canvas']!;
     slot.current?.prepend(canvas);
     let stop: (() => void) | undefined;
-    try {
-      stop = drawBackdrop(canvas);
-    } catch {
-      canvas.remove();
-    }
-    return () => {
+    const end = () => {
+      canvas.removeEventListener('webglcontextlost', end);
       stop?.();
       canvas.remove();
     };
+    // The browser can take the context back later, such as when the GPU resets.
+    // The canvas would then sit blank over the still gradient, so it goes.
+    canvas.addEventListener('webglcontextlost', end);
+    try {
+      stop = drawBackdrop(canvas);
+    } catch {
+      end();
+    }
+    return end;
   }, []);
 
   return <div ref={slot} className={styles['backdrop']} aria-hidden="true" />;

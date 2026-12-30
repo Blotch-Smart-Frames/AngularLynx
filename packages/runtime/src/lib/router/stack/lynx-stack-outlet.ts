@@ -1662,11 +1662,11 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
 
   /**
    * Gives an element a native view of its own on Android, which otherwise
-   * draws a view with no listeners into its parent ("flattens" it): there a
+   * draws a plain view into its parent ("flattens" it), listeners or not: there a
    * `transform` animation runs without moving it, and `overflow: hidden`
    * clips absolutely placed children unreliably (see "`flatten` (Android)" in
-   * investigations/lynx-vs-web-differences.md). Android decides when it first
-   * draws the element, so it's set as the element is made. Nothing elsewhere.
+   * investigations/lynx-vs-web-differences.md). Set as the element is made:
+   * later, Android would build its view again. Nothing elsewhere.
    */
   #ownView(element: FrameElement): void {
     this.#renderer.setAttribute(element, 'flatten', false as never);
@@ -2081,6 +2081,13 @@ export class LynxStackOutlet extends RouterOutlet implements OnDestroy {
     while (element && element !== (this.#host as unknown)) {
       const tag = element.tagName?.toLowerCase();
       if (tag && SIDEWAYS_ELEMENTS.has(tag)) return true;
+      // A finger moves a map every way, unless the app turned that off.
+      if (
+        tag === 'map-view' &&
+        String(element.getAttribute?.('enable-gestures')) !== 'false'
+      ) {
+        return true;
+      }
       if (
         (tag === 'scroll-view' || tag === 'list') &&
         (element.getAttribute?.('scroll-orientation') === 'horizontal' ||

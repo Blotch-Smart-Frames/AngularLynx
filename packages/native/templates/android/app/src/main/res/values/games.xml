@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  angular.json's games.android.projectId, which the manifest hands Google's
+  games library. The generator writes it here, and leaves this file out of an
+  app without games, with the module.
+-->
+<resources>
+    <string name="game_services_project_id" translatable="false">123456789012</string>
+</resources>

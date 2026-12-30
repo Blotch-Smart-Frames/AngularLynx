@@ -40,22 +40,33 @@ import { installAppleMusicModule } from './apple-music.js';
 import { installNowPlayingModule } from './now-playing.js';
 import { installPhotoAlbumsModule } from './photo-albums.js';
 import { installRemindersModule } from './reminders.js';
+import { installSyncedStorageModule } from './synced-storage.js';
 import { installNfcModule } from './nfc.js';
 import { installNotificationsModule } from './notifications.js';
 import { installPushModule } from './push-notifications.js';
 import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
+import { installWidgetsModule } from './widgets.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
+import { installWatchAppModule } from './watch-app.js';
 import { installStoreReviewModule } from './store-review.js';
+import { answerPayButtonOnMainThread, installPayModule } from './pay.js';
 import { installPurchasesModule } from './purchases.js';
+import { installGamesModule } from './games.js';
+import {
+  answerAddToWalletButtonOnMainThread,
+  installWalletPassesModule,
+} from './wallet-passes.js';
 import {
   answerAppleSignInButtonOnMainThread,
   installAppleSignInModule,
 } from './apple-sign-in.js';
 import { installGoogleSignInModule } from './google-sign-in.js';
+import { answerMapOnMainThread } from './map-view.js';
 import { installTrackingModule } from './tracking.js';
+import { installWeatherModule } from './weather.js';
 import { installWifiModule } from './wifi.js';
 import { installGeolocationModule } from './geolocation.js';
 import { installMotionModule } from './motion.js';
@@ -147,6 +158,14 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // <apple-sign-in-button> is iOS's while the fake Sign in with Apple module
   // is there (see apple-sign-in.ts).
   answerAppleSignInButtonOnMainThread(threadGlobals);
+  // And <pay-button> the platform's, while the fake payment sheet is there
+  // (see pay.ts).
+  answerPayButtonOnMainThread(threadGlobals);
+  // And <add-to-wallet-button> the platform's (see wallet-passes.ts).
+  answerAddToWalletButtonOnMainThread(threadGlobals);
+  // <map-view> is the map's, as in an app with angular.json's map (see
+  // map-view.ts).
+  answerMapOnMainThread(threadGlobals);
 };
 (globalThis as any).onInjectBackgroundThreadGlobals = (threadGlobals: any) => {
   returnOnWarnings(threadGlobals);
@@ -155,12 +174,18 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   installLinkingModule(threadGlobals);
   // LynxShortcuts takes the shortcuts runShortcut() runs (see shortcuts.ts).
   installShortcutsModule(threadGlobals);
+  // LynxWidgets' widgets, which shownWidget() reads, tapWidget() taps and
+  // setPlacedWidgets() places (see widgets.ts).
+  installWidgetsModule(threadGlobals);
   // LynxShareTarget takes the shares receiveShare() sends (see
   // share-target.ts).
   installShareTargetModule(threadGlobals);
   // LynxBackgroundRefresh's refreshes, which runBackgroundRefresh() runs (see
   // background-refresh.ts).
   installBackgroundRefreshModule(threadGlobals);
+  // LynxWatchApp talks to the watch the functions of watch-app.ts stand in
+  // for.
+  installWatchAppModule(threadGlobals);
   // LynxBarcodeScanner reads the codes queueBarcodeScan() queues (see
   // barcode-scanner.ts).
   installBarcodeScannerModule(threadGlobals);
@@ -170,6 +195,15 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxPurchases' store, which addProduct(), setPurchaseOutcome() and
   // setEntitlements() fill and steer (see purchases.ts).
   installPurchasesModule(threadGlobals);
+  // LynxPay's payment sheet, which setPayAvailability() and setPayOutcome()
+  // steer and payRequests() lists (see pay.ts).
+  installPayModule(threadGlobals);
+  // LynxWalletPasses' wallet, which setWallet() and setWalletPassOutcome()
+  // steer and offeredWalletPasses() lists (see wallet-passes.ts).
+  installWalletPassesModule(threadGlobals);
+  // LynxGames' player, achievements and leaderboards, which setGamePlayer()
+  // and setGames() set, and reportedScores() and its like read (see games.ts).
+  installGamesModule(threadGlobals);
   // LynxTracking's status and prompt, which setTrackingStatus() and
   // setTrackingAnswer() steer and trackingPrompts() counts (see tracking.ts).
   installTrackingModule(threadGlobals);
@@ -192,10 +226,15 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxReminders' lists and reminders, which setReminderLists(),
   // setReminders() and setRemindersPermission() fill (see reminders.ts).
   installRemindersModule(threadGlobals);
+  // LynxSyncedStorage's values, which setSyncedValues() changes as another
+  // phone does (see synced-storage.ts).
+  installSyncedStorageModule(threadGlobals);
   // LynxHealth's readings, sleep, Activity rings and workouts, which
   // setHealthReadings(), setSleepStages(), setActivityRings() and
   // setWorkouts() fill (see health.ts).
   installHealthModule(threadGlobals);
+  // LynxWeather's weather, which setWeather() sets (see weather.ts).
+  installWeatherModule(threadGlobals);
   // LynxNotifications' notifications, which pendingNotifications() lists and
   // tapNotification() taps (see notifications.ts).
   installNotificationsModule(threadGlobals);

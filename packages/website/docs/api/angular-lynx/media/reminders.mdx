@@ -52,6 +52,7 @@ import {
   type Reminder,
   type ReminderList,
   RemindersError,
+  type RemindersErrorCode,
 } from '@blotch/angular-lynx';
 
 @Component({
@@ -61,25 +62,40 @@ import {
     @switch (reminders.permission()) {
       @case ('denied') {
         <text>This app can't see your reminders.</text>
-        <view (click)="reminders.requestPermission()"
-          ><text>Ask me again</text></view
+        <view
+          role="button"
+          aria-label="Ask me again"
+          (click)="reminders.requestPermission()"
         >
-        <view (click)="linking.openAppSettings()"
-          ><text>Open Settings</text></view
+          <text aria-hidden="true">Ask me again</text>
+        </view>
+        <view
+          role="button"
+          aria-label="Open Settings"
+          (click)="linking.openAppSettings()"
         >
+          <text aria-hidden="true">Open Settings</text>
+        </view>
       }
       @case ('unsupported') {
         <text>This phone has no reminders to show.</text>
       }
     }
-    @if (offline()) {
-      <text>You're offline.</text>
+    @switch (problem()) {
+      @case ('network') {
+        <text>You're offline.</text>
+      }
+      @case ('rate-limited') {
+        <text>Google has had too many requests. Try again later.</text>
+      }
     }
-    <view (click)="loadLists()"><text>Choose a list</text></view>
+    <view role="button" aria-label="Choose a list" (click)="loadLists()">
+      <text aria-hidden="true">Choose a list</text>
+    </view>
     @for (list of lists(); track list.id) {
-      <view (click)="open(list)"
-        ><text>{{ list.title }}</text></view
-      >
+      <view role="button" [aria-label]="list.title" (click)="open(list)">
+        <text aria-hidden="true">{{ list.title }}</text>
+      </view>
     }
     @for (item of items(); track item.id) {
       <text>{{ item.title }}</text>
@@ -91,10 +107,10 @@ export class Reminders {
   readonly reminders = inject(LynxReminders);
   readonly lists = signal<readonly ReminderList[]>([]);
   readonly items = signal<readonly Reminder[]>([]);
-  readonly offline = signal(false);
+  readonly problem = signal<RemindersErrorCode | undefined>(undefined);
 
   async loadLists() {
-    this.offline.set(false);
+    this.problem.set(undefined);
     try {
       // Asks the person the first time.
       this.lists.set(await this.reminders.lists());
@@ -102,8 +118,9 @@ export class Reminders {
       if (!(error instanceof RemindersError) || error.code === 'failed') {
         throw error;
       }
-      // The template shows a refusal, and a host without reminders.
-      this.offline.set(error.code === 'network');
+      // The template says why. A refusal, and a host without reminders, it
+      // shows by the permission.
+      this.problem.set(error.code);
     }
   }
 
@@ -115,7 +132,7 @@ export class Reminders {
 
 - **`permission` says what the app may do**, and reading it never asks. When it's `denied`, Android asks again with `requestPermission()`, and iOS needs a trip to Settings with [`openAppSettings()`](/guide/open-links). The example shows both buttons: show the one for the phone it's on.
 - **Ask at a moment of your choosing** with `requestPermission()`, such as after a screen that says what the app does with the reminders.
-- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. Neither phone tells an app that isn't running about a change. [`changes`](#changes) says when to read again while it's open.
+- **Read again when the app comes back.** The person changes their reminders in another app, so read them again as [`LynxAppState`](/api/angular-lynx/device/app-state)'s `active()` turns true. Neither phone tells an app that isn't running about a change. [`changes`](#changes) says when to read again while it's open. On Android it already emits as they come back, so an app that reads on `changes` doesn't read on `active()` too: it would ask Google twice.
 
 ### What Android can't tell you
 
@@ -140,7 +157,7 @@ More about Google's tasks:
 
 ## Set up Google Cloud
 
-For Android only. Google lets people allow an app only if it knows the app. Do this once, in a [Google Cloud](https://console.cloud.google.com/) project. Use the same one as for [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud), if you have it. Neither needs the other.
+For Android only. Google lets people allow an app only if it knows the app. Do this once, in a [Google Cloud](https://console.cloud.google.com/) project. Use the same one as for [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud) or [`LynxSyncedStorage`](/api/angular-lynx/synced-storage#set-up-google-cloud), if you have it. None needs another.
 
 1. **Turn on the Google Tasks API**, under APIs & Services > Library.
 2. **Open Google Auth Platform** and fill in the **branding**: the app's name, a support email, its logo, homepage and privacy policy. People see them as Google asks.
@@ -245,16 +262,16 @@ Reads the reminders, sorted by when they're due, those without a date last. On i
 
 ### `Reminder`
 
-| Field       | Type                                    | Description                                                                               |
-| ----------- | --------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `id`        | `string`                                | The reminder's id                                                                         |
-| `listId`    | `string`                                | The `id` of its list                                                                      |
-| `title`     | `string`                                | What to remember                                                                          |
-| `notes`     | `string`                                | The notes under it. Left out when there are none                                          |
-| `due`       | `Date`                                  | When it's due. Left out when it has no date                                               |
-| `allDay`    | `boolean`                               | Whether `due` is a day without a time: that day's start, on the phone. Always, on Android |
-| `priority`  | `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                            |
-| `completed` | `boolean`                               | Whether it's ticked off                                                                   |
+| Field       | Type                                    | Description                                                                                                                            |
+| ----------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`        | `string`                                | The reminder's id                                                                                                                      |
+| `listId`    | `string`                                | The `id` of its list                                                                                                                   |
+| `title`     | `string`                                | What to remember                                                                                                                       |
+| `notes`     | `string`                                | The notes under it. Left out when there are none                                                                                       |
+| `due`       | `Date`                                  | When it's due. Left out when it has no date                                                                                            |
+| `allDay`    | `boolean`                               | Whether `due` is a day without a time: that day's start, on the phone. On Android it's always `true` with a `due`, and `false` without |
+| `priority`  | `'none' \| 'low' \| 'medium' \| 'high'` | How important the person marked it. Always `'none'` on Android                                                                         |
+| `completed` | `boolean`                               | Whether it's ticked off                                                                                                                |
 
 ### `RemindersError`
 

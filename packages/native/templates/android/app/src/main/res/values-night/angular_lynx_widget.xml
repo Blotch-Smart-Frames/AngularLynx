@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="angular_lynx_widget_background">#FF1C1C1E</color>
+    <color name="angular_lynx_widget_text">#FFFFFFFF</color>
+    <color name="angular_lynx_widget_progress">#FF8AB4F8</color>
+</resources>

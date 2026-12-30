@@ -46,7 +46,7 @@ let listeners: Record<string, () => void>;
  * Stands in for an app `ng build --platform` made, started by
  * `initialURL` if it's given.
  */
-const stubHost = (initialURL?: string) => {
+const stubHost = (initialURL?: string, initialRoute?: string) => {
   vi.stubGlobal('NativeModules', {
     AngularLynxLinking: {
       takeURLs: (done: (result: object) => void) =>
@@ -54,7 +54,10 @@ const stubHost = (initialURL?: string) => {
     },
   });
   vi.stubGlobal('lynx', {
-    __globalProps: initialURL === undefined ? {} : { initialURL },
+    __globalProps: {
+      ...(initialURL !== undefined && { initialURL }),
+      ...(initialRoute !== undefined && { initialRoute }),
+    },
     getJSModule: (name: string) =>
       name === 'GlobalEventEmitter'
         ? {
@@ -136,6 +139,36 @@ describe('deep links', () => {
 
     await vi.waitFor(() => expect(router.navigated).toBe(true));
     expect(router.url).toBe('/');
+  });
+
+  describe('a widget with a route', () => {
+    it('starts the app at the route, with nothing before it, and is no link', async () => {
+      stubHost(undefined, '/orders/42?tab=items');
+      const decide = vi.fn<DeepLinkRoute>(() => '/renamed');
+      const router = start(provideDeepLinkRoute(decide));
+      await settle();
+      expect(router.url).toBe('/orders/42?tab=items');
+      expect(strategy().canGoBack()).toBe(false);
+      expect(decide).not.toHaveBeenCalled();
+    });
+
+    it('starts the app at / and says why when no route matches', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      stubHost(undefined, '/nowhere');
+      const router = start();
+      await settle();
+      expect(router.url).toBe('/');
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "[angular-lynx] The app was opened with a widget, but the router couldn't go to its route /nowhere, so the app started at / instead. Add a route for it, or give the widget another.",
+      );
+    });
+
+    it('starts at / for one without a route, which the shell sends empty', async () => {
+      stubHost(undefined, '');
+      const router = start();
+      await settle();
+      expect(router.url).toBe('/');
+    });
   });
 
   it('falls back to / and warns when no route matches the link that started the app', async () => {

@@ -53,8 +53,8 @@ const AWAY_LIMIT_MS = 3000;
  * A page of its own, opened from the contacts page's "Open audio": the pages
  * under the counter page fill CI's 320x640 Android emulator screen. "Open
  * places" and "Open socket", beside "Stop audio", open places.ts and
- * websocket.ts, for the same reason, and so does "Open albums", below them,
- * photo-albums.ts.
+ * websocket.ts, for the same reason, and so do "Open albums" and "Open
+ * synced", below them, photo-albums.ts and synced-storage.ts.
  */
 @Component({
   selector: 'app-audio',
@@ -76,9 +76,15 @@ const AWAY_LIMIT_MS = 3000;
         >Open socket</text
       >
     </view>
-    <text flatten="false" style="margin-top: 8px;" routerLink="/photo-albums"
-      >Open albums</text
-    >
+    <view style="display: flex; flex-direction: row; margin-top: 8px;">
+      <text flatten="false" routerLink="/photo-albums">Open albums</text>
+      <text
+        flatten="false"
+        style="margin-left: 16px;"
+        routerLink="/synced-storage"
+        >Open synced</text
+      >
+    </view>
   `,
 })
 export class AudioRoute {

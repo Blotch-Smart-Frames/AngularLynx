@@ -119,7 +119,8 @@ const currentDestroyRef = (): DestroyRef | null => {
  * Either way a share may start the app: it waits for the first subscriber,
  * so subscribe from a service or component that's created as the app
  * starts. All of a share's files together are at most 20 MiB: one that
- * doesn't fit is left out.
+ * doesn't fit is left out. On Android, so is one that isn't shared by another
+ * app's `content:` address, as the app's own files aren't.
  *
  * Only the apps `ng build --platform` and `ng serve --platform` make with
  * `shareTarget` receive shares. In Lynx Explorer, on the web and in an app

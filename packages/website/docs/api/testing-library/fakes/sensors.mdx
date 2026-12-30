@@ -118,6 +118,37 @@ function locationPrompts(): number;
 
 How many times a location prompt showed in this test, those for the location all the time and the precise location included. A spec can check the app asks at the right moment, and only once. Each test starts at 0.
 
+## Maps
+
+A [`<map-view>`](/api/elements/map-view) in a test acts as in an app with angular.json's `map`: the element is there, with the attributes you bound, but draws nothing.
+
+```typescript
+const { container } = await render(Shops);
+
+tapMapMarker(container.querySelector('map-view')!, 'soho');
+
+expect(await screen.findByText('Soho, open until 6')).toBeInTheDocument();
+```
+
+### `tapMapMarker()`
+
+```typescript
+function tapMapMarker(map: Element, id: string): void;
+```
+
+Taps the marker with this `id`, as a finger or a screen reader does, so the map's `(bindmarkertap)` hears it. It throws if the map has no such marker.
+
+**For the map's other events,** use [`fireEvent()`](/api/testing-library/event-reference) with their `detail`:
+
+```typescript
+fireEvent(
+  map,
+  new CustomEvent('bindEvent:cameraidle', {
+    detail: { latitude: 51.5, longitude: -0.1, zoom: 12, bounds },
+  }),
+);
+```
+
 ## Motion
 
 Stands in for a phone with every sensor, for [`LynxMotion`](/api/angular-lynx/hardware/motion). Each function sends what the iOS and Android apps send, through the [background thread](/guide/glossary#background-thread). Wait for it with `waitForUpdate()`.

@@ -1,0 +1,10 @@
+{
+  "environment": "test",
+  "merchantName": "App",
+  "country": "US",
+  "networks": ["amex", "mastercard", "visa"],
+  "tokenization": {
+    "gateway": "example",
+    "gatewayMerchantId": "exampleGatewayMerchantId"
+  }
+}

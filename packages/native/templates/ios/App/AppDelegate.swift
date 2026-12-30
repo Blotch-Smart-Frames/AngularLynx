@@ -41,6 +41,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     // backgroundRefresh has these lines.
     BackgroundRefresh.shared.register()
     // /angular-lynx:background-refresh
+    // angular-lynx:synced-storage
+    // As the app launches, so it hears what iCloud changed meanwhile, also
+    // that somebody else has signed in (SyncedStorageModule). Only an app
+    // whose angular.json sets syncedStorage has these lines.
+    SyncedStorage.shared.start()
+    // /angular-lynx:synced-storage
+    // angular-lynx:watch-app
+    // Before launching ends: what the watch sent may be why the app launches
+    // (WatchAppModule). Only an app whose angular.json sets watchApp has these
+    // lines.
+    WatchApp.shared.start()
+    // /angular-lynx:watch-app
     // Before any LynxView, so its first transition already asks for 120 fps.
     AnimationFrameRate.install()
     let config = LynxConfig(provider: BundleResourceFetcher.shared)
@@ -123,8 +135,13 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // (LinkCenter).
     // The Share Extension's link isn't one: the share waits in the App Group,
     // and the runtime's LynxShareTarget takes it as it starts.
+    // angular-lynx:widgets
+    // Nor is a widget's: its route goes to the router alone.
+    WidgetTap.initialRoute =
+      connectionOptions.urlContexts.lazy.compactMap { WidgetLink.route(of: $0.url) }.first
+    // /angular-lynx:widgets
     LinkCenter.shared.initialURL =
-      (connectionOptions.urlContexts.lazy.map(\.url).first { !Self.isShareLink($0) }
+      (connectionOptions.urlContexts.lazy.map(\.url).first { !Self.isShellLink($0) }
       ?? connectionOptions.userActivities.lazy.compactMap(Self.universalLink).first)?
       .absoluteString
     // A ShellWindow, so a drag that moves the app's content asks for 120
@@ -166,6 +183,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   // app returning to a sign-in).
   func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
     for context in URLContexts {
+      // angular-lynx:widgets
+      if WidgetLink.isOne(context.url) {
+        if let route = WidgetLink.route(of: context.url) {
+          ShortcutCenter.shared.open(route: route)
+        }
+        continue
+      }
+      // /angular-lynx:widgets
       if Self.isShareLink(context.url) {
         Self.shareArrived()
       } else if !Self.urlHandlers.contains(where: { $0.handleOpenURL(context.url) }) {
@@ -201,6 +226,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
   private static func isShareLink(_ url: URL) -> Bool {
     shareScheme != nil && url.scheme?.lowercased() == shareScheme
+  }
+
+  /// A link from one of the app's own extensions, which isn't a link the app
+  /// opens: LynxLinking and the router's deep links don't hear of it.
+  private static func isShellLink(_ url: URL) -> Bool {
+    // angular-lynx:widgets
+    if WidgetLink.isOne(url) { return true }
+    // /angular-lynx:widgets
+    return isShareLink(url)
   }
 
   /// Tells the runtime's LynxShareTarget a share is waiting: it takes it

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The person's own colors, and the corners their launcher gives widgets. -->
+    <color name="angular_lynx_widget_progress">@android:color/system_accent1_600</color>
+    <dimen name="angular_lynx_widget_radius">@android:dimen/system_app_widget_background_radius</dimen>
+</resources>

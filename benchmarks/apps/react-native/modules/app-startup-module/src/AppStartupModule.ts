@@ -1,7 +1,7 @@
 import { NativeModule, requireNativeModule } from 'expo';
 
 declare class AppStartupModule extends NativeModule<{}> {
-  /** iOS only: the screen the launch asked for (ios/AppStartupModule.swift). */
+  /** The screen the launch asked for. The web has no such module. */
   readonly benchScreen?: string;
   reportInitiallyDrawn(): void;
   reportFullyDrawn(): void;

@@ -109,14 +109,14 @@ Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can
 
 ## Attributes
 
-| Attribute         | Type                       | Default       | Description                                                                                                                                  |
-| ----------------- | -------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `camera`          | `LynxMapCamera`            | Far out       | Where the map is: `{ latitude, longitude, zoom }`. It goes there at once when the value changes                                              |
-| `markers`         | `readonly LynxMapMarker[]` | None          | The pins: `{ id, latitude, longitude, title }`. `title` is what a screen reader says. iOS writes it under the pin too                        |
-| `lines`           | `readonly LynxMapLine[]`   | None          | Lines, such as a route: `{ coordinates, color, width }`. `color` is a CSS color (`#007aff` by default) and `width` is in px (`4` by default) |
-| `show-location`   | `boolean`                  | `false`       | Shows a dot where the person is, [once they've allowed it](#show-where-the-person-is)                                                        |
-| `color-scheme`    | `'light' \| 'dark'`        | The app's own | The map's colors. By default they follow the app's [color scheme](/api/angular-lynx/device/theme)                                            |
-| `enable-gestures` | `boolean`                  | `true`        | Whether a finger moves and zooms the map. See [Inside something that scrolls](#inside-something-that-scrolls)                                |
+| Attribute         | Type                       | Default       | Description                                                                                                                                                                                                       |
+| ----------------- | -------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `camera`          | `LynxMapCamera`            | Far out       | Where the map is: `{ latitude, longitude, zoom }`. It goes there at once when the value changes                                                                                                                   |
+| `markers`         | `readonly LynxMapMarker[]` | None          | The pins: `{ id, latitude, longitude, title }`. `title` is what a screen reader says. iOS writes it under the pin too                                                                                             |
+| `lines`           | `readonly LynxMapLine[]`   | None          | Lines, such as a route: `{ coordinates, color, width }`. `color` is a CSS color (`#007aff` by default) and `width` is in px, from `0.5` to `64` (`4` by default). One with fewer than two real places isn't drawn |
+| `show-location`   | `boolean`                  | `false`       | Shows a dot where the person is, [once they've allowed it](#show-where-the-person-is)                                                                                                                             |
+| `color-scheme`    | `'light' \| 'dark'`        | The app's own | The map's colors. By default they follow the app's [color scheme](/api/angular-lynx/device/theme)                                                                                                                 |
+| `enable-gestures` | `boolean`                  | `true`        | Whether a finger moves and zooms the map. See [Inside something that scrolls](#inside-something-that-scrolls)                                                                                                     |
 
 Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
 
@@ -130,12 +130,12 @@ Plus the [common attributes](/api/elements/view#attributes), such as `id`, `clas
 
 Read the payload from `$event.detail`. Angular types `$event` for each event: see [Element events](/api/angular-lynx/element-events#other-elements).
 
-| Event            | `detail`                                                              | Description                                                                                                             |
-| ---------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `bindmarkertap`  | `{ id: string }`                                                      | A marker was tapped, or pressed with a screen reader                                                                    |
-| `bindmaptap`     | `{ latitude: number; longitude: number }`                             | The map was tapped away from a marker                                                                                   |
-| `bindcameraidle` | `{ latitude; longitude; zoom; bounds: { north, east, south, west } }` | The map came to rest: as it opens, after the person or your code moved it, and after its size changed                   |
-| `binderror`      | `{ code: 'unavailable'; message: string }`                            | Android only. The phone has no Google Play services, which draws the map. Google's own message shows in the map's place |
+| Event            | `detail`                                                              | Description                                                                                                                                    |
+| ---------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bindmarkertap`  | `{ id: string }`                                                      | A marker was tapped, or pressed with a screen reader                                                                                           |
+| `bindmaptap`     | `{ latitude: number; longitude: number }`                             | The map was tapped away from a marker                                                                                                          |
+| `bindcameraidle` | `{ latitude; longitude; zoom; bounds: { north, east, south, west } }` | The map came to rest: as it opens, after the person or your code moved it, and after its size changed                                          |
+| `binderror`      | `{ code: 'unavailable'; message: string }`                            | Android only. Google Play services, which draws the map, is missing on the phone or out of date. Google's own message shows in the map's place |
 
 - **Load what's on the map** from `bindcameraidle`'s `bounds`. `west` is greater than `east` when the 180th meridian is between them.
 - **Use these, not `bindtap`.** A screen reader's press on a marker sends `bindmarkertap`, but no `bindtap`.
@@ -150,7 +150,7 @@ Call them with `invoke()` on the element (see [Call element methods](/guide/sele
 | `fitCoordinates` | `{ coordinates, padding?, smooth? }`      | Shows all the places, `padding` px from the map's edges. One place alone gets zoom 16. It takes your markers as they are |
 
 - **Give `fitCoordinates` a `padding` when you have markers,** such as `48`. It fits the places, and a pin stands above its place, so the top one is cut off without room.
-- **`smooth: true`** animates the move. `bindcameraidle` tells you when it's done.
+- **`smooth: true`** animates the move. `bindcameraidle` tells you when it's done, but don't make the app wait for it: with a key Google refused, it never comes after a move.
 - **A call with no real place in it does nothing,** on both platforms: a missing or impossible latitude, or an empty list.
 
 ## Show where the person is
@@ -234,7 +234,7 @@ None. To show something over the map, put it in the same parent with `position: 
 | Where                                                                                                                 | What it shows                                                                                                                                                                  |
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | iOS apps with `map`                                                                                                   | Apple's map                                                                                                                                                                    |
-| Android apps with `map`                                                                                               | Google's map. On a phone without Google Play services, such as Huawei's newer ones, Google's message, and `binderror`                                                          |
+| Android apps with `map`                                                                                               | Google's map. On a phone where Google Play services is missing, such as Huawei's newer ones, or out of date, Google's message, and `binderror`                                 |
 | Apps without `map`, [Lynx Explorer](/guide/glossary#lynx-explorer) and the [web preview](/guide/glossary#web-preview) | An empty `<view>` with your styles. No event fires. `ng build` [warns](/guide/native-apps/device-features#the-build-finds-a-missing-setting) when an app uses it without `map` |
 
 **The two maps look like their makers' own:** the streets, the pin and the dot differ. Android's pin shows no text.

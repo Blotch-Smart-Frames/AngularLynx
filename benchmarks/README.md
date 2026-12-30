@@ -70,7 +70,7 @@ The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](re
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds the same two apps on a physical Android phone, a Pixel 9 Pro Fold (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website lists its medians on the Benchmarks page, apart from the iPhone's charts.
+[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
 
 ## Running it
 
@@ -717,8 +717,7 @@ python3 harness/android_launch.py --device emulator-5554 --runs 20 \
   --app react-lynx=com.angularlynx.bench.reactlynx \
   --out results/android-emulator/launch-<date>-react-lynx.csv
 
-# The screens of many elements, each build on an ID of its own
-# (com.angularlynx.bench.angularlynx.m1500 and so on)
+# The screens of many elements, from the same builds
 python3 harness/android_mount.py --device emulator-5554 --rival react-lynx --runs 10
 
 python3 harness/summarize.py results/android-emulator/launch-*.csv
@@ -739,7 +738,7 @@ an app had its screen complete before it let its splash screen go.
 
 A mount screen is also timed from its own `MountStart` mark to its fully
 drawn call (`mount_ms`), which leaves out the emulator's launch before it, as
-on the Simulator (#892). The shell logs both with the device's monotonic
+on the Simulator (#892). Each app logs both with the device's monotonic
 clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
 `ios_mount.py --simulator` does (#904):
 
@@ -747,11 +746,15 @@ clock (`SPEC.md`, "Marks"). `android_mount.py` runs the mount screens as
   1,500 and 5,000 screens took only 88–164 ms on the emulator, so a few
   milliseconds of its scheduling were several percent of a cost.
   `--phone` keeps 5,000, as the iPhone does.
-- **One session per kind.** Both apps' builds of both screens are installed
-  side by side (`com.angularlynx.bench.angularlynx.m15000` and so on) and
-  launched in turn, so the host's drift falls on both screens alike, and the
-  rows are split into the usual per-screen CSVs. The Pokédex's builds stay
-  installed.
+- **One session per kind.** Every app is launched on both screens in turn,
+  so the host's drift falls on both alike, and the rows are split into the
+  usual per-screen CSVs. One build of each app opens on every screen: each
+  launch names its own (`android_launch.py --screen`, `SPEC.md`,
+  "Benchmark screens").
+- **A slow screen can have longer.** A launch lasts ten seconds, and one that
+  isn't fully drawn by then has no time in its row. `--drawn-within 40` lets
+  only that launch run on, for up to 40 seconds: Angular Native's 5,000
+  images take 16 s or more on a Pixel 9.
 
 It prints each cost per element from each screen's fastest `mount_ms` at the
 end: (fastest 15,000-element mount − fastest 1,500-element mount) / 13,500.
@@ -775,6 +778,9 @@ server over the cable, so the phone needs no network setup.
 ```sh
 node fixtures/server.mjs
 
+# Each app's release .apk, under the application ID android_mount.py knows it
+# by (APP_IDS): com.angularlynx.bench.angularlynx, .reactlynx, .reactnative,
+# .reactnative88, .angularnative, .nativescript, .ionic and .flutter
 adb -s <serial> install -r "$(sh harness/build_android_app.sh angular-lynx com.angularlynx.bench.angularlynx)"
 adb -s <serial> install -r "$(sh harness/build_android_app.sh react-lynx com.angularlynx.bench.reactlynx)"
 
@@ -783,15 +789,16 @@ adb -s <serial> install -r "$(sh harness/build_android_app.sh react-lynx com.ang
 adb -s <serial> shell settings put global stay_on_while_plugged_in 7
 
 # The Pokédex, then the screens of many elements at 1,500 and 5,000
-# (--phone), as on the iPhone
-python3 harness/android_launch.py --device <serial> --runs 20 --max-load 0 \
+# (--phone), as on the iPhone. Name an --app for every app of the session,
+# and every rival with commas between them.
+python3 harness/android_launch.py --device <serial> --runs 20 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
   --out results/android-<phone>/launch-<date>-react-lynx.csv
 python3 harness/android_mount.py --device <serial> --rival react-lynx --runs 10 \
-  --phone --max-load 0 --out-dir results/android-<phone>
+  --no-build --phone --max-load 0 --out-dir results/android-<phone>
 
-# Scrolling: the Pokédex builds again (android_mount.py leaves them installed)
+# Scrolling. With Flutter among the apps, add --buffers flutter
 python3 harness/android_scroll.py --device <serial> --runs 10 \
   --app angular-lynx=com.angularlynx.bench.angularlynx \
   --app react-lynx=com.angularlynx.bench.reactlynx \
@@ -801,9 +808,23 @@ python3 harness/summarize.py results/android-<phone>/launch-*.csv
 python3 harness/summarize.py results/android-<phone>/scroll-*.csv
 ```
 
-`--max-load 0` turns the wait for a quiet Mac off: the apps run on the
-phone's own cores, and the Mac only serves the fixtures. Its load average
-is still recorded with every run.
+A phone whose administrator limits how long it stays unlocked (a work
+profile can) ignores that setting. The benchmark apps keep the screen on
+while one is open, so a session still runs to its end, but the phone locks
+if it's left between two.
+
+All eight apps build for Android: `build_android_app.sh` says what each
+needs. Ionic's page runs in a WebView renderer, a process of its own, which
+`memory_mb` adds to the app's (`webview_mb` is its part).
+
+`--max-load 0` turns the wait for a quiet Mac off for the screens of many
+elements: the apps run on the phone's own cores, and the Mac only serves the
+fixtures. Its load average is still recorded with every run. The Pokédex's
+launches wait for data from the Mac, so keep the wait on for those: in a
+session at a load of 21 to 74, on 18 cores, the busier half of the launches
+took AngularLynx 7% longer than the other half, and ReactLynx 9%.
+`--resume` carries on a session that was stopped, with only the launches its
+CSV doesn't have yet.
 
 `android_scroll.py` is the Android counterpart of `ios_scroll.py`. Each run
 starts the app, waits for its list, and records SurfaceFlinger's frame
@@ -812,9 +833,16 @@ flings the list up eleven times, four seconds apart; the first swipe is a
 warm-up. For each of the app's frames it reads when it was expected on
 screen and when the app had it ready for SurfaceFlinger (the app's side of
 the frame timeline, not when the screen showed it; a frame SurfaceFlinger
-dropped isn't counted). Each swipe is bounded by its finger, from the
+dropped isn't counted). Flutter draws into a surface of its own that has no
+frame timeline, so `--buffers flutter` reads its frames from the buffers it
+hands SurfaceFlinger instead: its rates compare, and its late frames are a
+lower bound. Each swipe is bounded by its finger, from the
 system's touch down for the app's window to the next swipe's, so a stall
-inside a swipe stays in it; a run whose swipes and motions don't pair up
+inside a swipe stays in it. Android's own scroll views (React Native's,
+Angular Native's and NativeScript's lists) fade their scroll bar out 300 ms
+after the list stops, about 16 more frames, which are left out: counted, they
+made a stall of every swipe's end. They're only left out when most of a run's
+swipes end that way, so a stall in an app without a scroll bar always counts. A run whose swipes and motions don't pair up
 isn't written, and the script exits with an error. Each swipe's row has its
 duration (`scroll_ms`), frames per second over it (`fps`), frames per
 second over the 400 ms from its first frame (`fast_fps`, while the list
@@ -830,9 +858,11 @@ row. It reads the trace with Perfetto's `trace_processor_shell`
 downloads), and deletes it once read unless `--keep-traces` names a folder.
 There's no CPU column yet.
 
-[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds
-the first phone's session, with its README. A Pixel 9 Pro Fold is a
-high-end phone; a budget one is still to be measured (#842).
+[`results/android-pixel-9`](results/android-pixel-9) holds the session with
+all eight apps, and
+[`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) an
+earlier one with the two Lynx apps, each with its README. Both are high-end
+phones, so neither says how the apps compare on a budget one.
 
 ## The main thread's JavaScript, without a device
 

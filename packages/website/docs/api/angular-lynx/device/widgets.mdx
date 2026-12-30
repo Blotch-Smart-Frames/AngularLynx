@@ -51,12 +51,12 @@ Without it, that code is left out of the app, and every call rejects with `unava
 
 Each extension has a bundle ID of its own, which your Apple team registers beside the app's:
 
-| Bundle ID                             | When the app has it                                            |
-| ------------------------------------- | -------------------------------------------------------------- |
-| `<appId>`                             | Always                                                         |
-| `<appId>.ProtectedWidgetKitExtension` | It has a widget without `showWhenLocked`                       |
-| `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`                          |
-| `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target) |
+| Bundle ID                             | When the app has it                                                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `<appId>`                             | Always                                                                                                 |
+| `<appId>.ProtectedWidgetKitExtension` | It has a widget without `showWhenLocked`                                                               |
+| `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`, or [`liveActivities`](/api/angular-lynx/device/live-activities) |
+| `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target)                                         |
 
 So an app with widgets needs two or three, and one more with `shareTarget`. Xcode registers them and makes a [provisioning profile](/guide/glossary#provisioning-profile) for each as it signs the app.
 
@@ -188,10 +188,10 @@ Empties the widget `id`, or all of them without one, and deletes what they showe
 ### `placed()`
 
 ```typescript
-placed(): Promise<readonly { id: string; size: WidgetSize }[]>;
+placed(): Promise<readonly PlacedWidget[]>;
 ```
 
-The app's widgets on the person's Home Screen, one for each they've added. Use it to skip work for a widget nobody has.
+The app's widgets, each an `{ id, size }`, on the person's Home Screen, one for each they've added. Use it to skip work for a widget nobody has.
 
 ### `WidgetView`
 
@@ -213,6 +213,8 @@ Sizes and spaces are in points on iOS and dp on Android, about the same size on 
 
 ### Blocks
 
+A `WidgetBlock` is a `WidgetColumn`, `WidgetRow`, `WidgetText`, `WidgetImage` or `WidgetProgress`, by its `type`.
+
 **`{ type: 'column' }` and `{ type: 'row' }`** put `children` one under the other, or side by side in the phone's reading direction:
 
 | Field      | Type                                        | Default   | Description                                                                                                                                                                          |
@@ -223,7 +225,7 @@ Sizes and spaces are in points on iOS and dp on Android, about the same size on 
 | `align`    | `'start' \| 'center' \| 'end'`              | —         | Where the children are across it. Without it, text, columns and rows in a column are as wide as the column. Columns and rows in a row are as tall as the row, which centers the rest |
 | `justify`  | `'start' \| 'center' \| 'end' \| 'between'` | `'start'` | Where they are along it. `between` puts the first at one end and the last at the other                                                                                               |
 | `fill`     | `boolean`                                   | `false`   | Takes the space its own column or row has left                                                                                                                                       |
-| `route`    | `string`                                    | —         | The page a tap on it opens, in `medium` and `large`                                                                                                                                  |
+| `route`    | `string`                                    | —         | The page a tap on it opens, in `medium` and `large`. Not inside another block with a `route`: a tap can only open one                                                                |
 
 **`{ type: 'text' }`** grows with the phone's text size:
 
@@ -239,24 +241,24 @@ Sizes and spaces are in points on iOS and dp on Android, about the same size on 
 
 **`{ type: 'image' }`** covers the size it's given, and is cropped to it:
 
-| Field             | Type             | Default                 | Description                                                                          |
-| ----------------- | ---------------- | ----------------------- | ------------------------------------------------------------------------------------ |
-| `source`          | `Blob \| string` | Required                | A `Blob`, or an image of your app's as importing it gives. A PNG, JPEG or WebP       |
-| `width`, `height` | `number`         | Required without `fill` | Its size, up to 500 each                                                             |
-| `fill`            | `true`           | —                       | Takes the space its column or row has left, and all of it across, in place of a size |
-| `tint`            | `WidgetColor`    | —                       | Draws its shape in this color, as an icon                                            |
-| `label`           | `string`         | —                       | What a screen reader says for it. It skips an image without one                      |
+| Field             | Type             | Default                 | Description                                                                                                                                                       |
+| ----------------- | ---------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `source`          | `Blob \| string` | Required                | A `Blob`, or an image of your app's as importing it gives. A PNG, JPEG or WebP                                                                                    |
+| `width`, `height` | `number`         | Required without `fill` | Its size, up to 500 each                                                                                                                                          |
+| `fill`            | `true`           | —                       | Takes the space its column or row has left, and all of it across, in place of a size. Not in one that's only as large as what's in it: give that `fill: true` too |
+| `tint`            | `WidgetColor`    | —                       | Draws its shape in this color, as an icon                                                                                                                         |
+| `label`           | `string`         | —                       | What a screen reader says for it. It skips an image without one                                                                                                   |
 
 For an image on the web, download it and give its `Blob`.
 
 **`{ type: 'progress' }`** is a bar that shows how much is done:
 
-| Field   | Type          | Default                                               | Description                                                       |
-| ------- | ------------- | ----------------------------------------------------- | ----------------------------------------------------------------- |
-| `value` | `number`      | Required                                              | From 0 to 1                                                       |
-| `color` | `WidgetColor` | Blue, or from Android 12 the person's own theme color | The color of what's done                                          |
-| `label` | `string`      | —                                                     | What a screen reader says before the percentage                   |
-| `fill`  | `boolean`     | `true`                                                | Takes the space its row has left. Without it, the bar is 100 wide |
+| Field   | Type          | Default                                               | Description                                                                                                                                                                |
+| ------- | ------------- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `value` | `number`      | Required                                              | From 0 to 1                                                                                                                                                                |
+| `color` | `WidgetColor` | Blue, or from Android 12 the person's own theme color | The color of what's done                                                                                                                                                   |
+| `label` | `string`      | —                                                     | What a screen reader says before the percentage                                                                                                                            |
+| `fill`  | `boolean`     | `true` in a row, `false` in a column                  | In a row, takes the space that's left; with `false`, the bar is 100 wide. In a column the bar is always as wide as the column, and `true` takes the height that's left too |
 
 ### Colors
 
@@ -281,7 +283,7 @@ A mistake in the view, such as a field a block doesn't have, is a `TypeError`. B
 
 ### `WidgetError`
 
-What else a call rejects with. Its `code` is:
+What else a call rejects with. Its `code`, a `WidgetErrorCode`, is:
 
 | Code             | Meaning                                                                                                                |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -302,6 +304,7 @@ In a spec, the testing library's [`shownWidget()`](/api/testing-library/fakes/de
 
 ## Related
 
+- [Live activities](/api/angular-lynx/device/live-activities): something that's going on, until it's over
 - [Background refresh](/api/angular-lynx/device/background-refresh): update a widget while the app is closed
 - [Shortcuts](/api/angular-lynx/sharing/shortcuts): the app's actions in Siri and the app icon's menu
 - [Turn on device features](/guide/native-apps/device-features): every opt-in build option

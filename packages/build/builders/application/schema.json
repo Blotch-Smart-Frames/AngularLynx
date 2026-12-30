@@ -939,6 +939,11 @@
       "default": false,
       "description": "Whether the phone may run the app now and then while nobody has it open, for the function provideBackgroundRefresh() gives, once LynxBackgroundRefresh.start() has turned it on: iOS's fetch background mode (UIBackgroundModes) with a BGAppRefreshTask, and on Android a JobScheduler job with RECEIVE_BOOT_COMPLETED. The person sees no prompt. false leaves the native code out of both apps."
     },
+    "syncedStorage": {
+      "type": "boolean",
+      "default": false,
+      "description": "Whether the app keeps values that follow the person to their other phones of the same platform, with LynxSyncedStorage: iCloud's key-value store on iOS, and on Android the app's own folder in the person's Google Drive, which they allow on Google's screen once the app calls requestPermission(). iOS needs ios.teamId, a team in the paid Apple Developer Program. Android needs a Google Cloud project with the Google Drive API and an Android OAuth client for the app. false leaves the native code, the entitlement and Google's library out of both apps."
+    },
     "watchApp": {
       "type": "boolean",
       "default": false,
@@ -1179,6 +1184,29 @@
             "type": "boolean",
             "default": false,
             "description": "Whether the widget still shows what's in it while the phone is locked, where anyone holding the phone can read it. Changing it after a release can remove the widget from people's Home Screens on iOS."
+          }
+        }
+      }
+    },
+    "liveActivities": {
+      "type": "array",
+      "description": "The kinds of live activity the app starts with LynxLiveActivities, such as a timer or a delivery: Live Activities on iOS 16.2 and later, in an app extension the build adds, and Live Updates on Android 16, which are ordinary notifications before it. On Android they need permissions.notifications.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What the app's code starts it by, in LynxLiveActivities.start(kind, content), e.g. \"timer\". Letters, digits, hyphens and underscores, starting with a letter."
+          },
+          "swift": {
+            "type": "string",
+            "description": "A folder of Swift that draws it on iOS, relative to the project root, e.g. \"live-activities/delivery\". It has a <Kind>Activity widget, such as DeliveryActivity, and a <Kind>Values.swift when it shows values of the app's own. Without one, iOS shows a plain look with the app's icon. Android draws them all itself. iOS only."
+          },
+          "channel": {
+            "type": "string",
+            "description": "The id of the one of notifications.channels it's in, where the person can turn it off by itself. The first by default. Android only."
           }
         }
       }

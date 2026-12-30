@@ -463,6 +463,17 @@ export type {
   WidgetText,
   WidgetView,
 } from './lib/widgets';
+export { LiveActivityError, LynxLiveActivities } from './lib/live-activities';
+export type {
+  LiveActivitiesStatus,
+  LiveActivity,
+  LiveActivityContent,
+  LiveActivityEnding,
+  LiveActivityErrorCode,
+  LiveActivityGone,
+  LiveActivityStart,
+} from './lib/live-activities';
+export type { JsonCompatible, JsonValue } from './lib/json-value';
 export { LynxWatchApp, WatchAppError } from './lib/watch-app';
 export type {
   WatchAnswer,
@@ -663,6 +674,11 @@ export type {
   SecureStorageGetOptions,
   SecureStorageSetOptions,
 } from './lib/storage';
+export { LynxSyncedStorage, SyncedStorageError } from './lib/synced-storage';
+export type {
+  SyncedStorageErrorCode,
+  SyncedStoragePermission,
+} from './lib/synced-storage';
 export { LynxSystemInfo } from './lib/system-info';
 export type { PlatformType } from './lib/system-info';
 export { LynxTextMeasure } from './lib/text-measure';

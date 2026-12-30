@@ -10,8 +10,9 @@ import {
 } from '@angular/core';
 import { LynxAppState } from '../app-state/app-state';
 import { callOnBackground } from '../background-call';
-import { currentTeardown } from '../complete-subscribers';
+import { addHandler } from '../handlers';
 import { isHeadless } from '../headless';
+import { type JsonCompatible, type JsonValue, toJson } from '../json-value';
 import { LynxNativeModule } from '../native-module/native-module';
 import { utf8Length } from '../network/websocket';
 import { pageWindow } from '../share/share';
@@ -60,26 +61,14 @@ declare const ngDevMode: unknown;
  * value from the watch has this type, since an older version of the watch app
  * may have sent it: check it before using it.
  */
-export type WatchValue =
-  | string
-  | number
-  | boolean
-  | null
-  | readonly WatchValue[]
-  | { readonly [key: string]: WatchValue };
+export type WatchValue = JsonValue;
 
 /**
  * `T` when JSON can hold it, also when it's an `interface`, which TypeScript
  * doesn't take for a {@link WatchValue}. A field that isn't JSON, such as a
  * `Date` or a function, becomes `never`, so passing one doesn't compile.
  */
-export type WatchJson<T> = T extends WatchValue
-  ? T
-  : T extends (...args: never[]) => unknown
-    ? never
-    : T extends object
-      ? { [K in keyof T]: WatchJson<T[K]> | Extract<T[K], undefined> }
-      : never;
+export type WatchJson<T> = JsonCompatible<T>;
 
 /** {@link WatchJson}, or a promise of it: what an answer may be. */
 export type WatchAnswer<T> =
@@ -250,42 +239,10 @@ const parse = (json: unknown): { readonly value: WatchValue } | undefined => {
 };
 
 /**
- * The value as JSON, checked as it's written, so what's sent is what the app
- * passed at the time of the call. `JSON.stringify()` alone leaves out or
- * replaces what JSON can't hold, and the watch would get something the app
- * never sent.
+ * The value as JSON, as large as a watch takes it.
  */
-const toJson = (value: unknown): string => {
-  const json = JSON.stringify(
-    value,
-    function (this: Record<string, unknown>, key, written: unknown) {
-      // As it was before a toJSON() of its own, which a Date has: Swift and
-      // Kotlin each read dates their own way, so the app picks one.
-      const given = this[key];
-      const isObject = typeof given === 'object' && given !== null;
-      const tag = Object.prototype.toString.call(given);
-      if (
-        (isObject && !Array.isArray(given) && tag !== '[object Object]') ||
-        // Left out of an object, as JSON does. In an array it would become
-        // null, and alone it's nothing to send.
-        (written === undefined && (key === '' || Array.isArray(this))) ||
-        typeof written === 'function' ||
-        typeof written === 'symbol' ||
-        typeof written === 'bigint' ||
-        (typeof written === 'number' && !Number.isFinite(written))
-      ) {
-        const kind = isObject
-          ? tag.slice('[object '.length, -1)
-          : typeof written === 'number'
-            ? String(written)
-            : typeof written;
-        throw new TypeError(
-          `A watch can only be sent what JSON can hold, and ${key === '' ? 'the value' : `"${key}"`} is ${kind}.`,
-        );
-      }
-      return written;
-    },
-  );
+const jsonFor = (value: unknown): string => {
+  const json = toJson(value, 'A watch can only be sent what JSON can hold');
   if (utf8Length(json) > MOST_BYTES) throw errorOf('too-large');
   return json;
 };
@@ -295,26 +252,6 @@ const toJson = (value: unknown): string => {
  */
 const warn = (message: string): void => {
   if (typeof ngDevMode === 'undefined' || ngDevMode) console.warn(message);
-};
-
-/**
- * Adds `handler` until the function this returns is called, or until the
- * component or service that's being made is destroyed.
- */
-const add = <Handler>(
-  handlers: Set<{ readonly handler: Handler }>,
-  handler: Handler,
-): (() => void) => {
-  // One of its own for each call, so the same function given twice is called
-  // twice, until both are removed.
-  const entry = { handler };
-  handlers.add(entry);
-  const drop = () => void handlers.delete(entry);
-  const unregister = currentTeardown()?.destroyRef.onDestroy(drop);
-  return () => {
-    unregister?.();
-    drop();
-  };
 };
 
 /**
@@ -462,7 +399,7 @@ export class LynxWatchApp {
    * `failed`.
    */
   async setState<T>(value: T & WatchJson<T>): Promise<void> {
-    await this.#call('setState', toJson(value));
+    await this.#call('setState', jsonFor(value));
   }
 
   /**
@@ -477,7 +414,7 @@ export class LynxWatchApp {
    * `too-large` or `failed`.
    */
   async send<T>(value: T & WatchJson<T>): Promise<void> {
-    await this.#call('send', toJson(value));
+    await this.#call('send', jsonFor(value));
   }
 
   /**
@@ -489,7 +426,7 @@ export class LynxWatchApp {
    * minute, `no-answer`.
    */
   async request<T>(value: T & WatchJson<T>): Promise<WatchValue> {
-    const answered = this.#call('request', toJson(value));
+    const answered = this.#call('request', jsonFor(value));
     let limit: ReturnType<typeof setTimeout> | undefined;
     // An answer that comes after the limit finds the race over.
     const answer = await Promise.race([
@@ -536,7 +473,7 @@ export class LynxWatchApp {
    * @returns A function that removes the handler.
    */
   onMessage(handler: WatchMessageHandler): () => void {
-    const remove = add(this.#messageHandlers, handler);
+    const remove = addHandler(this.#messageHandlers, handler);
     // Once the code giving it has finished: a constructor that calls this
     // first hasn't yet set the fields the handler reads.
     queueMicrotask(() => void this.#deliver());
@@ -559,7 +496,7 @@ export class LynxWatchApp {
    * @returns A function that removes it.
    */
   onRequest<T>(answer: (value: WatchValue) => T & WatchAnswer<T>): () => void {
-    const remove = add(this.#requestHandlers, answer);
+    const remove = addHandler(this.#requestHandlers, answer);
     queueMicrotask(() => void this.#answerRequests());
     return remove;
   }
@@ -798,7 +735,7 @@ export class LynxWatchApp {
       const asked = parse(request?.json);
       if (!last || !asked)
         throw errorOf('failed', "Nothing could answer the watch's request.");
-      json = toJson(await last.handler(asked.value));
+      json = jsonFor(await last.handler(asked.value));
     } catch (error) {
       this.#report(error);
       await callModule('refuse', [id]);

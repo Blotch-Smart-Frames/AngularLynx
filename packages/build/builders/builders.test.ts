@@ -2533,6 +2533,7 @@ describe('unit-test builder', () => {
       'backgroundLocation',
       'backgroundRecording',
       'backgroundRefresh',
+      'syncedStorage',
       'watchApp',
       'weather',
       'deepLinkSchemes',
@@ -2543,6 +2544,7 @@ describe('unit-test builder', () => {
       'nativePlugins',
       'shortcuts',
       'widgets',
+      'liveActivities',
       'ios',
       'android',
     ]);

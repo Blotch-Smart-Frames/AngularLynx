@@ -1,0 +1,333 @@
+# LynxLiveActivities
+
+Shows **something that's going on** outside your app until it's over: a timer, a delivery or a game. `import { LynxLiveActivities, LiveActivityError } from '@blotch/angular-lynx';`
+
+| Phone              | Where the person sees it                                                                                                                                                         |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS 16.2 and later | A [Live Activity](https://developer.apple.com/design/human-interface-guidelines/live-activities): on the Lock Screen and in the [Dynamic Island](/guide/glossary#dynamic-island) |
+| Android 16         | A [Live Update](https://developer.android.com/develop/ui/views/notifications/live-update): above the other notifications and in the status bar                                   |
+| Older Android      | An ordinary notification that stays                                                                                                                                              |
+
+**It can't hold an Angular component.** You give it a title, a text, a progress bar and a time to count down to. The phone draws them, also while the app is closed.
+
+## Turn it on
+
+List the app's **kinds** of live activity in the `build` target's options in angular.json. Android shows them as notifications, so it needs `permissions.notifications` too:
+
+```json title="angular.json"
+"options": {
+  "permissions": {
+    "notifications": "Shows how far away your order is"
+  },
+  "liveActivities": [{ "kind": "delivery" }, { "kind": "timer" }]
+}
+```
+
+Each has:
+
+| Field     | Type     | Default           | Description                                                                                                                                                                                             |
+| --------- | -------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kind`    | `string` | Required          | What your code starts it by. Letters, digits, hyphens and underscores, starting with a letter. Two kinds can't differ only by `-`/`_` or capitals                                                       |
+| `swift`   | `string` | —                 | iOS only. A folder of Swift that [draws it your way](#draw-it-yourself-on-ios)                                                                                                                          |
+| `channel` | `string` | The first channel | Android only. The `id` of the [notification channel](/api/angular-lynx/device/notifications#androids-channels-and-icon) it's in, which the person can turn off by itself. Its importance can't be `min` |
+
+What the setting adds:
+
+- **iOS:** an [app extension](/guide/glossary#app-extension) that draws them, with the bundle ID `<appId>.WidgetKitExtension`. It needs no paid Apple team.
+- **Android:** the permission `POST_PROMOTED_NOTIFICATIONS`, which has no prompt, and the receiver that hears the person dismiss one.
+
+Without it, that code is left out of the app, and every call but `status()` rejects with `unavailable`.
+
+See [Turn on device features](/guide/native-apps/device-features) for every setting.
+
+## Usage
+
+```typescript title="src/app/delivery-tracker.ts"
+import { Service, inject } from '@angular/core';
+import { LynxLiveActivities, LynxNotifications } from '@blotch/angular-lynx';
+
+@Service()
+export class DeliveryTracker {
+  readonly #activities = inject(LynxLiveActivities);
+  readonly #notifications = inject(LynxNotifications);
+
+  /** Call it from a tap, such as on "Follow my order". */
+  async follow(orderId: string, arrivesAt: Date): Promise<void> {
+    let { state } = await this.#activities.status();
+    if (state === 'ask') {
+      await this.#notifications.requestPermission();
+      ({ state } = await this.#activities.status());
+    }
+    if (state !== 'on') return;
+
+    await this.#activities.start('delivery', {
+      title: 'Your order is on its way',
+      text: 'Sam has picked it up',
+      progress: 0.4,
+      endsAt: arrivesAt,
+      route: `/orders/${orderId}`,
+    });
+  }
+
+  async arrived(): Promise<void> {
+    for (const delivery of await this.#activities.running('delivery')) {
+      await delivery.end({ title: 'Your order is here', progress: 1 });
+    }
+  }
+}
+```
+
+- **Start it while the app is on the screen.** From the background, `start()` rejects with `background`.
+- **Start one the person asked for,** such as with a tap. Both phones let the person turn an app's live activities off.
+- **Not for ads, promotions or chat messages.** [Google](https://developer.android.com/develop/ui/views/notifications/live-update) lists those as wrong uses, and [Apple's guideline 4.5.3](https://developer.apple.com/app-store/review/guidelines/#4.5.3) forbids messages nobody asked for.
+- **Check `status()` first.** `start()` never asks for permission.
+
+### Change it
+
+```typescript
+const isShown = await delivery.update({
+  title: 'Your order is near',
+  shortText: '5 min',
+  progress: 0.8,
+});
+```
+
+- **`update()` replaces everything it shows.** A field you leave out is gone.
+- **`false` means it's no longer there,** such as after the person dismissed it. That isn't an error, and it doesn't come back.
+- **Change it whenever the app runs,** also in the background. [`provideBackgroundRefresh()`](/api/angular-lynx/device/background-refresh) does while the app is closed, but the phone decides when.
+- **The countdown to `endsAt` needs no updates.** The phone counts by itself.
+- **Your server can't change one with a push.**
+
+### Find it again
+
+An activity stays when the app is closed. `running()` gives you those that are still shown, also after the app starts again:
+
+```typescript
+const [delivery] = await this.#activities.running('delivery');
+await delivery?.update({ title: 'Your order is near' });
+```
+
+### Hear that it went
+
+```typescript
+constructor() {
+  inject(LynxLiveActivities).onGone(({ kind, reason }) => {
+    console.log(kind, reason); // 'delivery', 'dismissed'
+  });
+}
+```
+
+**A dismissal isn't a "no".** The person took it off their screen. Don't cancel their order for it.
+
+### Open a page
+
+A tap opens the app at the activity's `route`, starting the app if it has to. Without one, it opens the app where it was.
+
+- **It needs [`provideRouter()`](/api/angular-lynx/routing/)** from `@blotch/angular-lynx`, and no other code. `LynxLinking` doesn't hear it: it isn't a link.
+- **It's a path in your app,** such as `/orders/42`, and can't change after `start()`.
+
+### On a locked phone
+
+**Anyone holding the phone can read it.** A live activity is made for the Lock Screen, so leave out anything private. End the running ones when the person signs out:
+
+```typescript
+for (const activity of await this.#activities.running()) {
+  await activity.end({ remove: 'now' });
+}
+```
+
+## Draw it yourself on iOS
+
+Without `swift`, iOS shows your app's icon, the title, the text, the time left and the progress bar. To draw a kind your way, write it in SwiftUI. Android always draws its own.
+
+Give the kind a folder, relative to the project root:
+
+```json title="angular.json"
+"liveActivities": [{ "kind": "delivery", "swift": "live-activities/delivery" }]
+```
+
+**`DeliveryActivity.swift`** draws it. The names come from the `kind`: `delivery` makes `DeliveryActivity` and `DeliveryAttributes`, and `food-delivery` would make `FoodDeliveryActivity`.
+
+```swift title="live-activities/delivery/DeliveryActivity.swift"
+import SwiftUI
+import WidgetKit
+
+@available(iOS 16.2, *)
+struct DeliveryActivity: Widget {
+  var body: some WidgetConfiguration {
+    ActivityConfiguration(for: DeliveryAttributes.self) { context in
+      VStack(alignment: .leading, spacing: 8) {
+        Text(context.state.title).font(.headline)
+        Text("\(context.state.values.driver), \(context.state.values.stops) stops away")
+        if let countdown = context.state.countdown {
+          Text(timerInterval: countdown, countsDown: true)
+        }
+      }
+      .padding(16)
+      .widgetURL(context.attributes.link)
+    } dynamicIsland: { context in
+      DynamicIsland {
+        DynamicIslandExpandedRegion(.center) { Text(context.state.title) }
+      } compactLeading: {
+        Image(systemName: "bicycle")
+      } compactTrailing: {
+        Text(context.state.shortText ?? "")
+      } minimal: {
+        Image(systemName: "bicycle")
+      }
+      .widgetURL(context.attributes.link)
+    }
+  }
+}
+```
+
+**`DeliveryValues.swift`** is for what the title, text and the rest have no place for. Leave the file out if you need nothing more.
+
+```swift title="live-activities/delivery/DeliveryValues.swift"
+struct DeliveryValues: Codable, Hashable {
+  let driver: String
+  let stops: Int
+}
+```
+
+Send them as `values`, with the same names and types:
+
+```typescript
+type DeliveryValues = { driver: string; stops: number };
+
+await this.#activities.start<DeliveryValues>('delivery', {
+  title: 'Your order is on its way',
+  values: { driver: 'Sam', stops: 3 },
+});
+```
+
+- **`context.state`** has `title`, `text`, `shortText`, `progress`, `endsAt`, `countdown` (for `Text(timerInterval:)`) and `values`.
+- **`.widgetURL(context.attributes.link)`** opens the `route`. Without it, a tap only opens the app.
+- **A mistake in `values` shows only on iOS:** the call rejects with `invalid-values`, and its message names the value. Android doesn't read them, so test on an iPhone or in the Simulator.
+
+## API
+
+### `status()`
+
+```typescript
+status(): Promise<LiveActivitiesStatus>;
+```
+
+Whether the app can show live activities now. Ask again when the app comes back: the person may have been in Settings.
+
+| `state`       | Meaning                                                                                                                                                   |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `on`          | It can                                                                                                                                                    |
+| `ask`         | The person hasn't said yet. Ask with [`LynxNotifications.requestPermission()`](/api/angular-lynx/device/notifications). Only Android 13 and later need it |
+| `off`         | The person turned them off, or notifications on Android                                                                                                   |
+| `unavailable` | The host has none: an app without the setting, iOS before 16.2, [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview                         |
+
+`prominent` is `true` where the phone gives it a place of its own: on iOS, and as a Live Update on Android 16. It's `false` where Android shows an ordinary notification, such as after the person turned Live Updates off for the app.
+
+### `start(kind, content)`
+
+```typescript
+start<Values>(
+  kind: string,
+  content: LiveActivityStart<Values>,
+): Promise<LiveActivity<Values>>;
+```
+
+Starts one of a `kind` in angular.json, and resolves with it. `content` is a [`LiveActivityContent`](#liveactivitycontent), and can have the `route` a tap opens.
+
+### `running(kind?)`
+
+```typescript
+running<Values>(kind?: string): Promise<readonly LiveActivity<Values>[]>;
+```
+
+The app's activities that go on, the oldest first, or only those of one `kind`.
+
+### `onGone(handler)`
+
+```typescript
+onGone(handler: (activity: LiveActivityGone) => void): () => void;
+```
+
+Calls `handler` once for each activity that went without your app ending it, with its `id`, `kind`, `route` and `reason`. For one that went while the app was closed, that's the next time it opens.
+
+| `reason`    | Meaning                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------- |
+| `dismissed` | The person removed it                                                                    |
+| `ended`     | The phone did: after [eight hours](#how-long-it-stays), or as an Android phone restarted |
+
+It returns a function that removes the handler. Called in an [injection context](https://angular.dev/guide/di/dependency-injection-context), such as a constructor, the handler also goes with the component or service.
+
+### `LiveActivityContent`
+
+| Field       | Type     | Default  | Description                                                                                                                       |
+| ----------- | -------- | -------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `title`     | `string` | Required | Its first line                                                                                                                    |
+| `text`      | `string` | —        | A second line                                                                                                                     |
+| `shortText` | `string` | —        | A few letters for the smallest places, such as `12 min`: the Dynamic Island, and Android 16's status bar, which shows about seven |
+| `progress`  | `number` | —        | From 0 to 1, as a progress bar                                                                                                    |
+| `endsAt`    | `Date`   | —        | When it's over. The phone counts down to it                                                                                       |
+| `values`    | `object` | —        | More for [your own Swift](#draw-it-yourself-on-ios), as JSON can hold it. A date goes in as a number or a string                  |
+
+The content and the `route` take 4 KB together at most.
+
+### `LiveActivity`
+
+What `start()` and `running()` give, with its own `id`, its `kind` and its `route`.
+
+- **`update(content): Promise<boolean>`** shows other [content](#liveactivitycontent), and resolves with whether it's still there.
+- **`end(content?): Promise<void>`** ends it, with `content`, a `LiveActivityEnding`, as the last thing it shows. Without content, it keeps what it had. It resolves too when the activity was already gone.
+
+`end()` also takes `remove`, for when the phone takes it off the screen:
+
+| `remove`  | When                                              |
+| --------- | ------------------------------------------------- |
+| `'later'` | By itself, within four hours. This is the default |
+| `'now'`   | At once                                           |
+| A `Date`  | Then, and four hours after the end at the latest  |
+
+### `LiveActivityError`
+
+What a call rejects with. Its `code`, a `LiveActivityErrorCode`, is:
+
+| Code             | Meaning                                                                                |
+| ---------------- | -------------------------------------------------------------------------------------- |
+| `unavailable`    | As the [status](#status) of that name                                                  |
+| `unknown-kind`   | angular.json has none of this `kind`. Build the app again after adding one             |
+| `off`            | The phone doesn't let the app show one. [`status()`](#status) says whether you can ask |
+| `background`     | The app isn't on the screen, where it has to be to start one                           |
+| `too-many`       | The app or the phone shows as many as it can                                           |
+| `too-large`      | The content and the `route` take more than 4 KB                                        |
+| `invalid-values` | Your Swift can't read `values`. The message names the value. iOS only                  |
+| `failed`         | Anything else. The message says why, where the phone does                              |
+
+A mistake in the content, such as a missing `title`, is a `TypeError`. A `progress` that isn't from 0 to 1 is a `RangeError`.
+
+## Where the phones differ
+
+### How long it stays
+
+**A live activity goes on for eight hours at most.** After that, `onGone()` says it `ended`:
+
+- **iOS** ends it, and can leave it on the Lock Screen for up to four more hours.
+- **Android** has no limit of its own. The app takes the notification away after eight hours, so your code works the same on both.
+
+For something longer, such as a parcel that comes tomorrow, use [notifications](/api/angular-lynx/device/notifications).
+
+### On Android
+
+- **After a restart, or a force stop in Settings,** Android clears it.
+- **Before Android 14,** the person can't swipe it away. They can turn the channel off.
+- **It changes once a second at most.** The last change always shows.
+- **At the end of the countdown,** Android goes on below zero while the app isn't running. iOS stops at zero. `end()` it, or `update()` it without `endsAt`.
+- **The person can turn Live Updates off** for an app in Settings, or minimize a channel. Android then shows an ordinary notification. `prominent` is `false` when that goes for every kind.
+- **The first version of Android 16** shows an ordinary notification too, and `prominent` is `false`. Its later updates show a Live Update.
+
+In a spec, the testing library's [`shownLiveActivities()`](/api/testing-library/fakes/device#shownliveactivities) reads what the person sees, and [`dismissLiveActivity()`](/api/testing-library/fakes/device#dismissliveactivity) dismisses one.
+
+## Related
+
+- [Home Screen widgets](/api/angular-lynx/device/widgets): something that stays, rather than something that's going on
+- [Notifications](/api/angular-lynx/device/notifications): tell the person something at one moment
+- [Background refresh](/api/angular-lynx/device/background-refresh): change an activity while the app is closed
+- [Turn on device features](/guide/native-apps/device-features): every opt-in build option

@@ -52,6 +52,13 @@ import { writeAndroidSplash } from '../splash.ts';
 import { writeAndroidIcon } from './icon.ts';
 import { escapeXml, replaceMarker } from '../xml.ts';
 import { stringResource } from './string-resource.ts';
+import { leaveOutRouteTaps } from './route-taps.ts';
+import {
+  leaveOutLiveActivities,
+  LIVE_ACTIVITY_PERMISSIONS,
+  liveActivityEntries,
+  writeLiveActivities,
+} from './live-activities.ts';
 import { leaveOutWidgets, widgetEntries, writeWidgets } from './widgets.ts';
 
 const MANIFEST = 'app/src/main/AndroidManifest.xml';
@@ -95,8 +102,9 @@ const SCREEN_ORIENTATIONS: Record<Orientation, string> = {
  * library only in one with `pay`, the games module and Google's games library
  * only in one with `games`, the Google sign-in module and Credential Manager
  * only in one with `googleSignIn`, the map element, Google's Maps library and
- * its key only in one with `map`, the reminders module and Google's
- * authorization library only in one with `permissions.reminders.googleTasks`,
+ * its key only in one with `map`, the reminders module only in one with
+ * `permissions.reminders.googleTasks`, the synced storage only in one with
+ * `syncedStorage`, Google's authorization library only in one with either,
  * the calendar module only in one with `calendar`, the wallet passes module,
  * its button and Google's libraries for them only in one with `walletPasses`, the
  * notifications module, its receivers and channels only in one with
@@ -157,6 +165,11 @@ export const androidGenerator: PlatformGenerator = {
       backgroundRefreshEntries(app),
     );
     manifest = replaceMarker(manifest, 'widgets', widgetEntries(app));
+    manifest = replaceMarker(
+      manifest,
+      'live-activities',
+      liveActivityEntries(app),
+    );
     manifest = replaceMarker(manifest, 'watch-app', watchAppEntries(app));
     manifest = replaceMarker(
       manifest,
@@ -319,6 +332,7 @@ export const androidGenerator: PlatformGenerator = {
     }
 
     writeWidgets(dir, app);
+    writeLiveActivities(dir, app);
 
     // The types ShareTargetModule checks each shared file against.
     if (app.shareTarget) {
@@ -461,13 +475,30 @@ export const androidGenerator: PlatformGenerator = {
     }
     // The reminders module reads the person's Google Tasks, so it's only for
     // an app that says so (`permissions.reminders.googleTasks`): the reason
-    // `permissions.reminders` gives for iOS doesn't bring the module, the
-    // lines that register it and Google's library
-    // (`// angular-lynx:google-tasks`).
+    // `permissions.reminders` gives for iOS doesn't bring the module and the
+    // lines that register it (`// angular-lynx:google-tasks`).
     if (!app.googleTasks) {
       removeTemplateFiles(dir, ANDROID_GOOGLE_TASKS_SOURCES);
-      for (const file of ANDROID_GOOGLE_TASKS_MARKED) {
-        removeMarkedLines(path.join(dir, file), 'google-tasks');
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'google-tasks',
+      );
+    }
+    // The synced storage's module and its Google Drive code are only for an
+    // app that keeps values there (`syncedStorage`), as on iOS.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_SYNCED_STORAGE_SOURCES);
+      removeMarkedLines(
+        path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
+        'synced-storage',
+      );
+    }
+    // Both ask the person through Google, with its authorization library
+    // (`// angular-lynx:google-access`).
+    if (!app.googleTasks && !app.syncedStorage) {
+      removeTemplateFiles(dir, ANDROID_GOOGLE_ACCESS_SOURCES);
+      for (const file of ANDROID_GOOGLE_ACCESS_MARKED) {
+        removeMarkedLines(path.join(dir, file), 'google-access');
       }
     }
     // As on iOS, an app that doesn't sell in-app purchases
@@ -691,9 +722,16 @@ export const androidGenerator: PlatformGenerator = {
       );
     }
     // As on iOS, only an app that lists `widgets` has their code: the module,
-    // their receivers, which configure declares, and layouts, and the lines
-    // that take a tap's route to the router (`// angular-lynx:widgets`).
+    // their receivers, which configure declares, and layouts.
     if (app.widgets.length === 0) leaveOutWidgets(dir);
+    // The same for `liveActivities`: the module, its notifications, and the
+    // receiver configure declares.
+    if (app.liveActivities.length === 0) leaveOutLiveActivities(dir);
+    // What takes the route of a tap on either to the router
+    // (`// angular-lynx:route-taps`).
+    if (app.widgets.length === 0 && app.liveActivities.length === 0) {
+      leaveOutRouteTaps(dir);
+    }
     // As on iOS, only an app with `watchApp` talks to a watch: the module and
     // its service, which the manifest names, the capability the watch app
     // finds this one by, Google's library, and MainActivity's lines
@@ -790,6 +828,13 @@ export const androidGenerator: PlatformGenerator = {
         path.join(dir, SHELL_SOURCES, 'MainActivity.kt'),
         'health',
       );
+    }
+    // What both ask whether the app is on the screen.
+    if (
+      app.healthConnectPermissions.length === 0 &&
+      app.liveActivities.length === 0
+    ) {
+      removeTemplateFiles(dir, [ANDROID_IN_FRONT_SOURCE]);
     }
     // The step history's reader is only for an app that says why it reads
     // the steps (`permissions.stepHistory`, which also declares READ_STEPS).
@@ -1195,21 +1240,38 @@ export const ANDROID_MAP_MARKED = [
 ] as const;
 
 /**
- * The module behind `LynxReminders`, its Google Tasks reader and its access
- * to them, which only `permissions.reminders.googleTasks` keeps.
+ * The module behind `LynxReminders` and its Google Tasks reader, which only
+ * `permissions.reminders.googleTasks` keeps.
  */
 export const ANDROID_GOOGLE_TASKS_SOURCES = [
   `${SHELL_SOURCES}/RemindersModule.kt`,
   `${SHELL_SOURCES}/GoogleTasks.kt`,
-  `${SHELL_SOURCES}/GoogleTasksAccess.kt`,
 ] as const;
 
 /**
- * The files whose lines between `// angular-lynx:google-tasks` markers
- * register the reminders module and pull in Google's authorization library,
- * which only `permissions.reminders.googleTasks` keeps.
+ * The module behind `LynxSyncedStorage`, the values it keeps on the phone and
+ * their copy in Google Drive, which only `syncedStorage` keeps.
  */
-export const ANDROID_GOOGLE_TASKS_MARKED = [
+export const ANDROID_SYNCED_STORAGE_SOURCES = [
+  `${SHELL_SOURCES}/SyncedStorageModule.kt`,
+  `${SHELL_SOURCES}/SyncedValues.kt`,
+  `${SHELL_SOURCES}/DriveSync.kt`,
+] as const;
+
+/**
+ * The access to the person's Google services, which
+ * `permissions.reminders.googleTasks` and `syncedStorage` each keep.
+ */
+export const ANDROID_GOOGLE_ACCESS_SOURCES = [
+  `${SHELL_SOURCES}/GoogleApi.kt`,
+  `${SHELL_SOURCES}/GoogleAccess.kt`,
+] as const;
+
+/**
+ * The files whose lines between `// angular-lynx:google-access` markers show
+ * Google's screen and pull in its authorization library, for the same two.
+ */
+export const ANDROID_GOOGLE_ACCESS_MARKED = [
   `${SHELL_SOURCES}/MainActivity.kt`,
   'app/build.gradle.kts',
 ] as const;
@@ -1317,6 +1379,9 @@ export const ANDROID_HEALTH_SOURCES = [
   `${SHELL_SOURCES}/HealthReader.kt`,
   `${SHELL_SOURCES}/HealthStore.kt`,
 ] as const;
+
+/** Whether the app is on the screen, for LynxHealth and LynxLiveActivities. */
+export const ANDROID_IN_FRONT_SOURCE = `${SHELL_SOURCES}/InFront.kt`;
 
 /** The reasons HealthConnectRationaleActivity shows. */
 const HEALTH_CONNECT_STRINGS = `${RESOURCES}/values/health_connect.xml`;
@@ -1613,6 +1678,7 @@ export const permissionEntries = (app: ResolvedApp): string => {
       ...(app.backgroundLocation ? BACKGROUND_LOCATION_PERMISSIONS : []),
       ...(app.backgroundRecording ? BACKGROUND_RECORDING_PERMISSIONS : []),
       ...(app.backgroundRefresh ? BACKGROUND_REFRESH_PERMISSIONS : []),
+      ...(app.liveActivities.length > 0 ? LIVE_ACTIVITY_PERMISSIONS : []),
     ]),
     ...features.map(
       (name) =>

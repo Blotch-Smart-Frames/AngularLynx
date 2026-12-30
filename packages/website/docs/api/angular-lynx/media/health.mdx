@@ -108,16 +108,16 @@ export class Today {
 
 ### What differs
 
-| Data                                                   | iOS                                    | Android                                                                                             |
-| ------------------------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `activityRings`, `standTime`, `timeInDaylight`         | From an Apple Watch                    | None: the reads reject with `unavailable`                                                           |
-| `heartRateVariability`                                 | SDNN                                   | RMSSD, another measure: see [`measure`](#readingsquery)                                             |
-| `distance`                                             | Walked and run                         | Every way of moving, such as a bike ride                                                            |
-| `exerciseTime`                                         | The minutes a Watch counts as exercise | How long the person's workouts lasted                                                               |
-| A night's `inBed`                                      | Yes                                    | None                                                                                                |
-| A workout's `energy` and `distance`                    | With the workout                       | Only once the person allowed `activeEnergy` and `distance` too                                      |
-| Data from before the app                               | All of it                              | From 30 days before the person first allowed it, or all with [`history`](#data-from-before-the-app) |
-| The same `water`, `weight` or heart rate from two apps | Counted once                           | Counted twice. The metrics of moving count once, by the apps' order in Health Connect               |
+| Data                                                   | iOS                                               | Android                                                                                             |
+| ------------------------------------------------------ | ------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `activityRings`, `standTime`, `timeInDaylight`         | From an Apple Watch, `timeInDaylight` from iOS 17 | None: the reads reject with `unavailable`                                                           |
+| `heartRateVariability`                                 | SDNN                                              | RMSSD, another measure: see [`measure`](#readingsquery)                                             |
+| `distance`                                             | Walked and run                                    | Every way of moving, such as a bike ride                                                            |
+| `exerciseTime`                                         | The minutes a Watch counts as exercise            | How long the person's workouts lasted                                                               |
+| A night's `inBed`                                      | Yes                                               | None                                                                                                |
+| A workout's `energy` and `distance`                    | With the workout                                  | Only once the person allowed `activeEnergy` and `distance` too                                      |
+| Data from before the app                               | All of it                                         | From 30 days before the person first allowed it, or all with [`history`](#data-from-before-the-app) |
+| The same `water`, `weight` or heart rate from two apps | Counted once                                      | Counted twice. The metrics of moving count once, by the apps' order in Health Connect               |
 
 ### Asking again
 
@@ -182,13 +182,15 @@ class LynxHealth {
 
 Resolves with whether the person has been asked about all of `data`, without asking:
 
-| Value          | Meaning                                                                                                                                                                                                                         |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `undetermined` | They haven't been asked about some of it                                                                                                                                                                                        |
-| `asked`        | They've answered about all of it. It doesn't say how                                                                                                                                                                            |
-| `unsupported`  | The host has none of it: a device without the Health app or Health Connect, an app without `permissions.health` (on Android, without the data in its `data`), [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
+| Value          | Meaning                                                                                                                                                                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `undetermined` | They haven't been asked about some of it                                                                                                                                                                                                                                      |
+| `asked`        | They've answered about all of it. It doesn't say how                                                                                                                                                                                                                          |
+| `unsupported`  | The host has none of it: a device without the Health app or Health Connect, an iPhone before iOS 17 for `timeInDaylight`, an app without `permissions.health` (on Android, without the data in its `data`), [Lynx Explorer](/guide/glossary#lynx-explorer) or the web preview |
 
 Data the host doesn't have is left out when you name it with some it does. So `['steps', 'activityRings']` is about the steps alone on Android.
+
+**`history` and `background` count too on Android,** once the person has allowed some of `data`. So after an update that adds one of them, `permission()` is `undetermined` again: `requestPermission()` then asks for what's new.
 
 ### `requestPermission(data)`
 
@@ -308,7 +310,11 @@ Its `readableFrom` is a `Date` for a range that starts too early, and `undefined
 
 Health Connect limits how often an app reads. An app that reads thousands of times in a quarter of an hour gets `failed`.
 
-A range that ends before it starts, or data `LynxHealth` doesn't know, throws a `TypeError`.
+These throw a `TypeError`:
+
+- An empty list of data, such as when the person chose none.
+- Data `LynxHealth` doesn't know.
+- A range that ends before it starts, or whose `start` or `end` is an invalid `Date`.
 
 ## Testing
 

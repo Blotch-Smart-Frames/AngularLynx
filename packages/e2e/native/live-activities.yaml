@@ -1,0 +1,100 @@
+# Layer 6, the app's own builds only: LynxLiveActivities. The harness puts two
+# kinds in angular.json's `liveActivities` (addLiveActivities in
+# src/scaffold.ts), which keeps the module in the shells, with iOS's extension
+# that draws them, one from the fixture's own Swift, and Android's receiver of a
+# dismissal. Without the module the page (fixtures/live-activities.ts) says
+# "unavailable".
+#
+# "Order: shown, true, ended" is the phone's own answer: ActivityKit's on iOS,
+# and on Android that the notification was there to change. "Running: timer"
+# after the app was closed means the shell found the activity it had started
+# again: on iOS by asking ActivityKit, and on Android in its own list, next to
+# the notifications that are still there. The app is closed as Android closes
+# one it needs the room of: stopping it, as open-app.yaml does, would take its
+# notifications along.
+#
+# It doesn't look at how one is drawn: that's on the Lock Screen and in the
+# shade. CI's emulator is older than Android 16, so nothing here is a Live
+# Update. Nobody dismisses one either, which "Gone: 0" says.
+appId: ${APP_ID}
+---
+- runFlow: open-app.yaml
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open widgets
+- tapOn: Open activities
+- extendedWaitUntil:
+    visible: 'Status: (on|ask|off|unavailable)'
+    timeout: 20000
+# Android 13 and later ask the person about notifications first.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: 'Status: .*'
+      - extendedWaitUntil:
+          visible: 'Allow|Status: (on|ask|off|unavailable)'
+          timeout: 60000
+      - runFlow:
+          when:
+            visible: 'Allow'
+          commands:
+            - tapOn: 'Allow'
+- extendedWaitUntil:
+    visible: 'Status: on'
+    timeout: 20000
+    label: 'The phone lets the app show them (on failure the "Status:" line in the screenshot says what it answered)'
+- tapOn: 'Order: tap'
+- extendedWaitUntil:
+    visible: 'Order: shown, true, ended'
+    timeout: 20000
+    label: 'The phone showed one, changed it and ended it (on failure the "Order:" line says why not)'
+- tapOn: 'Mistakes: tap'
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: 'Mistakes: unknown-kind, invalid-values'
+          timeout: 20000
+          label: The shell named both mistakes
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible: 'Mistakes: unknown-kind, shown'
+          timeout: 20000
+          label: The shell named the kind it doesn't know
+- tapOn: 'Running: none'
+- extendedWaitUntil:
+    visible: 'Running: timer'
+    timeout: 20000
+    label: 'The timer is there (on failure the "Running:" line says why not)'
+- takeScreenshot: live-activities
+- pressKey: Home
+- killApp
+# As in app-state.yaml. Without `stopApp: false` it would stop the app first.
+- launchApp:
+    stopApp: false
+    permissions:
+      camera: allow
+- extendedWaitUntil:
+    visible: 'Count: 0'
+    timeout: 60000
+- tapOn: Open contacts
+- tapOn: Open audio
+- tapOn: Open places
+- tapOn: Open widgets
+- tapOn: Open activities
+- extendedWaitUntil:
+    visible: 'Running: timer'
+    timeout: 20000
+    label: The app still has the timer it started before it was closed
+- tapOn: 'Running: timer'
+- extendedWaitUntil:
+    visible: 'Running: none'
+    timeout: 20000
+    label: The app ended it
+- assertVisible: 'Gone: 0'

@@ -124,7 +124,7 @@ struct WidgetBlock: Decodable, Equatable {
           padding: try number(.padding, 0...100),
           align: try fields.decode(Place.self, forKey: .align),
           justify: try fields.decode(Justify.self, forKey: .justify),
-          route: try route.map(WidgetLink.checked),
+          route: try route.map(WidgetContent.checkedRoute),
           children: try fields.decode([WidgetBlock].self, forKey: .children)))
     case "text":
       let hasMost = fields.contains(.maxLines)
@@ -188,7 +188,8 @@ struct WidgetVersion: Decodable, Equatable {
     date = Date(timeIntervalSince1970: try fields.decode(Double.self, forKey: .at) / 1000)
     background = try fields.decodeIfPresent(WidgetColor.self, forKey: .background)
     padding = try fields.decode(Double.self, forKey: .padding)
-    route = try fields.decodeIfPresent(String.self, forKey: .route).map(WidgetLink.checked)
+    route = try fields.decodeIfPresent(String.self, forKey: .route).map(
+      WidgetContent.checkedRoute)
     content = try fields.decode(WidgetBlock.self, forKey: .content)
     sizes = try fields.decode([String: WidgetBlock].self, forKey: .sizes)
     guard (0...100).contains(padding) else { throw WidgetContentError(what: "padding") }
@@ -263,44 +264,13 @@ struct WidgetContent {
     name.range(of: "^[0-9a-f]{64}\\.(png|jpg)\\z", options: .regularExpression) != nil
   }
 
+  static func checkedRoute(_ route: String) throws -> String {
+    guard WidgetLink.isRoute(route) else { throw WidgetContentError(what: "a route") }
+    return route
+  }
+
   /// The version due at `now`, and those after it.
   func due(at now: Date) -> ArraySlice<WidgetVersion> {
     versions[(versions.lastIndex { $0.date <= now } ?? 0)...]
-  }
-}
-
-/// The route of a widget as the link WidgetKit gives the app for a tap, which
-/// is the only thing a widget can give it. The scheme isn't one of the app's
-/// (Info.plist doesn't list it, and the build refuses it in angular.json's
-/// `deepLinkSchemes`), so it stays the widget's own. SceneDelegate takes the
-/// route out for the router: LynxLinking never sees an address the app didn't
-/// declare.
-enum WidgetLink {
-  static let scheme = "angularlynx-widget"
-
-  static func url(route: String) -> URL? {
-    var link = URLComponents()
-    link.scheme = scheme
-    // Encodes a query's `?` and a fragment's `#` with the rest.
-    link.path = route
-    return link.url
-  }
-
-  static func isOne(_ url: URL) -> Bool { url.scheme?.lowercased() == scheme }
-
-  static func route(of url: URL) -> String? {
-    guard isOne(url), let link = URLComponents(url: url, resolvingAgainstBaseURL: false),
-      link.host == nil
-    else { return nil }
-    return try? checked(link.path)
-  }
-
-  /// A path in the app, and nothing that names another place: two slashes
-  /// first would start another site's address.
-  static func checked(_ route: String) throws -> String {
-    guard route.utf16.count <= WidgetContent.mostCharacters,
-      route.range(of: "^/(?![/\\\\])[^\\p{Cc}]*\\z", options: .regularExpression) != nil
-    else { throw WidgetContentError(what: "a route") }
-    return route
   }
 }

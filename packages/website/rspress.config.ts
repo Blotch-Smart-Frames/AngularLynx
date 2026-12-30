@@ -459,6 +459,10 @@ export default defineConfig({
             },
             { text: 'LynxWidgets', link: '/api/angular-lynx/device/widgets' },
             {
+              text: 'LynxLiveActivities',
+              link: '/api/angular-lynx/device/live-activities',
+            },
+            {
               text: 'LynxWatchApp',
               link: '/api/angular-lynx/device/watch-app',
             },
@@ -651,6 +655,10 @@ export default defineConfig({
             {
               text: 'LynxLocalStorage, LynxSecureStorage',
               link: '/api/angular-lynx/persistent-storage',
+            },
+            {
+              text: 'LynxSyncedStorage',
+              link: '/api/angular-lynx/synced-storage',
             },
             {
               text: 'LynxResourcePrefetch',

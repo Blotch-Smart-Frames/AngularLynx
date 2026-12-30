@@ -50,6 +50,7 @@ export type {
   HealthOptions,
   IosExportMethod,
   IosOptions,
+  LiveActivityOptions,
   MapOptions,
   NativeAppOptions,
   Orientation,

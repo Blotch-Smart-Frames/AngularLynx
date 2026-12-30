@@ -74,12 +74,14 @@ internal object BackgroundRefresh {
         "AngularLynxContacts" to "ContactsModule",
         "AngularLynxGeolocation" to "GeolocationModule",
         "AngularLynxHealth" to "HealthModule",
+        "AngularLynxLiveActivities" to "LiveActivitiesModule",
         "AngularLynxNotifications" to "NotificationsModule",
         "AngularLynxNowPlaying" to "NowPlayingModule",
         "AngularLynxPedometer" to "PedometerModule",
         "AngularLynxReminders" to "RemindersModule",
         "AngularLynxWatchApp" to "WatchAppModule",
         "AngularLynxPhotoAlbums" to "PhotoAlbumsModule",
+        "AngularLynxSyncedStorage" to "SyncedStorageModule",
         "AngularLynxWidgets" to "WidgetsModule",
     )
 

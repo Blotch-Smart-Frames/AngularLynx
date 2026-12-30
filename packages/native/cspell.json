@@ -94,6 +94,7 @@
     "keytool",
     "kotlinc",
     "kotlinx",
+    "kvstore",
     "libexec",
     "libgifimage",
     "libimagepipeline",

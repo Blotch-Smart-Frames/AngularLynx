@@ -142,9 +142,17 @@ the rest of the row is painted into the web view's tiles.
 
 ### Android
 
-`npm install @capacitor/android@9.0.0` (it isn't a dependency, since the benchmark is iOS-only), then
-`npx cap add android`, then a release build in Android Studio. The benchmark doesn't run Android
-yet, and this app has no Android project.
+```sh
+sh ../../harness/build_android_app.sh ionic-angular com.angularlynx.bench.ionic
+```
+
+It builds the web app, copies it into `android/` (`node scripts/build.mjs android`, which runs
+`cap sync android`) and runs Gradle's `assembleRelease`, minified by R8 as Capacitor's template has
+it and signed with the debug key. `android/` is what `npx cap add android` writes, with an
+`AppStartupPlugin.java` for the marks and the launch's screen, as iOS's plugin and view controller
+have them, `usesCleartextTraffic` for the fixture server, and the application ID from
+`-PbenchAppId`. The page is served from `https://localhost`, and reaches the fixture server's plain
+HTTP because that's on `localhost` too, which browsers count as safe.
 
 ## Differences from the reference, and why
 

@@ -109,6 +109,14 @@
       "matchFileNames": ["benchmarks/apps/react-lynx/**"],
       "matchPackageNames": ["@lynx-js/**"],
       "groupName": "lynx-stack in the react-lynx benchmark"
+    },
+    {
+      "description": "The Ionic and Flutter benchmark apps' android/ projects keep the Gradle, Android Gradle plugin, Kotlin and AndroidX versions Capacitor's and Flutter's own templates set, since the benchmark compares the frameworks as they ship. CI doesn't build either app for Android, so a bump's checks pass even when the project no longer builds. They move with the framework: `npx cap migrate`, or `flutter create` again.",
+      "matchFileNames": [
+        "benchmarks/apps/ionic-angular/android/**",
+        "benchmarks/apps/flutter/android/**"
+      ],
+      "enabled": false
     }
   ]
 }

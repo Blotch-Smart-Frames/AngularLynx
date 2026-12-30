@@ -110,6 +110,73 @@ function setBackgroundRefreshStatus(
 
 Sets what `status()` reads, as if the person had changed it in Settings. Call it before `render()`: the service reads it as it's made, and as the app comes back to the foreground.
 
+## Synced storage
+
+Fakes the person's other phones for [`LynxSyncedStorage`](/api/angular-lynx/synced-storage). It works as on Android, which asks the person and says how a sync went. Each test starts with nothing saved and nobody asked.
+
+### `setSyncedValues()`
+
+```typescript
+function setSyncedValues(values: Readonly<Record<string, unknown>>): void;
+```
+
+Has another of the person's phones save `values`, by key. `undefined` is a key it removed.
+
+```typescript
+setSyncedStoragePermission('granted');
+setSyncedValues({ units: 'imperial' });
+await render(Settings);
+await waitForUpdate();
+expect(screen.getByText('Units: imperial')).toBeInTheDocument();
+
+// Changed on the other phone while this app is open.
+setSyncedValues({ units: 'metric' });
+await waitForUpdate();
+expect(screen.getByText('Units: metric')).toBeInTheDocument();
+```
+
+**They wait until the app may sync.** Without `setSyncedStoragePermission('granted')`, they arrive once the app calls `requestPermission()`. So a spec shows when an app never does.
+
+### `setSyncedStoragePermission()`
+
+```typescript
+function setSyncedStoragePermission(
+  permission: 'granted' | 'denied' | 'undetermined' | 'unsupported',
+): void;
+```
+
+Sets whether the phone may sync, as if the person had answered Google's screen. Call it before `render()`.
+
+- **`undetermined`**, as each test starts, is a person who allows an app that asks.
+- **`denied`** is one who refuses each time.
+- **`granted`** is also every iPhone.
+- **`unsupported`** is an Android phone without Google Play services. What the app saves stays on the phone.
+
+### `setSyncedStorageError()`
+
+```typescript
+function setSyncedStorageError(code: FakeSyncedStorageError | undefined): void;
+```
+
+Has every sync fail with `code`, until you set `undefined`. The phone syncs right away, so `syncError` changes in an app that's open. It needs the `granted` permission.
+
+```typescript
+setSyncedStoragePermission('granted');
+await render(Settings);
+
+setSyncedStorageError('full');
+await waitForUpdate();
+expect(screen.getByText('Your Google Drive is full')).toBeInTheDocument();
+```
+
+### `setSyncedStorageFull()`
+
+```typescript
+function setSyncedStorageFull(isFull?: boolean): void;
+```
+
+Has the app's own storage hold all it can: `setItem()` rejects with `full` for a new key or a longer value. `false` makes room again.
+
 ## Home Screen widgets
 
 Fakes the phone behind [`LynxWidgets`](/api/angular-lynx/device/widgets). Each test starts with empty widgets, and none on the Home Screen.
@@ -172,6 +239,80 @@ Has each call after it that can fail this way reject with a `WidgetError` of thi
 - **`unavailable` and `failed`** are for every call.
 - **`unknown-widget`** is for calls that name a widget.
 - **`invalid-image`** is for a `show()` with an image.
+
+## Live activities
+
+Fakes the phone behind [`LynxLiveActivities`](/api/angular-lynx/device/live-activities). Each test starts with none, on a phone that allows them.
+
+- **A spec reads neither angular.json nor your Swift.** So any `kind` and any `values` work.
+- **`start()` rejects with `background`** after [`setAppState('background')`](#setappstate), as on a phone.
+- **With fake timers, time passes here too.** One that has gone on for eight hours goes by itself.
+
+### `shownLiveActivities()`
+
+```typescript
+function shownLiveActivities(): readonly ShownLiveActivity[];
+```
+
+What the person sees, the oldest first. One the app has ended is there until the phone takes it off, with `isEnded`.
+
+```typescript
+await render(Order);
+
+fireEvent.tap(screen.getByText('Follow my order'));
+await waitForUpdate();
+
+expect(shownLiveActivities()).toMatchObject([
+  { kind: 'delivery', title: 'Your order is on its way', isEnded: false },
+]);
+```
+
+### `dismissLiveActivity()`
+
+```typescript
+function dismissLiveActivity(id: string): void;
+```
+
+Removes the activity `id`, as the person does with a swipe. `onGone()` hears that it was `dismissed`, and `update()` resolves with `false` from then on. For one that has ended, the app hears nothing.
+
+```typescript
+dismissLiveActivity(shownLiveActivities()[0].id);
+await waitForUpdate();
+
+expect(screen.getByText('Follow my order')).toBeInTheDocument();
+```
+
+### `expireLiveActivity()`
+
+```typescript
+function expireLiveActivity(id: string): void;
+```
+
+Ends the activity `id` as the phone does after eight hours. `onGone()` hears that it `ended`.
+
+### `tapLiveActivity()`
+
+```typescript
+function tapLiveActivity(id: string): void;
+```
+
+Taps the activity `id`: the router goes to its `route`. Wait for it with `waitForUpdate()`. Without a `route`, nothing happens.
+
+### `setLiveActivitiesStatus()`
+
+```typescript
+function setLiveActivitiesStatus(status: LiveActivitiesStatus): void;
+```
+
+Sets what `status()` resolves with. Each test starts with `{ state: 'on', prominent: true }`. With another `state`, `start()` rejects too.
+
+### `setLiveActivitiesError()`
+
+```typescript
+function setLiveActivitiesError(code: LiveActivityErrorCode | undefined): void;
+```
+
+Has the calls that can fail this way reject with a [`LiveActivityError`](/api/angular-lynx/device/live-activities#liveactivityerror) of this `code`, such as `too-many` for `start()`. `undefined` has them work again.
 
 ## Watch app
 
@@ -274,7 +415,7 @@ setWeather({
 });
 ```
 
-- **The hours start with this one, and the days with today.** After the last you give, the hours are like `now` and the days are clear and mild, so a forecast always has as many as the app asks for.
+- **The hours start with this one, and the days with today.** After the last you give, the hours are like `now` and the days are clear and mild. So a forecast has as many as the app asks for, but 239 hours when it asks for all 240, as on a phone.
 - **`now` is the time of the call.** For a test that shows a time, set the clock with `vi.setSystemTime()`.
 - **A forecast is good for an hour,** and `LynxWeather` answers from it until then, as on a phone. Call `setWeather()` before the app asks, or move the clock on for it to ask again.
 - **`'unavailable'` is a phone without the native module,** as every Android phone is. A test that provides [`provideWeatherToken()`](/api/angular-lynx/device/weather#provideweathertokentoken) then sees its function run, and a request to Apple's web API, so stub `fetch`. Without it, `forecast()` rejects with `unavailable`.
@@ -479,8 +620,11 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 | `FakePlatform`                   | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
 | `AppState`                       | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
 | `ShownWidget`, `ShownWidgetView` | What `shownWidget()` returns: a view, with `later` and `images`                                                  |
+| `ShownLiveActivity`              | What `shownLiveActivities()` lists: an activity's `id`, `kind`, `route`, content and `isEnded`                   |
 | `FakeNotificationPermission`     | What `setNotificationPermission()` takes                                                                         |
 | `FakePendingNotification`        | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
+| `FakeSyncedStoragePermission`    | What `setSyncedStoragePermission()` takes                                                                        |
+| `FakeSyncedStorageError`         | What `setSyncedStorageError()` takes                                                                             |
 | `FakePush`                       | What `receivePush()` and `tapPush()` take: a push's `id` (made up when left out), `title`, `body` and `data`     |
 
 ## Related
@@ -488,6 +632,7 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 - [Device fakes](/api/testing-library/fakes/)
 - [`LynxSystemInfo`](/api/angular-lynx/device/system-info)
 - [`LynxAppState`](/api/angular-lynx/device/app-state)
+- [`LynxSyncedStorage`](/api/angular-lynx/synced-storage)
 - [`LynxNetwork`](/api/angular-lynx/device/network)
 - [`LynxBackButton`](/api/angular-lynx/host/back-button)
 - [`LynxNotifications`](/api/angular-lynx/device/notifications)

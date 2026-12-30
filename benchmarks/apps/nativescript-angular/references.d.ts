@@ -14,3 +14,16 @@ declare class AppStartup extends NSObject {
   static reportMountStart(): void;
   static reportMountEnd(): void;
 }
+
+/**
+ * The benchmark's Android probe (benchmarks/harness/probe/BenchProbe.java, which
+ * build_android_app.sh copies into App_Resources/Android/src/main/java). NativeScript generates
+ * metadata for it too.
+ */
+declare namespace com.angularlynx.bench {
+  class BenchProbe {
+    static screen(): string;
+    static mark(name: string): void;
+    static fullyDrawn(): void;
+  }
+}

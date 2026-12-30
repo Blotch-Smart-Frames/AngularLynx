@@ -1,3 +1,12 @@
+import {
+  type Fields,
+  fieldsOf,
+  isObject,
+  numberAt,
+  oneOf,
+  routeAt,
+  textAt,
+} from '../field-checks';
 import { hexColor } from '../hex-color';
 
 /**
@@ -166,8 +175,6 @@ export type SavedWidget = {
   readonly images: readonly ImageRequest[];
 };
 
-type Fields = Readonly<Record<string, unknown>>;
-
 /** The sizes, from the smallest. */
 export const WIDGET_SIZES: readonly WidgetSize[] = ['small', 'medium', 'large'];
 
@@ -196,71 +203,14 @@ const MOST = {
  */
 const MINUTES_APART = 5;
 
-const isObject = (value: unknown): value is Fields =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-/**
- * The fields of the object at `place`, which may have no others. A field
- * this version doesn't know would otherwise be left out without a word.
- */
-const fieldsOf = (
-  value: unknown,
-  place: string,
-  names: readonly string[],
-): Fields => {
-  if (!isObject(value)) {
-    throw new TypeError(`${place} has to be an object.`);
-  }
-  for (const name of Object.keys(value)) {
-    if (value[name] !== undefined && !names.includes(name)) {
-      throw new TypeError(
-        `${place}.${name} is not something it can have. It has ${names.join(', ')}.`,
-      );
-    }
-  }
-  return value;
-};
-
-const numberAt = (
-  value: unknown,
-  place: string,
-  least: number,
-  most: number,
-): number => {
-  if (typeof value !== 'number') {
-    throw new TypeError(`${place} has to be a number.`);
-  }
-  if (!(value >= least && value <= most)) {
+const shortTextAt = (value: unknown, place: string): string => {
+  const text = textAt(value, place);
+  if (text.length > MOST.characters) {
     throw new RangeError(
-      `${place} has to be from ${least} to ${most}, not ${value}.`,
+      `${place} has ${text.length} characters. A text in a widget has ${MOST.characters} at most.`,
     );
   }
-  return value;
-};
-
-const textAt = (value: unknown, place: string): string => {
-  if (typeof value !== 'string') {
-    throw new TypeError(`${place} has to be text.`);
-  }
-  if (value.length > MOST.characters) {
-    throw new RangeError(
-      `${place} has ${value.length} characters. A text in a widget has ${MOST.characters} at most.`,
-    );
-  }
-  return value;
-};
-
-const oneOf = <T extends string>(
-  value: unknown,
-  place: string,
-  values: readonly T[],
-): T => {
-  if (!values.includes(value as T)) {
-    throw new TypeError(
-      `${place} has to be ${values.map((each) => `'${each}'`).join(' or ')}, not ${JSON.stringify(value)}.`,
-    );
-  }
-  return value as T;
+  return text;
 };
 
 const flagAt = (value: unknown, place: string): boolean => {
@@ -289,20 +239,6 @@ const colorAt = (value: unknown, place: string) => {
     light: hex(light, `${place}.light`),
     dark: hex(dark, `${place}.dark`),
   };
-};
-
-/**
- * A route is a path in the app. One that starts with two slashes is another
- * site's address, and what follows a control character is easy to miss.
- */
-const routeAt = (value: unknown, place: string): string => {
-  const route = textAt(value, place);
-  if (!/^\/(?![/\\])[^\p{Cc}]*$/u.test(route)) {
-    throw new TypeError(
-      `${place} ${JSON.stringify(route)} is not a route. Give a path in the app that starts with one slash, such as '/walks/today'.`,
-    );
-  }
-  return route;
 };
 
 /** The space a block is in: whether it's as large as its parent allows. */
@@ -541,7 +477,7 @@ class ViewReader {
         along: flagAt(text['fill'], `${place}.fill`),
         across: space.parent !== 'row' && space.stretches,
       }),
-      text: textAt(text['text'], `${place}.text`),
+      text: shortTextAt(text['text'], `${place}.text`),
       fontSize: numberAt(text['fontSize'] ?? 14, `${place}.fontSize`, 1, 200),
       fontWeight: oneOf(text['fontWeight'] ?? 'normal', `${place}.fontWeight`, [
         'normal',
@@ -621,7 +557,7 @@ class ViewReader {
         tint: colorAt(image['tint'], `${place}.tint`),
       }),
       ...(image['label'] !== undefined && {
-        label: textAt(image['label'], `${place}.label`),
+        label: shortTextAt(image['label'], `${place}.label`),
       }),
     };
   }
@@ -646,7 +582,7 @@ class ViewReader {
         color: colorAt(progress['color'], `${place}.color`),
       }),
       ...(progress['label'] !== undefined && {
-        label: textAt(progress['label'], `${place}.label`),
+        label: shortTextAt(progress['label'], `${place}.label`),
       }),
     };
   }

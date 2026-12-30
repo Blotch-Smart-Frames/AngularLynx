@@ -39,8 +39,11 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 | [Locale](/api/angular-lynx/device/locale)                         | `LynxLocale`, `provideLocale`, `getLynxAppLocale`                      |
 | [System info](/api/angular-lynx/device/system-info)               | `LynxSystemInfo`: platform and screen size                             |
 | [App state](/api/angular-lynx/device/app-state)                   | `LynxAppState`: whether the app is in the foreground                   |
+| [Notifications](/api/angular-lynx/device/notifications)           | `LynxNotifications`: show a notification, now or later                 |
+| [Push notifications](/api/angular-lynx/device/push-notifications) | `LynxPushNotifications`: receive notifications your server sends       |
 | [Background refresh](/api/angular-lynx/device/background-refresh) | `LynxBackgroundRefresh`: run now and then while the app isn't open     |
 | [Home Screen widgets](/api/angular-lynx/device/widgets)           | `LynxWidgets`: show something of the app's on the Home Screen          |
+| [Live activities](/api/angular-lynx/device/live-activities)       | `LynxLiveActivities`: show what's going on until it's over             |
 | [Watch app](/api/angular-lynx/device/watch-app)                   | `LynxWatchApp`: talk to the app's Apple Watch or Wear OS app           |
 | [Network](/api/angular-lynx/device/network)                       | `LynxNetwork`: whether the phone is online                             |
 | [Clipboard](/api/angular-lynx/device/clipboard)                   | `LynxClipboard`: copy and paste text                                   |
@@ -70,7 +73,7 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 | [Photo library](/api/angular-lynx/media/photo-library) | `LynxPhotoLibrary`: save an image or a video to the photo library                                         |
 | [File picker](/api/angular-lynx/media/file-picker)     | `LynxFilePicker`: let someone pick a document, or save a file                                             |
 | [Contacts](/api/angular-lynx/media/contacts)           | `LynxContacts`: pick a contact, a number or an address, or read the address book                          |
-| [Calendar](/api/angular-lynx/media/calendar)           | `LynxCalendar`: add an event to the person's calendar                                                     |
+| [Calendar](/api/angular-lynx/media/calendar)           | `LynxCalendar`: add an event to the person's calendar, read their events and save new ones                |
 | [Reminders](/api/angular-lynx/media/reminders)         | `LynxReminders`: read the person's reminders, or their Google Tasks on Android                            |
 | [Apple Music](/api/angular-lynx/media/apple-music)     | `LynxAppleMusic`: read what the person is playing in Apple's Music app on iOS                             |
 | [Now playing](/api/angular-lynx/media/now-playing)     | `LynxNowPlaying`: read what's playing on the phone, in any app on Android and in Apple's Music app on iOS |
@@ -112,13 +115,14 @@ Exact signatures, attributes and options for every AngularLynx package and eleme
 
 ### Storage, network and debugging
 
-| Page                                                       | What it covers                                                          |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| [Persistent storage](/api/angular-lynx/persistent-storage) | `LynxLocalStorage`, `LynxSecureStorage`: data kept after the app closes |
-| [Session storage](/api/angular-lynx/session-storage)       | `LynxSessionStorage`: state shared between pages                        |
-| [Resource prefetch](/api/angular-lynx/resource-prefetch)   | `LynxResourcePrefetch`: preload images and videos                       |
-| [Errors and logging](/api/angular-lynx/errors-and-logging) | `LynxErrorHandler`, `LynxLogger`                                        |
-| [DevTools](/api/angular-lynx/devtools)                     | `LynxDevTools`, `LynxPerformance`                                       |
+| Page                                                       | What it covers                                                                                       |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [Persistent storage](/api/angular-lynx/persistent-storage) | `LynxLocalStorage`, `LynxSecureStorage`: data kept after the app closes                              |
+| [Synced storage](/api/angular-lynx/synced-storage)         | `LynxSyncedStorage`: data that follows the person to their other phones, with iCloud or Google Drive |
+| [Session storage](/api/angular-lynx/session-storage)       | `LynxSessionStorage`: state shared between pages                                                     |
+| [Resource prefetch](/api/angular-lynx/resource-prefetch)   | `LynxResourcePrefetch`: preload images and videos                                                    |
+| [Errors and logging](/api/angular-lynx/errors-and-logging) | `LynxErrorHandler`, `LynxLogger`                                                                     |
+| [DevTools](/api/angular-lynx/devtools)                     | `LynxDevTools`, `LynxPerformance`                                                                    |
 
 ## Gestures
 

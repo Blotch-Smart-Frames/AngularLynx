@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">LaunchPerfIonic</string>
+    <string name="title_activity_main">LaunchPerfIonic</string>
+    <string name="package_name">com.angularlynx.bench.ionic</string>
+    <string name="custom_url_scheme">com.angularlynx.bench.ionic</string>
+</resources>

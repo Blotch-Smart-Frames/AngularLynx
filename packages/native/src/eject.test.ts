@@ -282,6 +282,37 @@ describe('renderEjectedProject', () => {
     }
   });
 
+  it('has the live activities, and what draws them, only when the app lists some', () => {
+    const permissions = { notifications: 'Shows your timer' };
+    for (const [platform, files] of [
+      [
+        'ios',
+        [
+          'App/LiveActivitiesModule.swift',
+          'App/AngularLynxLiveActivities.swift',
+          'WidgetKitExtension/LiveActivityDrawing.swift',
+        ],
+      ],
+      [
+        'android',
+        [
+          `${ANDROID_SHELL_SOURCES}/LiveActivitiesModule.kt`,
+          `${ANDROID_SHELL_SOURCES}/AngularLynxLiveActivities.kt`,
+        ],
+      ],
+    ] as const) {
+      const without = render(platform, undefined, { permissions });
+      const project = render(platform, undefined, {
+        permissions,
+        liveActivities: [{ kind: 'timer' }],
+      });
+      for (const file of files) {
+        expect(without.has(file), file).toBe(false);
+        expect(project.has(file), file).toBe(true);
+      }
+    }
+  });
+
   it('has the geolocation module only when the app asks for location', () => {
     for (const [platform, module] of [
       ['ios', 'App/GeolocationModule.swift'],

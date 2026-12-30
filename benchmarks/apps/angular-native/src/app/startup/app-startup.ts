@@ -7,7 +7,7 @@ export interface NativeAppStartup {
   reportMountStart(): void;
   reportMountEnd(): void;
   reportBench(report: string): void;
-  /** iOS only: the screen the launch asked for (BENCH_SCREEN in its environment), or ''. */
+  /** The screen the launch asked for, or ''. */
   readonly benchScreen?: string;
 }
 
@@ -25,16 +25,17 @@ const nativeAppStartup = (): NativeAppStartup | null =>
 
 /**
  * The benchmark screen the launch asked for, such as `mount?kind=view&count=1500`, or '' for none:
- * ios_session.py launches the app with BENCH_SCREEN in its environment, which the native module
- * hands over as a constant, so it is there before the router's first navigation. Android's module
- * has no such constant: its harness builds a variant per screen.
+ * the harness launches the app with BENCH_SCREEN (in its environment on iOS, a system property on
+ * Android), which the native module hands over as a constant, so it is there before the router's
+ * first navigation.
  */
 export const launchBenchScreen = (): string =>
   nativeAppStartup()?.benchScreen ?? '';
 
 /**
- * The benchmark's marks, emitted by the local Expo module as os_signpost events on iOS (and
- * `Activity.reportFullyDrawn()` on Android), as the reference app's module does.
+ * The benchmark's marks, emitted by the local Expo module as os_signpost events on iOS and as
+ * lines in logcat on Android (with `Activity.reportFullyDrawn()`), as the reference app's module
+ * does.
  */
 @Injectable({ providedIn: 'root' })
 export class AppStartup {

@@ -47,6 +47,13 @@ import { escapeXml, replaceMarker } from '../xml.ts';
 import { type AppExtension, withAppExtensions } from './app-extensions.ts';
 import { swiftString } from './swift-string.ts';
 import {
+  leaveOutLiveActivities,
+  liveActivityPlistEntries,
+  writeLiveActivities,
+} from './live-activities.ts';
+import { leaveOutRouteTaps } from './route-taps.ts';
+import {
+  leaveOutWidgetKit,
   leaveOutWidgets,
   widgetExtensions,
   widgetGroup,
@@ -181,7 +188,7 @@ export const iosGenerator: PlatformGenerator = {
     // The extensions, each with its own target, Info.plist and entitlements.
     const extensions = [
       ...(app.shareTarget ? [shareExtension(app)] : []),
-      ...widgetExtensions(app),
+      ...widgetExtensions(app, projectRoot),
     ];
     if (extensions.length > 0) {
       const projectFile = path.join(dir, PROJECT_FILE);
@@ -229,7 +236,7 @@ export const iosGenerator: PlatformGenerator = {
     }
 
     // With the icon, which a widget shows until the app fills it.
-    writeWidgetExtensions(dir, app);
+    writeWidgetExtensions(dir, app, projectRoot);
 
     writeIosSplash(dir, app, projectRoot);
 
@@ -261,6 +268,7 @@ export const iosGenerator: PlatformGenerator = {
   // into the app. The registration replaces the template's, which registers
   // nothing.
   writePlugins: (dir, app, projectRoot) => {
+    writeLiveActivities(dir, app, projectRoot);
     const plugins = readNativePlugins(app.nativePlugins, projectRoot);
     checkSwiftFileNames(plugins, path.join(dir, 'App'));
     checkSwiftTypes(plugins, path.join(dir, 'App'));
@@ -348,6 +356,17 @@ export const iosGenerator: PlatformGenerator = {
         'background-refresh',
       );
     }
+    // The synced storage goes with its entitlement (see IOS_ENTITLEMENTS):
+    // the module with its values, and AppDelegate's line that starts it
+    // (`// angular-lynx:synced-storage`). LynxViewController registers the
+    // module by name.
+    if (!app.syncedStorage) {
+      removeTemplateFiles(dir, IOS_SYNCED_STORAGE_SOURCES);
+      removeMarkedLines(
+        path.join(dir, 'App/AppDelegate.swift'),
+        'synced-storage',
+      );
+    }
     // Talking to the watch is only for an app with a watch app of its own
     // (`watchApp`): the module, and AppDelegate's line that starts the session
     // (`// angular-lynx:watch-app`). LynxViewController registers the module
@@ -425,10 +444,14 @@ export const iosGenerator: PlatformGenerator = {
       removeTemplateFiles(dir, [IOS_SHARE_TARGET_SOURCE]);
       rmSync(path.join(dir, IOS_SHARE_EXTENSION_DIR), { recursive: true });
     }
-    // Nor do the widgets' module and the extensions that draw them, which
-    // only an app that lists `widgets` has.
-    if (app.widgets.length === 0) {
-      leaveOutWidgets(dir);
+    // Nor do the widgets' module and what draws them, which only an app that
+    // lists `widgets` has, nor the live activities' (`liveActivities`). The
+    // extension and the route of a tap are for both.
+    if (app.widgets.length === 0) leaveOutWidgets(dir);
+    if (app.liveActivities.length === 0) leaveOutLiveActivities(dir);
+    if (app.widgets.length === 0 && app.liveActivities.length === 0) {
+      leaveOutWidgetKit(dir);
+      leaveOutRouteTaps(dir);
     }
     // Core NFC goes with its usage description and entitlement, which only
     // `permissions.nfc` writes: an app without them would be ended, or
@@ -879,6 +902,12 @@ export const IOS_NOTIFICATIONS_SOURCE = 'App/NotificationsModule.swift';
  */
 export const IOS_BACKGROUND_REFRESH_SOURCE =
   'App/BackgroundRefreshModule.swift';
+
+/** The code behind `LynxSyncedStorage`, which only `syncedStorage` keeps. */
+export const IOS_SYNCED_STORAGE_SOURCES = [
+  'App/SyncedStorageModule.swift',
+  'App/SyncedValues.swift',
+];
 
 /** The code behind `LynxWatchApp`, which only `watchApp` keeps. */
 export const IOS_WATCH_APP_SOURCE = 'App/WatchAppModule.swift';
@@ -1662,6 +1691,20 @@ export const IOS_ENTITLEMENTS: readonly {
       app.permissions.appleHome ? { 'com.apple.developer.homekit': true } : {},
   },
   {
+    // iCloud's key-value store keeps nothing outside the phone without it,
+    // behind LynxSyncedStorage. The value is Xcode's own, which gives the
+    // app a store that only it reads. It needs no iCloud container.
+    option: 'syncedStorage',
+    capability: 'iCloud',
+    entitlements: (app): Entitlements =>
+      app.syncedStorage
+        ? {
+            'com.apple.developer.ubiquity-kvstore-identifier':
+              '$(TeamIdentifierPrefix)$(CFBundleIdentifier)',
+          }
+        : {},
+  },
+  {
     // Apple refuses the app's requests without it, behind LynxWeather.
     option: 'weather',
     capability: 'WeatherKit',
@@ -2082,6 +2125,7 @@ export const infoPlistEntries = (
   if (app.widgets.length > 0) {
     lines.push(...widgetGroupPlistEntries(app), ...widgetIdsPlistEntries(app));
   }
+  lines.push(...liveActivityPlistEntries(app));
   if (schemes.length > 0) {
     lines.push(
       '<key>CFBundleURLTypes</key>',

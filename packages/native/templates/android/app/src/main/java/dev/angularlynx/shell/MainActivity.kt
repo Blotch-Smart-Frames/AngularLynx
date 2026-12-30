@@ -64,6 +64,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // every touch (EngineThreadHint.kt). Android 12 and later.
     private var engineThreadHint: EngineThreadHint? = null
 
+    // Readies the page for TalkBack when it starts with the page open
+    // (ScreenReaderCatchUp.kt).
+    private var screenReaderCatchUp: ScreenReaderCatchUp? = null
+
     // Whether the page draws under the system bars and the cutout:
     // angular.json's edgeToEdge, which app/build.gradle.kts writes as a
     // resource.
@@ -204,11 +208,11 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     // the initialURL global prop (see LinkingModule).
     private var initialURL: String? = null
 
-    // angular-lynx:widgets
-    // The route of the widget that started the app, sent as the initialRoute
-    // global prop (see WidgetsModule).
+    // angular-lynx:route-taps
+    // The route of the widget or the live activity that started the app, sent
+    // as the initialRoute global prop (see RouteTap).
     private var initialRoute: String? = null
-    // /angular-lynx:widgets
+    // /angular-lynx:route-taps
 
     // The Photo Picker (see ImagePickerModule), and who to tell what was
     // picked. An activity registers for results as it's created, before it
@@ -424,14 +428,15 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
     private val paySheet = PaySheet(this)
     // /angular-lynx:pay
 
-    // angular-lynx:google-tasks
+    // angular-lynx:google-access
     // Google's screen, where the person lets the app read their Google Tasks
-    // (GoogleConsent in GoogleTasksAccess.kt), registered as the activity is
-    // created, as the image picker's launcher is. Only an app whose
-    // angular.json sets permissions.reminders.googleTasks keeps these lines
-    // and the module (@blotch/angular-lynx-native's android/project.ts).
+    // or keep its data in their Google Drive (GoogleConsent in
+    // GoogleAccess.kt), registered as the activity is created, as the image
+    // picker's launcher is. Only an app whose angular.json sets
+    // permissions.reminders.googleTasks or syncedStorage keeps these lines
+    // and the file (@blotch/angular-lynx-native's android/project.ts).
     private val googleConsent = GoogleConsent(this)
-    // /angular-lynx:google-tasks
+    // /angular-lynx:google-access
 
     // angular-lynx:wallet-passes
     // Google Wallet's sheet (PassSheet in WalletPassesModule.kt). Only an app
@@ -584,16 +589,16 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         ) {
             initialURL = intent.dataString
         }
-        // angular-lynx:widgets
-        // The same for a widget with a route that started the app
-        // (WidgetsModule.kt), which isn't a link but a tap on something of
+        // angular-lynx:route-taps
+        // The same for a widget or a live activity with a route that started
+        // the app (RouteTap.kt), which isn't a link but a tap on something of
         // the app's own.
         if (PrivateStart.sent(intent)) {
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
-                initialRoute = Widgets.route(intent)
+                initialRoute = RouteTap.route(intent)
             }
         }
-        // /angular-lynx:widgets
+        // /angular-lynx:route-taps
 
         // The bundle in the app's assets, or in the debug build `ng serve
         // --platform android` runs, the dev server's (DevServer.kt).
@@ -661,6 +666,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:widgets
             registerModule(WidgetsModule.NAME, WidgetsModule::class.java, null)
             // /angular-lynx:widgets
+            // angular-lynx:live-activities
+            // The live activities behind LynxLiveActivities
+            // (LiveActivitiesModule.kt), which needs this activity to know
+            // whether the person can still be asked about notifications. Only
+            // an app with liveActivities keeps these lines and the module.
+            registerModule(LiveActivitiesModule.NAME, LiveActivitiesModule::class.java, permissionHost)
+            // /angular-lynx:live-activities
             // The document picker behind LynxFilePicker (FilePickerModule.kt),
             // which this activity launches. Only an app with filePicker keeps
             // these lines and the module.
@@ -867,6 +879,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // these lines and Google's library.
             registerModule(RemindersModule.NAME, RemindersModule::class.java, googleConsent)
             // /angular-lynx:google-tasks
+            // angular-lynx:synced-storage
+            // The values behind LynxSyncedStorage (SyncedStorageModule.kt),
+            // in the person's Google Drive, which Google asks them for over
+            // this activity. An app whose angular.json doesn't set
+            // syncedStorage is built without the module and these lines.
+            registerModule(SyncedStorageModule.NAME, SyncedStorageModule::class.java, googleConsent)
+            // /angular-lynx:synced-storage
             // angular-lynx:photo-albums
             // The phone's photos behind LynxPhotoAlbums
             // (PhotoAlbumsModule.kt), which asks for them through this
@@ -982,7 +1001,13 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             lynxView.defaultFocusHighlightEnabled = false
         }
+        screenReaderCatchUp = ScreenReaderCatchUp.of(this, lynxView)
         lynxView.addLynxViewClient(object : LynxViewClient() {
+            // Every load, the debug build's reloads too.
+            override fun onPageStart(url: String?) = runOnUiThread {
+                screenReaderCatchUp?.pageStarted()
+            }
+
             override fun onReceivedError(error: LynxError?) {
                 Log.e(TAG, "Lynx error: ${error?.msg}")
             }
@@ -1144,13 +1169,14 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             if (ShortcutsModule.run(intent)) {
                 lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
             }
-            // angular-lynx:widgets
-            // The router goes to a widget's route as it does to a shortcut's.
-            Widgets.route(intent)?.let {
+            // angular-lynx:route-taps
+            // The router goes to the route of a widget or a live activity as
+            // it does to a shortcut's.
+            RouteTap.route(intent)?.let {
                 ShortcutsModule.open(it)
                 lynxView.sendGlobalEvent(ShortcutsModule.EVENT, JavaOnlyArray())
             }
-            // /angular-lynx:widgets
+            // /angular-lynx:route-taps
             // angular-lynx:notifications
             if (NotificationsModule.tapped(intent)) {
                 lynxView.sendGlobalEvent(NotificationsModule.EVENT, JavaOnlyArray())
@@ -1378,10 +1404,10 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         // The link that started the app, which the router starts at. In
         // every update, since each sends the whole set.
         initialURL?.let { props["initialURL"] = it }
-        // angular-lynx:widgets
-        // The widget's route that started it, which the router starts at.
+        // angular-lynx:route-taps
+        // The route a tap started it with, which the router starts at.
         initialRoute?.let { props["initialRoute"] = it }
-        // /angular-lynx:widgets
+        // /angular-lynx:route-taps
         return props
     }
 
@@ -1499,6 +1525,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         if (BackgroundPage.page?.lynxView === lynxView) BackgroundPage.page = null
         // /angular-lynx:background-page
         engineThreadHint?.close()
+        screenReaderCatchUp?.close()
         networkStatus?.close()
         contentResolver.unregisterContentObserver(animationScaleObserver)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {

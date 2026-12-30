@@ -130,9 +130,6 @@ class WidgetsModule(context: Context, param: Any?) : LynxModule(context, param) 
 
 /** Draws the app's widgets where the person has them, from what WidgetStore keeps. */
 internal object Widgets {
-    /** The route a tap carries. */
-    private const val EXTRA_ROUTE = "angularLynxWidgetRoute"
-
     /**
      * How long Android may wait with a version for later. A shorter window
      * counts as an exact alarm, which needs a permission.
@@ -204,8 +201,8 @@ internal object Widgets {
         )
 
     /**
-     * A route is an extra of an intent of the app's own ([PrivateStart]), not a
-     * link, so LynxLinking doesn't hear of an address the app never declared.
+     * A route is an extra ([RouteTap]) of an intent of the app's own
+     * ([PrivateStart]).
      */
     private fun intent(context: Context, route: String?): Intent {
         val parts = WidgetTapParts.of(route)
@@ -213,17 +210,9 @@ internal object Widgets {
         parts.action?.let { intent.setAction(it) }
         parts.category?.let { intent.addCategory(it) }
         parts.data?.let { (scheme, rest) -> intent.setData(Uri.fromParts(scheme, rest, null)) }
-        route?.let { intent.putExtra(EXTRA_ROUTE, it) }
+        route?.let { RouteTap.put(intent, it) }
         return intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-
-    /**
-     * The route of the widget whose tap [intent] is, or null when it's a tap on
-     * something else. MainActivity asks only about an intent that
-     * [PrivateStart] sent.
-     */
-    fun route(intent: Intent): String? =
-        intent.getStringExtra(EXTRA_ROUTE)?.takeIf(WidgetContent::isRoute)
 
     private fun views(context: Context, info: WidgetInfo, entry: WidgetEntry?, options: Bundle): RemoteViews {
         val isLocked = options.getInt(AppWidgetManager.OPTION_APPWIDGET_HOST_CATEGORY) ==

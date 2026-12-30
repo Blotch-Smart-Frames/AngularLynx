@@ -16,9 +16,10 @@ import Lynx
 /// Times are in milliseconds since 1970.
 /// - `permission` takes `{ data }`, the names, and answers `{ permission }`
 ///   without asking: `undetermined` when iOS would still ask about one of
-///   them, or `asked`. iOS never says whether the person refused a read, so
-///   that they can't be made to explain it: what they refused reads as data
-///   they don't have.
+///   them, `asked`, or `unsupported` when the phone has none of them. One it
+///   lacks is left out when it's named with some it has. iOS never says
+///   whether the person refused a read, so that they can't be made to explain
+///   it: what they refused reads as data they don't have.
 /// - `requestPermission` takes `{ data }`, shows iOS's sheet if it needs to,
 ///   and answers `{ permission }` once it closes.
 /// - `readings` takes `{ metric, start, end, every }`, asks if it needs to,
@@ -40,9 +41,9 @@ import Lynx
 ///   event after each change to any of it until `unwatch` takes the id. It
 ///   waits until the person has been asked, and doesn't ask.
 /// The others answer `{ error, message }` instead when they can't: `unavailable`
-/// (a device without Health data), `locked` (iOS encrypts it while the phone
-/// is locked), `permission-denied` (the person closed the sheet without
-/// choosing) or `failed`.
+/// (a device without Health data, or a version of iOS without this kind),
+/// `locked` (iOS encrypts it while the phone is locked), `permission-denied`
+/// (the person closed the sheet without choosing) or `failed`.
 ///
 /// iOS ends an app that asks without `NSHealthShareUsageDescription`, and
 /// refuses one without the HealthKit entitlement. The generator writes both
@@ -118,15 +119,17 @@ final class HealthModule: NSObject, LynxContextModule {
   }
 
   @objc func permission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
-    guard let types = types(for: options, or: callback) else { return }
+    guard let types = Self.types(for: options) else {
+      callback(["permission": "unsupported"])
+      return
+    }
     status(of: types, or: callback) { callback(["permission": $0]) }
   }
 
   @objc func requestPermission(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
-    guard let types = types(for: options, or: callback) else { return }
-    // Without Health data there's nothing to ask about, which is an answer
-    // here and an error only to a read.
-    guard HKHealthStore.isHealthDataAvailable() else {
+    // Without Health data, or any of what the app named, there's nothing to
+    // ask about, which is an answer here and an error only to a read.
+    guard HKHealthStore.isHealthDataAvailable(), let types = Self.types(for: options) else {
       callback(["permission": "unsupported"])
       return
     }
@@ -136,12 +139,17 @@ final class HealthModule: NSObject, LynxContextModule {
   }
 
   @objc func readings(_ options: [String: Any], callback: @escaping LynxCallbackBlock) {
+    // The runtime only passes on names it knows, so one that isn't here is a
+    // metric this version of iOS doesn't have.
     guard
       let name = options["metric"] as? String, let metric = Self.metrics[name],
-      let type = HKObjectType.quantityType(forIdentifier: metric.type),
-      let (start, end) = Self.range(from: options)
+      let type = HKObjectType.quantityType(forIdentifier: metric.type)
     else {
-      callback(Self.failure("failed", "This phone has no such metric, or the range isn't one."))
+      callback(Self.failure("unavailable", "This version of iOS has no such data."))
+      return
+    }
+    guard let (start, end) = Self.range(from: options) else {
+      callback(Self.failure("failed", "The range needs a start and an end."))
       return
     }
     let hourly = options["every"] as? String == "hour"
@@ -447,18 +455,12 @@ final class HealthModule: NSObject, LynxContextModule {
     }
   }
 
-  /// The types `{ data }` names, or nil once it has called back with what's
-  /// wrong with them. HealthKit raises an exception for an empty set.
-  private func types(
-    for options: [String: Any], or callback: @escaping LynxCallbackBlock
-  ) -> Set<HKObjectType>? {
+  /// Those of the types `{ data }` names that the phone has, or nil without
+  /// one: HealthKit raises an exception for an empty set.
+  private static func types(for options: [String: Any]) -> Set<HKObjectType>? {
     let names = options["data"] as? [String] ?? []
-    let types = Set(names.compactMap(Self.type(named:)))
-    guard !types.isEmpty else {
-      callback(Self.failure("failed", "This phone has none of the data asked for."))
-      return nil
-    }
-    return types
+    let types = Set(names.compactMap(type(named:)))
+    return types.isEmpty ? nil : types
   }
 
   private static func type(named name: String) -> HKObjectType? {

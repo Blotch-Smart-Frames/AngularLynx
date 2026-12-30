@@ -11,7 +11,8 @@ export type AppExtension = {
    * built from the same one.
    */
   readonly dir: string;
-  readonly entitlements: string;
+  /** Left out for one that needs none. */
+  readonly entitlements?: string;
   /** Files of `dir` that belong to another extension built from it. */
   readonly excludes?: readonly string[];
   /** Files of App/ that the extension is built from too. */
@@ -87,6 +88,12 @@ const TEMPLATE_IDS = {
   appTarget: 'FAC36A2364C8DD5EE47C8F83',
   xcconfig: '33520879069FA35A78AACE2A',
 } as const;
+
+/**
+ * A path as Xcode's project format takes it: in quotes, but for a plain one.
+ */
+const projectString = (file: string): string =>
+  /^[\w./]+$/.test(file) ? file : JSON.stringify(file);
 
 const EXCEPTIONS = 'PBXFileSystemSynchronizedBuildFileExceptionSet';
 
@@ -174,7 +181,9 @@ export const withAppExtensions = (
     `\t\t\tbaseConfigurationReference = ${TEMPLATE_IDS.xcconfig} /* Config/App.xcconfig */;`,
     '\t\t\tbuildSettings = {',
     '\t\t\t\tAPPLICATION_EXTENSION_API_ONLY = YES;',
-    `\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${entitlements};`,
+    // Always there: without it, the target takes the app's own from
+    // App.xcconfig, and asks Apple for what only the app may do.
+    `\t\t\t\tCODE_SIGN_ENTITLEMENTS = ${entitlements ?? '""'};`,
     '\t\t\t\tCODE_SIGN_STYLE = Automatic;',
     '\t\t\t\tGENERATE_INFOPLIST_FILE = NO;',
     `\t\t\t\tINFOPLIST_FILE = ${dir}/Info.plist;`,
@@ -195,7 +204,7 @@ export const withAppExtensions = (
     `\t\t${id} /* ${EXCEPTIONS} */ = {`,
     `\t\t\tisa = ${EXCEPTIONS};`,
     '\t\t\tmembershipExceptions = (',
-    ...files.map((file) => `\t\t\t\t${file},`),
+    ...files.map((file) => `\t\t\t\t${projectString(file)},`),
     '\t\t\t);',
     `\t\t\ttarget = ${target.ids.target} /* ${target.name} */;`,
     '\t\t};',

@@ -259,14 +259,15 @@ dependencies {
     // shell's Kotlin 2.2 compiler can't read.
     implementation("com.google.android.libraries.identity.googleid:googleid:1.2.0")
     // /angular-lynx:google-sign-in
-    // Google's Authorization API, which GoogleTasksAccess asks for access to
-    // the person's Google Tasks with. The tasks themselves come from Google's
-    // web API, through OkHttp. Only an app whose angular.json sets
-    // permissions.reminders.googleTasks keeps these lines
-    // (@blotch/angular-lynx-native's android/project.ts).
-    // angular-lynx:google-tasks
+    // Google's Authorization API, which GoogleAccess asks for access to the
+    // person's Google Tasks and to the app's folder in their Google Drive
+    // with. What's in them comes from Google's web APIs, through OkHttp. Only
+    // an app whose angular.json sets permissions.reminders.googleTasks or
+    // syncedStorage keeps these lines (@blotch/angular-lynx-native's
+    // android/project.ts).
+    // angular-lynx:google-access
     implementation("com.google.android.gms:play-services-auth:22.0.0")
-    // /angular-lynx:google-tasks
+    // /angular-lynx:google-access
     // Google Play's Billing Library, which PurchasesModule sells the app's
     // products and reads the person's purchases with. It declares the
     // BILLING permission. Only an app whose angular.json sets inAppPurchases
@@ -346,13 +347,11 @@ dependencies {
     // generator leaves the tests and these lines out of every app's project.
     // angular-lynx:unit-tests
     testImplementation("junit:junit:4.13.2")
-    // The JSON classes PayRequests and GoogleTasks use: the android.jar the
-    // unit tests run against only has stubs of them, which keep nothing.
+    // The JSON classes PayRequests, GoogleTasks and WidgetContent use: the
+    // android.jar the unit tests run against only has stubs of them, which
+    // keep nothing.
     testImplementation("org.json:json:20261213")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
-    // What WidgetContent reads with is part of Android, whose classes do
-    // nothing in a JVM test.
-    testImplementation("org.json:json:20261213")
     // /angular-lynx:unit-tests
 
     // The Lynx engine, its JavaScript runtime (PrimJS) and its JS SDK.

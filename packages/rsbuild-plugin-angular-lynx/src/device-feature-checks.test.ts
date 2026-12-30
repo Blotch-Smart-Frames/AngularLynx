@@ -492,6 +492,16 @@ export const uses = ${name};`,
     },
   );
 
+  it('asks for syncedStorage in an app with LynxSyncedStorage', () => {
+    const uses = [usage('LynxSyncedStorage')];
+    expect(deviceFeatureCheckMessages(uses, {}, '/app')).toEqual([
+      expect.stringContaining('add "syncedStorage": true to'),
+    ]);
+    expect(
+      deviceFeatureCheckMessages(uses, { syncedStorage: true }, '/app'),
+    ).toEqual([]);
+  });
+
   it('names the use, the files, what the apps do without the setting, and the fix', () => {
     expect(deviceFeatureCheckMessages([usage('LynxNfc')], {}, '/app')).toEqual([
       `LynxNfc is used in src/app/scan.ts, but angular.json's build options have no permissions.nfc, so the iOS and Android apps leave out its native code: its state is unsupported and every call rejects with unsupported. To fix it, add "permissions": { "nfc": "Reads the tag on your frame" } to the build options. If that code never runs in the iOS or Android app, set "deviceFeatureChecks": "off".`,
@@ -555,6 +565,23 @@ export const uses = ${name};`,
     expect(
       messages([{ id: 'today', name: 'Today', sizes: ['small'] }]),
     ).toEqual([]);
+  });
+
+  it('asks for liveActivities until the list has one', () => {
+    const messages = (liveActivities?: readonly object[]) =>
+      deviceFeatureCheckMessages(
+        [usage('LynxLiveActivities')],
+        { liveActivities },
+        '/app',
+      );
+    const missing = [
+      expect.stringContaining(
+        'To fix it, add "liveActivities": [{ "kind": "timer" }] to',
+      ),
+    ];
+    expect(messages()).toEqual(missing);
+    expect(messages([])).toEqual(missing);
+    expect(messages([{ kind: 'timer' }])).toEqual([]);
   });
 
   it('names pay for LynxPay, unless the app sets it', () => {

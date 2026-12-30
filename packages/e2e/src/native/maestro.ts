@@ -1328,6 +1328,14 @@ export const FLOWS: readonly Flow[] = [
     only: { platform: 'ios', host: 'shell' },
   },
   {
+    file: 'synced-storage.yaml',
+    seconds: 40,
+    description:
+      'keeps a value with LynxSyncedStorage after a restart, refuses one without room, and asks the person nothing',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
     file: 'widgets.yaml',
     // A guess near background-refresh.yaml's, which opens a page as deep, until
     // it has run in CI.
@@ -1337,6 +1345,16 @@ export const FLOWS: readonly Flow[] = [
     // Only the app's own builds have the widgets module, and only with
     // angular.json's `widgets`, which the harness sets. Lynx Explorer rejects
     // with unavailable.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'live-activities.yaml',
+    // A guess, until it has run in CI: about two of widgets.yaml, since it
+    // opens the page twice.
+    seconds: 50,
+    description:
+      'starts, changes and ends live activities with LynxLiveActivities, and finds one again after the app was closed',
+    // Lynx Explorer has no module.
     only: { host: 'shell' },
   },
   {

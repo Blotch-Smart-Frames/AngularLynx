@@ -210,7 +210,9 @@ export const scaffoldApp = async (
   addMotion(appDir);
   addBackgroundAudio(appDir);
   addBackgroundRefresh(appDir);
+  addSyncedStorage(appDir);
   addWidgets(appDir);
+  addLiveActivities(appDir);
   addWatchApp(appDir);
   addWeather(appDir);
   step('Layer 2: compile a prebuilt library');
@@ -1156,13 +1158,16 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'display-none.ts',
     'fonts.ts',
     'refresh.ts',
+    'synced-storage.ts',
     'map.ts',
     'wallet-passes.ts',
     'games.ts',
     'watch.ts',
     'opened.ts',
     'widgets.ts',
+    'live-activities.ts',
     'weather.ts',
+    'screen-reader.ts',
   ]) {
     copyFileSync(
       path.join(FIXTURES_DIR, file),
@@ -1283,6 +1288,11 @@ export const routes: Routes = [
     loadComponent: () => import('./refresh').then((m) => m.RefreshRoute),
   },
   {
+    path: 'synced-storage',
+    loadComponent: () =>
+      import('./synced-storage').then((m) => m.SyncedStorageRoute),
+  },
+  {
     path: 'map',
     loadComponent: () => import('./map').then((m) => m.MapRoute),
   },
@@ -1308,8 +1318,18 @@ export const routes: Routes = [
     loadComponent: () => import('./widgets').then((m) => m.WidgetsRoute),
   },
   {
+    path: 'live-activities',
+    loadComponent: () =>
+      import('./live-activities').then((m) => m.LiveActivitiesRoute),
+  },
+  {
     path: 'weather',
     loadComponent: () => import('./weather').then((m) => m.WeatherRoute),
+  },
+  {
+    path: 'screen-reader',
+    loadComponent: () =>
+      import('./screen-reader').then((m) => m.ScreenReaderRoute),
   },
 ];
 `,
@@ -1739,10 +1759,11 @@ const addBackgroundAudio = (appDir: string) => {
 /**
  * Turns on angular.json's `backgroundRefresh`, so the native builds keep the
  * shells' background refresh, gives provideBackgroundRefresh() what
- * fixtures/refresh.ts does in one, and has the app's own link open the refresh
- * page. native/background-refresh.yaml turns the refreshes on in the iOS app,
- * and src/native/background-refresh.ts has Android run them. The same link's
- * scheme opens the games page in the app src/native/games.ts checks.
+ * fixtures/refresh.ts does in one, and gives the app a link of its own, which
+ * opens the refresh page and the screen reader's. native/background-refresh.yaml
+ * turns the refreshes on in the iOS app, and src/native/background-refresh.ts
+ * has Android run them. The same link's scheme opens the games page in the app
+ * src/native/games.ts checks.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addBackgroundRefresh = (appDir: string) => {
@@ -1777,6 +1798,32 @@ const addBackgroundRefresh = (appDir: string) => {
     configPath,
     `import { provideBackgroundRefresh } from '@blotch/angular-lynx';\nimport { refreshInBackground } from './refresh';\n${config}`,
   );
+};
+
+/**
+ * Turns on angular.json's `syncedStorage`, so the native builds keep the
+ * shells' synced storage, with its entitlement on iOS and Google's
+ * authorization library on Android. native/synced-storage.yaml opens
+ * fixtures/synced-storage.ts, which keeps a value with it. compile-features.ts
+ * builds the shells without it, as most apps get them.
+ */
+const addSyncedStorage = (appDir: string) => {
+  step('Layer 2: keep synced storage, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addSyncedStorage() in packages/e2e/src/scaffold.ts.",
+  );
+  options['syncedStorage'] = true;
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 
 /**
@@ -2115,6 +2162,40 @@ const addWidgets = (appDir: string) => {
       sizes: ['medium'],
       showWhenLocked: true,
     },
+  ];
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Gives the app two kinds of live activity, one of which iOS draws from the
+ * fixture's own Swift: only a build shows that the extension compiles with it,
+ * beside the widgets', and that Android's receiver and module do.
+ * live-activities.yaml starts both. compile-features.ts builds iOS's shell with
+ * a kind and no widgets, and the others without any, as most apps get them.
+ */
+const addLiveActivities = (appDir: string) => {
+  step('Layer 2: add live activities, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addLiveActivities() in packages/e2e/src/scaffold.ts.",
+  );
+  cpSync(
+    path.join(FIXTURES_DIR, 'live-activities'),
+    path.join(appDir, 'live-activities'),
+    { recursive: true },
+  );
+  options['liveActivities'] = [
+    { kind: 'timer' },
+    { kind: 'delivery', swift: 'live-activities/delivery', channel: 'news' },
   ];
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

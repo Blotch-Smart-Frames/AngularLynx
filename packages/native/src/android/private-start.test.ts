@@ -158,7 +158,9 @@ describe("A tap on something of the app's own", () => {
     ]);
     expect(rest).not.toMatch(TAKES);
     // Links and shares come from other apps, so they don't ask.
-    expect(rest).toContain('ShareTargetModule.receive(this, intent)');
+    expect(rest).toContain(
+      'ShareTargetModule.receive(this, intent, isStart = ',
+    );
     expect(rest).toContain('initialURL = intent.dataString');
   });
 

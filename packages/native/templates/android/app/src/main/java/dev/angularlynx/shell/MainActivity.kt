@@ -564,7 +564,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
             // angular-lynx:share-target
             // A share that started the app, from another app's share sheet,
             // waits for the runtime's LynxShareTarget to take it.
-            ShareTargetModule.receive(this, intent)
+            ShareTargetModule.receive(this, intent, isStart = true)
             // /angular-lynx:share-target
         }
         // angular-lynx:share-target
@@ -1192,7 +1192,7 @@ class MainActivity : FragmentActivity(), ShellModule.Host, WebAuthModule.Host {
         }
         // angular-lynx:share-target
         // A share from another app's share sheet while the app is open.
-        if (ShareTargetModule.receive(this, intent)) return
+        if (ShareTargetModule.receive(this, intent, isStart = false)) return
         // /angular-lynx:share-target
         if (intent.action != Intent.ACTION_VIEW) return
         val url = intent.data ?: return

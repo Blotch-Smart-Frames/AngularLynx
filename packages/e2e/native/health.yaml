@@ -28,9 +28,11 @@ appId: ${APP_ID}
 - tapOn: Open contacts
 - tapOn: Open health
 - tapOn: 'Health: tap'
+# A minute, since HealthKit's service has taken over 20 seconds to answer on a
+# busy runner, twice in one run (#1757).
 - extendedWaitUntil:
     visible: 'Health: (undetermined|asked|unsupported|unavailable|locked|permission-denied|failed).*'
-    timeout: 20000
+    timeout: 60000
     label: Wait for HealthKit or Health Connect to answer
 - runFlow:
     when:

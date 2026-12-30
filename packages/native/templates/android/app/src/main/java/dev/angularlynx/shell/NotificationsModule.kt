@@ -3,7 +3,6 @@ package dev.angularlynx.shell
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -205,15 +204,7 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         }
     }
 
-    private fun permissionName(): String = when {
-        Notifications.canPost(appContext) -> GRANTED
-        // Before Android 13 only Settings turns them off.
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "denied"
-        // Android 13 and later turn them off when the person refuses, or
-        // in Settings once they'd allowed them.
-        answered.get() || appContext.checkSelfPermission(POST_NOTIFICATIONS) == GRANTED_CODE -> "denied"
-        else -> "undetermined"
-    }
+    private fun permissionName(): String = Notifications.permission(appContext, answered)
 
     private fun permissionAnswer() = JavaOnlyMap().apply { putString("permission", permissionName()) }
 
@@ -261,7 +252,6 @@ class NotificationsModule(context: Context, param: Any?) : LynxModule(context, p
         // A constant from API 33, which the app's minSdk predates: Android 12
         // and earlier never ask for it.
         private const val POST_NOTIFICATIONS = Manifest.permission.POST_NOTIFICATIONS
-        private const val GRANTED_CODE = android.content.pm.PackageManager.PERMISSION_GRANTED
 
         // MainActivity leaves taps on the main thread, and Lynx calls modules
         // off it.

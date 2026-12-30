@@ -570,6 +570,43 @@ await this.#widgets.show(
 - **Never change an `id` or `showWhenLocked` after a release:** it can remove the widgets people have placed.
 - **Give text a `maxLines`,** and a long text in a row `fill: true`: iOS shortens text that doesn't fit, and Android cuts it off or pushes what's beside it out.
 
+### Show what's going on with `LynxLiveActivities`
+
+A timer, a delivery or a game the person follows outside the app: a Live Activity on iOS 16.2 and later (the Lock Screen and the Dynamic Island), a Live Update on Android 16, and an ordinary notification that stays on older Android. No component can be in it: give it content, and the phone draws it. List the kinds in the `build` target's options, with `permissions.notifications` for Android: `"liveActivities": [{ "kind": "delivery" }]`. Without it, and in Lynx Explorer and the web preview, `status()` says `unavailable` and the other calls reject with a `LiveActivityError` of that `code`.
+
+```typescript
+// readonly #activities = inject(LynxLiveActivities);
+// readonly #notifications = inject(LynxNotifications);
+// From a tap:
+let { state } = await this.#activities.status();
+if (state === 'ask') {
+  await this.#notifications.requestPermission();
+  ({ state } = await this.#activities.status());
+}
+if (state !== 'on') return;
+const delivery = await this.#activities.start('delivery', {
+  title: 'Your order is on its way',
+  shortText: '12 min',
+  progress: 0.4,
+  endsAt: new Date(Date.now() + 12 * 60_000),
+  route: '/orders/42',
+});
+await delivery.update({ title: 'Your order is near', progress: 0.8 });
+await delivery.end({ title: 'Your order is here', progress: 1 });
+```
+
+- **Content:** `title` (required), `text`, `shortText` (about seven letters show in Android's status bar), `progress` from 0 to 1, `endsAt` (a `Date` the phone counts down to without the app) and `values` (for the app's own Swift). `update()` replaces all of it, so a field left out is gone. 4 KB at most with the `route`.
+- **`start()` only works while the app is on the screen,** and rejects with `background` otherwise. It never asks for permission: check `status()` first.
+- **`update()` resolves `false`** once the activity is gone. That's no error, and it doesn't come back.
+- **After the app was closed,** `running(kind?)` finds those that are still shown. Never keep the object in storage.
+- **`onGone(({ id, kind, route, reason }) => …)`** hears of one the person `dismissed`, or the phone `ended`. A dismissal isn't a cancellation: never cancel the order for it.
+- **Eight hours at most,** on both. After `end()` it stays up to four more, or until `remove`: `'now'` or a `Date`.
+- **Anyone can read it on a locked phone.** Put nothing private in it, and end them with `remove: 'now'` as the person signs out.
+- **A tap** goes to `route` through `provideRouter()`.
+- **Its own look, iOS only:** `"swift": "live-activities/delivery"` is a folder with `DeliveryActivity.swift` (`struct DeliveryActivity: Widget` with `ActivityConfiguration(for: DeliveryAttributes.self)`, `@available(iOS 16.2, *)`), which reads `context.state` (`title`, `text`, `shortText`, `progress`, `endsAt`, `countdown`, `values`) and sets `.widgetURL(context.attributes.link)`. For `values`, add `DeliveryValues.swift` with `struct DeliveryValues: Codable, Hashable`. Values it can't read reject with `invalid-values` on iOS alone, so try it on iOS too.
+- **Android clears them** on a restart and a force stop, and shows one change a second at most.
+- **A server can't change one with a push.** `provideBackgroundRefresh()` can, when the phone runs it.
+
 ### Read what the Music app plays with `LynxAppleMusic`
 
 On iOS only, add `"permissions": { "appleMusic": "<reason>" }` to the `build` target's options and inject `LynxAppleMusic` in a field: no subscription or developer token needed. `await this.#music.nowPlaying()` reads the song that's playing or paused (`{ track: { id, title, artist?, album?, duration, storeId? }, playing, position }`, in seconds) or `null`, `await this.#music.recentlyPlayed({ limit: 25 })` the songs in the person's library they played last (with `lastPlayed` and `playCount`), and `await this.#music.artwork(id, { maxDimension: 600, quality: 0.85 })` a JPEG (`{ blob, width, height }`) or `null`, which can be for a song streamed without being in the library: look `storeId` up in Apple's catalog then. The options are the defaults, and can be left out. It sees Apple's Music app alone, not Spotify, and can't play or pause: `LynxAudioPlayer` plays the app's own audio. For what's playing on Android too, use `LynxNowPlaying` (below). Each read asks the first time; `permission()` is `granted`, `denied`, `undetermined` or `unsupported` (Android, Lynx Explorer, the web preview, an app with neither this permission nor `nowPlaying`), where they reject with an `AppleMusicError` whose `code` is `unavailable`; the others are `permission-denied` and `failed`. Under the testing library, `setNowPlaying()`, `setPlayedTracks()` and `setAppleMusicPermission()` steer it.

@@ -186,6 +186,12 @@
         <!-- angular-lynx:widgets -->
 
         <!--
+          angular.json's liveActivities: the receiver that hears the person
+          dismiss one (LiveActivitiesModule.kt).
+        -->
+        <!-- angular-lynx:live-activities -->
+
+        <!--
           angular.json's watchApp: the service Google Play services calls with
           what the watch app asks (WatchAppModule.kt).
         -->

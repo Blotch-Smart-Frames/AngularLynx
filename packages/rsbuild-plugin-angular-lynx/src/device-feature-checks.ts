@@ -207,6 +207,14 @@ const WIDGETS: Setting = {
   on: ({ widgets }) => Array.isArray(widgets) && widgets.length > 0,
 };
 
+/** The app's kinds of live activity. An empty list has none. */
+const LIVE_ACTIVITIES: Setting = {
+  name: 'liveActivities',
+  add: '"liveActivities": [{ "kind": "timer" }]',
+  on: ({ liveActivities }) =>
+    Array.isArray(liveActivities) && liveActivities.length > 0,
+};
+
 /**
  * An object literal property a call's argument must have for a rule to
  * apply: `pick({ source: 'camera' })`. `true` matches `true`, a string the
@@ -635,6 +643,11 @@ export const DEVICE_FEATURE_RULES: readonly Rule[] = [
     service: 'LynxWidgets',
     needs: [WIDGETS],
     effect: 'every call rejects with unavailable',
+  },
+  {
+    service: 'LynxLiveActivities',
+    needs: [LIVE_ACTIVITIES],
+    effect: 'its status is unavailable and every other call rejects with that',
   },
 ];
 

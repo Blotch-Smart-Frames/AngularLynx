@@ -22,11 +22,13 @@ const hasSwift = (() => {
 
 /** The Swift the widget extension is built from, and what saves its images. */
 const SOURCES = [
+  'App/WidgetLink.swift',
   'App/WidgetContent.swift',
   'App/WidgetStore.swift',
   'App/WidgetImage.swift',
   'WidgetKitExtension/WidgetImages.swift',
   'WidgetKitExtension/WidgetDrawing.swift',
+  'WidgetKitExtension/AppIconImage.swift',
   'WidgetKitExtension/WidgetProvider.swift',
 ].map((file) => path.join(TEMPLATES_DIR, 'ios', file));
 

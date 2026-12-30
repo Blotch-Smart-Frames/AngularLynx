@@ -102,12 +102,8 @@ internal class WidgetContent private constructor(val images: List<String>, val e
         private val IMAGE_FILE = Regex("[0-9a-f]{64}\\.(png|jpg)")
         private val COLOR = Regex("#[0-9A-F]{8}")
         // One slash first: two would start another site's address.
-        private val ROUTE = Regex("/(?![/\\\\])[^\\p{Cc}]*")
         private val SIZES = setOf("small", "medium", "large")
         private val PLACES = setOf("start", "center", "end")
-
-        /** A path in the app, and nothing that names another place. */
-        fun isRoute(route: String): Boolean = route.length <= MOST_CHARACTERS && ROUTE.matches(route)
 
         /** The file's text, for a view the runtime sent and its images' files. */
         fun write(view: String, images: List<String>): String =
@@ -231,7 +227,7 @@ internal class WidgetContent private constructor(val images: List<String>, val e
             getString(name).also { check(it in values, name) }
 
         private fun JSONObject.route(): String? =
-            if (has("route")) getString("route").also { check(isRoute(it), "a route") } else null
+            if (has("route")) getString("route").also { check(RouteTap.isRoute(it), "a route") } else null
 
         private fun JSONObject.color(name: String): WidgetColor? {
             if (!has(name)) return null

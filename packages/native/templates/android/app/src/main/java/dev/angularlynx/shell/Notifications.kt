@@ -303,6 +303,22 @@ internal object Notifications {
         return NotificationManagerCompat.from(context).areNotificationsEnabled()
     }
 
+    /**
+     * Whether the person lets the app post: `granted`, `denied`, or
+     * `undetermined` when they haven't said, by whether they [answered].
+     */
+    fun permission(context: Context, answered: SavedAnswer): String = when {
+        canPost(context) -> "granted"
+        // Before Android 13 only Settings turns them off.
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> "denied"
+        // Android 13 and later turn them off when the person refuses, or in
+        // Settings once they'd allowed them.
+        answered.get() ||
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        -> "denied"
+        else -> "undetermined"
+    }
+
     /** One of angular.json's `notifications.channels`. */
     class Channel(val id: String, val name: String, val importance: String, val description: String?) {
         val androidImportance: Int

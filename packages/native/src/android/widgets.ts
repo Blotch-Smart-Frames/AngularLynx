@@ -58,21 +58,13 @@ export const ANDROID_WIDGET_SOURCES: readonly string[] = [
   ),
 ];
 
-/**
- * The files whose lines between `// angular-lynx:widgets` markers register the
- * module and take a widget's route to the router.
- */
-export const ANDROID_WIDGET_MARKED: readonly string[] = [
-  `${SHELL_SOURCES}/MainActivity.kt`,
-  `${SHELL_SOURCES}/ShortcutsModule.kt`,
-];
+/** Registers the module between its `// angular-lynx:widgets` markers. */
+export const ANDROID_WIDGET_MARKED = `${SHELL_SOURCES}/MainActivity.kt`;
 
 /** Takes the widgets' code out of an app without any. */
 export const leaveOutWidgets = (dir: string): void => {
   removeTemplateFiles(dir, ANDROID_WIDGET_SOURCES);
-  for (const file of ANDROID_WIDGET_MARKED) {
-    removeMarkedLines(path.join(dir, file), 'widgets');
-  }
+  removeMarkedLines(path.join(dir, ANDROID_WIDGET_MARKED), 'widgets');
 };
 
 /**

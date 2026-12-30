@@ -1,7 +1,6 @@
 package dev.angularlynx.shell
 
 import android.app.Activity
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.os.Build
@@ -110,17 +109,6 @@ class HealthModule(context: LynxContext, param: Any?) : LynxContextModule(contex
         (app as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         reader?.close()
         super.destroy()
-    }
-
-    /**
-     * Whether the person can see the app, also under a dialog. A service that
-     * plays or records on in the background doesn't count.
-     */
-    private fun isInFront(): Boolean {
-        val state = ActivityManager.RunningAppProcessInfo()
-        ActivityManager.getMyMemoryState(state)
-        return state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
-            state.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
     }
 
     @LynxMethod

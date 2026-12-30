@@ -35,13 +35,19 @@ final class ShortcutCenter {
     add(shortcut)
   }
 
-  // angular-lynx:widgets
-  /// Called for a tap on a widget with a route while the app is open. It has
-  /// no `id`: nobody ran a shortcut, so the runtime only goes to the route.
+  // angular-lynx:route-taps
+  /// The route of the widget or the Live Activity whose tap started the app,
+  /// which the router starts at. SceneDelegate sets it before there's a
+  /// LynxView, and LynxViewController sends it as the `initialRoute` global
+  /// prop.
+  var initialRoute: String?
+
+  /// Called for a tap on one while the app is open. It has no `id`: nobody ran
+  /// a shortcut, so the runtime only goes to the route.
   func open(route: String) {
     add(["route": route])
   }
-  // /angular-lynx:widgets
+  // /angular-lynx:route-taps
 
   private func add(_ shortcut: [String: String]) {
     lock.lock()

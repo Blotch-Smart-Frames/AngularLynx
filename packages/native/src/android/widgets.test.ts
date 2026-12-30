@@ -14,6 +14,10 @@ import { TEMPLATES_DIR } from '../generate.ts';
 import { resolveAppOptions, type WidgetOptions } from '../options.ts';
 import { androidGenerator } from './project.ts';
 import {
+  ANDROID_ROUTE_TAP_MARKED,
+  ANDROID_ROUTE_TAP_SOURCE,
+} from './route-taps.ts';
+import {
   ANDROID_WIDGET_MARKED,
   ANDROID_WIDGET_SOURCES,
   widgetInfoXml,
@@ -82,8 +86,11 @@ describe('the Android widgets', () => {
     generate();
     // The background refresh looks the module up by its name, and finds none.
     expect(mentions()).toEqual([]);
-    for (const file of ANDROID_WIDGET_MARKED) {
-      expect(read(file)).not.toContain('angular-lynx:widgets');
+    expect(read(ANDROID_WIDGET_MARKED)).not.toContain('angular-lynx:widgets');
+    // Nor the code for a tap on one.
+    expect(existsSync(path.join(dir, ANDROID_ROUTE_TAP_SOURCE))).toBe(false);
+    for (const file of ANDROID_ROUTE_TAP_MARKED) {
+      expect(read(file)).not.toMatch(/route-taps|RouteTap/);
     }
     const manifest = read('app/src/main/AndroidManifest.xml');
     expect(manifest).not.toContain('<receiver');
@@ -137,10 +144,11 @@ describe('the Android widgets', () => {
     generate([WALK]);
     // private-start.test.ts checks that MainActivity asks only about those. The
     // JVM's tests have no intents to try this with.
-    const module = read(`${SHELL}/WidgetsModule.kt`);
-    expect(module.match(/getStringExtra\(/g)).toHaveLength(1);
-    expect(module).toContain(
-      'intent.getStringExtra(EXTRA_ROUTE)?.takeIf(WidgetContent::isRoute)',
+    expect(read(`${SHELL}/WidgetsModule.kt`)).toContain('RouteTap.put(intent');
+    const tap = read(ANDROID_ROUTE_TAP_SOURCE);
+    expect(tap.match(/getStringExtra\(/g)).toHaveLength(1);
+    expect(tap).toContain(
+      'intent.getStringExtra(EXTRA_ROUTE)?.takeIf(::isRoute)',
     );
     expect(read(`${SHELL}/MainActivity.kt`)).not.toContain(
       'angularLynxWidgetRoute',

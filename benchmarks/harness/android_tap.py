@@ -175,17 +175,21 @@ def run_once(device, bench, package, activity, screen, point, size):
         device.shell("pm", "clear", package)
     device.run("logcat", "-c", check=False)
     began = time.monotonic()
-    device.shell("am", "start", "-S", "-W", "-n", activity)
-    pid = device.shell("pidof", package, check=False).strip()
-    if bench == "first-tap":
-        # The probe taps by itself, for count * interval seconds.
-        time.sleep(max(0, began + count * interval + 4 - time.monotonic()))
-    else:
-        time.sleep(start_wait)
-        device.shell(tap_script(point, count, interval, *size))
-        time.sleep(1)
-    log = device.run("logcat", "-d", "-v", "brief", "-s", "TapProbe:I", "LaunchPerf:I", "AngularLynxShell:I")
-    device.shell("am", "force-stop", package)
+    try:
+        device.shell("am", "start", "-S", "-W", "-n", activity)
+        pid = device.shell("pidof", package, check=False).strip()
+        if bench == "first-tap":
+            # The probe taps by itself, for count * interval seconds.
+            time.sleep(max(0, began + count * interval + 4 - time.monotonic()))
+        else:
+            time.sleep(start_wait)
+            device.shell(tap_script(point, count, interval, *size))
+            time.sleep(1)
+        log = device.run("logcat", "-d", "-v", "brief", "-s", "TapProbe:I", "LaunchPerf:I", "AngularLynxShell:I")
+    finally:
+        # A run that failed or was stopped too: the probe is on until the app
+        # ends. Unchecked, so the run's own error is the one that's reported.
+        device.shell("am", "force-stop", package, check=False)
     start, drawn, events = probe_log(log, pid)
     thermal = device.thermal()
     if bench == "first-tap":

@@ -534,9 +534,10 @@ showed it: when SurfaceFlinger's own frame, the one the app's went into, was
 presented (the frame timeline in a Perfetto trace, matched by the frame's
 vsync ID). On the Pixel 9 on 2026-12-29, one run of the tap screen in each of
 the three apps, they agreed to within 0.2 ms by each app's median and 3 ms at
-most, in the 10 of its 12 taps whose frame the trace had. So a tap's
-`frame_ms` on Android is when its change is on the glass, where on iOS that's
-one frame later.
+most, in the 10 of its 12 taps whose frame the trace had. So on the tap
+screen a tap's `frame_ms` is when its change is on the glass, where on iOS
+that's one frame later. The update, busy and first-tap screens weren't
+checked: there, `frame_ms` is when the system expected to show the change.
 
 ## Timing
 

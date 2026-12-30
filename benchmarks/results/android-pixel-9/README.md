@@ -240,8 +240,12 @@ shows the change:
   141). Against ReactLynx's default handlers it's about two frames ahead on
   every 10th row and five on every row, and half a frame behind on one row.
 - **React Native takes about twice as long as AngularLynx** on each button.
-- **They don't compare with the iPhone's times** (`../ios`): a `frame_ms` here
-  is when the change is on the glass, and there it's one frame before.
+- **These are the times the system expected to show each change at.** On the
+  tap screen they were checked against when it did, and agreed to within 3 ms
+  (`SPEC.md`, "On Android"). The other screens weren't checked.
+- **They don't compare with the iPhone's times** (`../ios`). There the tap
+  screen's change was on the glass one frame after its `frame_ms`, in the two
+  Lynx apps, the ones that were checked.
 
 The busy screen, whose tap spends 50 ms busy on its handler's thread, beside
 a box that slides back and forth. Median / p90:

@@ -109,6 +109,28 @@ class ClearPropertiesTest(unittest.TestCase):
         )
 
 
+class RunOnceTest(unittest.TestCase):
+    def test_a_run_that_is_stopped_leaves_no_app_open(self):
+        class Phone:
+            ran = []
+
+            def open_on(self, screen):
+                pass
+
+            def run(self, *args, check=True):
+                return ""
+
+            def shell(self, *args, check=True):
+                self.ran.append(args)
+                if args[:2] == ("am", "start"):
+                    raise KeyboardInterrupt
+                return ""
+
+        with self.assertRaises(KeyboardInterrupt):
+            android_tap.run_once(Phone(), "tap", "com.example", "com.example/.Main", "tap", "0.5,0.75", (1080, 2424))
+        self.assertEqual(Phone.ran[-1], ("am", "force-stop", "com.example"))
+
+
 class ProbeCheckTest(unittest.TestCase):
     def test_each_taps_frame_against_when_it_was_presented(self):
         log = "\n".join([START, *tapped(11_000_000, 20_000)])

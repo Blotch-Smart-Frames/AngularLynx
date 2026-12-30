@@ -29,14 +29,16 @@ from ios_tap import PLANS, POINTS, message_values, taps_of  # noqa: E402
 
 # An app's own slice ends when it had its frame ready, not when the screen
 # showed it. That's the end of SurfaceFlinger's slice for the display frame the
-# app's frame went into, the one with no surface frame of its own.
+# app's frame went into, the one with no surface frame of its own. A frame the
+# system dropped for a newer one is in the display frame that took the newer,
+# so it's left out here: it was never shown, whenever that one was.
 PRESENTS_QUERY = """
 select app.surface_frame_token as vsync, display.ts + display.dur as present, display.present_type as type
 from actual_frame_timeline_slice app
 join process p on app.upid = p.upid
 join actual_frame_timeline_slice display
   on display.display_frame_token = app.display_frame_token and display.surface_frame_token is null
-where p.name = '{package}'
+where p.name = '{package}' and app.present_type != 'Dropped Frame'
 """
 
 

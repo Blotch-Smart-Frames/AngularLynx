@@ -41,21 +41,25 @@ Only what the benchmark needs, or what today's toolchain forces:
    `owner` and `extra.eas.projectId`, and the bundle ID is
    `com.angularlynx.bench.reactnative`. `app.config.js` lets `expo prebuild`
    take another bundle ID and team from `BENCH_BUNDLE_ID` and
-   `BENCH_APPLE_TEAM_ID`. The Android package is unchanged.
+   `BENCH_APPLE_TEAM_ID`. `BENCH_BUNDLE_ID` sets the Android package too, and
+   `app.json` lets Android load over plain HTTP, which the fixture server is.
 4. **The mount screen** (`app/bench/mount.tsx`, SPEC "Benchmark screens"):
    `count` views (10×10, `#1a1a1a`), texts (`"{i}"`) or `expo-image` sprites
    (24×24) in a wrapping, non-virtualized `ScrollView`. It emits `MountStart`
    while it renders, and `MountEnd` and `TTFD` after the commit, in a
    `requestAnimationFrame`, as the list reports `TTFD`. The root `Stack`
    (`app/_layout.tsx`) hides its header. The startup module gains
-   `reportMountStart()` / `reportMountEnd()` (Swift and TypeScript; iOS only,
-   as `reportInitiallyDrawn()` is).
+   `reportMountStart()` / `reportMountEnd()` (Swift, Kotlin and TypeScript).
+   On Android they're lines in logcat, from the benchmark's probe
+   (`../../harness/probe/BenchProbe.java`, linked into the module), which
+   also calls `Activity.reportFullyDrawn()`.
 5. **The `BENCH_SCREEN` launch** (`app/+native-intent.ts`). A launch with
    `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment, as
-   `ios_session.py` launches it, makes expo-router's launch path
+   `ios_session.py` launches it (on Android, the `debug.bench.screen` system
+   property, as `android_launch.py --screen` sets it), makes expo-router's launch path
    `/bench/mount?kind=view&count=1500` before anything renders, so the tabs
    never mount and the list never fetches: the startup module hands the
-   variable over as its `benchScreen` constant (iOS only). A launch that
+   variable over as its `benchScreen` constant. A launch that
    names none, such as a launch from the home screen, takes the screen chosen at build time
    instead, with `EXPO_PUBLIC_BENCH_SCREEN`. The deep link
    `launchperfrn://bench/mount?kind=…&count=…` works in every build.

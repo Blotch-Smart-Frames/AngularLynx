@@ -67,7 +67,8 @@ the rest. The ones that matter:
   times to the startup module's `reportBench` once they're done (`../../SPEC.md`, "Rows").
 - **Mount screen** (`src/app/pages/mount.ts`): `MountStart` from its constructor, then
   `MountEnd` and `TTFD` after the commit that creates all `count` elements, plus a frame. On
-  Android the mount marks are `LaunchPerf` log lines; TTFD is `reportFullyDrawn()`.
+  Android the mount marks are `LaunchPerf` log lines; TTFD is `reportFullyDrawn()`, called once the
+  UI thread has drawn the frame it is on (`../../SPEC.md`, "Marks").
 
 The benchmark's probe (`harness/probe/BenchProbe.m`) is compiled in through a link in `modules/app-startup-module/ios` (run `expo prebuild` again after pulling it, so CocoaPods picks it up), and the startup module posts a `BenchMark` notification named for each `TTFD` and `MountStart` as it emits it, so `harness/ios_session.py` can time the launch from inside the app (`benchmarks/SPEC.md`, "Timing"). Both do nothing unless the app is launched with `BENCH_PROBE=1` or `BENCH_TIMING`.
 
@@ -140,7 +141,8 @@ xcrun devicectl device install app --device <device UDID> \
 ### The mount-screen launch and variant
 
 A launch with `BENCH_SCREEN=mount?kind=view&count=1500` in the app's environment opens on the
-mount screen: the startup module hands the variable over as its `benchScreen` constant (iOS only),
+mount screen (on Android, the `debug.bench.screen` system property, as `android_launch.py --screen`
+sets it): the startup module hands it over as its `benchScreen` constant,
 which `src/app/app.routes.ts` reads before the router's first navigation, so one build opens on
 every mount screen, as `ios_session.py` launches it. The tabs, the list and its requests never
 exist in such a launch, and the screen reports `TTFD` (and `MountEnd`) after the commit that shows
@@ -173,8 +175,10 @@ a build of its own, under one bundle ID or several.
 ### Android
 
 ```sh
-npx expo run:android --variant release
+sh ../../harness/build_android_app.sh angular-native com.angularlynx.bench.angularnative
 ```
+
+It runs `expo prebuild` for that application ID, then Gradle's `assembleRelease` for arm64.
 
 R8 and resource shrinking are on in release builds and the app is `profileable`, as in the
 reference (`expo-build-properties`, `plugins/withProfileable.js`).

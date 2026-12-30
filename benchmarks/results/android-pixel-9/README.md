@@ -244,8 +244,9 @@ shows the change:
   tap screen they were checked against when it did, and agreed to within 3 ms
   (`SPEC.md`, "On Android"). The other screens weren't checked.
 - **They don't compare with the iPhone's times** (`../ios`). There the tap
-  screen's change was on the glass one frame after its `frame_ms`, in the two
-  Lynx apps, the ones that were checked.
+  screen's change was on the glass one frame after its `frame_ms`, in a check
+  of the two Lynx apps on 29 November. React Native and the iPhone's runs of
+  December weren't checked.
 
 The busy screen, whose tap spends 50 ms busy on its handler's thread, beside
 a box that slides back and forth. Median / p90:

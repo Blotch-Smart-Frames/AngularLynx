@@ -487,9 +487,10 @@ ended exactly one frame (16.68 ms: the apps draw at 60 Hz) after the probe's
 Frame target time, and the display swapped the change in then too (in 20;
 Display's table has no swap for the other two). The first tap of a run lands
 while the screen still changes every frame after launch, so its swap can't be
-told apart. So the change reaches the screen one frame after the probe's
-Frame, the same in every app: the tap benchmarks' times compare the apps as
-they are, and a tap's change is on the glass 16.7 ms after its `frame_ms`.
+told apart. So in both apps the change reached the screen one frame after the
+probe's Frame: the tap benchmarks' times compare the two as they are, and a
+tap's change was on the glass 16.7 ms after its `frame_ms`. React Native
+wasn't checked, and neither were the runs since, of December.
 
 ### On Android
 
@@ -535,8 +536,9 @@ presented (the frame timeline in a Perfetto trace, matched by the frame's
 vsync ID). On the Pixel 9 on 2026-12-29, one run of the tap screen in each of
 the three apps, they agreed to within 0.2 ms by each app's median and 3 ms at
 most, in the 10 of its 12 taps whose frame the trace had. So on the tap
-screen a tap's `frame_ms` is when its change is on the glass, where on iOS
-that's one frame later. The update, busy and first-tap screens weren't
+screen a tap's `frame_ms` is when its change is on the glass, where in the
+iPhone's check (above, the two Lynx apps in November) that was one frame
+later. The update, busy and first-tap screens weren't
 checked: there, `frame_ms` is when the system expected to show the change.
 
 ## Timing

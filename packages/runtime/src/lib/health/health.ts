@@ -194,10 +194,10 @@ export type Workout = {
  *   data they don't have. iOS doesn't say what that is, and Android does:
  *   see {@link LynxHealth.refused}.
  * - `unsupported`: the host has none of it to read: Lynx Explorer, the web
- *   preview, a device without the Health app or Health Connect, an app
- *   without angular.json's `permissions.health`, or on Android without the
- *   data in its `data`. Data the host doesn't have is left out when it's
- *   named with some it does.
+ *   preview, a device without the Health app or Health Connect, an iPhone
+ *   before iOS 17 for `timeInDaylight`, an app without angular.json's
+ *   `permissions.health`, or on Android without the data in its `data`. Data
+ *   the host doesn't have is left out when it's named with some it does.
  */
 export type HealthPermission = 'undetermined' | 'asked' | 'unsupported';
 
@@ -601,6 +601,10 @@ export class LynxHealth {
   /**
    * Whether the person has been asked about all of `data`, without asking. It
    * doesn't say what they answered: see {@link refused}.
+   *
+   * On Android, once they've allowed some of it, it's also about the `history`
+   * and `background` of angular.json's `permissions.health`: an update that
+   * adds one makes it `undetermined` again.
    */
   async permission(data: readonly HealthData[]): Promise<HealthPermission> {
     return readPermission('permission', data);

@@ -28,7 +28,8 @@ That's why the features behind these keys are left out of your app until you giv
 
 Android shows its own message, not your reason. The build declares the matching permissions in the app's [**manifest**](/guide/glossary#android-manifest), `AndroidManifest.xml`.
 
-- **Some are asked for at runtime,** the first time the app needs them: the camera, the microphone, the location, the contacts, the calendar, Bluetooth and step counting.
+- **Some are asked for at runtime,** the first time the app needs them: the camera, the microphone, the location, the photos, the contacts, the calendar, Bluetooth, step counting, and notifications from Android 13.
+- **Some have a screen of their own.** Health Connect asks for health data and past steps on its own screen, Google asks for its tasks, and the person allows notification access for `nowPlaying` in Settings.
 - **Some are granted at install,** such as NFC and biometrics.
 - **Hardware is declared not required.** Google Play still offers the app to phones without it, such as a tablet without a camera. There, the API reports that it can't. To change that, see [Require the hardware](#require-the-hardware).
 
@@ -102,6 +103,8 @@ Without its key, a feature's native code is left out of the app. See [Without th
 - **`locationAlways`:** needs `location` too. Google Play accepts `ACCESS_BACKGROUND_LOCATION` only with its background location declaration. A watch that goes on in the background doesn't need it: that's the `backgroundLocation` switch. See [Follow the phone in the background](/api/angular-lynx/hardware/geolocation#follow-the-phone-in-the-background).
 - **`preciseLocation`:** needs `location` too. iOS shows it when the app asks for the precise location for now, for a person who turned off Precise Location. It's one reason, or an object of reasons by purpose, such as `{ "parking": "Finds where you parked" }`, for `requestPermission({ precise: 'parking' })`. Android asks with its own message, so it declares nothing.
 - **`photos`:** the reason alone is for iOS, and Android declares nothing. `{ "reason": "...", "android": true }` reads the photos on Android too. Google Play reviews an app that does, and accepts it only when the system's photo picker isn't enough for what the app is for. See [Before you turn on Android](/api/angular-lynx/media/photo-albums#before-you-turn-on-android).
+- **`contacts`:** Google Play wants to know why an app that targets Android 17 or later reads the address book, when the system's picker could do. See [Before you publish on Google Play](/api/angular-lynx/media/contacts#before-you-publish-on-google-play).
+- **`reminders`:** the reason alone is for iOS. `{ "reason": "...", "googleTasks": true }` reads the person's Google Tasks on Android too, which takes a project in Google Cloud, and Google may have to verify the app. See [Set up Google Cloud](/api/angular-lynx/media/reminders#set-up-google-cloud).
 - **`bluetooth`:** Android asks for nearby devices from Android 12, and for location before it. An app without `bluetooth` has no Bluetooth code at all.
 - **`tracking`:** it also adds Google Play's advertising ID library to the Android app. Android 13 and later give an app that doesn't declare `AD_ID` a zeroed advertising ID.
 - **`nfc`:** a free Personal Team can't sign its entitlement. See [Why some need a paid Apple team](/guide/native-apps/device-features#why-some-need-a-paid-apple-team).

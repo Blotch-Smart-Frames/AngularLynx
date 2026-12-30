@@ -133,7 +133,7 @@ export class LynxWidgets {
    * @param view - What it shows. Checked here, so a mistake names its place.
    * @param options - `later`: what it shows from a date on, up to 24 of them
    * and each five minutes or more after the one before. The phone changes to
-   * them without running the app, on Android up to ten minutes late.
+   * them without running the app, on Android ten minutes late or more.
    *
    * Rejects with a `TypeError` or a `RangeError` for a mistake in the view,
    * and with a {@link WidgetError} otherwise.

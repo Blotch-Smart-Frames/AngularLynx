@@ -956,7 +956,27 @@
           "properties": {
             "path": {
               "type": "string",
-              "description": "The watch app's folder, relative to the project root, e.g. native/watch. Its ios folder has the Apple Watch app: Swift files, and if it needs them an Info.plist, a WatchApp.entitlements and an asset catalog. The build puts it in the iPhone app, with the same version, build number and name, and the same icon unless its catalog has an AppIcon. Required."
+              "description": "The watch app's folder, relative to the project root, e.g. native/watch. Its ios folder has the Apple Watch app: Swift files, and if it needs them an Info.plist, a WatchApp.entitlements and an asset catalog. The build puts it in the iPhone app, with the same version, build number and name, and the same icon unless its catalog has an AppIcon. Its android folder has the Wear OS app: what src/main has in an Android project, so AndroidManifest.xml, Kotlin and res. The build writes it beside the phone app as an APK and an AAB of its own, with the same appId, version and signing key, and the same name and icon unless its manifest gives them. Required."
+            },
+            "android": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "What the Wear OS app doesn't take from the phone app.",
+              "properties": {
+                "buildNumber": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 2100000000,
+                  "description": "The Wear OS app's version code. Google Play takes a number only once, whichever of the two apps has it, and it must increase with every upload. The default is the phone app's buildNumber with 1000000000 added."
+                },
+                "dependencies": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The Maven coordinates of the libraries the Wear OS app needs besides Compose for Wear OS and the Data Layer's, each at one version, e.g. androidx.wear:wear-ongoing:1.1.0. They come from Google's repository or Maven Central."
+                }
+              }
             }
           }
         }

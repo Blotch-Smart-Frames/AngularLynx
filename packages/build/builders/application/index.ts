@@ -92,7 +92,7 @@ export const runApplication = async function* (
   // device build doesn't read them (the eject keeps the entries, and the
   // plugin's folder may be gone since), so once both are ejected nothing
   // would fail on them.
-  const { nativePlugins = [], watchApp } = options;
+  const { nativePlugins = [], watchApp, buildNumber } = options;
   if (
     platforms.length === 0 &&
     (nativePlugins.length > 0 || typeof watchApp === 'object')
@@ -104,7 +104,7 @@ export const runApplication = async function* (
       );
       if (!ejected) {
         native.readNativePlugins(nativePlugins, projectRoot);
-        native.readWatchApp(watchApp, projectRoot);
+        native.readWatchApp(watchApp, projectRoot, buildNumber);
       }
     } catch (error) {
       yield errorOutput(error);

@@ -5,15 +5,26 @@
  * own way (memory is PSS, and a frame is timed as the app had it ready).
  */
 
-import { APPS, number, parseCsv, readScrollRuns, uniqueRuns } from './data';
+import {
+  APPS,
+  number,
+  parseCsv,
+  readScrollRuns,
+  readTaps,
+  type TapBench,
+  uniqueRuns,
+} from './data';
 
 /** Every CSV of the phone's sessions, as text. */
 const files = import.meta.webpackContext(
   '../../../../../benchmarks/results/android-pixel-9',
-  { recursive: false, regExp: /^\.\/(launch|mount|scroll)-.*\.csv$/ },
+  {
+    recursive: false,
+    regExp: /^\.\/(launch|mount|scroll|tap|update|busy|first-tap)-.*\.csv$/,
+  },
 );
 
-const read = (measure: 'launch' | 'mount' | 'scroll') =>
+const read = (measure: 'launch' | 'mount' | 'scroll' | TapBench) =>
   files
     .keys()
     .filter((file) => file.startsWith(`./${measure}-`))
@@ -92,3 +103,7 @@ export const ANDROID_APPS: readonly string[] = Object.keys(APPS).filter((app) =>
     ...ANDROID_MOUNTS.flatMap((mount) => mount.launches),
   ].some((launch) => launch.app === app),
 );
+
+/** Every tap of one tap benchmark, or for the first tap, every launch. */
+export const androidTaps = (bench: TapBench) =>
+  read(bench).flatMap(({ text }) => readTaps(text));

@@ -70,7 +70,7 @@ The short sessions' runs (`ios_short.py`, below) are in [`results/ios-short`](re
 
 [`results/android-emulator`](results/android-emulator) holds AngularLynx against ReactLynx on an Android emulator (below), with what its session showed in its README. It isn't charted either.
 
-[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
+[`results/android-pixel-9`](results/android-pixel-9) holds all eight apps on a physical Android phone, a Pixel 9 (high-end), with its README: launches, mounts and scrolling, and the taps of three of them, as CSV like the others. The website charts them on the Benchmarks page, apart from the iPhone's. [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) holds an earlier session on a Pixel 9 Pro Fold with the two Lynx apps alone, which isn't charted.
 
 ## Running it
 
@@ -858,8 +858,30 @@ row. It reads the trace with Perfetto's `trace_processor_shell`
 downloads), and deletes it once read unless `--keep-traces` names a folder.
 There's no CPU column yet.
 
+The tap benchmarks run there too, on AngularLynx, ReactLynx and React Native
+0.81, built with the tap probe (`harness/probe/TapProbe.java`, `SPEC.md`,
+"Probe"), which stays off unless a launch asks for it:
+
+```sh
+# tap, update, busy or first-tap, a CSV each, with ios_tap.py's columns
+python3 harness/android_tap.py --device <serial> --bench tap --runs 10 \
+  --app angular-lynx=com.angularlynx.bench.angularlynx \
+  --app react-lynx=com.angularlynx.bench.reactlynx \
+  --app react-native=com.angularlynx.bench.reactnative \
+  --out results/android-<phone>/tap-<date>-all.csv
+python3 harness/summarize_taps.py results/android-<phone>/tap-*.csv
+
+# The probe's frame times against the system's own
+python3 harness/android_probe_check.py --device <serial> \
+  --app angular-lynx=com.angularlynx.bench.angularlynx
+```
+
+An app can be in the session twice under two names, each with a screen of its
+own: `--app react-lynx-main-thread=com.angularlynx.bench.reactlynx --screen
+'react-lynx-main-thread=tap?handler=main-thread'`.
+
 [`results/android-pixel-9`](results/android-pixel-9) holds the session with
-all eight apps, and
+all eight apps and the taps of three, and
 [`results/android-pixel-9-pro-fold`](results/android-pixel-9-pro-fold) an
 earlier one with the two Lynx apps, each with its README. Both are high-end
 phones, so neither says how the apps compare on a budget one.

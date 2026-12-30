@@ -352,6 +352,22 @@ def drop_cut_row(path):
             rows.truncate(text.rfind(b"\n") + 1)
 
 
+def starts_new_csv(path, fields):
+    """Whether the CSV has yet to get its header. Rows go by the fields' order,
+    so one with other columns (from another version of the harness, or another
+    benchmark) would get each value under the wrong heading: it's refused."""
+    if not os.path.exists(path) or os.path.getsize(path) == 0:
+        return True
+    with open(path, newline="") as existing:
+        header = next(csv.reader(existing), [])
+    if header != fields:
+        raise SystemExit(
+            f"{path} has other columns than this harness writes: name a new --out\n"
+            f"  its columns: {','.join(header)}\n  these: {','.join(fields)}"
+        )
+    return False
+
+
 def recorded_launches(path):
     """The (app, run) pairs a CSV of this harness's already has."""
     if not os.path.exists(path):
@@ -477,18 +493,7 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     if args.resume:
         drop_cut_row(args.out)
-    new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
-    if not new_file:
-        # Rows go by FIELDS' order, so a CSV from a version of the harness
-        # with other columns (such as one without previous_app) would get
-        # each value under the wrong heading.
-        with open(args.out, newline="") as existing:
-            header = next(csv.reader(existing), [])
-        if header != FIELDS:
-            raise SystemExit(
-                f"{args.out} has other columns than this harness writes: name a new --out\n"
-                f"  its columns: {','.join(header)}\n  these: {','.join(FIELDS)}"
-            )
+    new_file = starts_new_csv(args.out, FIELDS)
     recorded = recorded_launches(args.out) if args.resume else set()
     out = open(args.out, "a", newline="")
     writer = csv.DictWriter(out, fieldnames=FIELDS)

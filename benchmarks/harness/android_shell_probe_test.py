@@ -34,15 +34,18 @@ class ShellProbeTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             shell_probe.with_screen("fun globalProps() {}\n")
 
-    def test_the_project_gets_the_probe_and_its_provider(self):
+    def test_the_project_gets_each_probe_and_its_provider(self):
         with tempfile.TemporaryDirectory() as project:
             shell_probe.write(os.path.join(project, shell_probe.MAIN_ACTIVITY), shell_probe.ANCHOR)
             shell_probe.add_probe(project)
             self.assertIn(shell_probe.SCREEN, read(project, shell_probe.MAIN_ACTIVITY))
-            self.assertEqual(
-                read(project, "app/src/main/java/com/angularlynx/bench/BenchProbe.java"), read(shell_probe.PROBE)
-            )
-            self.assertIn("com.angularlynx.bench.BenchProbe", read(project, "app/src/release/AndroidManifest.xml"))
+            manifest = read(project, "app/src/release/AndroidManifest.xml")
+            for probe in ("BenchProbe", "TapProbe"):
+                self.assertEqual(
+                    read(project, f"app/src/main/java/com/angularlynx/bench/{probe}.java"),
+                    read(HERE, "probe", f"{probe}.java"),
+                )
+                self.assertIn(f"com.angularlynx.bench.{probe}", manifest)
 
 
 if __name__ == "__main__":

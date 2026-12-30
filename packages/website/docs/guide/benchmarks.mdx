@@ -1,7 +1,9 @@
 import {
   Accordion,
+  AndroidBusyTapTable,
   AndroidCharts,
   AndroidScrollTable,
+  AndroidTapTable,
   BusyCharts,
   Comparison,
   FirstTapTable,
@@ -401,6 +403,21 @@ Scrolling the list, ten swipes a run:
 - **Angular Native runs at about 52 frames a second,** with late frames in every swipe.
 - **Flutter's hitch ratio is a lower bound.** Android can't say when each of its frames was due, so one counts as late only once two or more are missed.
 - **Two apps have nine runs instead of ten:** Angular Native and NativeScript Angular. The session was stopped before their last.
+
+Tapping, from the finger lifting to the change on screen. These are [the same screens as on the iPhone](#responding-to-a-tap), in AngularLynx, ReactLynx and React Native 0.81:
+
+<AndroidTapTable />
+
+- **A tap shows in the same frame in AngularLynx and ReactLynx,** and one frame (17 ms) later in React Native.
+- **AngularLynx updates every 10th row as fast as ReactLynx's [main-thread](/guide/glossary#main-thread) handlers do,** and every row a frame slower. ReactLynx's default handlers take longer on both, and are about half a frame quicker on one row.
+- **React Native takes about twice as long as AngularLynx** to update rows.
+
+A tap whose handler is busy for 50 ms beside a sliding box, and the first tap after launch:
+
+<AndroidBusyTapTable />
+
+- **A busy handler holds up AngularLynx's animations,** by two frames here. ReactLynx's main-thread handlers do the same. Its default handlers and React Native's run on another thread, so their boxes kept moving.
+- **AngularLynx and ReactLynx answer their first tap about 320 ms after their process starts,** and React Native after about 670 ms. The taps come 50 ms apart, so the gaps between the first three are too small to count.
 
 </Accordion>
 

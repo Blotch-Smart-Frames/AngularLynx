@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
-"""Puts the benchmark's probe (probe/BenchProbe.java) into a Lynx app's
-generated Android project, for build_android_app.sh.
+"""Puts the benchmark's probes (probe/BenchProbe.java, and probe/TapProbe.java
+for the tap benchmarks) into a Lynx app's generated Android project, for
+build_android_app.sh.
 
     python3 android_shell_probe.py <project dir>
 
-The other apps' projects are ours, so they compile the probe through a link
+The other apps' projects are ours, so they compile the probes through a link
 or a copy of their own. The Lynx apps' shell is generated from packages/native
-on every build, so the probe goes into the project afterwards, before Gradle
+on every build, so they go into the project afterwards, before Gradle
 builds it, as build_ios_app.sh copies BenchProbe.m into App/. Three changes:
 
-- the probe's source, in its own package;
-- its <provider>, in a manifest of the release build type's own (Gradle
+- the probes' sources, in their own package;
+- a <provider> for each, in a manifest of the release build type's own (Gradle
   merges it into the app's), so the shell's manifest stays as generated;
 - the launch's screen in the shell's global props as `benchScreen`, which
   the Lynx apps read as they start (iOS's probe adds it as the shell sends
@@ -26,7 +27,7 @@ import shutil
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-PROBE = os.path.join(HERE, "probe", "BenchProbe.java")
+PROBES = ("BenchProbe", "TapProbe")
 MAIN_ACTIVITY = "app/src/main/java/dev/angularlynx/shell/MainActivity.kt"
 # The last of globalProps()'s entries.
 ANCHOR = '        initialURL?.let { props["initialURL"] = it }\n'
@@ -40,6 +41,10 @@ MANIFEST = """<?xml version="1.0" encoding="utf-8"?>
         <provider
             android:name="com.angularlynx.bench.BenchProbe"
             android:authorities="${applicationId}.benchprobe"
+            android:exported="false" />
+        <provider
+            android:name="com.angularlynx.bench.TapProbe"
+            android:authorities="${applicationId}.tapprobe"
             android:exported="false" />
     </application>
 </manifest>
@@ -71,7 +76,8 @@ def add_probe(project):
         write(activity, changed)
     package = os.path.join(project, "app/src/main/java/com/angularlynx/bench")
     os.makedirs(package, exist_ok=True)
-    shutil.copyfile(PROBE, os.path.join(package, "BenchProbe.java"))
+    for probe in PROBES:
+        shutil.copyfile(os.path.join(HERE, "probe", f"{probe}.java"), os.path.join(package, f"{probe}.java"))
     write(os.path.join(project, "app/src/release/AndroidManifest.xml"), MANIFEST)
 
 

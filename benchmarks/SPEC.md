@@ -487,9 +487,59 @@ ended exactly one frame (16.68 ms: the apps draw at 60 Hz) after the probe's
 Frame target time, and the display swapped the change in then too (in 20;
 Display's table has no swap for the other two). The first tap of a run lands
 while the screen still changes every frame after launch, so its swap can't be
-told apart. So the change reaches the screen one frame after the probe's
-Frame, the same in every app: the tap benchmarks' times compare the apps as
-they are, and a tap's change is on the glass 16.7 ms after its `frame_ms`.
+told apart. So in both apps the change reached the screen one frame after the
+probe's Frame: the tap benchmarks' times compare the two as they are, and a
+tap's change was on the glass 16.7 ms after its `frame_ms`. React Native
+wasn't checked, and neither were the runs since, of December.
+
+### On Android
+
+`harness/probe/TapProbe.java` marks the same things in the Android apps the
+tap benchmarks run (AngularLynx, ReactLynx and React Native 0.81), as lines
+in logcat that `harness/android_tap.py` reads. It does nothing unless the
+`debug.bench.probe` system property names a tap benchmark as the app starts.
+Its times are microseconds of `System.nanoTime()`, the clock the touch
+screen's and Choreographer's times are on.
+
+- **Touch**: a touch going down or up as it reaches the app's window
+  (`Window.Callback.dispatchTouchEvent`), before any view has it. The taps
+  are `adb shell input swipe`'s, held in one place for 60 ms, which the
+  system hands the app as it does a finger's.
+- **Commit**: the end of the UI thread's work on a frame (layout, drawing
+  commands and handing them to the render thread) that changed a sentinel
+  color on screen, or filled or emptied the first row's heart.
+- **Frame**: when the system expects to present that frame: the first of
+  Choreographer's frame timelines whose deadline the commit made.
+- **Stall**: the vsyncs the window drew nothing for on the busy screen, whose
+  sliding box changes every one, from Android's own report of each frame it
+  drew (`Window.OnFrameMetricsAvailableListener`), on a thread of its own.
+
+What changed is read from pixels, not views: Lynx draws several elements into
+one view, and React Native draws a background through a drawable of its own.
+After each frame's commit is timed, the probe draws the window again into a
+bitmap one pixel wide, down the middle of the boxes, and compares it with the
+last. So `changes` counts the boxes on screen, where iOS counts every box the
+app set, seen or not: 27 of the 1,000 for the update screen's third button.
+On the busy screen it does that only from a touch to its change. Drawing the
+window again after every frame lost the Lynx apps about 6 frames in 60 with
+nothing tapped, and React Native none, so only the Lynx apps' boxes seemed to
+stand still.
+
+For the first tap, `debug.bench.tap=<x>,<y>` names the heart's point, and the
+probe taps it every 50 ms, 60 times, from the app's first window, by handing
+the window touches of its own from the main thread's queue. `input` starts a
+process on the phone for every tap, which is too slow to tap that often.
+
+`harness/android_probe_check.py` compares each Frame with when the screen
+showed it: when SurfaceFlinger's own frame, the one the app's went into, was
+presented (the frame timeline in a Perfetto trace, matched by the frame's
+vsync ID). On the Pixel 9 on 2026-12-29, one run of the tap screen in each of
+the three apps, they agreed to within 0.2 ms by each app's median and 3 ms at
+most, in the 10 of its 12 taps whose frame the trace had. So on the tap
+screen a tap's `frame_ms` is when its change is on the glass, where in the
+iPhone's check (above, the two Lynx apps in November) that was one frame
+later. The update, busy and first-tap screens weren't
+checked: there, `frame_ms` is when the system expected to show the change.
 
 ## Timing
 

@@ -673,6 +673,41 @@ export type TapSession = {
   readonly taps: readonly Tap[];
 };
 
+/** One tap CSV's rows, the iPhone's or the Android phone's: the columns are the same. */
+export const readTaps = (text: string): Tap[] =>
+  parseCsv<
+    | 'app'
+    | 'timestamp'
+    | 'device'
+    | 'os_build'
+    | 'button'
+    | 'frame_ms'
+    | 'stalled_frames'
+    | 'idle_stalled_frames'
+    | 'longest_stall_ms'
+    | 'first_change_ms'
+    | 'fully_drawn_ms'
+    | 'taps_before'
+    | 'error'
+  >(text)
+    // A run the harness couldn't measure is in the CSV with its error,
+    // and has no taps to show.
+    .filter((row) => !row.error)
+    .map((row) => ({
+      app: row.app,
+      timestamp: row.timestamp,
+      device: row.device,
+      osBuild: row.os_build,
+      button: number(row.button ?? ''),
+      frameMs: number(row.frame_ms ?? ''),
+      stalledFrames: number(row.stalled_frames ?? ''),
+      idleStalledFrames: number(row.idle_stalled_frames ?? ''),
+      longestStallMs: number(row.longest_stall_ms ?? ''),
+      firstChangeMs: number(row.first_change_ms ?? ''),
+      fullyDrawnMs: number(row.fully_drawn_ms ?? ''),
+      tapsBefore: number(row.taps_before ?? ''),
+    }));
+
 export const TAP_SESSIONS: readonly TapSession[] = tapFiles
   .keys()
   .flatMap((file) => {
@@ -683,38 +718,7 @@ export const TAP_SESSIONS: readonly TapSession[] = tapFiles
       );
     if (!match) return [];
     const [, bench, date, rival] = match;
-    const taps = parseCsv<
-      | 'app'
-      | 'timestamp'
-      | 'device'
-      | 'os_build'
-      | 'button'
-      | 'frame_ms'
-      | 'stalled_frames'
-      | 'idle_stalled_frames'
-      | 'longest_stall_ms'
-      | 'first_change_ms'
-      | 'fully_drawn_ms'
-      | 'taps_before'
-      | 'error'
-    >(tapFiles(file) as string)
-      // A run the harness couldn't measure is in the CSV with its error,
-      // and has no taps to show.
-      .filter((row) => !row.error)
-      .map((row) => ({
-        app: row.app,
-        timestamp: row.timestamp,
-        device: row.device,
-        osBuild: row.os_build,
-        button: number(row.button ?? ''),
-        frameMs: number(row.frame_ms ?? ''),
-        stalledFrames: number(row.stalled_frames ?? ''),
-        idleStalledFrames: number(row.idle_stalled_frames ?? ''),
-        longestStallMs: number(row.longest_stall_ms ?? ''),
-        firstChangeMs: number(row.first_change_ms ?? ''),
-        fullyDrawnMs: number(row.fully_drawn_ms ?? ''),
-        tapsBefore: number(row.taps_before ?? ''),
-      }));
+    const taps = readTaps(tapFiles(file) as string);
     return [{ bench: bench as TapBench, date, rival, taps }];
   });
 

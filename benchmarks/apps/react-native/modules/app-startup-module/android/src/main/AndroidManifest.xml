@@ -6,5 +6,10 @@
       android:name="com.angularlynx.bench.BenchProbe"
       android:authorities="${applicationId}.benchprobe"
       android:exported="false" />
+    <!-- The tap benchmarks' probe (harness/probe/TapProbe.java): off unless a launch asks for it. -->
+    <provider
+      android:name="com.angularlynx.bench.TapProbe"
+      android:authorities="${applicationId}.tapprobe"
+      android:exported="false" />
   </application>
 </manifest>

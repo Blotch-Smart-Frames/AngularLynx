@@ -185,11 +185,11 @@ A message needs an `id` of 1 to 100 bytes, without a `/`. Start it with the time
 
 An answer has either `json`, or an `error`:
 
-| `error`     | Why the phone app didn't answer                        |
-| ----------- | ------------------------------------------------------ |
-| `not-open`  | It isn't open on the phone                             |
-| `no-answer` | It took more than ten seconds, or has no `onRequest()` |
-| `failed`    | Its `onRequest()` function threw                       |
+| `error`     | Why the phone app didn't answer                                                                     |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| `not-open`  | It isn't open on the phone                                                                          |
+| `no-answer` | It took more than ten seconds, or has no `onRequest()`                                              |
+| `failed`    | Its `onRequest()` function threw. Or the question, or the answer, isn't JSON or is more than 32 KiB |
 
 ### On Apple Watch
 

@@ -466,7 +466,10 @@ export type MapCameraIdleDetail = {
 
 /** `<map-view>`'s `binderror` detail. */
 export type MapErrorDetail = {
-  /** This phone can't draw the map: an Android one without Google Play services. */
+  /**
+   * This phone can't draw the map: an Android one where Google Play services is
+   * missing or out of date.
+   */
   readonly code: 'unavailable';
   readonly message: string;
 };

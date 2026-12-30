@@ -43,6 +43,8 @@ Three more settings go further. Each needs `permissions.location` too:
 
 **A run tracker needs only `backgroundLocation`.** A watch the app starts on the screen carries on in the background with the usual "while using the app" permission. Google Play reviews every app that declares `ACCESS_BACKGROUND_LOCATION`, and asks for a video of the app's disclosure, so leave `locationAlways` out unless the app watches areas.
 
+**From January 27, 2027, Google Play asks about the exact location too.** An app that targets Android 17 or later has to declare why it needs `ACCESS_FINE_LOCATION`. AngularLynx's Android app targets Android 16 for now. See [Google's rule](https://support.google.com/googleplay/android-developer/answer/16558241).
+
 App Review rejects an app with the `location` background mode that has no use for it (guideline 2.5.4). Without the settings, the app has none of their code.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.

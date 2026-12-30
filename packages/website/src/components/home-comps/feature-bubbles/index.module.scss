@@ -25,13 +25,32 @@
     line-height: 1.6;
   }
 
+  .groups {
+    display: flex;
+    flex-direction: column;
+    gap: 48px;
+    width: 100%;
+  }
+
+  .group-title {
+    margin: 0 0 20px;
+    color: var(--home-title-color);
+    text-align: center;
+    font-size: 20px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+
   .cloud {
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
     gap: 18px 14px;
     width: 100%;
-    margin: 0;
+    // Narrower than the section, so that a short group's last row isn't one
+    // bubble on its own.
+    max-width: 880px;
+    margin: 0 auto;
     padding: 0;
     list-style: none;
     // Bubbles of different sizes share a row, so line them up on their middles
@@ -186,8 +205,17 @@
       margin-bottom: 36px;
     }
 
+    .groups {
+      gap: 32px;
+    }
+
+    .group-title {
+      margin-bottom: 14px;
+      font-size: 18px;
+    }
+
     .cloud {
-      gap: 12px 8px;
+      gap: 10px 6px;
     }
 
     .link {
@@ -195,17 +223,18 @@
     }
 
     // A phone's base size is already small, so the sizes sit closer together:
-    // a small bubble at 0.76 would shrink below 14px.
+    // a small bubble at 0.76 would shrink below 14px. None is larger than the
+    // base, so that more rows have room for a third bubble.
     .large {
-      --scale: 1.06;
+      --scale: 1;
     }
 
     .medium {
-      --scale: 0.94;
+      --scale: 0.88;
     }
 
     .small {
-      --scale: 0.84;
+      --scale: 0.8;
     }
   }
 }

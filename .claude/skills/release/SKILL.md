@@ -144,6 +144,16 @@ So `--stat` lists `package-lock.json` and the `package.json` of each package in 
 every changed line is a version, a pin or a peer. If it holds anything else, stop and look. The worktree
 needs no `npm install`.
 
+Then take the "Needs the next release" note off the website, which deploys with every merge. Empty
+the list in `packages/website/src/components/next-release/unreleased.ts`, and leave the rest of the
+file as it is:
+
+```ts
+export const UNRELEASED: Readonly<Record<string, 'all' | 'android'>> = {};
+```
+
+That one edit takes it off every page. It's the only other change in the release PR.
+
 Commit it as `chore: Release <version>`, with no attribution trailer (CLAUDE.md rules them out),
 push the branch, and open a PR with that title. Write the description the way the last release
 PR's is written (`gh pr view <number> --json body`). Its `ng update` and "In this release" sections
@@ -159,6 +169,7 @@ step with Angular's, naming Angular's `latest`.>
 
 - **Versions.** All <n> published packages are at <version>. So are the exact pins and peers
   between them. The lockfile changes only those lines.
+- **The website.** The "Needs the next release" note is off every page.
 - Nothing else.
 
 ## `ng update`

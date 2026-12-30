@@ -111,7 +111,9 @@ export const appExtensionTarget = ({
   embed: EMBED_EXTENSIONS,
   settings: [
     'APPLICATION_EXTENSION_API_ONLY = YES;',
-    ...(entitlements ? [`CODE_SIGN_ENTITLEMENTS = ${entitlements};`] : []),
+    // Always there: without it, the target takes the app's own from
+    // App.xcconfig, and asks Apple for what only the app may do.
+    `CODE_SIGN_ENTITLEMENTS = ${entitlements ?? '""'};`,
     'CODE_SIGN_STYLE = Automatic;',
     'GENERATE_INFOPLIST_FILE = NO;',
     `INFOPLIST_FILE = ${dir}/Info.plist;`,

@@ -144,6 +144,25 @@ describe('the Android live activities', () => {
     expect(source).toContain(`const val NAME = "${name}"`);
   });
 
+  it('are prominent only if Android promotes one as the shell shows it', () => {
+    generate(ACTIVITIES);
+    const source = read(`${SHELL}/LiveActivityNotifications.kt`);
+    // Android promotes one only with a yes for the app, a yes for the
+    // notification and a channel that isn't minimized. The shell's unit tests
+    // have no Android to ask, so this checks that it's asked, and about what
+    // show() posts.
+    expect(source).toMatch(
+      /manager\.canPostPromotedNotifications\(\) && isPromotable &&\s+AngularLynxLiveActivities\.channels\.keys\.any \{ importance\(it\) > NotificationManagerCompat\.IMPORTANCE_MIN \}/,
+    );
+    expect(source).toMatch(
+      /NotificationCompat\.hasPromotableCharacteristics\(draw\(.*\)\.goesOn\(\)\.build\(\)\)/,
+    );
+    expect(source).toMatch(
+      /fun show\(.*\) = post\(activity, timeout\) \{\s*goesOn\(\)/,
+    );
+    expect(source).toMatch(/\bdraw\(activity, channel\)/);
+  });
+
   it("have a list that says the same as the template's, for a project with none", () => {
     generate(ACTIVITIES);
     const file = `${SHELL}/AngularLynxLiveActivities.kt`;

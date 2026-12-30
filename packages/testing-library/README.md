@@ -255,6 +255,27 @@ Testing Library's, with the queries above: `screen` binds every query to `docume
 
 Every query, unbound (each takes the container first). Spread it into your own queries to keep them next to these. Each query is also exported on its own, such as `getByAccessibilityLabel(container, 'Close')`.
 
+### Fakes for the phone
+
+The setup fakes the native module behind each device service, so a spec decides what the phone does: go offline, tap an NFC tag, refuse a permission, pay.
+
+```ts
+import {
+  render,
+  screen,
+  setOnline,
+  waitForUpdate,
+} from '@blotch/angular-lynx-testing-library';
+
+await render(Orders);
+setOnline(false);
+await waitForUpdate();
+
+expect(screen.getByText('You are offline')).toBeInTheDocument();
+```
+
+Each service's fakes, and what a test starts with, are in [Device fakes](https://angularlynx.js.org/api/testing-library/fakes/).
+
 ## Usage
 
 ### Rendering a component

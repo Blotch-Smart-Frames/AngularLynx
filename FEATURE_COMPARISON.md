@@ -80,6 +80,7 @@
 | Native module bridge          |        ✅ (`LynxNativeModuleService`)        | ✅ (`lynx.getJSModule`) |    ❌    |
 | Session storage service       |       ✅ (`LynxSessionStorageService`)       |      ❌ (raw API)       |    ❌    |
 | Persistent and secure storage | ✅ (`LynxLocalStorage`, `LynxSecureStorage`) |           ❌            |    ❌    |
+| Storage on all their phones   |           ✅ (`LynxSyncedStorage`)           |           ❌            |    ❌    |
 | Biometrics                    |            ✅ (`LynxBiometrics`)             |           ❌            |    ❌    |
 | Tracking permission (ATT)     |             ✅ (`LynxTracking`)              |           ❌            |    ❌    |
 | Wi-Fi network read and join   |               ✅ (`LynxWifi`)                |           ❌            |    ❌    |
@@ -87,6 +88,19 @@
 | Contact picker and contacts   |             ✅ (`LynxContacts`)              |           ❌            |    ❌    |
 | Document picker and file save |            ✅ (`LynxFilePicker`)             |           ❌            |    ❌    |
 | Save to the photo library     |           ✅ (`LynxPhotoLibrary`)            |           ❌            |    ❌    |
+| Albums and photos, read       |            ✅ (`LynxPhotoAlbums`)            |           ❌            |    ❌    |
+| Calendar                      |             ✅ (`LynxCalendar`)              |           ❌            |    ❌    |
+| Reminders and Google Tasks    |             ✅ (`LynxReminders`)             |           ❌            |    ❌    |
+| Health data                   |              ✅ (`LynxHealth`)               |           ❌            |    ❌    |
+| What's playing on the phone   |   ✅ (`LynxNowPlaying`, `LynxAppleMusic`)    |           ❌            |    ❌    |
+| Weather                       |              ✅ (`LynxWeather`)              |           ❌            |    ❌    |
+| Map                           |              ✅ (`<map-view>`)               |           ❌            |    ❌    |
+| Home Screen widgets           |              ✅ (`LynxWidgets`)              |           ❌            |    ❌    |
+| Live Activities, Live Updates |          ✅ (`LynxLiveActivities`)           |           ❌            |    ❌    |
+| Apple Watch and Wear OS app   |             ✅ (`LynxWatchApp`)              |           ❌            |    ❌    |
+| Achievements and leaderboards |               ✅ (`LynxGames`)               |           ❌            |    ❌    |
+| Apple Pay and Google Pay      |                ✅ (`LynxPay`)                |           ❌            |    ❌    |
+| Passes for the phone's wallet |           ✅ (`LynxWalletPasses`)            |           ❌            |    ❌    |
 | Motion sensors and compass    |              ✅ (`LynxMotion`)               |           ❌            |    ❌    |
 | Step counting                 |          ✅ (`LynxMotion.steps()`)           |           ❌            |    ❌    |
 | Online and offline            |              ✅ (`LynxNetwork`)              |           ❌            |    ❌    |

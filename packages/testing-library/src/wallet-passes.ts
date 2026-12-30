@@ -149,9 +149,12 @@ export const answerAddToWalletButtonOnMainThread = (threadGlobals: {
  *
  * @example
  * ```ts
- * setWallet('none');
+ * setWallet('android');
  * await render(Ticket);
- * expect(document.querySelector('add-to-wallet-button')).toBeNull();
+ * // The button shows once canAdd() has answered.
+ * await vi.waitFor(() =>
+ *   expect(document.querySelector('add-to-wallet-button')).not.toBeNull(),
+ * );
  * ```
  */
 export const setWallet = (wallet: FakeWallet): void => {

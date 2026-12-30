@@ -47,7 +47,7 @@ See [Turn on device features](/guide/native-apps/device-features) for every sett
 
 **Most apps should use [`LynxImagePicker`](/api/angular-lynx/media/image-picker) instead.** It opens the system's photo picker, or its file picker on a phone without one, and the app gets the one photo the person picks. It needs no setting and no permission, so there's nothing to declare to Google. It can't list albums or say when there's a new photo.
 
-An app on Google Play that reads the whole library has to meet the [Photo and Video Permissions policy](https://support.google.com/googleplay/android-developer/answer/14115180). It decides which apps may ask for `READ_MEDIA_IMAGES`, and Google can remove an app that doesn't comply. Read the policy itself before you decide: it can change, and only Google can say whether your app qualifies.
+An app on Google Play that reads the whole library has to meet the [Photo and Video Permissions policy](https://support.google.com/googleplay/android-developer/answer/16935362). It decides which apps may ask for `READ_MEDIA_IMAGES`, and Google can remove an app that doesn't comply. Read the policy itself before you decide: it can change, and only Google can say whether your app qualifies.
 
 Check these:
 
@@ -225,7 +225,7 @@ An `Observable` that emits after a change to the person's photos or albums, whil
 
 ```typescript
 constructor() {
-  this.photos.changes
+  this.photoAlbums.changes
     .pipe(takeUntilDestroyed())
     .subscribe(() => this.refresh());
 }
@@ -266,12 +266,12 @@ Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or mor
 
 ### `PhotoAlbum`
 
-| Field   | Type                                              | Description                                                                                                     |
-| ------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `id`    | `string`                                          | The phone's id, for `photos()`                                                                                  |
-| `title` | `string`                                          | Its name. For `recents` and `favorites` it's in the phone's language on iOS, and in English on Android          |
-| `kind`  | `'recents' \| 'favorites' \| 'album' \| 'shared'` | The whole library, the favorites, an album of the person's own (a folder on Android), or an iCloud shared album |
-| `count` | `number`                                          | How many photos it has, without its videos                                                                      |
+| Field   | Type                                                                | Description                                                                                                     |
+| ------- | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `id`    | `string`                                                            | The phone's id, for `photos()`                                                                                  |
+| `title` | `string`                                                            | Its name. For `recents` and `favorites` it's in the phone's language on iOS, and in English on Android          |
+| `kind`  | `PhotoAlbumKind`: `'recents' \| 'favorites' \| 'album' \| 'shared'` | The whole library, the favorites, an album of the person's own (a folder on Android), or an iCloud shared album |
+| `count` | `number`                                                            | How many photos it has, without its videos                                                                      |
 
 ### `AlbumPhoto`
 
@@ -279,13 +279,13 @@ Rejects with a `RangeError` when `maxDimension` isn't a whole number of 1 or mor
 | ----------------- | --------- | ------------------------------------------------------------------------- |
 | `id`              | `string`  | The phone's id, for `load()`                                              |
 | `taken`           | `Date`    | When it was taken. Left out of a photo that doesn't say                   |
-| `width`, `height` | `number`  | Its full size in pixels                                                   |
+| `width`, `height` | `number`  | Its full size in pixels. Both are `0` for a photo Android can't measure   |
 | `favorite`        | `boolean` | Whether the person marked it as a favorite. Never before Android 11       |
 | `screenshot`      | `boolean` | Whether it's a screenshot. On Android, one in a folder called Screenshots |
 
 ### `PhotoAlbumsError`
 
-`albums()`, `photos()` and `load()` reject with it, as do `requestPermission()` and `changeSelection()` when the phone couldn't ask (`failed`). Its `code` is:
+`albums()`, `photos()` and `load()` reject with it, as do `requestPermission()` and `changeSelection()` when the phone couldn't ask (`failed`). Its `code`, a `PhotoAlbumsErrorCode`, is:
 
 | Code                | When                                                                                                                                                                                                      |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

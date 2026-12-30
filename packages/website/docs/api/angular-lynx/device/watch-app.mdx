@@ -171,7 +171,7 @@ A value can be anything JSON holds, up to 32 KiB of it, and an `interface` of yo
 
 ### `state`
 
-What the watch app set last as its state, also before the app started. It's `undefined` when it has set none. With several watches on Android, it's the latest from any of them.
+What the watch app set last as its state, also before the app started. It's `undefined` when it has set none, and on Android in a [background refresh](/api/angular-lynx/device/background-refresh) that started the app. With several watches on Android, it's the latest from any of them.
 
 ### `setState(value)`
 
@@ -182,7 +182,7 @@ Sets what the watch app should show, in place of the last value. It resolves onc
 Queues a message. It resolves once the phone has it, not once the watch does.
 
 - **At most 200 wait for a watch.** The oldest is dropped after that.
-- **They're lost if the person removes the watch from the phone,** or the app from the watch, before they arrive. On Android, the ones for a watch that stays away are deleted after 30 days.
+- **They're lost if the person removes the watch from the phone,** or the app from the watch, before they arrive. Android keeps those for 30 days, in case the watch comes back. A watch that's only out of reach gets them however late.
 - **With several watches on Android,** each one that has your app gets it.
 
 ### `request(value)`
@@ -203,7 +203,7 @@ The function given last answers. It's removed as `onMessage()`'s is, and the one
 
 ### Errors
 
-A value JSON can't hold throws a `TypeError`. Everything else rejects with a `WatchAppError`, whose `code` says why:
+A value JSON can't hold throws a `TypeError`. Everything else rejects with a `WatchAppError`, whose `code`, a `WatchAppErrorCode`, says why:
 
 | `code`               | Why                                                       | From                  |
 | -------------------- | --------------------------------------------------------- | --------------------- |

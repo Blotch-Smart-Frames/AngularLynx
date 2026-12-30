@@ -2544,6 +2544,7 @@ describe('unit-test builder', () => {
       'nativePlugins',
       'shortcuts',
       'widgets',
+      'liveActivities',
       'ios',
       'android',
     ]);

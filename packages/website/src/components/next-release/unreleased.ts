@@ -11,6 +11,7 @@ export const UNRELEASED: Readonly<Record<string, 'all' | 'android'>> = {
   '/api/angular-lynx/accounts/games': 'all',
   '/api/angular-lynx/accounts/pay': 'all',
   '/api/angular-lynx/accounts/wallet-passes': 'all',
+  '/api/angular-lynx/device/live-activities': 'all',
   '/api/angular-lynx/device/watch-app': 'all',
   '/api/angular-lynx/device/weather': 'all',
   '/api/angular-lynx/device/widgets': 'all',

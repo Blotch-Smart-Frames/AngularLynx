@@ -1,4 +1,3 @@
-import ImageIO
 import SwiftUI
 import WidgetKit
 
@@ -201,16 +200,9 @@ private struct WidgetBackground: ViewModifier {
 struct WidgetPlaceholder: View {
   let name: String
 
-  private static let side: CGFloat = 40
-
   var body: some View {
     VStack(spacing: 8) {
-      if let icon {
-        Image(decorative: icon, scale: 1)
-          .resizable()
-          .frame(width: Self.side, height: Self.side)
-          .clipShape(RoundedRectangle(cornerRadius: Self.side * 0.225, style: .continuous))
-      }
+      AppIconImage(side: 40)
       Text(verbatim: name)
         .font(.subheadline)
         .multilineTextAlignment(.center)
@@ -219,18 +211,5 @@ struct WidgetPlaceholder: View {
     .padding(16)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
     .unredacted()
-  }
-
-  /// The icon, which the generator puts beside this file.
-  private var icon: CGImage? {
-    guard let file = Bundle.main.url(forResource: "AppIcon", withExtension: "png"),
-      let source = CGImageSourceCreateWithURL(file as CFURL, nil)
-    else { return nil }
-    return CGImageSourceCreateThumbnailAtIndex(
-      source, 0,
-      [
-        kCGImageSourceCreateThumbnailFromImageAlways: true,
-        kCGImageSourceThumbnailMaxPixelSize: Self.side * 3,
-      ] as CFDictionary)
   }
 }

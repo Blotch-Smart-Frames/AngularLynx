@@ -18,7 +18,7 @@ import {
   removeLegacyWorkDir,
 } from './generate.ts';
 import { iosGenerator } from './ios/project.ts';
-import { resolveAppOptions } from './options.ts';
+import { type NativeAppOptions, resolveAppOptions } from './options.ts';
 import { decodePng, encodePng } from './png.ts';
 
 let root: string;
@@ -824,6 +824,73 @@ describe('prepareProject', () => {
     firebase('chat-prod');
     expect(prepare('android', options).regenerated).toBe(true);
     expect(prepare('ios', options).regenerated).toBe(false);
+  });
+
+  describe('live activities', () => {
+    const folder = () => path.join(root, 'live/delivery');
+    const write = (name: string, source: string) => {
+      mkdirSync(folder(), { recursive: true });
+      writeFileSync(path.join(folder(), name), source);
+    };
+    const activity = (more = '') =>
+      write('Delivery.swift', `struct DeliveryActivity: Widget {}${more}`);
+    const options: NativeAppOptions = {
+      liveActivities: [{ kind: 'delivery', swift: 'live/delivery' }],
+    };
+    const copy = (dir: string) =>
+      path.join(
+        dir,
+        'WidgetKitExtension/LiveActivities/delivery/Delivery.swift',
+      );
+
+    it('update their Swift alone when it changes, and the project when a file comes or goes', () => {
+      activity();
+      const first = prepare('ios', options);
+      expect(first.regenerated).toBe(true);
+      expect(prepare('ios', options).regenerated).toBe(false);
+      expect(prepare('ios', options).pluginsUpdated).toBeUndefined();
+
+      activity(' // edited');
+      const edited = prepare('ios', options);
+      expect(edited).toMatchObject({
+        regenerated: false,
+        pluginsUpdated: true,
+      });
+      expect(edited.hash).not.toBe(first.hash);
+      expect(readFileSync(copy(edited.dir), 'utf8')).toContain('// edited');
+
+      // The Xcode project names them.
+      write('Map.swift', 'struct DeliveryMap {}');
+      expect(prepare('ios', options).regenerated).toBe(true);
+      rmSync(path.join(folder(), 'Map.swift'));
+      expect(prepare('ios', options).regenerated).toBe(true);
+    });
+
+    it('keep the last project when the Swift has gone', () => {
+      activity();
+      const { dir } = prepare('ios', options);
+      rmSync(folder(), { recursive: true });
+      expect(() => prepare('ios', options)).toThrow(
+        /liveActivities "delivery" has its Swift in live\/delivery, which is not a folder/,
+      );
+      expect(existsSync(copy(dir))).toBe(true);
+    });
+
+    it('ask each platform only for what it needs', () => {
+      // No Swift for Android, and no notifications for iOS.
+      expect(() => prepare('android', options)).toThrow(
+        /liveActivities needs permissions\.notifications too to build for Android/,
+      );
+      const both = {
+        ...options,
+        permissions: { notifications: 'Shows where your order is' },
+      };
+      const { dir } = prepare('android', both);
+      expect(existsSync(dir)).toBe(true);
+      activity();
+      expect(prepare('android', both).regenerated).toBe(false);
+      expect(prepare('ios', options).regenerated).toBe(true);
+    });
   });
 
   describe('native plugins', () => {

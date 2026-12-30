@@ -212,6 +212,7 @@ export const scaffoldApp = async (
   addBackgroundRefresh(appDir);
   addSyncedStorage(appDir);
   addWidgets(appDir);
+  addLiveActivities(appDir);
   addWatchApp(appDir);
   addWeather(appDir);
   step('Layer 2: compile a prebuilt library');
@@ -1164,6 +1165,7 @@ const applyFixtures = (appDir: string, tailwind: '3' | '4' | false) => {
     'watch.ts',
     'opened.ts',
     'widgets.ts',
+    'live-activities.ts',
     'weather.ts',
     'screen-reader.ts',
   ]) {
@@ -1314,6 +1316,11 @@ export const routes: Routes = [
   {
     path: 'widgets',
     loadComponent: () => import('./widgets').then((m) => m.WidgetsRoute),
+  },
+  {
+    path: 'live-activities',
+    loadComponent: () =>
+      import('./live-activities').then((m) => m.LiveActivitiesRoute),
   },
   {
     path: 'weather',
@@ -2155,6 +2162,40 @@ const addWidgets = (appDir: string) => {
       sizes: ['medium'],
       showWhenLocked: true,
     },
+  ];
+  writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
+};
+
+/**
+ * Gives the app two kinds of live activity, one of which iOS draws from the
+ * fixture's own Swift: only a build shows that the extension compiles with it,
+ * beside the widgets', and that Android's receiver and module do.
+ * live-activities.yaml starts both. compile-features.ts builds iOS's shell with
+ * a kind and no widgets, and the others without any, as most apps get them.
+ */
+const addLiveActivities = (appDir: string) => {
+  step('Layer 2: add live activities, for the native builds');
+  const workspacePath = path.join(appDir, 'angular.json');
+  const workspace = readJson<{
+    projects: Record<
+      string,
+      { architect?: Record<string, { options?: Record<string, unknown> }> }
+    >;
+  }>(workspacePath);
+  const options = Object.values(workspace.projects)[0]?.architect?.['build']
+    ?.options;
+  check(
+    options !== undefined,
+    "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addLiveActivities() in packages/e2e/src/scaffold.ts.",
+  );
+  cpSync(
+    path.join(FIXTURES_DIR, 'live-activities'),
+    path.join(appDir, 'live-activities'),
+    { recursive: true },
+  );
+  options['liveActivities'] = [
+    { kind: 'timer' },
+    { kind: 'delivery', swift: 'live-activities/delivery', channel: 'news' },
   ];
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };

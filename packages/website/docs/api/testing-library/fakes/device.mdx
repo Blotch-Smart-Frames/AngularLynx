@@ -240,6 +240,80 @@ Has each call after it that can fail this way reject with a `WidgetError` of thi
 - **`unknown-widget`** is for calls that name a widget.
 - **`invalid-image`** is for a `show()` with an image.
 
+## Live activities
+
+Fakes the phone behind [`LynxLiveActivities`](/api/angular-lynx/device/live-activities). Each test starts with none, on a phone that allows them.
+
+- **A spec reads neither angular.json nor your Swift.** So any `kind` and any `values` work.
+- **`start()` rejects with `background`** after [`setAppState('background')`](#setappstate), as on a phone.
+- **With fake timers, time passes here too.** One that has gone on for eight hours goes by itself.
+
+### `shownLiveActivities()`
+
+```typescript
+function shownLiveActivities(): readonly ShownLiveActivity[];
+```
+
+What the person sees, the oldest first. One the app has ended is there until the phone takes it off, with `isEnded`.
+
+```typescript
+await render(Order);
+
+fireEvent.tap(screen.getByText('Follow my order'));
+await waitForUpdate();
+
+expect(shownLiveActivities()).toMatchObject([
+  { kind: 'delivery', title: 'Your order is on its way', isEnded: false },
+]);
+```
+
+### `dismissLiveActivity()`
+
+```typescript
+function dismissLiveActivity(id: string): void;
+```
+
+Removes the activity `id`, as the person does with a swipe. `onGone()` hears that it was `dismissed`, and `update()` resolves with `false` from then on. For one that has ended, the app hears nothing.
+
+```typescript
+dismissLiveActivity(shownLiveActivities()[0].id);
+await waitForUpdate();
+
+expect(screen.getByText('Follow my order')).toBeInTheDocument();
+```
+
+### `expireLiveActivity()`
+
+```typescript
+function expireLiveActivity(id: string): void;
+```
+
+Ends the activity `id` as the phone does after eight hours. `onGone()` hears that it `ended`.
+
+### `tapLiveActivity()`
+
+```typescript
+function tapLiveActivity(id: string): void;
+```
+
+Taps the activity `id`: the router goes to its `route`. Wait for it with `waitForUpdate()`. Without a `route`, nothing happens.
+
+### `setLiveActivitiesStatus()`
+
+```typescript
+function setLiveActivitiesStatus(status: LiveActivitiesStatus): void;
+```
+
+Sets what `status()` resolves with. Each test starts with `{ state: 'on', prominent: true }`. With another `state`, `start()` rejects too.
+
+### `setLiveActivitiesError()`
+
+```typescript
+function setLiveActivitiesError(code: LiveActivityErrorCode | undefined): void;
+```
+
+Has the calls that can fail this way reject with a [`LiveActivityError`](/api/angular-lynx/device/live-activities#liveactivityerror) of this `code`, such as `too-many` for `start()`. `undefined` has them work again.
+
 ## Watch app
 
 Fakes the watch behind [`LynxWatchApp`](/api/angular-lynx/device/watch-app). Each test starts with one that can be reached, and has said nothing.
@@ -546,6 +620,7 @@ expect(await screen.findByText('Chat with Ana')).toBeInTheDocument();
 | `FakePlatform`                   | What `setPlatform()` and `render()`'s `platform` take: a platform name, spelled as Lynx's `SystemInfo` spells it |
 | `AppState`                       | What `setAppState()` takes: `'active'`, `'inactive'` or `'background'`                                           |
 | `ShownWidget`, `ShownWidgetView` | What `shownWidget()` returns: a view, with `later` and `images`                                                  |
+| `ShownLiveActivity`              | What `shownLiveActivities()` lists: an activity's `id`, `kind`, `route`, content and `isEnded`                   |
 | `FakeNotificationPermission`     | What `setNotificationPermission()` takes                                                                         |
 | `FakePendingNotification`        | What `pendingNotifications()` lists: a notification's `id`, `title`, `body`, `at`, `channel`, `route` and `data` |
 | `FakeSyncedStoragePermission`    | What `setSyncedStoragePermission()` takes                                                                        |

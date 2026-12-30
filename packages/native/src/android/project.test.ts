@@ -3715,6 +3715,7 @@ describe('androidGenerator.leaveOut', () => {
     backgroundRefresh: true,
     syncedStorage: true,
     widgets: [{ id: 'walk', name: 'Walk', sizes: ['small'] }],
+    liveActivities: [{ kind: 'timer' }],
     watchApp: true,
     storeReview: true,
     inAppPurchases: true,

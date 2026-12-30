@@ -58,7 +58,8 @@ export const TAPS: readonly Tap[] = [
     action: PUSH_ACTION,
   },
   {
-    // No test can put a widget on the Home Screen.
+    // No test can put a widget on the Home Screen. A live activity's tap
+    // carries the same.
     name: 'widget',
     starts: (appId) => ['-n', `${appId}/${PRIVATE_NAME}`],
     carries: (route) => ({ angularLynxWidgetRoute: route }),

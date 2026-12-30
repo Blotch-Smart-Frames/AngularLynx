@@ -138,11 +138,3 @@ final class WidgetsModule: NSObject, LynxModule {
     }
   }
 }
-
-/// The route of the widget whose tap started the app, which the router starts
-/// at. SceneDelegate sets it before there's a LynxView, and LynxViewController
-/// sends it as the `initialRoute` global prop. A tap while the app is open
-/// goes to ShortcutCenter, as a shortcut's route does.
-enum WidgetTap {
-  static var initialRoute: String?
-}

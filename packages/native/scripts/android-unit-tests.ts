@@ -50,7 +50,9 @@ androidGenerator.configure(
       motion: true,
       syncedStorage: true,
       widgets: [{ id: 'walk', name: 'Walk', sizes: ['small', 'large'] }],
+      liveActivities: [{ kind: 'timer' }],
       permissions: {
+        notifications: 'Shows how long your timer has left',
         motion: 'Counts your steps',
         stepHistory: 'Shows the steps you took',
         health: {

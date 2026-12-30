@@ -1,4 +1,5 @@
 import { Component, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import {
   LYNX_ELEMENTS,
   LynxWidgets,
@@ -56,11 +57,12 @@ const ending = (call: Promise<unknown>, worked: string): Promise<string> =>
  * Nothing here can put the widget on the Home Screen, so what it looks like
  * there isn't checked. What a tap on one opens is (src/native/private-taps.ts).
  * It covers the screen, like fonts.ts, and is opened from
- * the places page's "Open widgets".
+ * the places page's "Open widgets". "Open activities" opens
+ * live-activities.ts, as that page has no room for one more.
  */
 @Component({
   selector: 'app-widgets',
-  imports: [LYNX_ELEMENTS],
+  imports: [LYNX_ELEMENTS, RouterLink],
   template: `
     <view
       style="position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; z-index: 999; display: flex; flex-direction: column; background-color: white; padding-top: calc(env(safe-area-inset-top) + 16px); padding-left: 16px; padding-right: 16px;"
@@ -71,6 +73,12 @@ const ending = (call: Promise<unknown>, worked: string): Promise<string> =>
       >
       <text flatten="false" style="margin-top: 16px;" (bindtap)="mistake()"
         >Mistakes: {{ mistakes() }}</text
+      >
+      <text
+        flatten="false"
+        style="margin-top: 16px;"
+        routerLink="/live-activities"
+        >Open activities</text
       >
     </view>
   `,

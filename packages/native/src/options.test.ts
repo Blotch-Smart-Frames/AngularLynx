@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   androidGames,
+  androidLiveActivities,
   type HealthOptions,
   iosGames,
   type NativeAppOptions,
@@ -59,6 +60,7 @@ describe('resolveAppOptions', () => {
       trackingDomains: [],
       shortcuts: [],
       widgets: [],
+      liveActivities: [],
       icon: undefined,
       splash: {
         ios: { light: {}, dark: {} },
@@ -1489,6 +1491,114 @@ describe('resolveAppOptions', () => {
         symbol: 'photo.on.rectangle',
       },
     ]);
+  });
+
+  describe('liveActivities', () => {
+    const app = (options: object) =>
+      resolveAppOptions(options as never, defaults);
+    const activities = (value: unknown) =>
+      app({ liveActivities: value }).liveActivities;
+
+    it('name the Swift of each after its kind', () => {
+      expect(
+        activities([
+          { kind: 'timer' },
+          { kind: 'order-status', swift: 'live/order', channel: 'orders' },
+        ]),
+      ).toEqual([
+        { kind: 'timer', name: 'Timer' },
+        {
+          kind: 'order-status',
+          name: 'OrderStatus',
+          swift: 'live/order',
+          channel: 'orders',
+        },
+      ]);
+    });
+
+    it('are none without the option, or with an empty list', () => {
+      expect(activities(undefined)).toEqual([]);
+      expect(activities([])).toEqual([]);
+    });
+
+    it.each([
+      [{}, /liveActivities must list the app's kinds of live activity/],
+      [true, /liveActivities must list/],
+      [[null], /liveActivities\[0\]\.kind "undefined" is not valid/],
+      [[{}], /liveActivities\[0\]\.kind "undefined" is not valid/],
+      [
+        [{ kind: 'timer' }, { kind: '2nd' }],
+        /liveActivities\[1\]\.kind "2nd" is not valid/,
+      ],
+      [
+        [{ kind: 'timer', name: 'Timer' }],
+        /liveActivities "timer" has an unknown option "name"\. Supported: kind, swift, channel\./,
+      ],
+      [
+        [{ kind: 'activity' }],
+        /can't have the kind "activity": Apple's ActivityKit/,
+      ],
+      [
+        [{ kind: 'order-status' }, { kind: 'orderStatus' }],
+        /has two entries of the kind "orderStatus"/,
+      ],
+      [
+        [{ kind: 'timer', swift: {} }],
+        /liveActivities "timer" has the swift \{\}\. Use the path of a folder of Swift/,
+      ],
+      [
+        [{ kind: 'timer', channel: ' ' }],
+        /liveActivities "timer" has the channel " "\. Use the id of one of notifications\.channels/,
+      ],
+    ])('refuse %j', (value, message) => {
+      expect(() => activities(value)).toThrow(message);
+    });
+
+    it("keep the scheme of a tap to themselves, as the widgets' is", () => {
+      const deepLinkSchemes = ['AngularLynx-Widget'];
+      expect(() =>
+        app({ deepLinkSchemes, liveActivities: [{ kind: 'timer' }] }),
+      ).toThrow(
+        `deepLinkSchemes can't have "AngularLynx-Widget" in an app with live activities`,
+      );
+      expect(app({ deepLinkSchemes }).deepLinkSchemes).toEqual(deepLinkSchemes);
+    });
+
+    describe('on Android', () => {
+      const channels = [
+        { id: 'general', name: 'General' },
+        { id: 'orders', name: 'Orders' },
+        { id: 'tips', name: 'Tips', importance: 'min' },
+      ];
+      const onAndroid = (channel?: string) =>
+        androidLiveActivities(
+          app({
+            liveActivities: [{ kind: 'timer', channel }],
+            permissions: { notifications: 'Shows your timer' },
+            notifications: { channels },
+          }),
+        );
+
+      it('are each in a channel', () => {
+        expect(onAndroid()).toEqual([{ kind: 'timer', channel: 'general' }]);
+        expect(onAndroid('orders')).toEqual([
+          { kind: 'timer', channel: 'orders' },
+        ]);
+        expect(androidLiveActivities(app({}))).toEqual([]);
+      });
+
+      it('need notifications, and a channel that Android shows', () => {
+        expect(() =>
+          androidLiveActivities(app({ liveActivities: [{ kind: 'timer' }] })),
+        ).toThrow(/liveActivities needs permissions\.notifications too/);
+        expect(() => onAndroid('news')).toThrow(
+          /has the channel "news", which notifications\.channels doesn't list\. It has "general", "orders", "tips"\./,
+        );
+        expect(() => onAndroid('tips')).toThrow(
+          /is in the channel "tips", whose importance is "min"/,
+        );
+      });
+    });
   });
 
   describe('widgets', () => {

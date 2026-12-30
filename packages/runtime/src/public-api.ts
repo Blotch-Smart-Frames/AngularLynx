@@ -463,6 +463,17 @@ export type {
   WidgetText,
   WidgetView,
 } from './lib/widgets';
+export { LiveActivityError, LynxLiveActivities } from './lib/live-activities';
+export type {
+  LiveActivitiesStatus,
+  LiveActivity,
+  LiveActivityContent,
+  LiveActivityEnding,
+  LiveActivityErrorCode,
+  LiveActivityGone,
+  LiveActivityStart,
+} from './lib/live-activities';
+export type { JsonCompatible, JsonValue } from './lib/json-value';
 export { LynxWatchApp, WatchAppError } from './lib/watch-app';
 export type {
   WatchAnswer,

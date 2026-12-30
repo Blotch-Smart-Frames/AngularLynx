@@ -47,6 +47,7 @@ import { installPushModule } from './push-notifications.js';
 import { installPhotoLibraryModule } from './photo-library.js';
 import { installLinkingModule } from './linking.js';
 import { installShortcutsModule } from './shortcuts.js';
+import { installLiveActivitiesModule } from './live-activities.js';
 import { installWidgetsModule } from './widgets.js';
 import { installShareTargetModule } from './share-target.js';
 import { installBackgroundRefreshModule } from './background-refresh.js';
@@ -177,6 +178,9 @@ const frameOnInstalledTimers = (threadGlobals: any): void => {
   // LynxWidgets' widgets, which shownWidget() reads, tapWidget() taps and
   // setPlacedWidgets() places (see widgets.ts).
   installWidgetsModule(threadGlobals);
+  // LynxLiveActivities' activities, which shownLiveActivities() lists (see
+  // live-activities.ts).
+  installLiveActivitiesModule(threadGlobals);
   // LynxShareTarget takes the shares receiveShare() sends (see
   // share-target.ts).
   installShareTargetModule(threadGlobals);

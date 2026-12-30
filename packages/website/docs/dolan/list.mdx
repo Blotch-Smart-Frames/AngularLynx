@@ -69,7 +69,7 @@ For a short list, a [`<scroll-view>`](/api/elements/scroll-view) is simpler and 
 
 - `lowerThresholdItemCount` emits `scrolledToEnd` that many items before the last one, so the next page arrives before the user hits the bottom.
 - `scrolledToStart` and `upperThresholdItemCount` do the same at the top.
-- Appending to a signal is safe here. Fetching data isn't supported from components yet (see [Network requests](/guide/concepts/javascript-environment#network-requests)).
+- Load the next rows with `HttpClient` (see [Load data from a server](/guide/http)) and append them to the signal. Appending is safe here.
 
 ### Grid and masonry
 

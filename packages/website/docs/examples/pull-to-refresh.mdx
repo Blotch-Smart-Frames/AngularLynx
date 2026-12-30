@@ -10,7 +10,7 @@ A list that reloads when you pull it down, built from the `<refresh>` and `<refr
 - **`<refresh-header>`** — the content revealed while you pull. Here it reads "Pull down to refresh" or "Refreshing...".
 - **`(bindstartrefresh)`** — fires when a refresh starts. The handler sets `refreshing`, then replaces the items after a delay.
 - **`finishRefresh`** — once the items are replaced, `invoke('finishRefresh')` on the `<refresh>` element hides the header. Without it, the header stays open. See [Call element methods](/guide/selector-query).
-- **`setTimeout` as a stand-in** — the delay simulates loading. Fetching data from a component isn't supported yet. See [Network requests](/guide/concepts/javascript-environment#network-requests).
+- **`setTimeout` as a stand-in** — the delay simulates loading, so the example needs no server. In your app, use `HttpClient` or `httpResource`: see [Load data from a server](/guide/http).
 
 ## Related
 

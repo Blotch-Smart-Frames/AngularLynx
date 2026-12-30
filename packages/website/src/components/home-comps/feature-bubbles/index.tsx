@@ -134,9 +134,9 @@ const features: { label: string; link: string; size: Size }[] = [
     size: 'medium',
   },
   {
-    label: 'Watch app messages',
-    link: '/api/angular-lynx/device/watch-app',
-    size: 'small',
+    label: 'Watch apps',
+    link: '/guide/native-apps/watch-app',
+    size: 'medium',
   },
   {
     label: 'In-app purchases',

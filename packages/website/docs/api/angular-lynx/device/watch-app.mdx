@@ -4,8 +4,7 @@ Talks to **your app's own watch app**: an iPhone app to its Apple Watch app, and
 
 Use it to show the open recipe on the watch, or to hear that the person ticked it off there.
 
-- **You write the watch app yourself,** in Swift or in Kotlin, since Lynx doesn't run on watches. [Make the watch app](/guide/native-apps/watch-app) has a complete one for each.
-- **On iOS, adding one means ejecting the iOS project for now.** `ng build` can't make a watch app. Android needs nothing of the kind.
+- **You write the watch app yourself,** in Swift or in Kotlin, since Lynx doesn't run on watches. `ng build` makes it with the phone app. [Make the watch app](/guide/native-apps/watch-app) has a complete one for each.
 - **Each phone talks to its own kind of watch.** An iPhone app can't reach a Wear OS watch, nor an Android app an Apple Watch.
 
 ## Turn it on
@@ -14,9 +13,11 @@ Add `watchApp` to the `build` target's options in angular.json:
 
 ```json title="angular.json"
 "options": {
-  "watchApp": true
+  "watchApp": { "path": "native/watch" }
 }
 ```
+
+`path` is the folder with your watch apps, which `ng build` [makes too](/guide/native-apps/watch-app#set-it-up). With `true` in place of the object, the phone app can talk to a watch app that you build elsewhere.
 
 What it adds:
 

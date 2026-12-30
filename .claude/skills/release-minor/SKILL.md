@@ -142,7 +142,8 @@ jq -r '.packages | to_entries[] | select(.key | test("node_modules/(@angular|@an
 ```
 
 Empty the website's list of pages that need the next release too, as the `release` skill's step 4
-does.
+does. When this release carries PRs of its own (step 2 skipped the patch), check the docs against
+them the way that step does, too.
 
 `set-version` finishes with `npm install --package-lock-only`, which resolves the moved ranges, so
 the lockfile moves to X.Y in the same step and `npm ci` installs it as written. The last command

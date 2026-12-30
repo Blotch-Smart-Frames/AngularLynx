@@ -45,10 +45,15 @@ android {
     // The namespace is the package of the shell's own Kotlin code and R class.
     // It's fixed; only the applicationId (the store identity) is configurable.
     namespace = "dev.angularlynx.shell"
-    // The API level the app compiles against, which androidx.core 1.19
-    // requires to be 37 or later. It only makes newer APIs available to the
-    // code; targetSdk below is what opts the app in to new runtime behavior.
-    compileSdk = 37
+    // The API level the app compiles against: 37.1, which Compose 1.13
+    // requires (androidx.core 1.19 requires 37). It only makes newer APIs
+    // available to the code; targetSdk below is what opts the app in to new
+    // runtime behavior.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = appConfig("applicationId")
@@ -300,7 +305,7 @@ dependencies {
     implementation("com.google.wallet.button:compose-wallet-button:0.1.0-beta01") {
         exclude(group = "androidx.compose.material")
     }
-    implementation("androidx.compose.foundation:foundation:1.12.1")
+    implementation("androidx.compose.foundation:foundation:1.13.1")
     // /angular-lynx:wallet-passes
     // Google's Play Games Services library, which GamesModule reports the
     // achievements and scores with. It signs the person in by itself as the

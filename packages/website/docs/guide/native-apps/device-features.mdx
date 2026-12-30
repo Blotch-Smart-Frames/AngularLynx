@@ -107,8 +107,10 @@ These options let other apps, websites and Siri reach your app, or add your own 
 The build leaves the feature's native code out of both apps. Your code still compiles and runs, but the API can't reach the phone:
 
 - **Most calls reject with `unavailable`,** such as `LynxCalendar.addEvent()`, `LynxBarcodeScanner.scan()`, `LynxPurchases.purchase()` and `LynxWidgets.show()`.
-- **`LynxNfc` and `LynxAppleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
-- **Status signals read `unsupported`:** `state()` for Bluetooth and geolocation, `status()` for background refresh, `permission()` for contacts, the calendar and notifications, `addPermission()` for the photo library and `status()` for tracking. `LynxWatchApp`'s `status()` reads `unavailable`.
+- **`LynxNfc`, `LynxAppleSignIn` and `LynxGoogleSignIn` reject with `unsupported`.** `LynxPushNotifications.register()` rejects with `unavailable`.
+- **`LynxWeather.forecast()` rejects with `unavailable`** in an iOS app without `weather`, unless the app has a [token](/api/angular-lynx/device/weather#on-android).
+- **Permissions read `unsupported`:** `permission()` for contacts, the calendar, notifications, photo albums, reminders, health, Apple Music, what's playing, Apple Home and synced storage, and `addPermission()` for the photo library.
+- **So do most states:** `state()` for Bluetooth and geolocation, and `status()` for background refresh and tracking. `status()` reads `unavailable` for `LynxWatchApp` and `LynxGames`.
 - **Availability checks find nothing.** `LynxBiometrics.availability()` reports `none`, `LynxPay.availability()` is `unsupported`, `LynxWalletPasses.canAdd()` is false, and `LynxMotion.availability()` lists no sensors.
 - **`<map-view>`, `<pay-button>` and `<add-to-wallet-button>` are empty views,** and the map sends no events.
 - **Some do nothing.** `LynxStoreReview.request()` resolves without showing anything, and `LynxShareTarget` never receives a share.
@@ -116,7 +118,26 @@ The build leaves the feature's native code out of both apps. Your code still com
 - **`backgroundRecording` leaves out only what it adds.** With `permissions.microphone` alone, `LynxAudioRecorder` records while the app is on the screen, and pauses when it leaves.
 - **`backgroundLocation` and `permissions.locationAlways` leave out only what they add.** With `permissions.location` alone, `LynxGeolocation` finds the phone while the app is in use; a background watch, `requestPermission({ always: true })` and `watchRegion()` reject with `unavailable`.
 
-Some features bring a library too, which stays out with them. The barcode scanner brings Google Play services' code scanner, `storeReview` Google Play's review library, `tracking` Google Play's advertising ID library, `pushNotifications` Firebase Cloud Messaging, `inAppPurchases` Google Play's Billing Library, `pay` Google Pay's library and the Google Maps one it uses, `walletPasses` Google Wallet's library and button, `watchApp` Google Play services' wearable library, `games` Google's Play Games Services library, `map` Google's Maps library on Android, and `googleSignIn` Google's GoogleSignIn SDK on iOS and Credential Manager on Android.
+Some features bring a library too, which stays out with them. These are Android's:
+
+| Setting                                                     | Library                                               |
+| ----------------------------------------------------------- | ----------------------------------------------------- |
+| `permissions.camera`                                        | Google Play services' code scanner                    |
+| `permissions.biometrics`                                    | AndroidX's Biometric                                  |
+| `permissions.health` with `data`, `permissions.stepHistory` | Health Connect's client                               |
+| `permissions.reminders` with `googleTasks`, `syncedStorage` | Google Play services' authorization library           |
+| `permissions.tracking`                                      | Google Play's advertising ID library                  |
+| `storeReview`                                               | Google Play's review library                          |
+| `pushNotifications`                                         | Firebase Cloud Messaging                              |
+| `inAppPurchases`                                            | Google Play's Billing Library                         |
+| `googleSignIn`                                              | Credential Manager                                    |
+| `pay`                                                       | Google Pay's library, and the Google Maps one it uses |
+| `walletPasses`                                              | Google Wallet's library and button                    |
+| `watchApp`                                                  | Google Play services' wearable library                |
+| `games`                                                     | Google's Play Games Services library                  |
+| `map`                                                       | Google's Maps library                                 |
+
+On iOS, `googleSignIn` brings Google's GoogleSignIn SDK. The rest use what iOS has.
 
 Leaving code out is on purpose. App Store Connect flags an app whose code uses the camera, the location or Bluetooth without saying why. See [Permissions](/guide/native-apps/permissions#where-ios-shows-it).
 
@@ -135,7 +156,7 @@ unsupported and every call rejects with unsupported. To fix it, add "permissions
 - **It checks the methods that need a setting of their own,** such as `LynxContacts.getAll()`, `LynxMotion.steps()` and `LynxImagePicker.pick({ source: 'camera' })`.
 - **It checks the apps angular.json decides:** the one `ng build --platform` builds or `ng serve --platform` opens, or both without it. It leaves out an [ejected](#ejected-apps) app, which keeps the features it was ejected with.
 - **For `LynxWeather` on Android it looks for `provideWeatherToken()`,** which does there what `weather` does on iOS.
-- **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.stepHistory` for `stepsBetween()` on Android.
+- **A setting for one app is checked for that app alone,** such as `signInWithApple` for iOS, and `permissions.health.data` for `LynxHealth` on Android.
 - **It finds a method call on a service you get with `inject()`:** in a field, a variable, or `inject(LynxWifi).join()`. It doesn't see a call on a constructor parameter, on a field or variable your code also sets to something else, or one whose options are in a variable.
 - **It reads your own code,** not packages'.
 - **Make it fail the build** with `"deviceFeatureChecks": "error"`, such as in CI. Code that never runs in the iOS or Android app can turn it off with `"off"`.

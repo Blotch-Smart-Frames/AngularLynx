@@ -1,8 +1,8 @@
 /**
  * Why {@link LynxWeather.forecast} failed:
  * - `unavailable`: the app can't ask here. An iOS app needs angular.json's
- *   `weather`, an Android app needs `provideWeatherToken()`, and the web
- *   preview never can.
+ *   `weather` or `provideWeatherToken()`, an Android app needs
+ *   `provideWeatherToken()`, and the web preview never can.
  * - `refused`: Apple's service turned the request down: the app or its token
  *   isn't set up for it, or, as developers report, the month's calls are used
  *   up.
@@ -30,7 +30,7 @@ export class WeatherError extends Error {
  */
 const MESSAGES = {
   unavailable:
-    "This app can't ask for the weather here. An iOS app needs angular.json's `weather`, and an Android app needs `provideWeatherToken()`. The web preview can't ask for it.",
+    "This app can't ask for the weather here. An iOS app needs angular.json's `weather` or `provideWeatherToken()`, and an Android app needs `provideWeatherToken()`. The web preview can't ask for it.",
   refused:
     "Apple's weather service refused the request. Check that the App ID, or the Services ID and key the token is made with, is set up for WeatherKit, and that the month's calls aren't used up.",
   network: "The phone couldn't reach Apple's weather service.",

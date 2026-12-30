@@ -30,7 +30,7 @@ What it adds:
 - **iOS:** iCloud's key-value storage [entitlement](/guide/glossary#entitlement). There's no iCloud container to make.
 - **Android:** the code that syncs with Google Drive, and Google's authorization library (`play-services-auth`). It declares no Android permission. It needs a [Google Cloud project](#set-up-google-cloud) of yours.
 
-Without it, that code is left out of the app. `permission()` is then `unsupported`, and every other call rejects with `unavailable`.
+Without it, that code is left out of the app. `permission()` is then `unsupported`, `requestPermission()` resolves with that, and every other call rejects with `unavailable`.
 
 :::warning A paid Apple team
 A free Personal Team can't sign the iCloud entitlement. Set `ios.teamId` to a team in the paid Apple Developer Program to run the app on an iPhone. The Simulator needs no team.
@@ -115,7 +115,8 @@ export class Settings {
 }
 ```
 
-- **The button is for Android.** iOS has nothing to ask, so `permission` is `granted` there and the button doesn't show.
+- **The button is for Android.** iOS has nothing to ask, so `permission` is `granted` there and the button goes away.
+- **It can show for a moment as the app starts,** on both. `permission` is `undetermined` until its first read finishes.
 - **Values are on this phone first.** Reads and writes work offline, and before the person allows anything. What they saved until then syncs once they do.
 - **`setItem()` says nothing about the other phones.** It resolves when the value is on this one.
 - **A new phone starts empty for a moment.** `getItem()` gives `null` until the first sync, and then [`changes`](#changes) emits.
@@ -232,7 +233,7 @@ Removes the value under `key`, if there is one, on all of the person's phones.
 
 ### `clear()`
 
-Removes every value, **on all of the person's phones**, not only this one. Don't call it as they sign out of your app.
+Removes every value, **on all of the person's phones**, not only this one. Don't call it as they sign out of your app. A value it can't read stays, and it rejects with `unreadable` once the rest are gone.
 
 ### `permission`
 

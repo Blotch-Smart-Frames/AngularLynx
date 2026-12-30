@@ -1,5 +1,8 @@
 import { useEffect, useState, useCallback } from 'react';
-import { HomeLayout as BaseHomeLayout } from '@rspress/core/theme-original';
+import {
+  DocContent as BaseDocContent,
+  HomeLayout as BaseHomeLayout,
+} from '@rspress/core/theme-original';
 
 // The theme's re-exports come before the home page's imports. The home page
 // imports `<Go>`, whose Rspress adapter (@lynx-js/go-web 0.14) imports `Link`
@@ -58,6 +61,8 @@ import {
   ShowCase,
   SkillCommand,
 } from '../src/components/home-comps';
+
+import { NextRelease } from '../src/components/next-release';
 
 import './index.scss';
 
@@ -231,4 +236,22 @@ const HomeLayout = (props: Parameters<typeof BaseHomeLayout>[0]) => {
   );
 };
 
-export { HomeLayout };
+/**
+ * Rspress's page, with the "Needs the next release" note at its top, so no
+ * page has to say it itself. The page's Markdown copy, which people hand to
+ * their AI agents, has the note too, unlike what's put around the page or in
+ * place of its title.
+ */
+const DocContent = (props: Parameters<typeof BaseDocContent>[0]) => (
+  <BaseDocContent
+    {...props}
+    beforeDocContent={
+      <>
+        <NextRelease />
+        {props.beforeDocContent}
+      </>
+    }
+  />
+);
+
+export { DocContent, HomeLayout };

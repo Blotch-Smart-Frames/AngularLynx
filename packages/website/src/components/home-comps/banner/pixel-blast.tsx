@@ -5,6 +5,7 @@ import {
   PIXEL_RIPPLES,
   PIXEL_VERTEX,
 } from './pixel-blast-shader';
+import { cssColor, fullCanvasProgram, type Rgb } from '../webgl';
 
 /** CSS pixels on a side of one square of the pattern. */
 const PIXEL_SIZE = 4;
@@ -35,24 +36,6 @@ const UNIFORMS = [
   'uQuietFeather',
   'uQuietStrength',
 ] as const;
-
-type Rgb = [number, number, number];
-
-/**
- * Reads a color custom property, as it resolves on an element, as 0–1 sRGB channels.
- */
-const cssColor = (element: Element, property: string): Rgb => {
-  const value = getComputedStyle(element).getPropertyValue(property).trim();
-  // A 2D canvas parses any CSS color for us, where a regex would only cover the forms we wrote.
-  const probe = document
-    .createElement('canvas')
-    .getContext('2d', { willReadFrequently: true });
-  if (!probe) return [0, 0, 0];
-  probe.fillStyle = value || '#000';
-  probe.fillRect(0, 0, 1, 1);
-  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
-  return [r / 255, g / 255, b / 255];
-};
 
 /**
  * A slow drift of dithered pixels drawn by WebGL2, filling its slot. Its color and opacity come
@@ -105,7 +88,7 @@ class PixelField {
     });
     if (!gl) throw new Error('WebGL2 unavailable');
     this.#gl = gl;
-    const program = this.#compile();
+    const program = fullCanvasProgram(gl, PIXEL_VERTEX, PIXEL_FRAGMENT);
     for (const name of UNIFORMS) {
       this.#uniforms[name] = gl.getUniformLocation(program, name);
     }
@@ -157,40 +140,6 @@ class PixelField {
     // and each client-side visit to the home page makes another.
     this.#gl.getExtension('WEBGL_lose_context')?.loseContext();
     this.#canvas.remove();
-  }
-
-  #compile() {
-    const gl = this.#gl;
-    const shader = (type: number, source: string) => {
-      const unit = gl.createShader(type);
-      if (!unit) throw new Error('shader');
-      gl.shaderSource(unit, source);
-      gl.compileShader(unit);
-      if (!gl.getShaderParameter(unit, gl.COMPILE_STATUS)) {
-        throw new Error(gl.getShaderInfoLog(unit) || 'shader');
-      }
-      return unit;
-    };
-    const program = gl.createProgram();
-    if (!program) throw new Error('program');
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, PIXEL_VERTEX));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, PIXEL_FRAGMENT));
-    gl.bindAttribLocation(program, 0, 'position');
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(gl.getProgramInfoLog(program) || 'program');
-    }
-    gl.useProgram(program);
-    // One triangle that covers the whole canvas.
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(
-      gl.ARRAY_BUFFER,
-      new Float32Array([-1, -1, 3, -1, -1, 3]),
-      gl.STATIC_DRAW,
-    );
-    gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
-    return program;
   }
 
   /**

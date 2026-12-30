@@ -5,26 +5,19 @@
  * own way (memory is PSS, and a frame is timed as the app had it ready).
  */
 
-import {
-  APPS,
-  number,
-  parseCsv,
-  readScrollRuns,
-  readTaps,
-  type TapBench,
-  uniqueRuns,
-} from './data';
+import { APPS, number, parseCsv, readScrollRuns, uniqueRuns } from './data';
 
-/** Every CSV of the phone's sessions, as text. */
+/**
+ * Every CSV of launches, big screens and scrolling, as text. The taps' are in
+ * android-taps.ts: the home page draws these, and shouldn't have to download
+ * those with them.
+ */
 const files = import.meta.webpackContext(
   '../../../../../benchmarks/results/android-pixel-9',
-  {
-    recursive: false,
-    regExp: /^\.\/(launch|mount|scroll|tap|update|busy|first-tap)-.*\.csv$/,
-  },
+  { recursive: false, regExp: /^\.\/(launch|mount|scroll)-.*\.csv$/ },
 );
 
-const read = (measure: 'launch' | 'mount' | 'scroll' | TapBench) =>
+const read = (measure: 'launch' | 'mount' | 'scroll') =>
   files
     .keys()
     .filter((file) => file.startsWith(`./${measure}-`))
@@ -104,6 +97,25 @@ export const ANDROID_APPS: readonly string[] = Object.keys(APPS).filter((app) =>
   ].some((launch) => launch.app === app),
 );
 
-/** Every tap of one tap benchmark, or for the first tap, every launch. */
-export const androidTaps = (bench: TapBench) =>
-  read(bench).flatMap(({ text }) => readTaps(text));
+/**
+ * An app this many times slower than every other one, in its fastest run,
+ * isn't drawn to scale: on an axis long enough for it, the others' would all
+ * look the same (Angular Native's 5,000 images take over 15 s, the others'
+ * two at most).
+ */
+const OFF_CHART = 4;
+
+/** The apps whose runs are too far from every other app's to share an axis. */
+export const offChart = (
+  points: readonly { readonly app: string; readonly value: number }[],
+): readonly string[] =>
+  ANDROID_APPS.filter((app) => {
+    const own = points.filter((point) => point.app === app);
+    const others = points.filter((point) => point.app !== app);
+    return (
+      own.length > 0 &&
+      others.length > 0 &&
+      Math.min(...own.map((point) => point.value)) >
+        OFF_CHART * Math.max(...others.map((point) => point.value))
+    );
+  });

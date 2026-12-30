@@ -5,33 +5,14 @@ import {
   ANDROID_SCROLLS,
   type AndroidLaunch,
   type AndroidMount,
-  androidTaps,
+  offChart,
 } from './android-data';
+import { androidTaps } from './android-taps';
 import { APPS, percentile, runKey, type Tap, type TapBench } from './data';
 import { MetricChart } from './metric-chart';
 import styles from './index.module.scss';
 
 const KINDS = { view: 'views', text: 'texts', image: 'images' } as const;
-
-/**
- * An app this many times slower than every other one, in its fastest run,
- * isn't drawn: on an axis long enough for it, the others' rows would all look
- * the same (Angular Native's 5,000 images take over 15 s, the others' two at
- * most). Its median is written above the chart instead.
- */
-const OFF_CHART = 4;
-
-const offChart = (points: readonly { app: string; value: number }[]) =>
-  ANDROID_APPS.filter((app) => {
-    const own = points.filter((point) => point.app === app);
-    const others = points.filter((point) => point.app !== app);
-    return (
-      own.length > 0 &&
-      others.length > 0 &&
-      Math.min(...own.map((point) => point.value)) >
-        OFF_CHART * Math.max(...others.map((point) => point.value))
-    );
-  });
 
 /**
  * One metric, a row per app. A launch right after the app's own last one and
@@ -69,6 +50,7 @@ const AndroidChart = <Run extends Parameters<typeof runKey>[0]>({
           },
         ];
   });
+  // Its median is written above the chart instead.
   const off = offChart(points);
   const drawn = points.filter((point) => !off.includes(point.app));
   const most = Math.max(...drawn.map((point) => point.value), step);

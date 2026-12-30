@@ -25,7 +25,10 @@ export const Banner: React.FC = () => {
         </a>
         .
       </p>
-      <a href="/guide/quick-start" className={styles['banner-btn']}>
+      <a
+        href="/guide/quick-start"
+        className={`beam-button ${styles['banner-btn']}`}
+      >
         Get started
       </a>
       <PixelBlast />

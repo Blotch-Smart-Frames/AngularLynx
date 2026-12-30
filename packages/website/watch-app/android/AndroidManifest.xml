@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-feature android:name="android.hardware.type.watch" />
-
-    <application android:label="Cook">
+    <application>
+        <!-- It needs the phone app, so Google Play says so. -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="false" />

@@ -19,8 +19,10 @@ import {
   iosGames,
   type ResolvedApp,
 } from './options.ts';
+import { androidWatchApp } from './android/watch-app.ts';
 import { listFiles } from './files.ts';
 import { liveActivityFiles, liveActivitySwift } from './ios/live-activities.ts';
+import { iosWatchApp, watchAppFiles, watchAppTarget } from './ios/watch-app.ts';
 import { pluginInputFiles, readNativePlugins } from './plugins.ts';
 
 export type Platform = 'ios' | 'android';
@@ -37,6 +39,10 @@ export const TEMPLATES_DIR = fileURLToPath(
  * folder isn't mistaken for an ejected project.
  */
 export const EJECT_MARKER = '.angular-lynx-ejected';
+
+/** Whether the user has taken over a platform's project with eject. */
+export const isEjected = (projectRoot: string, platform: Platform): boolean =>
+  existsSync(path.join(projectRoot, platform, EJECT_MARKER));
 
 const HASH_FILE = '.angular-lynx-hash';
 const PLUGINS_HASH_FILE = '.angular-lynx-plugins-hash';
@@ -150,7 +156,7 @@ export const prepareProject = ({
   readonly features?: NativeFeatures;
 }): PreparedProject => {
   const ejectedDir = path.join(projectRoot, platform);
-  if (existsSync(path.join(ejectedDir, EJECT_MARKER))) {
+  if (isEjected(projectRoot, platform)) {
     if (bundleDir) copyBundle(bundleDir, generator.bundleDir(ejectedDir));
     return { dir: ejectedDir, ejected: true, regenerated: false };
   }
@@ -165,6 +171,9 @@ export const prepareProject = ({
   // And for `liveActivities` without what the platform needs for them.
   if (platform === 'ios') liveActivitySwift(app, projectRoot);
   else androidLiveActivities(app);
+  // And for a `watchApp` whose folder can't be built.
+  if (platform === 'ios') iosWatchApp(app, projectRoot);
+  else androidWatchApp(app, projectRoot);
   const projectHash = inputHash({
     platform,
     app,
@@ -293,12 +302,16 @@ const inputHash = ({
   hash.update(
     `${packageVersion}\n${platform}\n${JSON.stringify(options)}\n${JSON.stringify(features)}\n`,
   );
-  // The files the Xcode project names, for the live activities' Swift: what's
-  // in them is in pluginsHash.
+  // The files the Xcode project names, for the live activities' Swift, and the
+  // watch app's target: what's in the files is in pluginsHash.
   if (platform === 'ios') {
     for (const { relative } of liveActivityFiles(app, projectRoot)) {
       hash.update(`${relative}\0`);
     }
+    hash.update(`${JSON.stringify(watchAppTarget(app, projectRoot))}\0`);
+  } else {
+    // Whether the project has the Wear OS app's module.
+    hash.update(`${!!androidWatchApp(app, projectRoot)}\0`);
   }
   for (const file of listFiles(path.join(TEMPLATES_DIR, platform))) {
     hash.update(file.relative);
@@ -335,8 +348,8 @@ const inputHash = ({
 
 /**
  * A hash of the plugins' entries in angular.json, then their sources and
- * folders and the Swift of the live activities, by path relative to the project
- * root and contents. Apart from
+ * folders, the Swift of the live activities and the watch app, by path relative
+ * to the project root and contents. Apart from
  * inputHash, so an edit to a plugin's entry or files updates only the
  * plugins in the project (`writePlugins`), and Xcode and
  * Gradle keep the rest of their incremental state. Each path ends in a NUL,
@@ -355,7 +368,12 @@ const pluginsHash = (
   hash.update(`${JSON.stringify(app.nativePlugins)}\0`);
   for (const { absolute, folder } of [
     ...pluginInputFiles(app.nativePlugins, projectRoot),
-    ...(platform === 'ios' ? liveActivityFiles(app, projectRoot) : []),
+    ...(platform === 'ios'
+      ? [
+          ...liveActivityFiles(app, projectRoot),
+          ...watchAppFiles(app, projectRoot),
+        ]
+      : (androidWatchApp(app, projectRoot)?.files ?? [])),
   ]) {
     const relative = path.relative(projectRoot, absolute);
     if (folder) {

@@ -416,7 +416,8 @@ jobs:
           name: e2e-app-${{ needs.setup.outputs.registry }}
           path: ${{ runner.temp }}/app
           if-no-files-found: error
-      # The command the harness's --build-native runs, in the app it kept.
+      # The command the harness's --build-native runs, in the app it kept, with
+      # the Wear OS app the website shows (addWatchApp in src/scaffold.ts).
       # Usually about 3 minutes, and 11 when Gradle's cache misses. Its output
       # goes to the artifacts folder too, as the harness's commands do, so a
       # failed build's upload has it beside the harness's logs. (shell: bash
@@ -780,6 +781,10 @@ jobs:
       # and Explorer's flows added about 4.5 minutes to the run's slowest job.
       # The nightly run, a manual one and the release gate test Explorer too.
       #
+      # The shell carries the Apple Watch app the website shows, built with the
+      # watchOS SDK that comes with the image's Xcode, so each flow also shows
+      # that such an app installs and starts. None opens the watch app.
+      #
       # Shard 1 leaves the simulator booted for the app with games below.
       - name: 'Layer 6: iOS Simulator'
         # Per shard, the shell's build takes 4 to 13 minutes when there's none
@@ -851,17 +856,6 @@ jobs:
           node packages/e2e/src/native/games.ts --platform ios
           --app "$RUNNER_TEMP/app" --binary "$RUNNER_TEMP/games"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts/games"
-      # The website shows these files as the watch app to start from (its
-      # "Make the watch app" page), so they have to compile. Only a type
-      # check, with the watchOS SDK that comes with the image's Xcode: a watch
-      # app needs its own target to be built. Seconds.
-      - name: 'Layer 6: the Apple Watch example'
-        if: ${{ !cancelled() && steps.unpack.outcome == 'success' && matrix.shard == 1 }}
-        timeout-minutes: 5
-        run: >-
-          xcrun --sdk watchos swiftc -typecheck -warnings-as-errors
-          -swift-version 6 -target arm64-apple-watchos10.0
-          packages/website/watch-app/apple-watch/*.swift
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -1046,16 +1040,6 @@ jobs:
           --app "$RUNNER_TEMP/app"
           --native "$RUNNER_TEMP/native/node_modules/@blotch/angular-lynx-native"
           --artifacts-dir "$RUNNER_TEMP/e2e-artifacts"
-      # As the ios job's Apple Watch example. With the shell's Gradle, since
-      # the example has no wrapper of its own.
-      - name: 'Layer 6: the Wear OS example'
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        env:
-          GRADLE_OPTS: -Dorg.gradle.daemon=false
-        run: >-
-          packages/native/templates/android/gradlew
-          -p packages/website/watch-app/wear-os assembleDebug --console=plain
       - uses: actions/upload-artifact@v7
         if: failure()
         with:

@@ -8,7 +8,8 @@
  * `permissions.stepHistory`, `permissions.health`,
  * `permissions.reminders.googleTasks` and `syncedStorage`, whose code the
  * tests cover, and keeps all of the shell's optional code and the tests, which
- * leaveOut takes out of an app's project.
+ * leaveOut takes out of an app's project. Its name has what a string resource
+ * reads as quoting, which the Gradle build has to escape.
  *
  * Run with `npm run test:android -w packages/native`. It needs what an
  * Android build needs: the Android SDK and JDK 17 or later. CI runs it in
@@ -47,6 +48,7 @@ androidGenerator.configure(
   dir,
   resolveAppOptions(
     {
+      appName: `Cook's "50%" & \\more`,
       motion: true,
       syncedStorage: true,
       widgets: [{ id: 'walk', name: 'Walk', sizes: ['small', 'large'] }],

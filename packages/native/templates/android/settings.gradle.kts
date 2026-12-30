@@ -40,3 +40,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "AngularLynxShell"
 include(":app")
+// angular-lynx:wear-os
+// The Wear OS app, which only an app whose watchApp folder has one keeps.
+include(":watch")
+// /angular-lynx:wear-os

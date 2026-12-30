@@ -2337,7 +2337,7 @@ describe('resolveAppOptions', () => {
     );
   });
 
-  it('talks to the watch app only when watchApp is true', () => {
+  it('talks to the watch app only when watchApp is on', () => {
     const watchApp = (value: unknown) =>
       resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
     // As Angular CLI gives an option angular.json leaves out.
@@ -2345,8 +2345,53 @@ describe('resolveAppOptions', () => {
     expect(resolveAppOptions({}, defaults).watchApp).toBe(false);
     expect(watchApp(false)).toBe(false);
     expect(watchApp(true)).toBe(true);
-    for (const wrong of [{}, 'true', null, []]) {
+    for (const wrong of ['true', null, []]) {
       expect(() => watchApp(wrong)).toThrow(/watchApp .* is not valid/);
+    }
+  });
+
+  it("builds the watch app in watchApp's path", () => {
+    const watchApp = (value: unknown) =>
+      resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
+    expect(watchApp({ path: 'native/watch' })).toEqual({
+      path: 'native/watch',
+    });
+    for (const path of [undefined, '', ' ', 7]) {
+      expect(() => watchApp({ path })).toThrow(
+        "watchApp needs the watch app's folder as path",
+      );
+    }
+    expect(() => watchApp({ path: 'native/watch', swift: 'x' })).toThrow(
+      'watchApp has an unknown option "swift". Supported: path, android.',
+    );
+  });
+
+  it("takes the Wear OS app's options in watchApp.android", () => {
+    const android = (value: unknown) =>
+      resolveAppOptions(
+        { watchApp: { path: 'native/watch', android: value } } as never,
+        defaults,
+      ).watchApp;
+    const own = { buildNumber: 7, dependencies: ['com.example:lib:1.0'] };
+    expect(android(own)).toEqual({ path: 'native/watch', android: own });
+    // As Angular CLI gives what angular.json leaves out.
+    expect(android(undefined)).toEqual({ path: 'native/watch' });
+    expect(android({ buildNumber: undefined })).toEqual({
+      path: 'native/watch',
+      android: { buildNumber: undefined },
+    });
+    for (const wrong of [true, 'x', [], null]) {
+      expect(() => android(wrong)).toThrow(
+        /^watchApp\.android .* is not valid\. Use an object/,
+      );
+    }
+    expect(() => android({ versionCode: 7 })).toThrow(
+      'watchApp.android has an unknown option "versionCode". Supported: buildNumber, dependencies.',
+    );
+    for (const wrong of [0, 1.5, '7', 2_100_000_001]) {
+      expect(() => android({ buildNumber: wrong })).toThrow(
+        `watchApp.android.buildNumber ${wrong} is not valid. Use a whole number from 1 to 2100000000.`,
+      );
     }
   });
 

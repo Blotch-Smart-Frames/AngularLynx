@@ -90,7 +90,7 @@ export class App {
 - **`item-key`** — each `<list-item>` needs a unique, stable key so the list can recycle rows correctly.
 - **`(bindscrolltolower)`** — fires as you near the end. `lower-threshold-item-count` set to `5` fires it five items before the last one.
 - **A loading guard** — `loading()` stops a second batch from starting while one is on its way.
-- **`setTimeout` as a stand-in** — fetching data from a component isn't supported yet. See [Network requests](/guide/concepts/javascript-environment#network-requests).
+- **`setTimeout` as a stand-in** — the delay simulates loading, so the example needs no server. In your app, use `HttpClient` or `httpResource`: see [Load data from a server](/guide/http).
 
 ## Related
 

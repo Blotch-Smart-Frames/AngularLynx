@@ -5,6 +5,7 @@ import type { PreparedProject } from '../generate.ts';
 import type { ResolvedApp } from '../options.ts';
 import { capture, run } from '../process.ts';
 import { findAndroidSdk } from './project.ts';
+import { WATCH_APP_PROPERTIES, WATCH_MODULE } from './watch-app.ts';
 
 export type AndroidSigning = {
   readonly storeFile: string;
@@ -58,11 +59,14 @@ export const resolveAndroidSigning = (
 
 /**
  * Builds the Android shell into a release `.apk` (for emulators and
- * sideloading) and `.aab` (for Google Play). Returns the artifacts' paths.
+ * sideloading) and `.aab` (for Google Play), and the Wear OS app, when the
+ * project has one, into the same two. Returns the artifacts' paths, the phone
+ * app's first.
  *
  * With `development`, `ng serve --platform android`'s app instead: the debug
  * build type's `.apk` alone, which compiles the shell's dev server support in
- * (src/debug) and is signed with the debug key.
+ * (src/debug) and is signed with the debug key. The Wear OS app's is too, as
+ * Wear OS connects only apps signed with the same one.
  */
 export const buildAndroid = async ({
   project,
@@ -128,26 +132,40 @@ export const buildAndroid = async ({
     // gradlew arrives without its executable bit.
     chmodSync(path.join(project.dir, 'gradlew'), 0o755);
   }
+  // Each module's name, and what its files are called.
+  const modules = [
+    { module: 'app', name: app.artifactName },
+    ...(existsSync(path.join(project.dir, WATCH_APP_PROPERTIES))
+      ? [{ module: WATCH_MODULE, name: `${app.artifactName}-watch` }]
+      : []),
+  ];
   await run(
     gradlew,
-    development
-      ? [':app:assembleDebug', '--console=plain']
-      : [':app:assembleRelease', ':app:bundleRelease', '--console=plain'],
+    [
+      ...modules.flatMap(({ module }) =>
+        development
+          ? [`:${module}:assembleDebug`]
+          : [`:${module}:assembleRelease`, `:${module}:bundleRelease`],
+      ),
+      '--console=plain',
+    ],
     { cwd: project.dir, logFile, env },
   );
 
   mkdirSync(outputDir, { recursive: true });
-  const outputs = path.join(project.dir, 'app/build/outputs');
-  if (development) {
-    const apk = path.join(outputDir, `${app.artifactName}-dev.apk`);
-    cpSync(path.join(outputs, 'apk/debug/app-debug.apk'), apk);
-    return [apk];
-  }
-  const apk = path.join(outputDir, `${app.artifactName}.apk`);
-  const aab = path.join(outputDir, `${app.artifactName}.aab`);
-  cpSync(path.join(outputs, 'apk/release/app-release.apk'), apk);
-  cpSync(path.join(outputs, 'bundle/release/app-release.aab'), aab);
-  return [apk, aab];
+  return modules.flatMap(({ module, name }) => {
+    const outputs = path.join(project.dir, module, 'build/outputs');
+    if (development) {
+      const apk = path.join(outputDir, `${name}-dev.apk`);
+      cpSync(path.join(outputs, `apk/debug/${module}-debug.apk`), apk);
+      return [apk];
+    }
+    const apk = path.join(outputDir, `${name}.apk`);
+    const aab = path.join(outputDir, `${name}.aab`);
+    cpSync(path.join(outputs, `apk/release/${module}-release.apk`), apk);
+    cpSync(path.join(outputs, `bundle/release/${module}-release.aab`), aab);
+    return [apk, aab];
+  });
 };
 
 /**

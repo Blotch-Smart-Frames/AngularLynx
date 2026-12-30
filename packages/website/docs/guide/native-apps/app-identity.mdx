@@ -22,15 +22,15 @@ Your app's name, ID, version and icon are options of the `build` target in `angu
 
 ## The options
 
-| Option        | Description                                                                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `appName`     | The name under the icon. `ng add` sets it to the project name                                                                                |
-| `appId`       | The iOS bundle ID and Android application ID. Two or more dot-separated parts of letters and digits, each starting with a letter             |
-| `version`     | The version users see, up to three numbers (`1.2.0`). Defaults to `package.json`'s version, or `1.0.0` while that's still `ng new`'s `0.0.0` |
-| `buildNumber` | A whole number that must increase with every store upload. Defaults to `1`                                                                   |
-| `icon`        | A 1024×1024 PNG without transparency. Both apps' icon is made from it: see [The app icon](#the-app-icon)                                     |
-| `splash`      | What shows from the tap on the app's icon until its first screen is ready: an image on a color. See [The splash screen](#the-splash-screen)  |
-| `orientation` | `portrait` (default), `landscape` or `all`                                                                                                   |
+| Option        | Description                                                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `appName`     | The name under the icon. `ng add` sets it to the project name                                                                                          |
+| `appId`       | The iOS bundle ID and Android application ID. Two or more dot-separated parts of letters and digits, each starting with a letter                       |
+| `version`     | The version users see, up to three numbers (`1.2.0`). Defaults to `package.json`'s version, or `1.0.0` while that's still `ng new`'s `0.0.0`           |
+| `buildNumber` | A whole number that must increase with every store upload. Defaults to `1`. A [Wear OS app](/guide/native-apps/watch-app#publish-it)'s is made from it |
+| `icon`        | A 1024×1024 PNG without transparency. Both apps' icon is made from it: see [The app icon](#the-app-icon)                                               |
+| `splash`      | What shows from the tap on the app's icon until its first screen is ready: an image on a color. See [The splash screen](#the-splash-screen)            |
+| `orientation` | `portrait` (default), `landscape` or `all`                                                                                                             |
 
 The same `options` hold the rest of the native settings:
 

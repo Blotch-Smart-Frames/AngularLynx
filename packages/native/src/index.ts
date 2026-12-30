@@ -14,6 +14,7 @@ import { startAndroidDevice } from './android/run.ts';
 import { devBuildKey, recordDevBuild, reusableDevBuild } from './dev-build.ts';
 import { readNativeFeatures } from './features.ts';
 import {
+  isEjected,
   type Platform,
   prepareProject,
   removeLegacyWorkDir,
@@ -26,6 +27,15 @@ import {
 import { resolveLynxFrameworks } from './ios/frameworks.ts';
 import { iosGenerator } from './ios/project.ts';
 import { startIosTarget } from './ios/run.ts';
+import {
+  checkWatchSdk,
+  iosWatchApp,
+  watchAppWarnings,
+} from './ios/watch-app.ts';
+import {
+  androidWatchApp,
+  androidWatchAppWarnings,
+} from './android/watch-app.ts';
 import {
   type NativeAppOptions,
   resolveAppOptions,
@@ -59,11 +69,14 @@ export type {
   RemindersOptions,
   ResolvedApp,
   SplashOptions,
+  WatchAppAndroidOptions,
+  WatchAppOptions,
 } from './options.ts';
 export { NativeConfigError, resolveAppOptions } from './options.ts';
-// The builder checks nativePlugins with it on a build without --platform,
-// and a repo's own checks can call it with the project's root.
+// The builder checks nativePlugins and watchApp with these on a build without
+// --platform, and a repo's own checks can call them with the project's root.
 export { type NativePlugin, readNativePlugins } from './plugins.ts';
+export { readWatchApp } from './watch-app.ts';
 export { NativeBuildError } from './process.ts';
 export type { DevServerOptions, RunOptions } from './run.ts';
 
@@ -160,6 +173,14 @@ export const buildNativeApp = async (
       ? resolveAndroidSigning(app)
       : undefined;
 
+  // Before a simulator or a phone is started for a build that can't work.
+  const watchApp = isEjected(projectRoot, platform)
+    ? undefined
+    : platform === 'ios'
+      ? iosWatchApp(app, projectRoot)
+      : androidWatchApp(app, projectRoot);
+  if (watchApp && platform === 'ios') await checkWatchSdk(watchApp.source);
+
   removeLegacyWorkDir(projectRoot, log);
   const logFile = path.join(
     workDir,
@@ -210,7 +231,7 @@ export const buildNativeApp = async (
       : project.regenerated
         ? `Generated the ${platform} project`
         : project.pluginsUpdated
-          ? `Updated the native plugins in the generated ${platform} project`
+          ? `Updated your native code in the generated ${platform} project`
           : `Reusing the generated ${platform} project (no config changes)`,
   );
   // An ejected project has the plugins' files and registration eject wrote,
@@ -219,6 +240,26 @@ export const buildNativeApp = async (
     (options.warn ?? log)(
       `nativePlugins doesn't apply to the ejected ${platform}/ project: it builds with the plugins' files and registration eject wrote into it. Change those in ${platform}/ itself.`,
     );
+  }
+  if (typeof app.watchApp === 'object') {
+    if (project.ejected) {
+      (options.warn ?? log)(
+        `watchApp's path doesn't apply to the ejected ${platform}/ project, which builds the targets it has. Change the watch app in ${platform}/ itself.`,
+      );
+    } else if (watchApp) {
+      log(`Building the watch app from ${watchApp.source}`);
+      const warnings =
+        platform === 'ios' ? watchAppWarnings : androidWatchAppWarnings;
+      for (const warning of warnings(app, projectRoot)) {
+        (options.warn ?? log)(warning);
+      }
+    } else {
+      log(
+        platform === 'ios'
+          ? `${app.watchApp.path} has no ios folder, so the iPhone app has no watch app in it`
+          : `${app.watchApp.path} has no android folder, so no Wear OS app is built`,
+      );
+    }
   }
   // On every build, not only when the project is generated, so a warning
   // isn't lost once the project is reused. An ejected project draws its
@@ -241,6 +282,7 @@ export const buildNativeApp = async (
   const builtArtifacts = devKey && reusableDevBuild(options.outputDir, devKey);
   if (builtArtifacts) {
     log(`Reusing the development ${platform} app (no native changes)`);
+    sayWhereWatchAppIs(builtArtifacts, log);
     await target!.launch(builtArtifacts[0]!, app, devServer);
     return { artifacts: builtArtifacts, projectDir: project.dir };
   }
@@ -279,6 +321,7 @@ export const buildNativeApp = async (
           development: !!devServer,
         });
   if (devKey) recordDevBuild(options.outputDir, devKey, artifacts);
+  if (devServer) sayWhereWatchAppIs(artifacts, log);
   // The files the app's websites serve, beside the app. Not for the
   // development app: it's the store app's file, and the dev app's debug key
   // isn't the key the store app is signed with.
@@ -302,6 +345,22 @@ export const buildNativeApp = async (
     devServer,
   );
   return { artifacts, projectDir: project.dir };
+};
+
+/**
+ * Says where `ng serve` left the Wear OS app. It's in the build's cache, where
+ * nobody would look, and nothing takes it to the watch.
+ */
+const sayWhereWatchAppIs = (
+  artifacts: readonly string[],
+  log: (message: string) => void,
+): void => {
+  const apk = artifacts.find((artifact) => artifact.endsWith('-watch-dev.apk'));
+  if (apk) {
+    log(
+      `The Wear OS app is built too. To put it on your watch: adb -s <serial> install -r "${apk}"`,
+    );
+  }
 };
 
 /**

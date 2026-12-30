@@ -282,13 +282,15 @@ export type NativeAppOptions = {
    * Whether the app talks to its own watch app with the runtime's
    * `LynxWatchApp`: through WatchConnectivity on iOS, and through the Wear OS
    * Data Layer on Android, with Google's library, which asks for no
-   * permission. The watch app is the developer's own, in Swift or Kotlin. Off
-   * by default, which leaves the native code out of both apps.
+   * permission. The watch app is the developer's own, in Swift or Kotlin:
+   * {@link WatchAppOptions} builds it with the phone app, and `true` leaves
+   * building it to the developer. Off by default, which leaves the native code
+   * out of both apps.
    *
    * Not `watch`, which is the builder's own option for building again as
    * files change.
    */
-  readonly watchApp?: boolean;
+  readonly watchApp?: boolean | WatchAppOptions;
   /**
    * Whether the iOS app reads the weather with Apple's WeatherKit framework,
    * for the runtime's `LynxWeather`: its module, and the
@@ -388,6 +390,34 @@ export type NativeAppOptions = {
   readonly nativePlugins?: readonly NativePluginOptions[];
   readonly ios?: IosOptions;
   readonly android?: AndroidOptions;
+};
+
+/**
+ * angular.json's `watchApp` for an app whose watch app is built with it.
+ */
+export type WatchAppOptions = {
+  /**
+   * The watch app's folder, relative to the project root: `native/watch`. The
+   * Apple Watch app's Swift is in its `ios` folder, and the Wear OS app's
+   * Kotlin, manifest and resources are in its `android` folder.
+   */
+  readonly path: string;
+  readonly android?: WatchAppAndroidOptions;
+};
+
+/** `watchApp`'s options for the Wear OS app. */
+export type WatchAppAndroidOptions = {
+  /**
+   * The Wear OS app's version code. Google Play takes the two apps apart, and
+   * a code only once, so it can't be one the phone app has had. The default is
+   * `buildNumber` with 1,000,000,000 added.
+   */
+  readonly buildNumber?: number;
+  /**
+   * The Maven coordinates the Wear OS app needs besides Compose for Wear OS
+   * and the Data Layer's library: `androidx.wear:wear-ongoing:1.1.0`.
+   */
+  readonly dependencies?: readonly string[];
 };
 
 /**
@@ -1371,7 +1401,7 @@ export type ResolvedApp = {
   readonly backgroundRecording: boolean;
   readonly backgroundRefresh: boolean;
   readonly syncedStorage: boolean;
-  readonly watchApp: boolean;
+  readonly watchApp: boolean | WatchAppOptions;
   readonly weather: boolean;
   readonly deepLinkSchemes: readonly string[];
   /** {@link NativeAppOptions.appLinkDomains} in lowercase, each once. */
@@ -1450,7 +1480,7 @@ const HOST_NAME =
  */
 export const ICON_BACKGROUND_COLOR = /^#([0-9A-Fa-f]{3}|[0-9A-Fa-f]{6})$/;
 /** Google Play's maximum versionCode. */
-const MAX_BUILD_NUMBER = 2_100_000_000;
+export const MAX_BUILD_NUMBER = 2_100_000_000;
 /**
  * The schemes `LynxLinking.canOpenURL()` can always ask about: the web, mail,
  * the phone and messages, which most apps link to.
@@ -1557,15 +1587,7 @@ export const resolveAppOptions = (
   }
 
   const buildNumber = options.buildNumber ?? 1;
-  if (
-    !Number.isInteger(buildNumber) ||
-    buildNumber < 1 ||
-    buildNumber > MAX_BUILD_NUMBER
-  ) {
-    throw new NativeConfigError(
-      `buildNumber ${buildNumber} is not valid. Use a whole number from 1 to ${MAX_BUILD_NUMBER}.`,
-    );
-  }
+  checkBuildNumber('buildNumber', buildNumber);
 
   const {
     preciseLocation: rawPreciseLocation,
@@ -1763,11 +1785,7 @@ export const resolveAppOptions = (
     rawOptions.syncedStorage,
     'to keep values that follow the person to their other phones with LynxSyncedStorage',
   );
-  const watchApp = resolveSwitch(
-    'watchApp',
-    rawOptions.watchApp,
-    "to talk to the app's own watch app with LynxWatchApp",
-  );
+  const watchApp = resolveWatchApp(rawOptions.watchApp);
   // An entitlement too, as signInWithApple is.
   const weather = resolveSwitch(
     'weather',
@@ -2464,6 +2482,79 @@ const resolveSwitch = (
     );
   }
   return value;
+};
+
+const checkBuildNumber = (option: string, value: unknown): void => {
+  if (
+    !Number.isInteger(value) ||
+    (value as number) < 1 ||
+    (value as number) > MAX_BUILD_NUMBER
+  ) {
+    throw new NativeConfigError(
+      `${option} ${String(value)} is not valid. Use a whole number from 1 to ${MAX_BUILD_NUMBER}.`,
+    );
+  }
+};
+
+const WATCH_APP_EXAMPLE = '{ "path": "native/watch" }';
+
+const WATCH_APP_KEYS: readonly string[] = [
+  'path',
+  'android',
+] satisfies (keyof WatchAppOptions)[];
+
+const WATCH_APP_ANDROID_KEYS: readonly string[] = [
+  'buildNumber',
+  'dependencies',
+] satisfies (keyof WatchAppAndroidOptions)[];
+
+/**
+ * Checks `watchApp`, except for what's in its folder, which only a build reads,
+ * and the Wear OS app's `dependencies`, which are checked with it as those of
+ * `nativePlugins` are.
+ */
+export const resolveWatchApp = (value: unknown): boolean | WatchAppOptions => {
+  if (value === undefined) return false;
+  if (typeof value === 'boolean') return value;
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new NativeConfigError(
+      `watchApp ${JSON.stringify(value)} is not valid. Use ${WATCH_APP_EXAMPLE} to build the watch app in that folder, true to only talk to a watch app with LynxWatchApp, or false.`,
+    );
+  }
+  checkKeys('watchApp', value, WATCH_APP_KEYS);
+  const { path, android } = value as Partial<
+    Record<keyof WatchAppOptions, unknown>
+  >;
+  if (typeof path !== 'string' || !path.trim()) {
+    throw new NativeConfigError(
+      `watchApp needs the watch app's folder as path, relative to the project root, e.g. ${WATCH_APP_EXAMPLE}. Use true for an app whose watch app is built elsewhere.`,
+    );
+  }
+  if (android === undefined) return { path };
+  if (!isObject(android) || Array.isArray(android)) {
+    throw new NativeConfigError(
+      `watchApp.android ${JSON.stringify(android)} is not valid. Use an object with the Wear OS app's options: ${WATCH_APP_ANDROID_KEYS.join(', ')}.`,
+    );
+  }
+  checkKeys('watchApp.android', android, WATCH_APP_ANDROID_KEYS);
+  const { buildNumber } = android as WatchAppAndroidOptions;
+  if (buildNumber !== undefined) {
+    checkBuildNumber('watchApp.android.buildNumber', buildNumber);
+  }
+  return { path, android };
+};
+
+const checkKeys = (
+  option: string,
+  value: object,
+  known: readonly string[],
+): void => {
+  const unknown = Object.keys(value).find((key) => !known.includes(key));
+  if (unknown !== undefined) {
+    throw new NativeConfigError(
+      `${option} has an unknown option "${unknown}". Supported: ${known.join(', ')}.`,
+    );
+  }
 };
 
 /**

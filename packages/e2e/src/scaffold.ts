@@ -77,6 +77,8 @@ export type ScaffoldedApp = {
 
 const APP_NAME = 'my-app';
 const FIXTURES_DIR = path.join(REPO_ROOT, 'packages/e2e/fixtures');
+/** The watch app the website's "Make the watch app" page shows. */
+const WATCH_APP_DIR = path.join(REPO_ROOT, 'packages/website/watch-app');
 
 /**
  * Layer 2: does what a new user does, from scaffolding to a production build,
@@ -1827,13 +1829,19 @@ const addSyncedStorage = (appDir: string) => {
 };
 
 /**
- * Turns on angular.json's `watchApp`, so the native builds keep the shells'
- * watch module, which fixtures/watch.ts uses and native/watch-app.yaml checks.
+ * Gives the app a watch app, the one the website shows, so the native builds
+ * compile what the page tells people to copy. The iOS shell carries it, so
+ * every flow there also shows that an iPhone app with a watch app in it
+ * installs and starts. angular.json's `watchApp` keeps the shells' watch
+ * module too, which fixtures/watch.ts uses and native/watch-app.yaml checks.
  * Nothing shows at launch: neither platform asks the person.
  * compile-features.ts builds the shells without it, as most apps get them.
  */
 const addWatchApp = (appDir: string) => {
-  step('Layer 2: talk to a watch app, for the native builds');
+  step('Layer 2: add a watch app, for the native builds');
+  cpSync(WATCH_APP_DIR, path.join(appDir, 'native/watch'), {
+    recursive: true,
+  });
   const workspacePath = path.join(appDir, 'angular.json');
   const workspace = readJson<{
     projects: Record<
@@ -1847,7 +1855,7 @@ const addWatchApp = (appDir: string) => {
     options !== undefined,
     "angular.json's build target has no options; the project `ng new` generates has changed shape. Update addWatchApp() in packages/e2e/src/scaffold.ts.",
   );
-  options['watchApp'] = true;
+  options['watchApp'] = { path: 'native/watch' };
   writeFileSync(workspacePath, `${JSON.stringify(workspace, null, 2)}\n`);
 };
 

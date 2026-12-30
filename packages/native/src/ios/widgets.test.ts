@@ -17,10 +17,11 @@ import {
   WIDGET_SCHEME,
   type WidgetOptions,
 } from '../options.ts';
-import { withAppExtensions } from './app-extensions.ts';
+import { appExtensionTarget } from './app-extensions.ts';
 import { iosGenerator, shareExtension } from './project.ts';
 import { IOS_ROUTE_TAP_MARKED, IOS_ROUTE_TAP_SOURCE } from './route-taps.ts';
 import { IOS_WIDGET_SOURCES, widgetExtensions } from './widgets.ts';
+import { withTargets } from './xcode-targets.ts';
 
 const OPEN: WidgetOptions = {
   id: 'my-Walk',
@@ -209,10 +210,12 @@ describe('the iOS widgets', () => {
       widgets: [OPEN, PROTECTED],
       shareTarget: { mimeTypes: ['text/plain'] },
     });
-    const project = withAppExtensions(template, [
-      shareExtension(app),
-      ...widgetExtensions(app, dir),
-    ]);
+    const project = withTargets(
+      template,
+      [shareExtension(app), ...widgetExtensions(app, dir)].map(
+        appExtensionTarget,
+      ),
+    );
     expect(project.match(/^\t\t\tpath = WidgetKitExtension;$/gm)).toHaveLength(
       1,
     );

@@ -65,7 +65,14 @@ android {
         targetSdk = 36
         versionCode = appConfig("versionCode").toInt()
         versionName = appConfig("versionName")
-        resValue("string", "app_name", appConfig("appName"))
+        // resValue escapes what XML reads, and not what a string resource does:
+        // quotes, a backslash, and a leading @ or ?, which refers to another
+        // resource. An app called Cook's wouldn't build.
+        resValue(
+            "string",
+            "app_name",
+            appConfig("appName").replace(Regex("""[\\'"]|^[@?]""")) { "\\${it.value}" },
+        )
         // portrait, sensorLandscape or unspecified (follows the device).
         manifestPlaceholders["screenOrientation"] =
             appConfig.getProperty("screenOrientation") ?: "portrait"

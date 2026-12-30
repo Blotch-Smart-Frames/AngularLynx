@@ -431,6 +431,9 @@ export const Performance: FC = () => {
       <div
         className={styles['panel']}
         role="tabpanel"
+        // The charts have nothing to focus, so without this Tab would go from
+        // the switch straight past them to the link.
+        tabIndex={0}
         id={`${baseId}-panel`}
         aria-labelledby={`${baseId}-${platform.id}`}
       >

@@ -165,16 +165,14 @@ describe('the Wear OS app', () => {
     expect(added).toContain(
       '<uses-feature android:name="android.hardware.type.watch" />',
     );
-    expect(added).toContain('android:icon="@mipmap/ic_launcher"');
+    expect(added).toContain('android:icon="@mipmap/angular_lynx_watch_icon"');
     expect(added).toContain('android:label="@string/angular_lynx_watch_name"');
     expect(files('angular-lynx')).toEqual([
       'AndroidManifest.xml',
-      'res/drawable/ic_launcher_background.xml',
-      'res/drawable/ic_launcher_foreground.xml',
-      'res/mipmap-anydpi-v26/ic_launcher.xml',
-      'res/mipmap-anydpi-v26/ic_launcher_round.xml',
-      'res/mipmap/ic_launcher.xml',
-      'res/mipmap/ic_launcher_round.xml',
+      'res/drawable/angular_lynx_watch_icon_background.xml',
+      'res/drawable/angular_lynx_watch_icon_foreground.xml',
+      'res/mipmap-anydpi-v26/angular_lynx_watch_icon.xml',
+      'res/mipmap/angular_lynx_watch_icon.xml',
       'res/raw/angular_lynx_keep.xml',
       'res/values/angular_lynx_watch.xml',
       'res/values/angular_lynx_watch_name.xml',
@@ -182,6 +180,39 @@ describe('the Wear OS app', () => {
     expect(
       text('watch/src/angular-lynx/res/values/angular_lynx_watch_name.xml'),
     ).toContain(">Cook\\'s 50% &amp; more</string>");
+  });
+
+  // Gradle refuses two resources of one name, and Android Studio gives an
+  // app's icon the names that the phone app's has.
+  it('has one icon, whichever names its own files have', () => {
+    const added = () => text('watch/src/angular-lynx/AndroidManifest.xml');
+    const copied = () =>
+      files('angular-lynx').filter((file) => /icon|launcher/.test(file));
+
+    write({
+      ...LEAN,
+      'res/values/ic_launcher_background.xml':
+        '<resources><color name="ic_launcher_background">#0F0</color></resources>',
+    });
+    generate();
+    expect(copied()).not.toEqual([]);
+    for (const file of copied()) {
+      expect(file).not.toContain('ic_launcher');
+      expect(text(`watch/src/angular-lynx/${file}`)).not.toContain(
+        'ic_launcher',
+      );
+    }
+
+    // One its manifest doesn't name is still the one it means.
+    for (const [file, resource] of [
+      ['res/mipmap-hdpi/ic_launcher.webp', '@mipmap/ic_launcher'],
+      ['res/drawable/ic_launcher.xml', '@drawable/ic_launcher'],
+    ] as const) {
+      write({ ...LEAN, [file]: '' });
+      generate();
+      expect(added()).toContain(`android:icon="${resource}"`);
+      expect(copied()).toEqual([]);
+    }
   });
 
   // The two halves are in different apps, so nothing else would notice.

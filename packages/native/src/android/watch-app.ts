@@ -34,7 +34,19 @@ const ADDED = `${WATCH_MODULE}/src/angular-lynx`;
 
 /** The phone app's icon, whichever files it's made of. */
 const PHONE_RESOURCES = 'app/src/main/res';
-const ICON_FILE = /^(?:mipmap|drawable|values)[^/]*\/ic_launcher/;
+const PHONE_ICON = 'ic_launcher';
+const PHONE_ICON_FILE =
+  /^(?:mipmap|drawable|values)[^/]*\/ic_launcher(?!_round)/;
+
+/**
+ * What the watch app's copy of it is called. Android Studio gives an app's own
+ * icon, its background and its foreground the phone icon's names, and Gradle
+ * refuses two resources of one name.
+ */
+const COPIED_ICON = 'angular_lynx_watch_icon';
+
+/** An icon of the app's own, under the name Android Studio gives one. */
+const OWN_ICON = /^res\/(mipmap|drawable)[^/]*\/ic_launcher\.\w+$/;
 
 /** The list Google Play services reads an app's capabilities from. */
 const CAPABILITIES = 'android_wear_capabilities';
@@ -58,6 +70,8 @@ type AndroidWatchApp = WatchAppFolder & {
   readonly dependencies: readonly string[];
   /** Whether its manifest names an icon, and a name. */
   readonly hasIcon: boolean;
+  /** The resource of an icon it has and its manifest doesn't name. */
+  readonly unnamedIcon?: string;
   readonly hasLabel: boolean;
   /** Whether it lists its own capabilities. */
   readonly hasCapabilities: boolean;
@@ -86,6 +100,8 @@ export const androidWatchApp = (
   }
   const manifest = readXml(manifestFile.absolute);
   const application = /<application\b[^>]*>/.exec(manifest)?.[0] ?? '';
+  const hasIcon = application.includes('android:icon=');
+  const iconType = hasIcon ? undefined : ownIconType(files);
   return {
     source,
     files,
@@ -94,10 +110,22 @@ export const androidWatchApp = (
     versionCode: readVersionCode(buildNumber, watchApp.android?.buildNumber),
     dependencies:
       readDependencies(watchApp.android?.dependencies, 'watchApp') ?? [],
-    hasIcon: application.includes('android:icon='),
+    hasIcon,
+    ...(iconType && { unnamedIcon: `@${iconType}/ic_launcher` }),
     hasLabel: application.includes('android:label='),
     hasCapabilities: checkCapabilities(source, files),
   };
+};
+
+/**
+ * Which kind of resource the app's own `ic_launcher` is, if it has one. The
+ * one in `mipmap` comes first, where Android Studio puts it.
+ */
+const ownIconType = (files: readonly ListedFile[]): string | undefined => {
+  const types = new Set(
+    files.flatMap(({ relative }) => OWN_ICON.exec(relative)?.[1] ?? []),
+  );
+  return ['mipmap', 'drawable'].find((type) => types.has(type));
 };
 
 /**
@@ -181,11 +209,23 @@ export const writeWatchModule = (
   }
 
   write(path.posix.join(ADDED, MANIFEST), addedManifest(watchApp));
-  if (!watchApp.hasIcon) {
+  if (!watchApp.hasIcon && !watchApp.unnamedIcon) {
     const resources = path.join(dir, PHONE_RESOURCES);
     for (const { relative, absolute } of listFiles(resources)) {
-      if (ICON_FILE.test(relative)) {
-        copy(absolute, path.posix.join(ADDED, 'res', relative));
+      if (!PHONE_ICON_FILE.test(relative)) continue;
+      const file = path.posix.join(
+        ADDED,
+        'res',
+        relative.replace(PHONE_ICON, COPIED_ICON),
+      );
+      // An adaptive icon's XML names its background and foreground.
+      if (relative.endsWith('.xml')) {
+        write(
+          file,
+          readFileSync(absolute, 'utf8').replaceAll(PHONE_ICON, COPIED_ICON),
+        );
+      } else {
+        copy(absolute, file);
       }
     }
   }
@@ -256,7 +296,11 @@ export const androidWatchAppWarnings = (
  * The manifest merged into the app's own. Without the feature, Google Play
  * would offer the watch app to phones, in place of the phone app.
  */
-const addedManifest = ({ hasIcon, hasLabel }: AndroidWatchApp): string =>
+const addedManifest = ({
+  hasIcon,
+  unnamedIcon = `@mipmap/${COPIED_ICON}`,
+  hasLabel,
+}: AndroidWatchApp): string =>
   [
     '<?xml version="1.0" encoding="utf-8"?>',
     '<manifest xmlns:android="http://schemas.android.com/apk/res/android">',
@@ -264,7 +308,7 @@ const addedManifest = ({ hasIcon, hasLabel }: AndroidWatchApp): string =>
     '',
     [
       '    <application',
-      ...(hasIcon ? [] : ['android:icon="@mipmap/ic_launcher"']),
+      ...(hasIcon ? [] : [`android:icon="${unnamedIcon}"`]),
       ...(hasLabel ? [] : ['android:label="@string/angular_lynx_watch_name"']),
     ].join('\n        ') + ' />',
     '</manifest>',

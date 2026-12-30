@@ -43,12 +43,13 @@ ng build --platform all       # both
 
 Each build first makes the bundle, as `ng build` does, then the app around it. You get these files:
 
-| File                           | What it is                                                                                                                                                                                                                      |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `dist/ios/MyApp-simulator.app` | An **`.app`**: an iOS app as a folder. This one runs only on the iOS Simulator                                                                                                                                                  |
-| `dist/ios/MyApp.ipa`           | An [**`.ipa`**](/guide/glossary#ipa): a signed iOS app file for the App Store or [your testers' iPhones](/guide/publishing#ios-ad-hoc-ipa). Built once [iOS signing](/guide/publishing#ios-app-store-connect-api-key) is set up |
-| `dist/android/my-app.apk`      | An [**`.apk`**](/guide/glossary#apk): an Android app file you can install directly on an emulator or phone                                                                                                                      |
-| `dist/android/my-app.aab`      | An [**`.aab`**](/guide/glossary#aab): an Android App Bundle, the file you upload to Google Play. It can't be installed directly                                                                                                 |
+| File                                                             | What it is                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dist/ios/MyApp-simulator.app`                                   | An **`.app`**: an iOS app as a folder. This one runs only on the iOS Simulator                                                                                                                                                  |
+| `dist/ios/MyApp.ipa`                                             | An [**`.ipa`**](/guide/glossary#ipa): a signed iOS app file for the App Store or [your testers' iPhones](/guide/publishing#ios-ad-hoc-ipa). Built once [iOS signing](/guide/publishing#ios-app-store-connect-api-key) is set up |
+| `dist/android/my-app.apk`                                        | An [**`.apk`**](/guide/glossary#apk): an Android app file you can install directly on an emulator or phone                                                                                                                      |
+| `dist/android/my-app.aab`                                        | An [**`.aab`**](/guide/glossary#aab): an Android App Bundle, the file you upload to Google Play. It can't be installed directly                                                                                                 |
+| `dist/android/my-app-watch.apk`, `dist/android/my-app-watch.aab` | The same two for the Wear OS app, when the build [makes one](/guide/native-apps/watch-app)                                                                                                                                      |
 
 The file names come from your app's [`appName`](/guide/native-apps/app-identity): `My App` gives `MyApp` on iOS and `my-app` on Android.
 

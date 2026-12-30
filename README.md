@@ -39,6 +39,9 @@ Full documentation at [angularlynx.js.org](https://angularlynx.js.org).
 | [`@blotch/angular-lynx-build`](./packages/build)                                | Angular CLI builders — `ng build` / `ng serve` / `ng test` for Lynx, and `ng build --platform ios\|android` for native apps |
 | [`@blotch/rsbuild-plugin-angular-lynx`](./packages/rsbuild-plugin-angular-lynx) | Rsbuild plugin — Angular AOT compiler + Lynx dual-thread bundling                                                           |
 | [`@blotch/angular-lynx-native`](./packages/native)                              | Native app builder — the Swift and Kotlin shells `ng build --platform` builds into iOS and Android apps                     |
+| [`@blotch/angular-lynx-testing-library`](./packages/testing-library)            | Testing utilities — `render()`, `fireEvent` and fakes of the phone's services for `ng test`                                 |
+| [`@blotch/dolan`](./packages/dolan)                                             | CLI that copies `@blotch/ui` components into your project                                                                   |
+| [`create-angular-lynx`](./packages/create-angular-lynx)                         | `npm create angular-lynx` — makes a new app with everything set up                                                          |
 | [`examples/kitchen-sink-app`](./examples/kitchen-sink-app)                      | Flagship demo app (`npm run demo`) — routing, signals, and `@blotch/dolan` UI components on Lynx                            |
 
 ## Architecture
@@ -49,7 +52,7 @@ Monorepo split into build-time and runtime stages:
 graph TB
     subgraph build ["Build Time"]
         direction TB
-        src["kitchen-sink-app<br/><i>Angular components using<br/>Lynx elements (x-view, x-text, ...)</i>"]
+        src["kitchen-sink-app<br/><i>Angular components using<br/>Lynx elements (view, text, ...)</i>"]
         builder["@blotch/angular-lynx-build<br/><i>ng build / ng serve / ng test</i>"]
         plugin["@blotch/rsbuild-plugin-angular-lynx<br/><i>RSpeedy/Rsbuild plugin +<br/>Angular compiler (webpack)</i>"]
         bundle[".lynx.bundle<br/><i>main-thread JS + background-thread JS<br/>+ CSS + template</i>"]
@@ -62,19 +65,19 @@ graph TB
         engine["Lynx Engine<br/><i>C++ core + PrimJS</i>"]
 
         subgraph main ["Main Thread"]
+            app_logic["Your Angular app<br/><i>components, change detection, signals,<br/>routing, event handlers</i>"]
             renderer["runtime<br/><i>LynxRenderer → Renderer2</i>"]
             globals["Global __* functions<br/><i>__CreateElement, __AppendElement,<br/>__SetAttribute, __AddEvent, ...</i>"]
             native["Native UI Elements"]
 
-            renderer --> globals --> native
+            app_logic --> renderer --> globals --> native
         end
 
         subgraph bg ["Background Thread"]
-            bg_runtime["runtime<br/><i>LynxBackgroundDocument +<br/>LynxBackgroundElement</i>"]
-            app_logic["App Logic<br/><i>change detection, signals,<br/>routing, event handling</i>"]
-
-            app_logic --> bg_runtime
+            bg_calls["Module-level code<br/><i>backgroundFn(), and the runtime's bridges<br/>to NativeModules and fetch</i>"]
         end
+
+        app_logic -- "callOnBackground()" --> bg_calls
 
         engine --> main
         engine --> bg

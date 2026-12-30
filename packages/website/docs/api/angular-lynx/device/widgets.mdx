@@ -58,7 +58,7 @@ Each extension has a bundle ID of its own, which your Apple team registers besid
 | `<appId>.WidgetKitExtension`          | It has a widget with `showWhenLocked`, or [`liveActivities`](/api/angular-lynx/device/live-activities) |
 | `<appId>.ShareExtension`              | It has [`shareTarget`](/api/angular-lynx/sharing/share-target)                                         |
 
-So an app with widgets needs two or three, and one more with `shareTarget`. Xcode registers them and makes a [provisioning profile](/guide/glossary#provisioning-profile) for each as it signs the app.
+So an app with widgets needs two or three, one more with `shareTarget`, and one more, `<appId>.watchkitapp`, when the build [makes its Apple Watch app](/guide/native-apps/watch-app). Xcode registers them and makes a [provisioning profile](/guide/glossary#provisioning-profile) for each as it signs the app.
 
 See [Turn on device features](/guide/native-apps/device-features) for every setting.
 

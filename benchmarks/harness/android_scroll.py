@@ -35,7 +35,7 @@ of its is only seen as late when two or more vsyncs passed without one, or
 at a swipe's start (hitches, below), and its frame rates compare with the
 others' where its hitches are a lower bound. A buffer replaced by a newer one
 before SurfaceFlinger took it would count as a frame too, where the timeline
-leaves a dropped frame out. In the Flutter traces looked at, none ever waited
+leaves a dropped frame out. In the Flutter trace looked at, none ever waited
 behind another (the counter never passed 1), so none was.
 
 Each swipe is bounded by its finger: InputDispatcher, in system_server,

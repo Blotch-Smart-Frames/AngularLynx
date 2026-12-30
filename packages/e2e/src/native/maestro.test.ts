@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -19,6 +25,9 @@ import {
   lateContactsPicker,
   lostDevice,
   type NativeHost,
+  PAY_BUTTON_BACKDROP,
+  PAY_BUTTON_HALF,
+  payButtonDrawn,
   reportSlowWaits,
   retriesUnexplained,
   silentLaunch,
@@ -64,6 +73,29 @@ describe('FLOWS', () => {
       withoutTime,
       'Give these flows a `seconds` in FLOWS (src/native/maestro.ts): the median of their "[Passed] <flow> (<n>s)" lines in the iOS jobs\' Layer 6 logs',
     ).toEqual([]);
+  });
+
+  // Under other names the shell reads nothing, and the flow would pass whatever
+  // the shell does with them.
+  it('starts first-page.yaml with the extras the shell reads', () => {
+    const shell = path.join(
+      import.meta.dirname,
+      '../../../native/templates/android/app/src/main/java/dev/angularlynx/shell',
+    );
+    const flow = readFileSync(
+      path.join(import.meta.dirname, '../../native/first-page.yaml'),
+      'utf8',
+    );
+    for (const [file, name, value] of [
+      ['ShortcutsModule.kt', 'EXTRA_ID', 'open-counter'],
+      ['ShortcutsModule.kt', 'EXTRA_ROUTE', '/opened?by=launch'],
+      ['PushModule.kt', 'MESSAGE_ID', 'launch'],
+      ['WidgetsModule.kt', 'EXTRA_ROUTE', '/opened?by=launch'],
+    ] as const) {
+      const module = readFileSync(path.join(shell, file), 'utf8');
+      const extra = new RegExp(`${name} = "([\\w.]+)"`).exec(module)![1];
+      expect(flow).toContain(`      ${extra}: ${value}\n`);
+    }
   });
 
   it('gives each time as a positive whole number of seconds', () => {
@@ -144,6 +176,57 @@ describe('displayNoneLabels', () => {
     expect(displayNoneLabels(screenshots(undefined, 0))).toBe(
       'the flow saved no display-none-shown or display-none-hidden screenshot',
     );
+  });
+});
+
+describe('payButtonDrawn', () => {
+  const pay = (bare?: number, half?: number) => (name: string) =>
+    name === 'pay'
+      ? new Map([
+          ['255,255,255', 5_000],
+          ...(bare === undefined ? [] : [[PAY_BUTTON_BACKDROP, bare] as const]),
+          ...(half === undefined ? [] : [[PAY_BUTTON_HALF, half] as const]),
+        ])
+      : undefined;
+
+  // On CI's Android emulator the button is 152 by 48 pixels, and its round
+  // ends leave about 500 of them bare.
+  it('passes when the button covers what it lies on', () => {
+    expect(payButtonDrawn(pay(500, 3_648))).toBeUndefined();
+    expect(payButtonDrawn(pay(undefined, 3_648))).toBeUndefined();
+  });
+
+  it('fails when nothing is drawn, or less than half the button', () => {
+    expect(payButtonDrawn(pay(7_296, 3_648))).toBe(
+      "<pay-button> wasn't drawn: 7296 pixels of the 255,0,255 under it show in pay.png, and half its size is 3648",
+    );
+    expect(payButtonDrawn(pay(3_648, 3_648))).toMatch(/wasn't drawn/);
+  });
+
+  it("fails when the view beside it isn't there to compare with", () => {
+    expect(payButtonDrawn(pay(500, 99))).toMatch(
+      /covered only 99 pixels of 0,255,255 in pay\.png/,
+    );
+    expect(payButtonDrawn(pay(500))).toMatch(/covered only 0 pixels/);
+  });
+
+  it('fails without the screenshot', () => {
+    expect(payButtonDrawn(() => undefined)).toBe(
+      'the flow saved no pay screenshot',
+    );
+  });
+
+  // A backdrop in another color would count no bare pixels, and pass.
+  it("looks for the page's own colors", () => {
+    const page = readFileSync(
+      new URL('../../fixtures/pay.ts', import.meta.url),
+      'utf8',
+    );
+    const colors = [...page.matchAll(/background-color: #(\w{6})/g)].map(
+      ([, hex]) =>
+        [0, 2, 4].map((at) => parseInt(hex!.slice(at, at + 2), 16)).join(),
+    );
+    expect(colors).toEqual([PAY_BUTTON_BACKDROP, PAY_BUTTON_HALF]);
   });
 });
 

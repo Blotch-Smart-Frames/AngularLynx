@@ -190,13 +190,17 @@ An Android App Bundle, the file you upload to Google Play. Google Play turns it 
 
 The tool an Android release build shrinks its Java and Kotlin with: it removes the code nothing uses and gives what's left short names.
 
+### App extension
+
+A small program inside an iOS app that iOS runs by itself, apart from the app. It has its own bundle ID, and can't run your Angular code. A [Share Extension](#share-extension) is one, and so is what draws the app's [Home Screen widgets](/api/angular-lynx/device/widgets).
+
 ### Share Extension
 
-A small part of an iOS app that iOS runs when the person picks the app in another app's share sheet. It runs apart from the app, so it can't run your Angular code. [`LynxShareTarget`](/api/angular-lynx/sharing/share-target) adds one with angular.json's `shareTarget`.
+The [app extension](#app-extension) iOS runs when the person picks the app in another app's share sheet. It runs apart from the app, so it can't run your Angular code. [`LynxShareTarget`](/api/angular-lynx/sharing/share-target) adds one with angular.json's `shareTarget`.
 
 ### App Group
 
-A folder an iOS app shares with its extensions, such as a [Share Extension](#share-extension). It needs the App Groups capability, which only a paid Apple Developer team can [sign](#signing).
+A folder an iOS app shares with its [extensions](#app-extension), such as a Share Extension. It needs the App Groups capability, which only a paid Apple Developer team can [sign](#signing).
 
 ## Device features
 
@@ -247,6 +251,14 @@ The identity a Google Cloud project gives an app that signs people in with Googl
 ### Credential Manager
 
 Android's API for signing in: passkeys, saved passwords, and Sign in with Google's account chooser. [`LynxGoogleSignIn`](/api/angular-lynx/accounts/google-sign-in) uses it on Android. Phones before Android 14 get it through [Google Play services](#google-play-services).
+
+### Game Center
+
+Apple's service for games on the iPhone. It knows the player across all their games, and keeps the achievements and scores each game reports. Android's match is [Play Games Services](#play-games-services). See [`LynxGames`](/api/angular-lynx/accounts/games).
+
+### Play Games Services
+
+Google's service for games on Android: the player, their achievements and their scores. It needs [Google Play services](#google-play-services) on the phone. iOS's match is [Game Center](#game-center). See [`LynxGames`](/api/angular-lynx/accounts/games).
 
 ### NFC
 

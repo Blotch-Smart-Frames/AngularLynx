@@ -245,6 +245,8 @@ const OWN_TRANSFORMS: ReadonlyMap<string, OwnTransform> = new Map<
   ['glass-interactive', own(booleanInput, 'blur-view')],
   ['enable-refresh', own(booleanInput, 'refresh')],
   ['moveable', own(booleanInput, 'title-bar-view')],
+  ['show-location', own(booleanInput, 'map-view')],
+  ['enable-gestures', own(booleanInput, 'map-view')],
 ]);
 
 /**

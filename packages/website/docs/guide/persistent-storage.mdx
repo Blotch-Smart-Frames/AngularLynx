@@ -89,6 +89,12 @@ Lynx Explorer has no storage for your app, so there both services keep values in
 Try storage that lasts on a simulator, emulator or phone with [`ng serve --platform ios` or `--platform android`](/guide/native-apps/devices). To use it in your own native app, see [Embed in a Native App](/guide/embedding/app-features#keep-data-after-the-app-closes).
 :::
 
+## Follow the person to their other phones
+
+Both stores stay on one phone. For settings that should be there on the person's next phone too, use [`LynxSyncedStorage`](/api/angular-lynx/synced-storage). It has the same methods, and syncs with iCloud on iOS and Google Drive on Android.
+
+It doesn't go from an iPhone to Android, or back.
+
 ## Keep a Firebase sign-in
 
 Firebase Auth keeps who's signed in through a **persistence**. A browser's are `localStorage` and IndexedDB, which Lynx doesn't have. Without one of your own, Firebase can only keep the session in memory, and people sign in again every time they open the app.
@@ -152,5 +158,6 @@ const auth = initializeAuth(app, {
 ## Related
 
 - [`LynxLocalStorage` and `LynxSecureStorage` reference](/api/angular-lynx/persistent-storage)
+- [`LynxSyncedStorage` reference](/api/angular-lynx/synced-storage)
 - [Share state between pages](/guide/session-storage), for values that only need to last while the app runs
 - [Persistent Storage example](/examples/persistent-storage)

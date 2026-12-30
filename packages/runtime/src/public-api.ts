@@ -188,6 +188,7 @@ export {
   LYNX_ELEMENTS,
   LYNX_FORM_ACCESSORS,
   LynxAccessibilityTraits,
+  LynxAddToWalletButton,
   LynxAppleSignInButton,
   LynxBlock,
   // The attributes every element has, as a directive to extend for an
@@ -210,7 +211,13 @@ export {
   LynxList,
   LynxListFor,
   LynxListItem,
+  type LynxMapCamera,
+  type LynxMapCoordinate,
+  type LynxMapLine,
+  type LynxMapMarker,
+  LynxMapView,
   LynxOverlay,
+  LynxPayButton,
   LynxRefresh,
   LynxRefreshHeader,
   LynxRouterLinkActive,
@@ -346,6 +353,10 @@ export type {
   ListScrollDetail,
   ListScrollStateChangeDetail,
   ListSnapDetail,
+  MapCameraIdleDetail,
+  MapErrorDetail,
+  MapMarkerTapDetail,
+  MapTapDetail,
   OverlayErrorDetail,
   OverlayTouchDetail,
   RefreshHeaderOffsetDetail,
@@ -437,6 +448,31 @@ export type {
   BackgroundRefreshOptions,
   BackgroundRefreshStatus,
 } from './lib/background-refresh';
+export { LynxWidgets, WidgetError } from './lib/widgets';
+export type {
+  LaterWidgetView,
+  PlacedWidget,
+  WidgetBlock,
+  WidgetColor,
+  WidgetColumn,
+  WidgetErrorCode,
+  WidgetImage,
+  WidgetProgress,
+  WidgetRow,
+  WidgetSize,
+  WidgetText,
+  WidgetView,
+} from './lib/widgets';
+export { LynxWatchApp, WatchAppError } from './lib/watch-app';
+export type {
+  WatchAnswer,
+  WatchAppErrorCode,
+  WatchAppStatus,
+  WatchJson,
+  WatchMessage,
+  WatchMessageHandler,
+  WatchValue,
+} from './lib/watch-app';
 export { LynxPurchases, PurchaseError } from './lib/purchases';
 export type {
   FinishPurchaseOptions,
@@ -447,6 +483,29 @@ export type {
   PurchaseResult,
   SubscriptionPeriod,
 } from './lib/purchases';
+export { LynxPay, PayError } from './lib/pay';
+export type {
+  PayAddress,
+  PayAvailability,
+  PayErrorCode,
+  PayItem,
+  Payment,
+  PayRequest,
+  PayResult,
+} from './lib/pay';
+export { LynxWalletPasses, WalletPassError } from './lib/wallet-passes';
+export type {
+  WalletPassErrorCode,
+  WalletPassResult,
+  WalletPassSources,
+} from './lib/wallet-passes';
+export { GamesError, LynxGames } from './lib/games';
+export type {
+  GamePlayer,
+  GameScore,
+  GamesErrorCode,
+  GamesStatus,
+} from './lib/games';
 export { LynxTracking } from './lib/tracking';
 export type { TrackingStatus } from './lib/tracking';
 export { CalendarError, LynxCalendar } from './lib/calendar';
@@ -604,6 +663,11 @@ export type {
   SecureStorageGetOptions,
   SecureStorageSetOptions,
 } from './lib/storage';
+export { LynxSyncedStorage, SyncedStorageError } from './lib/synced-storage';
+export type {
+  SyncedStorageErrorCode,
+  SyncedStoragePermission,
+} from './lib/synced-storage';
 export { LynxSystemInfo } from './lib/system-info';
 export type { PlatformType } from './lib/system-info';
 export { LynxTextMeasure } from './lib/text-measure';
@@ -622,6 +686,23 @@ export type {
 export { LynxTransition, LynxTransitionGroup } from './lib/transition';
 export { LynxViewport } from './lib/viewport';
 export type { ViewportOrientation } from './lib/viewport';
+export {
+  LynxWeather,
+  LynxWeatherAttribution,
+  provideWeatherToken,
+  WeatherError,
+} from './lib/weather';
+export type {
+  WeatherAttribution,
+  WeatherCondition,
+  WeatherDay,
+  WeatherErrorCode,
+  WeatherForecast,
+  WeatherHour,
+  WeatherNow,
+  WeatherOptions,
+  WeatherPlace,
+} from './lib/weather';
 export {
   LynxWebAuthSession,
   WebAuthSessionError,

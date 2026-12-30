@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  androidGames,
+  type HealthOptions,
+  iosGames,
   type NativeAppOptions,
   NativeConfigError,
   type NativePluginOptions,
+  WIDGET_SCHEME,
   compact,
   resolveAppOptions,
   reversedGoogleClientId,
+  withMapKey,
 } from './options.ts';
 import { PERMISSION_MAP } from './permissions.ts';
 
@@ -24,6 +29,7 @@ describe('resolveAppOptions', () => {
       textScaling: { enabled: true },
       permissions: {},
       requiredHardware: [],
+      healthConnectPermissions: [],
       photosOnAndroid: false,
       googleTasks: false,
       preciseLocation: undefined,
@@ -32,8 +38,10 @@ describe('resolveAppOptions', () => {
       webSocketCookies: true,
       storeReview: false,
       calendar: false,
+      walletPasses: false,
       notifications: undefined,
       signInWithApple: false,
+      games: undefined,
       shareTarget: undefined,
       wifi: { join: false, readCurrentNetwork: false },
       motion: false,
@@ -41,12 +49,16 @@ describe('resolveAppOptions', () => {
       backgroundLocation: false,
       backgroundRecording: false,
       backgroundRefresh: false,
+      syncedStorage: false,
+      watchApp: false,
+      weather: false,
       deepLinkSchemes: [],
       appLinkDomains: [],
       webCredentialDomains: [],
       canOpenURLSchemes: ['http', 'https', 'mailto', 'tel', 'sms'],
       trackingDomains: [],
       shortcuts: [],
+      widgets: [],
       icon: undefined,
       splash: {
         ios: { light: {}, dark: {} },
@@ -180,6 +192,114 @@ describe('resolveAppOptions', () => {
         defaults,
       ).permissions.motion,
     ).toBe('Why');
+  });
+
+  describe('permissions.health', () => {
+    const health = (value: unknown) =>
+      resolveAppOptions(
+        { permissions: { health: value as HealthOptions } },
+        { projectName: 'my-app' },
+      );
+
+    it('is a reason alone, which reads nothing on Android', () => {
+      for (const value of [
+        'Shows your steps',
+        { reason: 'Shows your steps' },
+      ]) {
+        const app = health(value);
+        expect(app.permissions.health).toBe('Shows your steps');
+        expect(app.healthConnectPermissions).toEqual([]);
+      }
+    });
+
+    it("declares Health Connect's permission for each kind of data", () => {
+      const app = health({
+        reason: 'Shows your day',
+        // Both the exercise sessions', and one only iOS has.
+        data: ['steps', 'exerciseTime', 'workouts', 'activityRings'],
+      });
+      expect(app.permissions.health).toBe('Shows your day');
+      expect(app.healthConnectPermissions).toEqual([
+        'android.permission.health.READ_STEPS',
+        'android.permission.health.READ_EXERCISE',
+      ]);
+    });
+
+    it('declares its history and its reads in the background only when set', () => {
+      const reason = 'Shows your sleep';
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: true,
+          background: true,
+        }).healthConnectPermissions,
+      ).toEqual([
+        'android.permission.health.READ_SLEEP',
+        'android.permission.health.READ_HEALTH_DATA_HISTORY',
+        'android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND',
+      ]);
+      expect(
+        health({ reason, data: ['sleep'], history: false, background: false })
+          .healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      // Angular CLI fills in what angular.json leaves out.
+      expect(
+        health({
+          reason,
+          data: ['sleep'],
+          history: undefined,
+          types: undefined,
+        }).healthConnectPermissions,
+      ).toEqual(['android.permission.health.READ_SLEEP']);
+      expect(
+        health({ reason: undefined, data: undefined }).healthConnectPermissions,
+      ).toEqual([]);
+      // Nothing to read, and so no more of it.
+      expect(
+        health({ reason, data: ['standTime'], history: true })
+          .healthConnectPermissions,
+      ).toEqual([]);
+    });
+
+    it.each([
+      [{ data: ['steps'] }, 'permissions.health needs the reason'],
+      [{ reason: ' ', data: ['steps'] }, 'permissions.health needs the reason'],
+      [
+        { reason: 'Why', types: ['steps'] },
+        'Unknown permissions.health option "types". Supported: reason, data, history, background.',
+      ],
+      [
+        { reason: 'Why', data: [] },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: 'steps' },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: {} },
+        'permissions.health.data must list what the app reads on Android',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], background: {} },
+        'permissions.health.background',
+      ],
+      [
+        { reason: 'Why', data: ['step'] },
+        'Unknown permissions.health.data "step". Supported: steps, distance,',
+      ],
+      [
+        { reason: 'Why', data: ['steps'], history: 'yes' },
+        'permissions.health.history',
+      ],
+      [
+        { reason: 'Why', background: true },
+        'permissions.health.history and permissions.health.background need permissions.health.data too',
+      ],
+    ])('rejects %j', (value, message) => {
+      expect(() => health(value)).toThrow(message);
+    });
   });
 
   it('rejects permissions.stepHistory without permissions.motion, whose module reads it', () => {
@@ -487,6 +607,144 @@ describe('resolveAppOptions', () => {
     });
   });
 
+  describe('pay', () => {
+    const IOS = { merchantId: 'merchant.com.example.shop' };
+    const ANDROID = {
+      environment: 'test',
+      tokenization: { gateway: 'example', gatewayMerchantId: 'shop-1' },
+    };
+    const resolve = (pay: unknown) =>
+      resolveAppOptions({ pay } as NativeAppOptions, defaults).pay;
+    const rejects = (pay: unknown, message: string | RegExp) =>
+      expect(() => resolve(pay)).toThrow(message);
+    const withAndroid = (android: unknown) => ({ country: 'GB', android });
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).pay).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it("pays the app by its name, with every provider's networks, unless told", () => {
+      expect(resolve({ country: 'GB', ios: IOS, android: ANDROID })).toEqual({
+        merchantName: 'my-app',
+        country: 'GB',
+        networks: ['amex', 'mastercard', 'visa'],
+        ios: IOS,
+        android: ANDROID,
+      });
+      expect(
+        resolve({
+          merchantName: 'Example Shop',
+          country: 'JP',
+          networks: ['jcb', 'visa', 'jcb'],
+        }),
+      ).toEqual({
+        merchantName: 'Example Shop',
+        country: 'JP',
+        networks: ['jcb', 'visa'],
+      });
+    });
+
+    // Angular CLI fills the properties the schema declares as undefined.
+    it('reads what Angular CLI fills in as left out', () => {
+      expect(
+        resolve({
+          merchantName: undefined,
+          country: 'GB',
+          networks: undefined,
+          ios: { merchantId: undefined },
+          android: { environment: undefined, tokenization: undefined },
+        }),
+      ).toEqual({
+        merchantName: 'my-app',
+        country: 'GB',
+        networks: ['amex', 'mastercard', 'visa'],
+      });
+    });
+
+    it('takes a gateway that names its parameters its own way, or a public key', () => {
+      for (const tokenization of [
+        { gateway: 'other', 'other:version': '1', 'other:key': 'k' },
+        { publicKey: 'BO39Rh43UGXMQy5PAWWe7UGWd2a9YRjNLPEEVe+zWIbdIgALcDcnY=' },
+      ]) {
+        const android = { environment: 'production', tokenization };
+        expect(resolve(withAndroid(android))?.android).toEqual(android);
+      }
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects(true, /^pay true is not valid\. Use an object, e\.g\. "pay": \{/);
+      rejects(null, /^pay null is not valid/);
+      rejects([], /^pay \[\] is not valid/);
+      // As with googleSignIn, an empty object is a mistake to report.
+      rejects({}, /^pay\.country undefined is not valid/);
+      rejects({ country: 'gb' }, /^pay\.country "gb" is not valid/);
+      rejects({ country: 'GBR' }, /^pay\.country "GBR" is not valid/);
+      rejects(
+        { country: 'GB', currency: 'GBP' },
+        'Unknown pay option "currency". Supported: merchantName, country, networks, ios, android.',
+      );
+      for (const merchantName of ['', ' ', 3]) {
+        rejects({ country: 'GB', merchantName }, /^pay\.merchantName /);
+      }
+      for (const networks of [[], 'visa', ['visa', 'maestro']]) {
+        rejects(
+          { country: 'GB', networks },
+          /^pay\.networks .* is not valid\. List the card networks .*: amex, discover, interac, jcb, mastercard, visa\./,
+        );
+      }
+    });
+
+    it('rejects a merchant ID that is not one', () => {
+      const withIos = (ios: unknown) => ({ country: 'GB', ios });
+      rejects(withIos('merchant.com.example'), /^pay\.ios "merchant/);
+      rejects(
+        withIos({ merchantID: 'merchant.com.example' }),
+        'Unknown pay.ios option "merchantID". Supported: merchantId.',
+      );
+      for (const merchantId of ['com.example.shop', 'merchant.', 3]) {
+        rejects(
+          withIos({ merchantId }),
+          /^pay\.ios\.merchantId .* is not an Apple merchant ID/,
+        );
+      }
+    });
+
+    it('rejects Google Pay settings that would open no sheet, or the wrong one', () => {
+      rejects(withAndroid(null), /^pay\.android null is not valid/);
+      rejects(
+        withAndroid({ ...ANDROID, merchantId: '1' }),
+        'Unknown pay.android option "merchantId". Supported: environment, tokenization.',
+      );
+      // No default: neither is safe to guess.
+      rejects(
+        withAndroid({ tokenization: ANDROID.tokenization }),
+        /^pay\.android\.environment undefined is not valid\. Use "test"/,
+      );
+      rejects(
+        withAndroid({ ...ANDROID, environment: 'TEST' }),
+        /^pay\.android\.environment "TEST" is not valid/,
+      );
+      for (const tokenization of [
+        undefined,
+        null,
+        'example',
+        ['gateway'],
+        {},
+        { gatewayMerchantId: 'shop-1' },
+        { gateway: '' },
+        { gateway: 'example', gatewayMerchantId: 7 },
+        { gateway: 'example', publicKey: 'key' },
+      ]) {
+        rejects(
+          withAndroid({ environment: 'test', tokenization }),
+          /^pay\.android\.tokenization .* is not valid\. Copy the tokenization parameters/,
+        );
+      }
+    });
+  });
+
   describe('googleSignIn', () => {
     const WEB = '1234-web.apps.googleusercontent.com';
     const IOS = '1234-ios.apps.googleusercontent.com';
@@ -549,6 +807,95 @@ describe('resolveAppOptions', () => {
     });
   });
 
+  describe('map', () => {
+    const resolve = (map: unknown) =>
+      resolveAppOptions({ map } as NativeAppOptions, defaults).map;
+    const rejects = (map: unknown, message: string | RegExp) =>
+      expect(() => resolve(map)).toThrow(message);
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).map).toBeUndefined();
+      expect(resolve(undefined)).toBeUndefined();
+      expect(resolve(false)).toBeUndefined();
+    });
+
+    it('turns on for true or an object, and keeps the key or its name', () => {
+      expect(resolve(true)).toEqual({});
+      expect(resolve({})).toEqual({});
+      expect(resolve({ androidApiKey: 'AIza-Sy_1' })).toEqual({
+        androidApiKey: 'AIza-Sy_1',
+      });
+      // Angular CLI fills the properties the schema declares as undefined.
+      expect(
+        resolve({ androidApiKey: undefined, androidApiKeyEnv: 'MAPS_KEY' }),
+      ).toEqual({ androidApiKeyEnv: 'MAPS_KEY' });
+    });
+
+    it("rejects what it can't read, naming the option", () => {
+      rejects('AIza', /map "AIza" is not valid\. Use true, false/);
+      rejects(null, /map null is not valid/);
+      rejects([], /map \[\] is not valid/);
+      rejects(
+        { apiKey: 'AIza' },
+        'Unknown map option "apiKey". Supported: androidApiKey, androidApiKeyEnv.',
+      );
+      rejects(
+        { androidApiKey: 'AIza', androidApiKeyEnv: 'MAPS_KEY' },
+        /map has both androidApiKey and androidApiKeyEnv/,
+      );
+      rejects({ androidApiKeyEnv: 3 }, /map\.androidApiKeyEnv 3 is not valid/);
+      rejects(
+        { androidApiKeyEnv: '' },
+        /map\.androidApiKeyEnv "" is not valid/,
+      );
+    });
+
+    it('rejects a key no key looks like, without repeating it', () => {
+      for (const key of ['', 'AIza Sy', 'AIza\n', '$MAPS_KEY', 3]) {
+        rejects(
+          { androidApiKey: key },
+          /^map\.androidApiKey is not an API key: it has a character none has, or is empty\./,
+        );
+      }
+    });
+  });
+
+  describe('withMapKey', () => {
+    const app = (map?: unknown) =>
+      resolveAppOptions(
+        { appId: 'com.example.shops', map } as NativeAppOptions,
+        defaults,
+      );
+
+    it('leaves an app without a map, or with its key, as it is', () => {
+      const none = app();
+      expect(withMapKey(none, {})).toBe(none);
+      const keyed = app({ androidApiKey: 'AIza' });
+      expect(withMapKey(keyed, {})).toBe(keyed);
+    });
+
+    it('reads the key from the environment', () => {
+      const named = app({ androidApiKeyEnv: 'MAPS_KEY' });
+      expect(withMapKey(named, { MAPS_KEY: 'AIza' })).toEqual({
+        ...named,
+        map: { androidApiKey: 'AIza' },
+      });
+    });
+
+    it("fails the build without a key, which Google's map doesn't", () => {
+      expect(() => withMapKey(app(true), {})).toThrow(
+        /map needs a Google Maps API key to build for Android.*restrict it to this app \(com\.example\.shops\).*iOS shows Apple's map, which needs no key/,
+      );
+      const named = app({ androidApiKeyEnv: 'MAPS_KEY' });
+      expect(() => withMapKey(named, {})).toThrow(
+        "map.androidApiKeyEnv names MAPS_KEY, which isn't set in the environment.",
+      );
+      expect(() => withMapKey(named, { MAPS_KEY: 'a secret' })).toThrow(
+        /^map\.androidApiKeyEnv names MAPS_KEY, whose value is not an API key: it has a character none has\.$/,
+      );
+    });
+  });
+
   describe('inAppPurchases', () => {
     const resolve = (inAppPurchases: unknown) =>
       resolveAppOptions({ inAppPurchases } as NativeAppOptions, defaults)
@@ -589,6 +936,220 @@ describe('resolveAppOptions', () => {
         { storeKitConfig: 3 },
         /inAppPurchases\.storeKitConfig 3 is not a StoreKit configuration file/,
       );
+    });
+  });
+
+  describe('games', () => {
+    const resolve = (games: unknown) =>
+      resolveAppOptions({ games } as NativeAppOptions, defaults);
+    const rejects = (games: unknown, message: string | RegExp) =>
+      expect(() => resolve(games)).toThrow(message);
+    const both = {
+      android: { projectId: '123456789012' },
+      achievements: {
+        'first-win': { ios: 'first_win', android: 'CgkI-1' },
+        collector: { ios: 'collector', android: 'CgkI-2', steps: 50 },
+      },
+      leaderboards: {
+        'high-score': { ios: 'high_score', android: 'CgkI-3' },
+        'best-lap': { ios: 'best_lap', android: 'CgkI-4', score: 'time' },
+      },
+    };
+
+    it('is off unless set, or set false', () => {
+      expect(resolveAppOptions({}, defaults).games).toBeUndefined();
+      expect(resolve(undefined).games).toBeUndefined();
+      expect(resolve(false).games).toBeUndefined();
+      expect(iosGames(resolve(false))).toBeUndefined();
+      expect(androidGames(resolve(false))).toBeUndefined();
+    });
+
+    it('signs in on iOS alone for true, and says what Android needs', () => {
+      const app = resolve(true);
+      expect(iosGames(app)).toEqual({ achievements: {}, leaderboards: {} });
+      expect(() => androidGames(app)).toThrow(
+        /games needs android\.projectId to build for Android: the number Play Console shows .*"games": \{ "android": \{ "projectId": "123456789012" \}/,
+      );
+    });
+
+    it("gives each platform its own store's IDs", () => {
+      const app = resolve(both);
+      expect(iosGames(app)).toEqual({
+        achievements: {
+          'first-win': { id: 'first_win' },
+          collector: { id: 'collector', steps: 50 },
+        },
+        leaderboards: {
+          'high-score': { id: 'high_score', score: 'number' },
+          'best-lap': { id: 'best_lap', score: 'time' },
+        },
+      });
+      expect(androidGames(app)).toEqual({
+        projectId: '123456789012',
+        achievements: {
+          'first-win': { id: 'CgkI-1' },
+          collector: { id: 'CgkI-2', steps: 50 },
+        },
+        leaderboards: {
+          'high-score': { id: 'CgkI-3', score: 'number' },
+          'best-lap': { id: 'CgkI-4', score: 'time' },
+        },
+      });
+    });
+
+    it("needs nothing of the store it isn't built for", () => {
+      const ios = resolve({
+        achievements: { win: { ios: 'win' } },
+        leaderboards: { score: { ios: 'score' } },
+      });
+      expect(iosGames(ios)?.achievements).toEqual({ win: { id: 'win' } });
+      const android = resolve({
+        android: { projectId: '1' },
+        achievements: { win: { android: 'CgkI' } },
+      });
+      expect(androidGames(android)?.achievements).toEqual({
+        win: { id: 'CgkI' },
+      });
+      expect(() => iosGames(android)).toThrow(
+        'games.achievements.win needs ios to build for iOS: the ID it has in App Store Connect.',
+      );
+      expect(() =>
+        androidGames(
+          resolve({
+            android: { projectId: '1' },
+            leaderboards: { score: { ios: 'score' } },
+          }),
+        ),
+      ).toThrow(
+        'games.leaderboards.score needs android to build for Android: the ID Play Console gave it.',
+      );
+    });
+
+    it('reads what Angular CLI fills in as undefined as left out', () => {
+      expect(
+        resolve({
+          android: undefined,
+          achievements: { win: { ios: 'win', android: undefined } },
+          leaderboards: undefined,
+        }).games,
+      ).toEqual({ achievements: { win: { ios: 'win' } }, leaderboards: {} });
+    });
+
+    it.each([
+      ['{}', {}],
+      // As Angular CLI hands `{}` over.
+      ['{}', { android: undefined, achievements: undefined }],
+      ['[]', []],
+      ['null', null],
+      ['"yes"', 'yes'],
+      ['1', 1],
+    ])('rejects %s, naming what to use', (shown, games) => {
+      rejects(games, `games ${shown} is not valid. Use an object, e.g. {`);
+    });
+
+    it.each(['android', 'achievements', 'leaderboards'])(
+      'rejects an empty %s',
+      (key) => {
+        for (const empty of [{}, null, [], 'x']) {
+          rejects(
+            { ...both, [key]: empty },
+            `games.${key} ${JSON.stringify(empty)} is not valid. `,
+          );
+        }
+      },
+    );
+
+    it.each(['achievements', 'leaderboards'])(
+      'rejects an entry of %s without a store ID or a name',
+      (key) => {
+        rejects({ [key]: { win: {} } }, `games.${key}.win {} is not valid.`);
+        rejects(
+          { [key]: { win: 'win' } },
+          `games.${key}.win "win" is not valid. Use an object of its ID in each store`,
+        );
+        rejects(
+          { [key]: { ' ': { ios: 'win' } } },
+          `games.${key} has an entry without a name.`,
+        );
+      },
+    );
+
+    it('rejects options it does not know', () => {
+      rejects(
+        { projectId: '1' },
+        'Unknown games option "projectId". Supported: android, achievements, leaderboards.',
+      );
+      rejects(
+        { android: { appId: '1' } },
+        'Unknown games.android option "appId". Supported: projectId.',
+      );
+      rejects(
+        { achievements: { win: { ios: 'win', score: 'time' } } },
+        'Unknown games.achievements.win option "score". Supported: ios, android, steps.',
+      );
+      rejects(
+        { leaderboards: { score: { ios: 'score', steps: 5 } } },
+        'Unknown games.leaderboards.score option "steps". Supported: ios, android, score.',
+      );
+    });
+
+    it.each([123456789012, '', '12 34', 'my-game'])(
+      'rejects the project ID %s',
+      (projectId) => {
+        rejects(
+          { android: { projectId } },
+          `games.android.projectId ${JSON.stringify(projectId)} is not valid. Use the number Play Console shows`,
+        );
+      },
+    );
+
+    it.each([1, 0, -5, 2.5, 10_001, '50', null])(
+      'rejects %s steps',
+      (steps) => {
+        rejects(
+          { achievements: { win: { ios: 'win', steps } } },
+          `games.achievements.win.steps ${JSON.stringify(steps)} is not valid. Use a whole number from 2 to 10000`,
+        );
+      },
+    );
+
+    it('rejects a score that is neither a number nor a time', () => {
+      rejects(
+        { leaderboards: { lap: { ios: 'lap', score: 'money' } } },
+        'games.leaderboards.lap.score "money" is not valid. Use "number", or "time"',
+      );
+    });
+
+    it('rejects what is no ID in the stores', () => {
+      rejects(
+        { achievements: { win: { ios: 3 } } },
+        'games.achievements.win.ios 3 is not an ID. Copy it from App Store Connect.',
+      );
+      rejects(
+        { leaderboards: { lap: { android: 'Cgk I' } } },
+        'games.leaderboards.lap.android "Cgk I" is not an ID. Copy it from Play Console.',
+      );
+      rejects(
+        { achievements: { win: { ios: 'a'.repeat(101) } } },
+        "games.achievements.win.ios has 101 characters. App Store Connect's IDs have at most 100.",
+      );
+      expect(
+        resolve({ achievements: { win: { android: 'a'.repeat(101) } } }).games,
+      ).toBeDefined();
+    });
+
+    it('rejects two of a kind with one ID', () => {
+      rejects(
+        { achievements: { win: { ios: 'win' }, again: { ios: 'win' } } },
+        'games.achievements.win and games.achievements.again have the same ios ID, "win". Each needs its own.',
+      );
+      // The stores keep the two kinds, and each other's IDs, apart.
+      expect(
+        resolve({
+          achievements: { win: { ios: 'win', android: 'win' } },
+          leaderboards: { win: { ios: 'win' } },
+        }).games,
+      ).toBeDefined();
     });
   });
 
@@ -928,6 +1489,123 @@ describe('resolveAppOptions', () => {
         symbol: 'photo.on.rectangle',
       },
     ]);
+  });
+
+  describe('widgets', () => {
+    const widget = { id: 'walk', name: "Today's walk", sizes: ['small'] };
+    const widgets = (value: unknown) =>
+      resolveAppOptions({ widgets: value } as never, defaults).widgets;
+
+    it("are hidden while the phone is locked unless they're set not to be", () => {
+      expect(
+        widgets([
+          { ...widget, name: ' Walk ', description: ' How far you walked ' },
+          {
+            id: 'weather',
+            name: 'Weather',
+            description: '  ',
+            sizes: ['large', 'small'],
+            showWhenLocked: true,
+          },
+        ]),
+      ).toEqual([
+        {
+          id: 'walk',
+          name: 'Walk',
+          description: 'How far you walked',
+          sizes: ['small'],
+          showWhenLocked: false,
+        },
+        {
+          id: 'weather',
+          name: 'Weather',
+          sizes: ['large', 'small'],
+          showWhenLocked: true,
+        },
+      ]);
+    });
+
+    it("refuse the scheme of a widget's tap as one of the app's own", () => {
+      const widgets = [{ id: 'walk', name: 'Walk', sizes: ['small'] as const }];
+      const resolve = (deepLinkSchemes: string[], app: object) =>
+        resolveAppOptions({ deepLinkSchemes, ...app }, defaults);
+      expect(() => resolve(['notes', WIDGET_SCHEME], { widgets })).toThrow(
+        /deepLinkSchemes can't have "angularlynx-widget"/,
+      );
+      // iOS doesn't tell capitals apart.
+      expect(() => resolve(['AngularLynx-Widget'], { widgets })).toThrow(
+        /deepLinkSchemes can't have "AngularLynx-Widget"/,
+      );
+      expect(resolve(['notes'], { widgets }).deepLinkSchemes).toEqual([
+        'notes',
+      ]);
+      // Without widgets nothing listens for it.
+      expect(resolve([WIDGET_SCHEME], {}).deepLinkSchemes).toEqual([
+        WIDGET_SCHEME,
+      ]);
+    });
+
+    it('take what Angular CLI fills in for what angular.json leaves out', () => {
+      expect(widgets(undefined)).toEqual([]);
+      expect(
+        widgets([
+          { ...widget, description: undefined, showWhenLocked: undefined },
+        ]),
+      ).toEqual([{ ...widget, showWhenLocked: false }]);
+    });
+
+    it('are at most ten', () => {
+      const many = Array.from({ length: 11 }, (_, index) => ({
+        ...widget,
+        id: `walk${index}`,
+      }));
+      expect(() => widgets(many)).toThrow(
+        'widgets lists 11. An app can have no more than 10.',
+      );
+      expect(widgets(many.slice(1))).toHaveLength(10);
+    });
+
+    it.each([
+      ['a list', widget, /^widgets must list the app's widgets/],
+      ['more than {}', {}, /^widgets must list the app's widgets/],
+      ['more than null', null, /^widgets must list the app's widgets/],
+      ['an ID without a space', [{ ...widget, id: 'my walk' }], /"my walk"/],
+      ['an ID', [{}], /^widgets\[0\]\.id "undefined" is not valid/],
+      [
+        'an ID of its own',
+        [
+          { ...widget, id: 'my-walk' },
+          { ...widget, id: 'My_Walk' },
+        ],
+        /two entries with the id "My_Walk"/,
+      ],
+      ['a name', [{ ...widget, name: ' ' }], /"walk" needs a name/],
+      ['one line of name', [{ ...widget, name: 'a\nb' }], /needs a name/],
+      ['text as its name', [{ ...widget, name: 4 }], /needs a name/],
+      [
+        'one line of description',
+        [{ ...widget, description: 'a\nb' }],
+        /a description that isn't text on one line/,
+      ],
+      ['text', [{ ...widget, description: 4 }], /a description that isn't/],
+      ['sizes', [{ ...widget, sizes: undefined }], /has the sizes undefined/],
+      ['a size', [{ ...widget, sizes: [] }], /has the sizes \[\]/],
+      ['each size once', [{ ...widget, sizes: ['small', 'small'] }], /once/],
+      ['sizes there are', [{ ...widget, sizes: ['tiny'] }], /\["tiny"\]/],
+      [
+        'a switch',
+        [{ ...widget, showWhenLocked: 'false' }],
+        /widgets "walk" showWhenLocked "false" is not valid/,
+      ],
+      [
+        'a switch that is not {}',
+        [{ ...widget, showWhenLocked: {} }],
+        /widgets "walk" showWhenLocked {} is not valid/,
+      ],
+      ['more than {} for text', [{ ...widget, description: {} }], /isn't text/],
+    ])('need %s', (_what, value, message) => {
+      expect(() => widgets(value)).toThrow(message);
+    });
   });
 
   it('rejects more shortcuts than iOS takes', () => {
@@ -1384,6 +2062,21 @@ describe('resolveAppOptions', () => {
     expect(calendar(true)).toBe(true);
   });
 
+  it('keeps the wallet passes module only when walletPasses is true', () => {
+    const walletPasses = (value: unknown) =>
+      resolveAppOptions({ walletPasses: value } as never, defaults)
+        .walletPasses;
+    expect(walletPasses(undefined)).toBe(false);
+    expect(walletPasses(false)).toBe(false);
+    expect(walletPasses(true)).toBe(true);
+  });
+
+  it.each(['false', 'true', 1, {}])('rejects walletPasses %j', (value) => {
+    expect(() =>
+      resolveAppOptions({ walletPasses: value } as never, defaults),
+    ).toThrow(/walletPasses .* is not valid/);
+  });
+
   it.each(['false', 'true', 1, {}])('rejects calendar %j', (value) => {
     expect(() =>
       resolveAppOptions({ calendar: value } as never, defaults),
@@ -1496,6 +2189,32 @@ describe('resolveAppOptions', () => {
     ).toThrow(/backgroundLocation needs permissions\.location too/);
   });
 
+  it('syncs its storage only when syncedStorage is true', () => {
+    const syncedStorage = (value: unknown) =>
+      resolveAppOptions({ syncedStorage: value } as never, defaults)
+        .syncedStorage;
+    expect(syncedStorage(undefined)).toBe(false);
+    expect(syncedStorage(false)).toBe(false);
+    expect(syncedStorage(true)).toBe(true);
+    for (const value of ['true', {}, null]) {
+      expect(() => syncedStorage(value)).toThrow(
+        /syncedStorage .* is not valid/,
+      );
+    }
+  });
+
+  it('reads the weather on iOS only when weather is true', () => {
+    const weather = (value: unknown) =>
+      resolveAppOptions({ weather: value } as never, defaults).weather;
+    expect(weather(undefined)).toBe(false);
+    expect(weather(false)).toBe(false);
+    expect(weather(true)).toBe(true);
+    // An empty object is a mistake, not a way to turn it on or off.
+    for (const value of ['true', 1, null, {}]) {
+      expect(() => weather(value)).toThrow(/^weather .* is not valid/);
+    }
+  });
+
   it('refreshes in the background only when backgroundRefresh is true', () => {
     const backgroundRefresh = (value: unknown) =>
       resolveAppOptions({ backgroundRefresh: value } as never, defaults)
@@ -1506,6 +2225,19 @@ describe('resolveAppOptions', () => {
     expect(() => backgroundRefresh('true')).toThrow(
       /backgroundRefresh .* is not valid/,
     );
+  });
+
+  it('talks to the watch app only when watchApp is true', () => {
+    const watchApp = (value: unknown) =>
+      resolveAppOptions({ watchApp: value } as never, defaults).watchApp;
+    // As Angular CLI gives an option angular.json leaves out.
+    expect(watchApp(undefined)).toBe(false);
+    expect(resolveAppOptions({}, defaults).watchApp).toBe(false);
+    expect(watchApp(false)).toBe(false);
+    expect(watchApp(true)).toBe(true);
+    for (const wrong of [{}, 'true', null, []]) {
+      expect(() => watchApp(wrong)).toThrow(/watchApp .* is not valid/);
+    }
   });
 
   it('records on in the background only when backgroundRecording is true', () => {

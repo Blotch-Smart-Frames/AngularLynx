@@ -23,7 +23,8 @@ import com.lynx.react.bridge.JavaOnlyMap
  * none is handled twice.
  *
  * `take` calls back with `{ shortcuts }`: each shortcut the person ran since
- * the last call, as `{ id, route? }`.
+ * the last call, as `{ id, route? }`, and as `{ route }` each widget they
+ * tapped while the app was open.
  */
 class ShortcutsModule(context: Context, param: Any?) : LynxModule(context, param) {
     @LynxMethod
@@ -61,6 +62,17 @@ class ShortcutsModule(context: Context, param: Any?) : LynxModule(context, param
             synchronized(waiting) { waiting.add(shortcut) }
             return true
         }
+
+        // angular-lynx:widgets
+        /**
+         * Leaves the route of a widget the person tapped (WidgetsModule.kt).
+         * The router goes there as it does for a shortcut's, and without an ID
+         * there's no shortcut for the app to hear.
+         */
+        fun open(route: String) {
+            synchronized(waiting) { waiting.add(mapOf("route" to route)) }
+        }
+        // /angular-lynx:widgets
 
         private fun takeWaiting(): List<Map<String, String>> =
             synchronized(waiting) {

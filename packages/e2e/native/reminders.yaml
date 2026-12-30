@@ -21,7 +21,7 @@
 # Android stops there. Reading takes a person who signs in to a Google account
 # on the phone and allows the app, and an OAuth client in Google Cloud for the
 # certificate the app is signed with, and CI has none of them. The shell's unit
-# tests (GoogleTasksTest, TasksAccessTest) read from a stand-in for Google's
+# tests (GoogleTasksTest, GoogleAccessTest) read from a stand-in for Google's
 # API instead, and nothing in CI checks Google's screen or its real answers.
 appId: ${APP_ID}
 ---

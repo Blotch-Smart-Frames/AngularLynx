@@ -1,0 +1,249 @@
+# `<map-view>`
+
+Shows a map the person can move and zoom, with your markers and lines on it: **Apple's map on iOS** (MapKit) and **Google's on Android** (the Maps SDK for Android). The attributes, events and methods are the same on both.
+
+It's in the apps `ng build --platform` and `ng serve --platform` make, once you [turn it on](#turn-it-on). Lynx has no such element: this one is AngularLynx's.
+
+## Usage
+
+```typescript title="src/app/shops.ts"
+import { Component, ElementRef, signal, viewChild } from '@angular/core';
+import {
+  LYNX_ELEMENTS,
+  type LynxMapCamera,
+  type LynxMapMarker,
+} from '@blotch/angular-lynx';
+
+@Component({
+  selector: 'app-shops',
+  imports: [LYNX_ELEMENTS],
+  template: `
+    <map-view
+      #map
+      style="width: 100%; height: 320px;"
+      [camera]="start"
+      [markers]="shops()"
+      (bindmarkertap)="chosen.set($event.detail.id)"
+    />
+    <view (bindtap)="showAll()"><text>Show every shop</text></view>
+  `,
+})
+export class Shops {
+  readonly map = viewChild.required('map', { read: ElementRef });
+  readonly start: LynxMapCamera = {
+    latitude: 51.5074,
+    longitude: -0.1278,
+    zoom: 12,
+  };
+  readonly shops = signal<readonly LynxMapMarker[]>([
+    { id: 'soho', title: 'Soho', latitude: 51.5136, longitude: -0.1365 },
+    { id: 'camden', title: 'Camden', latitude: 51.539, longitude: -0.1426 },
+  ]);
+  readonly chosen = signal<string | null>(null);
+
+  showAll(): void {
+    this.map().nativeElement.invoke('fitCoordinates', {
+      coordinates: this.shops(),
+      padding: 48,
+      smooth: true,
+    });
+  }
+}
+```
+
+Import `LYNX_ELEMENTS` in your component (see [Elements](/api/angular-lynx/elements/)). Give the map a size: it has none of its own.
+
+## Turn it on
+
+**iOS needs nothing. Android needs a Google Cloud project with billing turned on, and an API key.** Google asks for a payment card even if you're never charged. Its [usage and billing page](https://developers.google.com/maps/documentation/android-sdk/usage-and-billing) says what it charges for. [Get a key](#get-a-google-maps-key) first.
+
+Add `map` to the `build` target's options in angular.json:
+
+```json title="angular.json"
+"options": {
+  "map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" }
+}
+```
+
+| Setting            | What it is                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------------- |
+| `androidApiKeyEnv` | The environment variable that has your Google Maps key when you build the Android app        |
+| `androidApiKey`    | The key itself, in place of `androidApiKeyEnv`. It's then in your repository                 |
+| `"map": true`      | Enough for iOS, which needs no key. An Android build fails, and says that the key is missing |
+
+- **iOS** gets the map element alone. Apple's map is part of iOS: there's no key and nothing to set up.
+- **Android** gets the element, Google's Maps library (`play-services-maps`) and your key.
+- **Neither gets a permission.** The person's location needs [`permissions.location`](#show-where-the-person-is), which you add yourself.
+
+Without `map`, both apps leave all of this out. An Android app with [`pay`](/api/angular-lynx/accounts/pay) still gets Google's Maps library, since Google Pay's own library uses it.
+
+### Get a Google Maps key
+
+1. **Make or open a project** in the [Google Cloud console](https://console.cloud.google.com/), and link a billing account to it.
+2. **Turn on the Maps SDK for Android** in the project's API library.
+3. **Make an API key** on the Credentials page.
+4. **Restrict the key,** as below, before you ship it.
+5. **Set the environment variable** where you build: your terminal, and your CI's secrets.
+
+:::danger Restrict the key
+Your key is inside the Android app, even with `androidApiKeyEnv`, and anyone can read it from there. Google [holds you responsible](https://developers.google.com/maps/api-security-best-practices) for what others spend with a key you left open.
+
+- **Application restriction: Android apps.** Add your `appId` with the SHA-1 of each certificate that signs the app: debug, upload and Google Play's own. [Where each SHA-1 is](/api/angular-lynx/accounts/google-sign-in#set-up-google-cloud).
+- **API restriction: Maps SDK for Android** alone.
+
+:::
+
+**What it costs.** Google's page says that mobile use of the Maps SDK for Android is unlimited. It charges separately for maps with a [map ID](https://developers.google.com/maps/documentation/android-sdk/map-ids/mapid-over), which `<map-view>` never uses. Prices change, so check before you ship.
+
+**An empty map with Google's logo** usually means Google refused the key. There are no streets, and your markers and lines can be missing too. Android's log says why. Check first that the certificate that signed this build is on the key's list.
+
+**Your app can't tell that a key was refused.** Google's library doesn't say, so `<map-view>` has no event for it. Open the map once in a build signed as you'll ship it.
+
+### What Google asks of your app
+
+[Google's terms](https://cloud.google.com/maps-platform/terms) apply once your Android app shows its map. Read them before you ship. Among other things:
+
+- **Your app's own terms of service** say that it includes Google Maps, and that using it is subject to Google's [Maps terms](https://maps.google.com/help/terms_maps/) and [privacy policy](https://policies.google.com/privacy).
+- **The app isn't aimed at children.**
+- **With a billing address in the European Economic Area,** [separate terms](https://developers.google.com/maps/comms/eea/faq) apply.
+
+## Attributes
+
+| Attribute         | Type                       | Default       | Description                                                                                                                                  |
+| ----------------- | -------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `camera`          | `LynxMapCamera`            | Far out       | Where the map is: `{ latitude, longitude, zoom }`. It goes there at once when the value changes                                              |
+| `markers`         | `readonly LynxMapMarker[]` | None          | The pins: `{ id, latitude, longitude, title }`. `title` is what a screen reader says. iOS writes it under the pin too                        |
+| `lines`           | `readonly LynxMapLine[]`   | None          | Lines, such as a route: `{ coordinates, color, width }`. `color` is a CSS color (`#007aff` by default) and `width` is in px (`4` by default) |
+| `show-location`   | `boolean`                  | `false`       | Shows a dot where the person is, [once they've allowed it](#show-where-the-person-is)                                                        |
+| `color-scheme`    | `'light' \| 'dark'`        | The app's own | The map's colors. By default they follow the app's [color scheme](/api/angular-lynx/device/theme)                                            |
+| `enable-gestures` | `boolean`                  | `true`        | Whether a finger moves and zooms the map. See [Inside something that scrolls](#inside-something-that-scrolls)                                |
+
+Plus the [common attributes](/api/elements/view#attributes), such as `id`, `class` and `style`.
+
+- **`zoom` goes from 0 to 22.** About 10 shows a city, and 15 its streets. Each step doubles the size.
+- **Each map has limits of its own,** so it can stop before the zoom you ask for, most of all far out. `bindcameraidle` says where it is.
+- **The same `camera` again doesn't move the map.** The person may have moved it on. To bring it back, call [`moveCamera`](#methods).
+- **A place that isn't one is left out:** a latitude or longitude that's missing, or off the globe. So one bad row from your server doesn't put a pin in the sea.
+- **Each marker needs its own `id`.** The last one wins when two share it.
+
+## Events
+
+Read the payload from `$event.detail`. Angular types `$event` for each event: see [Element events](/api/angular-lynx/element-events#other-elements).
+
+| Event            | `detail`                                                              | Description                                                                                                             |
+| ---------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `bindmarkertap`  | `{ id: string }`                                                      | A marker was tapped, or pressed with a screen reader                                                                    |
+| `bindmaptap`     | `{ latitude: number; longitude: number }`                             | The map was tapped away from a marker                                                                                   |
+| `bindcameraidle` | `{ latitude; longitude; zoom; bounds: { north, east, south, west } }` | The map came to rest: as it opens, after the person or your code moved it, and after its size changed                   |
+| `binderror`      | `{ code: 'unavailable'; message: string }`                            | Android only. The phone has no Google Play services, which draws the map. Google's own message shows in the map's place |
+
+- **Load what's on the map** from `bindcameraidle`'s `bounds`. `west` is greater than `east` when the 180th meridian is between them.
+- **Use these, not `bindtap`.** A screen reader's press on a marker sends `bindmarkertap`, but no `bindtap`.
+
+## Methods
+
+Call them with `invoke()` on the element (see [Call element methods](/guide/selector-query)), as the [Usage](#usage) example does.
+
+| Method           | Parameters                                | Description                                                                                                              |
+| ---------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `moveCamera`     | `{ latitude, longitude, zoom?, smooth? }` | Moves the map there, keeping its zoom without one                                                                        |
+| `fitCoordinates` | `{ coordinates, padding?, smooth? }`      | Shows all the places, `padding` px from the map's edges. One place alone gets zoom 16. It takes your markers as they are |
+
+- **Give `fitCoordinates` a `padding` when you have markers,** such as `48`. It fits the places, and a pin stands above its place, so the top one is cut off without room.
+- **`smooth: true`** animates the move. `bindcameraidle` tells you when it's done.
+- **A call with no real place in it does nothing,** on both platforms: a missing or impossible latitude, or an empty list.
+
+## Show where the person is
+
+The map never asks for the location. Ask with [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation), and the dot appears once the person says yes:
+
+```json title="angular.json"
+"options": {
+  "map": { "androidApiKeyEnv": "GOOGLE_MAPS_API_KEY" },
+  "permissions": { "location": "Shows you on the map" }
+}
+```
+
+```html
+<map-view
+  style="width: 100%; height: 320px;"
+  [show-location]="showMe()"
+></map-view>
+```
+
+```typescript
+readonly #geolocation = inject(LynxGeolocation);
+readonly showMe = signal(false);
+
+async findMe(): Promise<void> {
+  await this.#geolocation.requestPermission();
+  this.showMe.set(true);
+}
+```
+
+- **Without `permissions.location`,** or if the person says no, there's no dot and no error.
+- **To center on them,** pass what [`getCurrentPosition()`](/api/angular-lynx/hardware/geolocation) finds to `moveCamera`.
+
+## Inside something that scrolls
+
+A map takes the drags that start on it:
+
+- **In a `<scroll-view>` or `<list>`,** a drag on the map moves the map, and the page stays. Leave some page beside or below the map to scroll with.
+- **In a [`<lynx-stack-outlet>`](/guide/routing/stack#swipe-back),** a swipe back that starts on the map works only from the screen's edge.
+
+**For a map that's only a picture of a place,** set `enable-gestures="false"`. Drags then scroll the page or go back, and `bindmarkertap` and `bindmaptap` still fire.
+
+## Keep the logo in view
+
+Apple and Google each write their name along the map's bottom edge, Apple with a link to its legal notices. **Both [require](https://developers.google.com/maps/documentation/android-sdk/policies) [it](https://developer.apple.com/design/human-interface-guidelines/maps) to stay in view.**
+
+- **Don't cover the bottom edge** with a button, a card or a tab bar. Put your own controls at the top, or below the map.
+- **On iOS, make the map at least 200 × 100.** Apple's logo doesn't fit on a smaller one.
+
+## Accessibility
+
+- **Give each marker a `title`.** It's the name VoiceOver and TalkBack are given for the marker. Without one, nothing tells the person which place it is.
+- **Name the map** with `accessibility-label`, such as "Map of our shops".
+- **Show the same places in a list too.** A map is slow to explore by ear, and a line on it can't be read out at all.
+
+## Open the Maps app
+
+To give directions, open the phone's own maps app with [`LynxLinking.openURL()`](/api/angular-lynx/sharing/linking#lynxlinkingopenurl). It needs neither `map` nor a key:
+
+```typescript
+readonly #linking = inject(LynxLinking);
+
+directionsTo({ latitude, longitude }: LynxMapCoordinate): Promise<void> {
+  const destination = encodeURIComponent(`${latitude},${longitude}`);
+  return this.#linking.openURL(
+    `https://www.google.com/maps/dir/?api=1&destination=${destination}`,
+  );
+}
+```
+
+- **[Google's link](https://developers.google.com/maps/documentation/urls/get-started)** opens Google Maps on both platforms, or the browser on a phone without it.
+- **[Apple's link](https://developer.apple.com/documentation/mapkit/unified-map-urls)** opens Apple Maps on iOS 18.4 and later: `https://maps.apple.com/directions?destination=51.5136,-0.1365`.
+- **To show a place instead,** use `https://www.google.com/maps/search/?api=1&query=…` or `https://maps.apple.com/place?coordinate=…`.
+
+## Children
+
+None. To show something over the map, put it in the same parent with `position: absolute`.
+
+## Platform support
+
+| Where                                                                                                                 | What it shows                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| iOS apps with `map`                                                                                                   | Apple's map                                                                                                                                                                    |
+| Android apps with `map`                                                                                               | Google's map. On a phone without Google Play services, such as Huawei's newer ones, Google's message, and `binderror`                                                          |
+| Apps without `map`, [Lynx Explorer](/guide/glossary#lynx-explorer) and the [web preview](/guide/glossary#web-preview) | An empty `<view>` with your styles. No event fires. `ng build` [warns](/guide/native-apps/device-features#the-build-finds-a-missing-setting) when an app uses it without `map` |
+
+**The two maps look like their makers' own:** the streets, the pin and the dot differ. Android's pin shows no text.
+
+**It can't do these yet:** turning and tilting the map, your own marker images or colors, grouping close markers, a bubble over a marker, filled shapes, satellite pictures, traffic, a button that finds the person, telling whether the person or your code moved the map, and maps without a connection.
+
+## Related
+
+- [`LynxGeolocation`](/api/angular-lynx/hardware/geolocation): find the phone, and ask for the permission
+- [`LynxLinking`](/api/angular-lynx/sharing/linking): open the maps app
+- [`tapMapMarker()`](/api/testing-library/fakes/sensors#tapmapmarker): tap a marker in a unit test
+- [Turn on device features](/guide/native-apps/device-features)

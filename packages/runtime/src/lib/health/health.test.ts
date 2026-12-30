@@ -6,7 +6,7 @@ import {
   platformBrowserTesting,
 } from '@angular/platform-browser/testing';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { type HealthError, LynxHealth } from './health';
+import { type HealthData, type HealthError, LynxHealth } from './health';
 
 const DAY = {
   start: new Date(Date.UTC(2026, 11, 24)),
@@ -25,6 +25,7 @@ const stubModule = (answers: Record<string, unknown> = {}) => {
   const module = {
     permission: method('permission'),
     requestPermission: method('requestPermission'),
+    refused: method('refused'),
     readings: method('readings'),
     sleep: method('sleep'),
     activityRings: method('activityRings'),
@@ -104,19 +105,83 @@ describe('LynxHealth.permission and requestPermission', () => {
     });
     expect(await rejection(health().permission(['steps']))).toMatchObject({
       code: 'failed',
-      message: "The Health data couldn't be read.",
+      message: "The health data couldn't be read.",
     });
   });
 
   it.each([
-    [[], 'Name some Health data to read.'],
-    [['steps', 'mood'], '"mood" isn\'t Health data LynxHealth reads.'],
+    [[], 'Name some health data to read.'],
+    [['steps', 'mood'], '"mood" isn\'t health data LynxHealth reads.'],
   ])('throws a TypeError before asking anything: %j', async (data, text) => {
     const module = stubModule();
     await expect(health().requestPermission(data as never)).rejects.toThrow(
       new TypeError(text),
     );
     expect(module.requestPermission).not.toHaveBeenCalled();
+  });
+});
+
+describe('HealthError.readableFrom', () => {
+  it('says from when the app can read, for a range that starts too early', async () => {
+    const readableFrom = Date.UTC(2026, 11, 1);
+    const answer = { error: 'unavailable', message: 'Too old.', readableFrom };
+    stubModule({ readings: answer, sleep: answer, workouts: answer });
+    for (const read of [
+      health().readings({ metric: 'steps', ...DAY }),
+      health().sleep(DAY),
+      health().workouts(DAY),
+    ]) {
+      const error = await rejection(read);
+      expect(error.code).toBe('unavailable');
+      expect(error.readableFrom).toEqual(new Date(readableFrom));
+    }
+  });
+
+  it('is undefined for every other error', async () => {
+    stubModule({ readings: { error: 'unavailable' } });
+    const error = await rejection(
+      health().readings({ metric: 'steps', ...DAY }),
+    );
+    expect(error.readableFrom).toBeUndefined();
+  });
+});
+
+describe('LynxHealth.refused', () => {
+  it('answers about the data it was called with, though the array changes', async () => {
+    stubModule({ refused: { refused: ['steps'] } });
+    const data: HealthData[] = ['steps'];
+    const refused = health().refused(data);
+    data.length = 0;
+    await expect(refused).resolves.toEqual(['steps']);
+  });
+
+  it('names what the person refused, where the phone says', async () => {
+    const module = stubModule({ refused: { refused: ['sleep', 'mood'] } });
+    await expect(health().refused(['steps', 'sleep'])).resolves.toEqual([
+      'sleep',
+    ]);
+    expect(module.refused.mock.calls[0]![0]).toEqual({
+      data: ['steps', 'sleep'],
+    });
+    stubModule({ refused: { refused: [] } });
+    await expect(health().refused(['steps'])).resolves.toEqual([]);
+  });
+
+  it("is undefined where the phone doesn't, as on iOS, and without Health data", async () => {
+    // The iOS shell's module has no such method.
+    const { refused: _, ...ios } = stubModule();
+    vi.stubGlobal('NativeModules', { AngularLynxHealth: ios });
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+    vi.stubGlobal('NativeModules', {});
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+    stubModule({ refused: {} });
+    await expect(health().refused(['steps'])).resolves.toBeUndefined();
+  });
+
+  it('throws a TypeError before asking anything', async () => {
+    const module = stubModule();
+    await expect(health().refused([])).rejects.toThrow(TypeError);
+    expect(module.refused).not.toHaveBeenCalled();
   });
 });
 
@@ -152,6 +217,22 @@ describe('LynxHealth.readings', () => {
       health().readings({ metric: 'heartRate', every: 'hour', ...DAY }),
     ).resolves.toEqual([]);
     expect(module.readings.mock.calls[0]![0]).toMatchObject({ every: 'hour' });
+  });
+
+  it("says how a heart rate's variability was measured, which differs by platform", async () => {
+    const read = (metric: 'heartRateVariability' | 'heartRate') =>
+      health().readings({ metric, ...DAY });
+    stubModule({
+      readings: { readings: [{ ...RANGE, value: 42, measure: 'rmssd' }] },
+    });
+    await expect(read('heartRateVariability')).resolves.toEqual([
+      { ...DAY, value: 42, measure: 'rmssd' },
+    ]);
+    stubModule({ readings: { readings: [{ ...RANGE, value: 61 }] } });
+    await expect(read('heartRateVariability')).resolves.toEqual([
+      { ...DAY, value: 61, measure: 'sdnn' },
+    ]);
+    await expect(read('heartRate')).resolves.toEqual([{ ...DAY, value: 61 }]);
   });
 
   it('rejects while the phone is locked, and where the host has no Health data', async () => {

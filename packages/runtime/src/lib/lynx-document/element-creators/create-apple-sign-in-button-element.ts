@@ -1,5 +1,6 @@
 import type { ElementRef } from '../../types/lynx';
 import { getDocumentLanguage } from '../../lynx-element/quotes';
+import { shellHasButton } from './shell-button';
 
 /**
  * The iOS shell's Sign in with Apple module (`AppleSignInModule.swift`), the
@@ -284,32 +285,6 @@ const drawnButtonOf = (element: ElementRef): DrawnButton | null => {
 };
 
 /**
- * Whether this host has the native button: the iOS shell registers it with
- * its Sign in with Apple module, so the module answering for it on the main
- * thread, where Angular runs, means the element is there. Lynx gives a host
- * without the module (Android, Lynx Explorer, an iOS app built without
- * `signInWithApple`) no module, or one whose calls answer nothing. Asked for
- * each button rather than once: buttons are few, and the testing library
- * takes the module away and back between tests.
- */
-const shellHasButton = (): boolean => {
-  const lynxGlobal = (globalThis as { lynx?: { module?: unknown } }).lynx;
-  if (typeof lynxGlobal?.module !== 'function') return false;
-  try {
-    const module = (
-      lynxGlobal.module as (
-        name: string,
-      ) => { invoke?: (method: string) => unknown } | undefined
-    )(APPLE_SIGN_IN_MODULE);
-    if (typeof module?.invoke !== 'function') return false;
-    const answer = module.invoke('button') as { available?: unknown } | null;
-    return answer?.available === true;
-  } catch {
-    return false;
-  }
-};
-
-/**
  * `<apple-sign-in-button>`, the button that starts Sign in with Apple, drawn
  * to Apple's guidelines. In an iOS app built with angular.json's
  * `signInWithApple` it's iOS's own `ASAuthorizationAppleIDButton`
@@ -328,7 +303,7 @@ const shellHasButton = (): boolean => {
  * and it takes no children.
  */
 export const createAppleSignInButtonElement = (pageId: number): ElementRef => {
-  if (!__WEB__ && shellHasButton()) {
+  if (!__WEB__ && shellHasButton(APPLE_SIGN_IN_MODULE)) {
     return __CreateElement('apple-sign-in-button', pageId);
   }
   const element = __CreateView(pageId);

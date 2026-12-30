@@ -16,6 +16,7 @@ import { photoPermissions, retryAdbForkFailure } from './adb.ts';
 import { watchAnrDialogs } from './anr-dialogs.ts';
 import { checkBackgroundRefresh } from './background-refresh.ts';
 import { EXPLORER, getExplorer } from './explorer.ts';
+import { checkLateScreenReader } from './late-screen-reader.ts';
 import {
   flowsFor,
   type NativeHost,
@@ -25,6 +26,7 @@ import {
   type Shard,
 } from './maestro.ts';
 import { countColors } from './png.ts';
+import { checkPrivateTaps } from './private-taps.ts';
 
 /**
  * How long the Android layer waits for adb to see the emulator again after
@@ -34,11 +36,12 @@ import { countColors } from './png.ts';
 const RECOVER_TIMEOUT_MS = 120_000;
 
 /**
- * How long a command of the background refreshes' check has. Its own limit
- * can't end one that hangs, since it waits for each to answer. Starting the
- * app takes the longest.
+ * How long a command has in the checks Maestro can't do: the background
+ * refreshes', the taps' and the late screen reader's. Their own limits can't
+ * end one that hangs, since they wait for each to answer. Starting the app
+ * takes the longest.
  */
-const REFRESH_COMMAND_TIMEOUT_MS = 60_000;
+const CHECK_COMMAND_TIMEOUT_MS = 60_000;
 
 /**
  * Layer 6 on Android: installs the app's own APK, or Lynx Explorer, on the
@@ -242,17 +245,23 @@ export const runOnAndroidEmulator = async ({
         failures.push(failure);
       }
     }
-    // Once, on the first shard: it takes as long as two flows.
+    // Once, on the first shard: together they take as long as eight flows.
     if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
       // Maestro lost the emulator's in a run (see `recover`).
       await reversePorts();
       failures.push(
         ...(await checkBackgroundRefresh({
-          adb: (args) => adb(args, REFRESH_COMMAND_TIMEOUT_MS),
-          tryAdb: (args) => tryAdb(args, REFRESH_COMMAND_TIMEOUT_MS),
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
           appId,
           requestLog,
           logcat: logcat.output,
+        })),
+        ...(await checkPrivateTaps({
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
+          appId,
+          requestLog,
         })),
       );
     }
@@ -263,6 +272,18 @@ export const runOnAndroidEmulator = async ({
           appId,
           screenshot,
           file: path.join(artifactsDir, `android-${host.kind}-key-press.png`),
+        })),
+      );
+    }
+    // Once too, and last: it leaves Maestro's apps stopped.
+    if (host.kind === 'shell' && (shard?.index ?? 1) === 1) {
+      failures.push(
+        ...(await checkLateScreenReader({
+          adb: (args) => adb(args, CHECK_COMMAND_TIMEOUT_MS),
+          tryAdb: (args) => tryAdb(args, CHECK_COMMAND_TIMEOUT_MS),
+          appId,
+          logFile,
+          logcat: logcat.output,
         })),
       );
     }

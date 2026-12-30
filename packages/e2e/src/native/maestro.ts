@@ -53,7 +53,7 @@ export type Flow = {
    * How long the flow takes in CI's iOS job, in seconds: the median of its
    * passed runs there, without a restart after a device fault. CI splits the
    * flows between machines by these times ({@link splitIntoShards}), so a
-   * shard holding the slow flows doesn't finish minutes after the other.
+   * shard holding the slow flows doesn't finish minutes after the others.
    * Every flow CI shards needs one (maestro.test.ts checks); a flow without
    * one counts as {@link DEFAULT_FLOW_SECONDS} until it has a time of its own.
    */
@@ -846,6 +846,40 @@ export const displayNoneLabels: ScreenshotCheck = (colors) => {
   return undefined;
 };
 
+/**
+ * The color of the view pay.ts's `<pay-button>` lies on, and covers when it's
+ * drawn. Nothing else on the screen has it.
+ */
+export const PAY_BUTTON_BACKDROP = '255,0,255';
+
+/**
+ * The color of the view beside it, as tall and half as wide, so the check
+ * needs neither the button's size nor the screen's density.
+ */
+export const PAY_BUTTON_HALF = '0,255,255';
+
+/**
+ * Fails when pay.yaml's `<pay-button>` drew nothing. Its element is on the
+ * page with its size either way: the drawing is the platform's, and Google's
+ * library has more than one way to draw none (PayButtonUI.kt). The corners are
+ * round and a platform may leave a margin, so some of the view under the
+ * button still shows, but less than half.
+ */
+export const payButtonDrawn: ScreenshotCheck = (colors) => {
+  const page = colors('pay');
+  if (!page) {
+    return 'the flow saved no pay screenshot';
+  }
+  const half = page.get(PAY_BUTTON_HALF) ?? 0;
+  if (half < SHOWN_PIXELS) {
+    return `the view beside <pay-button> covered only ${half} pixels of ${PAY_BUTTON_HALF} in pay.png, too few to tell whether the button is drawn: has pay.ts changed?`;
+  }
+  const bare = page.get(PAY_BUTTON_BACKDROP) ?? 0;
+  return bare < half
+    ? undefined
+    : `<pay-button> wasn't drawn: ${bare} pixels of the ${PAY_BUTTON_BACKDROP} under it show in pay.png, and half its size is ${half}`;
+};
+
 export const FLOWS: readonly Flow[] = [
   {
     file: 'app.yaml',
@@ -963,6 +997,19 @@ export const FLOWS: readonly Flow[] = [
     // angular.json's inAppPurchases, which the harness sets. Lynx Explorer
     // has none, and the row is below the Android emulator's screen.
     only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'pay.yaml',
+    // A guess until it has run in CI with a page of its own: the 18 it took
+    // on the storage page, and two taps and a screenshot more.
+    seconds: 24,
+    description:
+      "asks Apple Pay or Google Pay whether the person can pay, and presses the platform's own button, on Android with a key too",
+    // Only the app's own builds have the payment module and its button, and
+    // only with angular.json's pay, which the harness sets. Lynx Explorer
+    // has neither.
+    only: { host: 'shell' },
+    screenshots: payButtonDrawn,
   },
   {
     file: 'tracking.yaml',
@@ -1264,6 +1311,14 @@ export const FLOWS: readonly Flow[] = [
     only: { host: 'shell' },
   },
   {
+    file: 'first-page.yaml',
+    // A guess, until it has run in CI: a start of the app and two steps.
+    seconds: 12,
+    description: 'starts the app at its first page, as nobody tapped anything',
+    // Explorer opens a page of its own first.
+    only: { host: 'shell' },
+  },
+  {
     file: 'background-refresh.yaml',
     seconds: 16,
     description:
@@ -1271,6 +1326,43 @@ export const FLOWS: readonly Flow[] = [
     // On Android the harness runs them too (background-refresh.ts). Lynx
     // Explorer has no module.
     only: { platform: 'ios', host: 'shell' },
+  },
+  {
+    file: 'synced-storage.yaml',
+    seconds: 40,
+    description:
+      'keeps a value with LynxSyncedStorage after a restart, refuses one without room, and asks the person nothing',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'widgets.yaml',
+    // A guess near background-refresh.yaml's, which opens a page as deep, until
+    // it has run in CI.
+    seconds: 25,
+    description:
+      'fills a Home Screen widget with LynxWidgets, reads which are placed, and names a mistake',
+    // Only the app's own builds have the widgets module, and only with
+    // angular.json's `widgets`, which the harness sets. Lynx Explorer rejects
+    // with unavailable.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'watch-app.yaml',
+    seconds: 18,
+    description:
+      'says with LynxWatchApp that no watch app is there, and refuses to send to it',
+    // Lynx Explorer has no module.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'weather.yaml',
+    seconds: 27,
+    description:
+      "asks for a forecast with LynxWeather, which answers with one of its codes, and shows the service's name",
+    // Only the app's own builds send the phone's time zone, and only iOS's has
+    // the module, with angular.json's weather, which the harness sets.
+    only: { host: 'shell' },
   },
   {
     file: 'apple-home.yaml',
@@ -1282,11 +1374,14 @@ export const FLOWS: readonly Flow[] = [
   },
   {
     file: 'health.yaml',
-    seconds: 16,
+    // A guess for Android until it has run in CI: Health Connect's screen
+    // takes a few taps more than iOS's 16 seconds.
+    seconds: 24,
     description:
-      "asks HealthKit with LynxHealth whether it would still ask about the person's data",
-    // Android's shell has no module, and neither has Lynx Explorer.
-    only: { platform: 'ios', host: 'shell' },
+      'asks with LynxHealth whether the person was asked about their data, and on Android asks for it and reads it from Health Connect',
+    // Only the app's own builds have the module, and only with angular.json's
+    // permissions.health, which the harness sets. Lynx Explorer has none.
+    only: { host: 'shell' },
   },
   {
     file: 'record-audio.yaml',
@@ -1345,6 +1440,24 @@ export const FLOWS: readonly Flow[] = [
       "draws text in a font added at runtime, under an @font-face font's name or its own",
     // Only the app's own builds have the packaged fonts. In Lynx Explorer
     // both fonts are Lynx's own, and the first a text used stays on Android.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'map.yaml',
+    seconds: 44,
+    description:
+      'shows a map with <map-view>, moves it and taps it, and on iOS its marker',
+    // Only the app's own builds have the map, and only with angular.json's
+    // map, which the harness sets. In Lynx Explorer it's an empty view.
+    only: { host: 'shell' },
+  },
+  {
+    file: 'wallet-passes.yaml',
+    seconds: 26,
+    description:
+      "finds the platform's own Add to Wallet button, whose press sends one tap, on Android a key's too, and gets a clear error for a pass that isn't one",
+    // Only the app's own builds have the wallet module and the button, and
+    // only with angular.json's walletPasses, which the harness sets.
     only: { host: 'shell' },
   },
   {
@@ -1444,7 +1557,7 @@ export const LIBRARY_PHOTO = path.join(
 
 /**
  * One of `count` parts of a host's flows, numbered from 1, for CI to run on
- * that many machines at once (`run-native.ts --shard 1/2`). Every opt-in
+ * that many machines at once (`run-native.ts --shard 1/3`). Every opt-in
  * feature adds flows, and on one simulator the iOS job's flows ran into its
  * limit (#1028).
  */
@@ -1471,10 +1584,11 @@ export const DEFAULT_FLOW_SECONDS = 30;
 /**
  * The time iOS shard 1 spends on its own after the flows: e2e.yml's "the iOS
  * shell with code left out" step, which builds two more shells (a median of
- * 80s on the PR runs of 2026-11-29). The split counts it as shard 1's head
- * start, so that shard takes fewer flows.
+ * 80s on the PR runs of 2026-11-29), and its "the iOS app with games" step,
+ * which opens one of them once (40s, an estimate). The split counts it as
+ * shard 1's head start, so that shard takes fewer flows.
  */
-export const IOS_FIRST_SHARD_SECONDS = 80;
+export const IOS_FIRST_SHARD_SECONDS = 120;
 
 /**
  * Splits `flows` between `count` shards so they take about as long: each

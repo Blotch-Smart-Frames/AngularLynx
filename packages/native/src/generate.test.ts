@@ -222,6 +222,27 @@ describe('prepareProject', () => {
     }
   });
 
+  it('brings the map element back once the app sets map, and drops it once it stops', () => {
+    for (const [platform, module] of [
+      ['ios', 'App/MapView.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/MapUI.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      const map = { androidApiKey: 'AIza-one' };
+      expect(prepare(platform, { map }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform, { map }).regenerated).toBe(false);
+      // Another key is in the next build.
+      expect(
+        prepare(platform, { map: { androidApiKey: 'AIza-two' } }).regenerated,
+      ).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
   it('brings the calendar module back once the app sets calendar, and drops it once it stops', () => {
     for (const [platform, module] of [
       ['ios', 'App/CalendarModule.swift'],
@@ -234,6 +255,28 @@ describe('prepareProject', () => {
       expect(existsSync(file)).toBe(true);
       expect(prepare(platform).regenerated).toBe(true);
       expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it('brings the wallet passes files back once the app sets walletPasses, and drops them once it stops', () => {
+    for (const [platform, sources, names] of [
+      ['ios', 'App', ['WalletPassesModule.swift', 'AddToWalletButton.swift']],
+      [
+        'android',
+        'app/src/main/java/dev/angularlynx/shell',
+        ['WalletPassesModule.kt', 'AddToWalletButtonUI.kt'],
+      ],
+    ] as const) {
+      const there = () =>
+        names.map((name) =>
+          existsSync(path.join(workDir, platform, sources, name)),
+        );
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+      expect(prepare(platform, { walletPasses: true }).regenerated).toBe(true);
+      expect(there()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
     }
   });
 
@@ -412,6 +455,27 @@ describe('prepareProject', () => {
     expect(existsSync(file)).toBe(false);
   });
 
+  it('brings the synced storage back once the app sets syncedStorage, and drops it once it stops', () => {
+    const files = {
+      ios: ['App/SyncedStorageModule.swift', 'Config/App.entitlements'],
+      android: ['SyncedStorageModule.kt', 'GoogleAccess.kt'].map(
+        (file) => `app/src/main/java/dev/angularlynx/shell/${file}`,
+      ),
+    };
+    for (const platform of ['ios', 'android'] as const) {
+      const kept = () =>
+        files[platform].map((file) =>
+          existsSync(path.join(workDir, platform, file)),
+        );
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+      expect(prepare(platform, { syncedStorage: true }).regenerated).toBe(true);
+      expect(kept()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(kept()).toEqual([false, false]);
+    }
+  });
+
   it('brings the health module and its entitlement back once the app sets permissions.health, and drops them once it stops', () => {
     const files = ['App/HealthModule.swift', 'Config/App.entitlements'].map(
       (file) => path.join(workDir, 'ios', file),
@@ -442,6 +506,18 @@ describe('prepareProject', () => {
     expect(files.some((file) => existsSync(file))).toBe(false);
   });
 
+  it('brings the weather module and its entitlement back once the app sets weather, and drops them once it stops', () => {
+    const files = ['App/WeatherModule.swift', 'Config/App.entitlements'].map(
+      (file) => path.join(workDir, 'ios', file),
+    );
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+    expect(prepare('ios', { weather: true }).regenerated).toBe(true);
+    expect(files.every((file) => existsSync(file))).toBe(true);
+    expect(prepare('ios').regenerated).toBe(true);
+    expect(files.some((file) => existsSync(file))).toBe(false);
+  });
+
   it('brings the Sign in with Apple module and its entitlement back once the app sets signInWithApple, and drops them once it stops', () => {
     const module = path.join(workDir, 'ios', 'App/AppleSignInModule.swift');
     const entitlements = path.join(workDir, 'ios', 'Config/App.entitlements');
@@ -460,6 +536,64 @@ describe('prepareProject', () => {
       false,
       false,
     ]);
+  });
+
+  it('brings the payment files back once the app sets pay, and drops them once it stops', () => {
+    const pay = {
+      country: 'GB',
+      ios: { merchantId: 'merchant.com.example.shop' },
+      android: { environment: 'test', tokenization: { gateway: 'example' } },
+    } as const;
+    for (const [platform, names] of [
+      ['ios', ['App/PayModule.swift', 'Config/App.entitlements']],
+      [
+        'android',
+        [
+          'app/src/main/java/dev/angularlynx/shell/PayModule.kt',
+          'app/src/main/res/raw/angular_lynx_pay.json',
+        ],
+      ],
+    ] as const) {
+      const files = names.map((name) => path.join(workDir, platform, name));
+      const there = () => files.map((file) => existsSync(file));
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+      expect(prepare(platform, { pay }).regenerated).toBe(true);
+      expect(there()).toEqual([true, true]);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(there()).toEqual([false, false]);
+    }
+  });
+
+  it('brings the games module back once the app sets games, and drops it once it stops', () => {
+    const games = {
+      android: { projectId: '123456789012' },
+      achievements: { win: { ios: 'win', android: 'CgkI' } },
+    };
+    for (const [platform, module] of [
+      ['ios', 'App/GamesModule.swift'],
+      ['android', 'app/src/main/java/dev/angularlynx/shell/GamesModule.kt'],
+    ] as const) {
+      const file = path.join(workDir, platform, module);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+      expect(prepare(platform, { games }).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(true);
+      expect(prepare(platform).regenerated).toBe(true);
+      expect(existsSync(file)).toBe(false);
+    }
+  });
+
+  it("generates nothing for games without the IDs of the store it's built for", () => {
+    expect(() => prepare('android', { games: true })).toThrow(
+      /games needs android\.projectId to build for Android/,
+    );
+    expect(() =>
+      prepare('ios', { games: { achievements: { win: { android: 'CgkI' } } } }),
+    ).toThrow(/games\.achievements\.win needs ios to build for iOS/);
+    expect(existsSync(path.join(workDir, 'android'))).toBe(false);
+    expect(existsSync(path.join(workDir, 'ios'))).toBe(false);
+    expect(prepare('ios', { games: true }).regenerated).toBe(true);
   });
 
   it('brings the motion module back once the app sets motion, and drops it once it stops', () => {

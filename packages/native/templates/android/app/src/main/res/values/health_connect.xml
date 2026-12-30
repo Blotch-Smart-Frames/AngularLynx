@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Why the app reads the person's data from Health Connect, which
+  HealthConnectRationaleActivity shows. The generator writes angular.json's
+  permissions.health and permissions.stepHistory here, or deletes this file
+  with the activity from an app with neither.
+-->
+<resources>
+    <string name="angular_lynx_health_connect_reason">Shows your steps and your sleep</string>
+</resources>

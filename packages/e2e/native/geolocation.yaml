@@ -21,7 +21,7 @@
 #
 # The Wi-Fi and geolocation modules share the location permission, so when
 # wifi.yaml ran first in the same session (FLOWS in src/native/maestro.ts
-# lists it first, though CI's iOS shards split the two), its read has
+# lists it first, though CI's iOS shards can split the two), its read has
 # answered Android's prompt and this flow sees the coordinates at once;
 # otherwise it answers the prompt itself.
 appId: ${APP_ID}

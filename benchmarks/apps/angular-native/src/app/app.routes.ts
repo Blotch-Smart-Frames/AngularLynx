@@ -11,10 +11,11 @@ import { launchBenchScreen } from './startup/app-startup.ts';
 
 /**
  * A screen of bench/ to launch straight into, such as `mount?kind=view&count=1500`. The launch's
- * comes first: ios_session.py launches the app with BENCH_SCREEN in its environment, so one build
- * opens on every screen (startup/app-startup.ts). Without it, the one fixed when Metro bundles
- * (EXPO_PUBLIC_BENCH_SCREEN), for launches with nothing to say which (a launch from the home
- * screen, Android). Neither, and the app starts on the tabs as the reference does.
+ * comes first: the harnesses name it as they launch the app (BENCH_SCREEN in its environment on
+ * iOS, the debug.bench.screen system property on Android), so one build opens on every screen
+ * (startup/app-startup.ts). Without it, the one fixed when Metro bundles
+ * (EXPO_PUBLIC_BENCH_SCREEN), for a launch with nothing to say which, from the home screen.
+ * Neither, and the app starts on the tabs as the reference does.
  */
 const BENCH_SCREEN =
   launchBenchScreen() || process.env.EXPO_PUBLIC_BENCH_SCREEN;

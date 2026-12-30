@@ -27,6 +27,8 @@ android {
     // is in it, and so is R.
     namespace = watchApp("namespace")
     compileSdk = phone.compileSdk
+    // compileSdk is only the 37 of 37.1.
+    compileSdkMinor = phone.compileSdkMinor
 
     defaultConfig {
         applicationId = phone.defaultConfig.applicationId

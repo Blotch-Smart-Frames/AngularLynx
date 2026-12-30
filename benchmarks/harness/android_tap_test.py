@@ -95,6 +95,20 @@ class TapScriptTest(unittest.TestCase):
         self.assertIn("start + 2740000000", lines[5])
 
 
+class ClearPropertiesTest(unittest.TestCase):
+    def test_all_in_one_command(self):
+        class Phone:
+            ran = []
+
+            def shell(self, *args, check=True):
+                self.ran.append(args)
+
+        android_tap.clear_properties(Phone())
+        self.assertEqual(
+            Phone.ran, [("setprop debug.bench.screen ''; setprop debug.bench.probe ''; setprop debug.bench.tap ''",)]
+        )
+
+
 class ProbeCheckTest(unittest.TestCase):
     def test_each_taps_frame_against_when_it_was_presented(self):
         log = "\n".join([START, *tapped(11_000_000, 20_000)])

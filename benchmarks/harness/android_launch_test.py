@@ -192,6 +192,27 @@ class LaunchTest(unittest.TestCase):
         self.assertEqual(self.waits_until(10, 40), 40)
 
 
+class StartsNewCsvTest(unittest.TestCase):
+    def starts(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "tap.csv")
+            if text is not None:
+                with open(path, "w", newline="") as out:
+                    out.write(text)
+            return android_launch.starts_new_csv(path, ["app", "run"])
+
+    def test_a_missing_or_empty_one_gets_a_header(self):
+        self.assertTrue(self.starts(None))
+        self.assertTrue(self.starts(""))
+
+    def test_one_with_these_columns_goes_on(self):
+        self.assertFalse(self.starts("app,run\r\nflutter,1\r\n"))
+
+    def test_one_with_other_columns_is_refused(self):
+        with self.assertRaisesRegex(SystemExit, "other columns"):
+            self.starts("run,app\r\n1,flutter\r\n")
+
+
 class RecordedLaunchesTest(unittest.TestCase):
     def test_the_launches_a_stopped_session_made(self):
         with tempfile.TemporaryDirectory() as folder:

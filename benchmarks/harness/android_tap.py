@@ -55,7 +55,7 @@ from statistics import median
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
-from android_launch import Device, find_adb, run_order  # noqa: E402
+from android_launch import SCREEN_PROPERTY, Device, find_adb, run_order, starts_new_csv  # noqa: E402
 from ios_tap import FIRST_TAP_FIELDS, PLANS, POINTS, SCREENS, TAP_FIELDS, first_tap_row, message_values, tap_rows  # noqa: E402
 
 PROBE_PROPERTY = "debug.bench.probe"
@@ -137,10 +137,16 @@ def set_property(device, name, value):
     device.shell(f"setprop {name} '{value}'")
 
 
+def clear_properties(device):
+    """The launch's screen, probe and tap point, which outlive a session and
+    would turn the probe on in a launch by hand until the phone restarts. In
+    one command, so that none is left when clearing another fails."""
+    device.shell("; ".join(f"setprop {name} ''" for name in (SCREEN_PROPERTY, PROBE_PROPERTY, TAP_PROPERTY)))
+
+
 def locate_heart(device, activity, width, height):
     """Opens the app without its probe and finds the first row's heart."""
-    device.open_on("")
-    set_property(device, PROBE_PROPERTY, "")
+    clear_properties(device)
     device.shell("am", "start", "-S", "-W", "-n", activity)
     path = "/data/local/tmp/bench-hearts.xml"
     try:
@@ -201,6 +207,10 @@ def main():
 
     apps = [tuple(app.split("=", 1)) for app in args.app]
     screens = dict(screen.split("=", 1) for screen in args.screen)
+    # Before the phone is touched: a session's CSV can't be another benchmark's.
+    fields = FIRST_TAP_FIELDS if args.bench == "first-tap" else TAP_FIELDS
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    new_file = starts_new_csv(args.out, fields)
     device = Device(find_adb(), args.device)
     name, os_build = device.info()
     device.run("reverse", f"tcp:{args.fixture_port}", f"tcp:{args.fixture_port}")
@@ -211,9 +221,6 @@ def main():
     for app, package in apps:
         points[app] = POINTS.get(args.bench) or locate_heart(device, activities[package], *size)
 
-    fields = FIRST_TAP_FIELDS if args.bench == "first-tap" else TAP_FIELDS
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
-    new_file = not os.path.exists(args.out) or os.path.getsize(args.out) == 0
     try:
         with open(args.out, "a", newline="") as out:
             writer = csv.DictWriter(out, fieldnames=fields)
@@ -255,11 +262,7 @@ def main():
                         )
                     time.sleep(args.rest)
     finally:
-        # They outlive the session, and would turn the probe on in a launch by
-        # hand until the phone restarts.
-        device.open_on("")
-        set_property(device, PROBE_PROPERTY, "")
-        set_property(device, TAP_PROPERTY, "")
+        clear_properties(device)
 
 
 if __name__ == "__main__":

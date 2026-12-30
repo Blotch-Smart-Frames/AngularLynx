@@ -417,7 +417,7 @@ A tap whose handler is busy for 50 ms beside a sliding box, and the first tap af
 <AndroidBusyTapTable />
 
 - **A busy handler holds up AngularLynx's animations,** by two frames here. ReactLynx's main-thread handlers do the same. Its default handlers and React Native's run on another thread, so their boxes kept moving.
-- **AngularLynx and ReactLynx answer their first tap about 320 ms after launch,** and React Native after about 670 ms. The taps come 50 ms apart, so the gaps between the first three are too small to count.
+- **AngularLynx and ReactLynx answer their first tap about 320 ms after their process starts,** and React Native after about 670 ms. The taps come 50 ms apart, so the gaps between the first three are too small to count.
 
 </Accordion>
 

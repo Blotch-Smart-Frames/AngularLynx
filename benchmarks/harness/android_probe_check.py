@@ -24,7 +24,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from android_launch import Device, find_adb  # noqa: E402
 from android_scroll import DEVICE_TRACE, find_trace_processor, query, screen_size, trace_config  # noqa: E402
-from android_tap import PROBE_LINE, probe_log, set_property, tap_script, PROBE_PROPERTY  # noqa: E402
+from android_tap import PROBE_LINE, clear_properties, probe_log, set_property, tap_script, PROBE_PROPERTY  # noqa: E402
 from ios_tap import PLANS, POINTS, message_values, taps_of  # noqa: E402
 
 # An app's own slice ends when it had its frame ready, not when the screen
@@ -81,10 +81,10 @@ def compare(events, offset, shown):
 def check(device, trace_processor, package):
     start_wait, count, interval, _seconds = PLANS["tap"]
     size = screen_size(device)
-    device.open_on("tap")
-    set_property(device, PROBE_PROPERTY, "tap")
-    device.run("logcat", "-c", check=False)
     try:
+        device.open_on("tap")
+        set_property(device, PROBE_PROPERTY, "tap")
+        device.run("logcat", "-c", check=False)
         device.shell("am", "start", "-S", "-W", "-n", device.activity(package))
         pid = device.shell("pidof", package).strip()
         time.sleep(start_wait)
@@ -105,10 +105,9 @@ def check(device, trace_processor, package):
             device.run("pull", DEVICE_TRACE, local)
             shown = presents(query(trace_processor, local, PRESENTS_QUERY.format(package=package)))
     finally:
-        device.shell("am", "force-stop", package)
+        device.shell("am", "force-stop", package, check=False)
         device.shell("rm", "-f", DEVICE_TRACE, check=False)
-        device.open_on("")
-        set_property(device, PROBE_PROPERTY, "")
+        clear_properties(device)
     _start, _drawn, events = probe_log(log, pid)
     return compare(events, boot_offset(log, pid), shown)
 

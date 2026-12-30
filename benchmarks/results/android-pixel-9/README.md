@@ -273,6 +273,9 @@ starting:
 - **The Lynx apps answer their first tap at about the same time,** 320 ms in,
   and React Native after about twice as long. The taps come 50 ms apart, so
   gaps shorter than that aren't a difference.
+- **"Fully drawn" is sooner here than in the launches above,** as it's timed
+  between other points: from the app's process starting to its own call, not
+  from the launch starting to the system's time for the frame.
 - **The Mac was quiet for these launches,** at a load of 4 to 16 on 18 cores:
   the list waits for data from it.
 

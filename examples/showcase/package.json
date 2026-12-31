@@ -20,7 +20,7 @@
     "@angular/router": "^22.3.0",
     "@blotch/angular-lynx": "*",
     "@blotch/dolan": "*",
-    "@tanstack/charts": "^1.5.0",
+    "@tanstack/charts": "^1.6.1",
     "@types/d3-shape": "^3.2.0",
     "class-variance-authority": "^0.7.1",
     "d3-shape": "^3.2.1",
@@ -32,7 +32,7 @@
     "@blotch/angular-lynx-build": "*",
     "@lynx-js/types": "^4.4.2",
     "@tailwindcss/postcss": "^4.3.5",
-    "@types/three": "^0.187.0",
+    "@types/three": "^0.188.0",
     "tailwindcss": "^4.3.3",
     "typescript": "~6.0.0"
   }

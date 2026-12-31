@@ -61,7 +61,7 @@
     "generate:cn-config": "node scripts/generate-cn-config.ts"
   },
   "dependencies": {
-    "@clack/prompts": "^1.8.1",
+    "@clack/prompts": "^1.9.1",
     "cfonts": "^3.3.1",
     "clsx": "^2.1.0",
     "commander": "^15.1.0",

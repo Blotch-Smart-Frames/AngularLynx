@@ -64,10 +64,10 @@ const featuresConfig = [
   {
     icon: 'fa-light fa-toolbox',
     title: 'Everything an app needs',
-    desc: 'UI components you copy into your project, Tailwind CSS, gestures, animations, a testing library and internationalization.',
+    desc: 'Push notifications, widgets, NFC, health data and Apple Pay, most of them one setting each. Plus UI components, charts, animations and a testing library.',
     actions: [
+      { text: 'Phone features', link: '/guide/native-apps/device-features' },
       { text: 'UI Components', link: '/dolan/' },
-      { text: 'Tailwind CSS', link: '/guide/tailwindcss' },
       { text: 'Testing', link: '/guide/testing/' },
       { text: 'Examples', link: '/examples/' },
     ],

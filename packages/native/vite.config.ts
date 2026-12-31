@@ -18,6 +18,11 @@ export default defineConfig({
     // scripts/ holds maintainer tools (the iOS project generator), tested but
     // not shipped.
     include: ['src/**/*.test.ts', 'scripts/**/*.test.ts'],
+    // Many tests generate several whole iOS and Android projects, one after
+    // another, which took 11 s on a slow runner under coverage. The work is
+    // fixed, so the timeout only has to catch a hang, and Vitest's 5 s failed
+    // runs where every assertion held.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'lcov'],

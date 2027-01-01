@@ -21,6 +21,13 @@
     font-size: 16px;
     line-height: 1.6;
     margin-bottom: 16px;
+
+    // The same code font as the table's commands right below, rather than the
+    // browser's default.
+    code {
+      font-family: var(--rp-font-family-mono);
+      font-size: 0.9em;
+    }
   }
 
   .link {

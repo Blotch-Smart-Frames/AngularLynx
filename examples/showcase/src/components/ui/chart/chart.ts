@@ -572,16 +572,17 @@ export class UiChart {
     return options !== null && options.sticky !== false;
   });
 
-  protected readonly tooltipView = computed(() => {
+  /**
+   * What the definition's tooltip says about the focused points, or `null`
+   * without a focus or a tooltip. It's apart from `tooltipView` because a
+   * screen reader reads it while the tooltip itself is hidden: during a pan,
+   * or until a tap pins it (`visibility: 'pinned'`).
+   */
+  readonly #tooltipContent = computed(() => {
     const scene = this.scene();
     const focus = this.#focusState();
-    // Hidden while panning: its rows could change mid-gesture, which would
-    // add or remove elements in a gesture callback.
-    if (!scene || !focus || this.#gesturing()) return null;
     const options = this.#tooltipOptions();
-    if (!options) return null;
-    if (options.visibility === 'pinned' && !focus.pinned) return null;
-
+    if (!scene || !focus || !options) return null;
     const points = orderChartTooltipPoints(focus.group, scene, options.sort);
     const content = createChartTooltipContent(
       points,
@@ -590,6 +591,17 @@ export class UiChart {
       options,
       focus.primary,
     );
+    return { scene, focus, options, points, content };
+  });
+
+  protected readonly tooltipView = computed(() => {
+    const tooltipContent = this.#tooltipContent();
+    // Hidden while panning: its rows could change mid-gesture, which would
+    // add or remove elements in a gesture callback.
+    if (!tooltipContent || this.#gesturing()) return null;
+    const { scene, focus, options, points, content } = tooltipContent;
+    if (options.visibility === 'pinned' && !focus.pinned) return null;
+
     const anchor = resolveChartTooltipAnchor(
       focus.primary,
       points,
@@ -628,9 +640,18 @@ export class UiChart {
     };
   });
 
+  /**
+   * The tooltip's words where it has any, since only the definition knows what
+   * the values mean (an x of Unix milliseconds, say).
+   */
   protected readonly accessibilityValue = computed(() => {
     const point = this.#focused()[0];
-    return point ? describePoint(point) : '';
+    if (!point) return '';
+    const tooltipContent = this.#tooltipContent();
+    return (
+      (tooltipContent && describeContent(tooltipContent.content)) ||
+      describePoint(point)
+    );
   });
   protected readonly accessibilityActions = [NEXT_POINT, PREVIOUS_POINT];
 
@@ -968,7 +989,25 @@ const touchPoint = (event: unknown): TouchPoint | null => {
 };
 
 /**
- * What a screen reader says for the focused point: series, x, y.
+ * A tooltip's content as a screen reader says it: the title, then each row, as
+ * TanStack's web tooltip names itself. Blank parts are left out, as the tooltip
+ * draws nothing for them, so it's empty when the whole content is.
+ */
+const describeContent = (content: ChartTooltipContent | string): string =>
+  typeof content === 'string'
+    ? content
+    : [
+        content.title,
+        ...content.rows.map((row) =>
+          [row.label, row.value].filter(Boolean).join(': '),
+        ),
+      ]
+        .filter(Boolean)
+        .join(', ');
+
+/**
+ * What a screen reader says for a focused point no tooltip describes: series,
+ * x, y.
  */
 const describePoint = (point: ChartPoint): string =>
   [point.groupLabel, formatValue(point.xValue), formatValue(point.yValue)]

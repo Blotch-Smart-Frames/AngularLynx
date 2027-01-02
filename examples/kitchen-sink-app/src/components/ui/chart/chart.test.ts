@@ -845,6 +845,111 @@ describe('UiChart', () => {
       expect(root.getAttribute('accessibility-value')).toBe('');
     });
 
+    describe('reading the tooltip', () => {
+      /**
+       * Steps to the first point of a bar chart with this tooltip, and returns
+       * what a screen reader reads for it.
+       */
+      const readFirstPoint = async (tooltipOption: unknown) => {
+        const { container, root } = await renderChart((host) =>
+          host.definition.set(barChart({ tooltip: tooltipOption })),
+        );
+        step(root, 'Next point');
+        await waitForUpdate();
+        return { container, value: root.getAttribute('accessibility-value') };
+      };
+
+      it("reads the definition's own content, title first", async () => {
+        const { value } = await readFirstPoint({
+          use: tooltip,
+          content: () => ({
+            title: 'Wed, Jun 17, 2:00 PM – 3:00 PM',
+            rows: [
+              { label: 'Battery', value: '70%' },
+              { label: 'Mode', value: 'Standard Mode' },
+            ],
+          }),
+        });
+        expect(value).toBe(
+          'Wed, Jun 17, 2:00 PM – 3:00 PM, Battery: 70%, Mode: Standard Mode',
+        );
+      });
+
+      it('reads the default rows, labeled by axis', async () => {
+        const { value } = await readFirstPoint(tooltip);
+        expect(value).toBe('x: Jan, Revenue: 40');
+      });
+
+      it('reads a string tooltip as it is', async () => {
+        const { value } = await readFirstPoint({
+          use: tooltip,
+          format: () => 'January made 40k',
+        });
+        expect(value).toBe('January made 40k');
+      });
+
+      it('reads a tooltip that only shows once pinned', async () => {
+        const { container, value } = await readFirstPoint({
+          use: tooltip,
+          visibility: 'pinned',
+        });
+        expect(tooltipBox(container)).toBeNull();
+        expect(value).toBe('x: Jan, Revenue: 40');
+      });
+
+      it('reads every series the tooltip lists', async () => {
+        const { root } = await renderChart((host) =>
+          host.definition.set(
+            defineChart({
+              marks: [
+                dot(
+                  [
+                    { x: 1, y: 30, name: 'Desktop' },
+                    { x: 1, y: 20, name: 'Mobile' },
+                  ],
+                  { x: 'x', y: 'y', z: 'name' },
+                ),
+              ],
+              scales: {
+                x: { scale: () => scaleLinear().domain([0, 2]) },
+                y: { scale: () => scaleLinear().domain([0, 40]) },
+              },
+              focus: 'group-x',
+              tooltip,
+            }) as ChartDefinition<any, any, any>,
+          ),
+        );
+        step(root, 'Next point');
+        await waitForUpdate();
+        expect(root.getAttribute('accessibility-value')).toBe(
+          '1, Desktop: 30, Mobile: 20',
+        );
+      });
+
+      it('reads a row with a blank label or value without a stray colon', async () => {
+        const { value } = await readFirstPoint({
+          use: tooltip,
+          content: () => ({
+            rows: [
+              { label: '', value: '40k' },
+              { label: 'Estimated', value: '' },
+            ],
+          }),
+        });
+        expect(value).toBe('40k, Estimated');
+      });
+
+      it("reads the point's values when the tooltip says nothing, or there is none", async () => {
+        const empty = await readFirstPoint({
+          use: tooltip,
+          content: () => ({ rows: [{ label: '', value: '' }] }),
+        });
+        expect(empty.value).toContain('Jan, 40');
+        const none = await readFirstPoint(undefined);
+        expect(none.value).toContain('Jan, 40');
+      });
+    });
+
     it('describes values that are dates', async () => {
       const { root } = await renderChart((host) =>
         host.definition.set(

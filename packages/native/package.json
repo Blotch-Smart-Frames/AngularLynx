@@ -48,7 +48,7 @@
     "publish:local": "yalc publish --push"
   },
   "dependencies": {
-    "pngjs": "^7.0.0"
+    "pngjs": "^8.0.0"
   },
   "devDependencies": {
     "@bacons/xcode": "1.0.0-alpha.33",

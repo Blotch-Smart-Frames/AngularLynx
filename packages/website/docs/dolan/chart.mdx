@@ -272,7 +272,8 @@ The tooltip token: `tooltip` alone, or `{ use: tooltip, ...options }`. `<ui-char
 
 The chart is one accessibility element. Set `label` on every chart to say what it shows. The default is `'Chart'`.
 
-- A screen reader announces the `label`, then the focused point's series, x value and y value.
+- A screen reader announces the `label`, then what the tooltip says about the focused point: its title and rows, or its text. Without a tooltip, it reads the point's series, x value and y value as they are in the data.
+- If the values need explaining, such as an x of Unix milliseconds, format them with the tooltip's `content`, `format` or `items`. A `uiChartTooltip` template only changes what's drawn, so give the definition one of those too.
 - Two custom actions, **Next point** and **Previous point**, step focus through the points and show the tooltip.
 
 ## Related

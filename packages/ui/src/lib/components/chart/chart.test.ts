@@ -926,10 +926,23 @@ describe('UiChart', () => {
         );
       });
 
+      it('reads a row with a blank label or value without a stray colon', async () => {
+        const { value } = await readFirstPoint({
+          use: tooltip,
+          content: () => ({
+            rows: [
+              { label: '', value: '40k' },
+              { label: 'Estimated', value: '' },
+            ],
+          }),
+        });
+        expect(value).toBe('40k, Estimated');
+      });
+
       it("reads the point's values when the tooltip says nothing, or there is none", async () => {
         const empty = await readFirstPoint({
           use: tooltip,
-          content: () => ({ rows: [] }),
+          content: () => ({ rows: [{ label: '', value: '' }] }),
         });
         expect(empty.value).toContain('Jan, 40');
         const none = await readFirstPoint(undefined);

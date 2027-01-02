@@ -990,14 +990,17 @@ const touchPoint = (event: unknown): TouchPoint | null => {
 
 /**
  * A tooltip's content as a screen reader says it: the title, then each row, as
- * TanStack's web tooltip names itself. Empty when the content is.
+ * TanStack's web tooltip names itself. Blank parts are left out, as the tooltip
+ * draws nothing for them, so it's empty when the whole content is.
  */
 const describeContent = (content: ChartTooltipContent | string): string =>
   typeof content === 'string'
     ? content
     : [
         content.title,
-        ...content.rows.map((row) => `${row.label}: ${row.value}`),
+        ...content.rows.map((row) =>
+          [row.label, row.value].filter(Boolean).join(': '),
+        ),
       ]
         .filter(Boolean)
         .join(', ');
